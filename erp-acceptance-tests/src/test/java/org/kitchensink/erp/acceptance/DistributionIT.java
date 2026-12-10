@@ -11,7 +11,10 @@ import org.jacoco.core.tools.ExecFileLoader;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.net.CookieManager;
+import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -21,6 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -34,6 +39,52 @@ class DistributionIT {
 
     @TempDir
     Path temporary;
+
+    /**
+     * A local notification remains in the inbox and does not connect to a configured SMTP sink.
+     * @throws Exception if the child process or HTTP exchange fails
+     */
+    @Test
+    void notificationDoesNotContactConfiguredMailServer() throws Exception {
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        int port;
+        try (ServerSocket socket = new ServerSocket(0, 1, loopback)) {
+            port = socket.getLocalPort();
+        }
+        try (ServerSocket smtp = new ServerSocket(0, 5, loopback)) {
+            smtp.setSoTimeout(750);
+            try (Socket probe = new Socket(loopback, smtp.getLocalPort());
+                 Socket accepted = smtp.accept()) {
+                assertTrue(probe.isConnected());
+                assertTrue(accepted.isConnected());
+            }
+            URI base = URI.create("http://127.0.0.1:" + port);
+            HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                    .connectTimeout(Duration.ofSeconds(2)).build();
+            Process server = start(port, temporary.resolve("mail-test.log"), smtp.getLocalPort());
+            try {
+                HttpResponse<String> page = awaitServer(client, base, server);
+                assertEquals(302, post(client, base.resolve("/persona"),
+                        "persona=admin&_csrf=" + csrf(page.body())).statusCode());
+                page = get(client, base);
+                assertEquals(302, post(client, base.resolve("/notifications"),
+                        "recipient=viewer&message=Local+only&_csrf=" + csrf(page.body())).statusCode());
+                page = get(client, base);
+                assertTrue(page.body().contains("Local notification sent."));
+                assertEquals(302, post(client, base.resolve("/persona"),
+                        "persona=viewer&_csrf=" + csrf(page.body())).statusCode());
+                assertTrue(get(client, base).body().contains("Local only"));
+                assertThrows(SocketTimeoutException.class, () -> {
+                    try (Socket unexpected = smtp.accept()) {
+                        assertTrue(unexpected.isConnected());
+                    }
+                },
+                        "Local notification contacted the configured SMTP server");
+            } finally {
+                stop(server);
+            }
+        }
+    }
 
     /**
      * Checks HTTP, CSRF, session roles, audit, Bootstrap and restart persistence.
@@ -50,6 +101,7 @@ class DistributionIT {
                 .connectTimeout(Duration.ofSeconds(2)).build();
         Path log = temporary.resolve("server.log");
         Process server = start(port, log);
+        long sampleEntity;
         try {
             HttpResponse<String> page = awaitServer(client, base, server);
             assertEquals(200, page.statusCode());
@@ -95,6 +147,11 @@ class DistributionIT {
             assertTrue(search.body().contains("Next</a>"));
             assertTrue(search.body().contains("text=Batch"));
             assertTrue(get(client, base.resolve("/audit?text=Batch&page=1")).body().contains("Batch 0"));
+            search = get(client, base.resolve("/audit?text=Batch&actorText=ADMIN"));
+            assertTrue(search.body().contains("Batch 10"));
+            assertTrue(search.body().contains("actorText=ADMIN&amp;page=1"));
+            assertTrue(get(client, base.resolve("/audit?text=Batch&actorText=viewer")).body().contains("No matching audit events."));
+            assertEquals(400, get(client, base.resolve("/audit?actorText=" + "a".repeat(41))).statusCode());
             search = get(client, base.resolve("/audit"));
             assertTrue(search.body().contains("Next</a>"));
             search = get(client, base.resolve("/audit?page=1"));
@@ -229,6 +286,26 @@ class DistributionIT {
             page = get(client, base);
             assertTrue(page.body().contains("Location status saved."));
             assertTrue(page.body().contains(" INACTIVE"));
+            assertTrue(page.body().contains("/locations/attachments?id=1"));
+            assertEquals(403, post(client, base.resolve("/attachments/location"), "id=1&locationId=1").statusCode());
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=1&locationId=1&_csrf=" + csrf(page.body())).statusCode());
+            attachmentPage = get(client, base.resolve("/locations/attachments?id=1"));
+            assertEquals(200, attachmentPage.statusCode());
+            assertTrue(attachmentPage.body().contains("example.txt"));
+            assertTrue(attachmentPage.body().contains("location ID 1"));
+            assertFalse(attachmentPage.body().contains("maximum.bin"));
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=1&locationId=&_csrf=" + csrf(attachmentPage.body())).statusCode());
+            assertFalse(get(client, base.resolve("/locations/attachments?id=1")).body().contains("example.txt"));
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=1&locationId=1&_csrf=" + csrf(attachmentPage.body())).statusCode());
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=2&locationId=1&_csrf=" + csrf(attachmentPage.body())).statusCode());
+            attachmentPage = get(client, base.resolve("/locations/attachments?id=1"));
+            assertTrue(attachmentPage.body().contains("maximum.bin (archived)"));
+            assertEquals(400, get(client, base.resolve("/locations/attachments?id=99999")).statusCode());
+            assertEquals(400, get(client, base.resolve("/locations/attachments?id=1&page=-1")).statusCode());
             assertEquals(302, post(client, base.resolve("/locations"),
                     "code=DEPOT&name=Duplicate&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
@@ -252,14 +329,77 @@ class DistributionIT {
             page = get(client, base);
             assertTrue(page.body().contains("Fiscal period created."));
             assertTrue(page.body().contains("FY28: 2028-01-01 to 2028-12-31"), page.body());
+            HttpResponse<String> fiscalLookup = get(client, base.resolve("/fiscal-period/lookup?date=2028-01-01"));
+            assertEquals(200, fiscalLookup.statusCode(), fiscalLookup.body());
+            assertTrue(fiscalLookup.body().contains("FY28: 2028-01-01 to 2028-12-31 OPEN"), fiscalLookup.body());
+            assertTrue(get(client, base.resolve("/fiscal-period/lookup?date=2027-12-31")).body()
+                    .contains("No fiscal period covers this date."));
+            assertEquals(400, get(client, base.resolve("/fiscal-period/lookup?date=invalid")).statusCode());
             assertEquals(302, post(client, base.resolve("/fiscal-period/close"),
                     "id=1&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
             assertTrue(page.body().contains("Fiscal period closed."));
             assertTrue(page.body().contains(" CLOSED"));
+            assertTrue(get(client, base.resolve("/fiscal-period/lookup?date=2028-12-31")).body()
+                    .contains("FY28: 2028-01-01 to 2028-12-31 CLOSED"));
             HttpResponse<String> jobPage = get(client, base.resolve("/jobs"));
             assertEquals(200, jobPage.statusCode());
             assertTrue(jobPage.body().contains("No completed snapshots."));
+            assertTrue(jobPage.body().contains("Configuration readiness history"));
+            assertTrue(jobPage.body().contains("Job execution failure history"));
+            HttpResponse<String> failuresPage = get(client, base.resolve("/jobs/failures"));
+            assertEquals(200, failuresPage.statusCode());
+            assertTrue(failuresPage.body().contains("No recorded execution failures."));
+            assertEquals(400, get(client, base.resolve("/jobs/failures?page=-1")).statusCode());
+            HttpResponse<String> readinessPage = get(client, base.resolve("/jobs/readiness"));
+            assertEquals(200, readinessPage.statusCode());
+            assertTrue(readinessPage.body().contains("No readiness checks."));
+            assertEquals(403, post(client, base.resolve("/jobs/readiness"), "").statusCode());
+            assertEquals(302, post(client, base.resolve("/jobs/readiness"),
+                    "_csrf=" + csrf(readinessPage.body())).statusCode());
+            readinessPage = get(client, base.resolve("/jobs/readiness"));
+            assertTrue(readinessPage.body().contains("Readiness check failed"));
+            assertTrue(readinessPage.body().contains("FAILED by admin"));
+            assertTrue(readinessPage.body().contains("Open periods: 0; active locations: 0"));
+            assertEquals(400, get(client, base.resolve("/jobs/readiness?page=-1")).statusCode());
+            assertEquals(302, post(client, base.resolve("/locations/status"),
+                    "id=1&active=true&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Location status saved."));
+            assertEquals(302, post(client, base.resolve("/fiscal-period"),
+                    "name=FY29&startsOn=2029-01-01&endsOn=2029-12-31&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Fiscal period created."));
+            assertEquals(302, post(client, base.resolve("/jobs/readiness"),
+                    "_csrf=" + csrf(readinessPage.body())).statusCode());
+            readinessPage = get(client, base.resolve("/jobs/readiness"));
+            assertTrue(readinessPage.body().contains("Readiness check passed."));
+            assertTrue(readinessPage.body().contains("PASSED by admin"));
+            assertTrue(readinessPage.body().contains("Open periods: 1; active locations: 1"));
+            String passedReadiness = get(client, base.resolve("/jobs/readiness?status=PASSED")).body();
+            assertTrue(passedReadiness.contains("PASSED by admin"));
+            assertFalse(passedReadiness.contains("FAILED by admin"));
+            String failedReadiness = get(client, base.resolve("/jobs/readiness?status=FAILED")).body();
+            assertTrue(failedReadiness.contains("FAILED by admin"));
+            assertFalse(failedReadiness.contains("PASSED by admin"));
+            assertEquals(400, get(client, base.resolve("/jobs/readiness?status=INVALID")).statusCode());
+            assertEquals(400, get(client, base.resolve("/jobs/failures?jobType=INVALID")).statusCode());
+            assertEquals(302, post(client, base.resolve("/locations/status"),
+                    "id=1&active=false&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Location status saved."));
+            assertEquals(302, post(client, base.resolve("/fiscal-period/close"),
+                    "id=2&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Fiscal period closed."));
+            for (int i = 0; i < 10; i++) {
+                assertEquals(302, post(client, base.resolve("/jobs/readiness"),
+                        "_csrf=" + csrf(readinessPage.body())).statusCode());
+            }
+            assertTrue(get(client, base.resolve("/jobs/readiness")).body().contains("Next</a>"));
+            assertTrue(get(client, base.resolve("/jobs/readiness?status=FAILED")).body()
+                    .contains("status=FAILED&amp;page=1"));
+            assertTrue(get(client, base.resolve("/jobs/readiness?page=1")).body().contains("Previous</a>"));
             assertEquals(403, post(client, base.resolve("/jobs/configuration-snapshot"), "").statusCode());
             assertEquals(302, post(client, base.resolve("/jobs/configuration-snapshot"),
                     "_csrf=" + csrf(jobPage.body())).statusCode());
@@ -283,11 +423,51 @@ class DistributionIT {
                 assertEquals(302, post(client, base.resolve("/notifications"),
                         "recipient=viewer&message=Paged+notice+" + i + "&_csrf=" + csrf(page.body())).statusCode());
             }
+            page = get(client, base);
+            for (int id = 3; id <= 6; id++) {
+                assertEquals(302, post(client, base.resolve("/attachments/location"),
+                        "id=" + id + "&locationId=1&_csrf=" + csrf(page.body())).statusCode());
+            }
+            assertEquals(403, post(client, base.resolve("/entity/page-size"), "pageSize=5").statusCode());
+            assertEquals(302, post(client, base.resolve("/entity/page-size"),
+                    "pageSize=5&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Entity list page size: 5"));
+            assertTrue(get(client, base.resolve("/jobs?page=1")).body().contains("Next</a>"));
+            assertTrue(get(client, base.resolve("/jobs/readiness?page=1")).body().contains("Next</a>"));
+            assertTrue(get(client, base.resolve("/attachments?page=2")).body().contains("example.txt"));
+            assertTrue(get(client, base.resolve("/locations/attachments?id=1&page=1")).body().contains("example.txt"));
+            String locationSearchPage = get(client, base.resolve("/locations/attachments?id=1&text=.&status=ALL")).body();
+            assertTrue(locationSearchPage.contains("id=1&amp;text=.&amp;status=ALL&amp;page=1"));
+            assertTrue(get(client, base.resolve("/locations/attachments?id=1&text=.&status=ALL&page=1"))
+                    .body().contains("example.txt"));
+            HttpClient pagingViewer = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                    .connectTimeout(Duration.ofSeconds(2)).build();
+            HttpResponse<String> pagingPage = get(pagingViewer, base);
+            assertEquals(302, post(pagingViewer, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(pagingPage.body())).statusCode());
+            assertTrue(get(pagingViewer, base.resolve("/notifications?text=Paged&page=2"))
+                    .body().contains("Paged notice 0"));
+            assertEquals(302, post(pagingViewer, base.resolve("/entity/page-size"),
+                    "pageSize=20&_csrf=" + csrf(pagingPage.body())).statusCode());
+            assertTrue(get(pagingViewer, base).body().contains("Administrator role required."));
+            assertEquals(302, post(client, base.resolve("/entity/page-size"),
+                    "pageSize=10&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Entity list page size: 10"));
             assertTrue(get(client, base.resolve("/notifications?text=Paged")).body().contains("No matching notifications."));
             assertEquals(302, post(client, base.resolve("/persona"), "persona=viewer&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
             assertFalse(page.body().contains("Audit trail"));
             assertEquals(403, get(client, base.resolve("/jobs")).statusCode());
+            assertEquals(403, get(client, base.resolve("/jobs/readiness")).statusCode());
+            assertEquals(403, get(client, base.resolve("/jobs/failures")).statusCode());
+            assertEquals(403, get(client, base.resolve("/jobs/readiness?status=FAILED")).statusCode());
+            assertEquals(403, get(client, base.resolve("/jobs/failures?jobType=CONFIGURATION_SNAPSHOT&referenceText=123")).statusCode());
+            assertEquals(403, get(client, base.resolve("/audit?actorText=admin")).statusCode());
+            assertEquals(302, post(client, base.resolve("/jobs/readiness"),
+                    "_csrf=" + csrf(page.body())).statusCode());
+            assertTrue(get(client, base).body().contains("Administrator role required."));
             assertEquals(302, post(client, base.resolve("/jobs/configuration-snapshot"),
                     "_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
@@ -301,6 +481,12 @@ class DistributionIT {
             assertTrue(page.body().contains(">Britain notice</span>"));
             attachmentPage = get(client, base.resolve("/attachments?text=example"));
             assertTrue(attachmentPage.body().contains("example.txt"));
+            assertFalse(attachmentPage.body().contains("Save location"));
+            assertTrue(get(client, base.resolve("/locations/attachments?id=1")).body().contains("example.txt"));
+            assertTrue(get(client, base.resolve("/locations/attachments?id=1")).body().contains("maximum.bin (archived)"));
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=1&locationId=&_csrf=" + csrf(page.body())).statusCode());
+            assertTrue(get(client, base).body().contains("Administrator role required."));
             assertEquals(302, upload(client, base.resolve("/attachments"), csrf(page.body()),
                     "viewer.txt", "Denied").statusCode());
             assertTrue(get(client, base).body().contains("Administrator role required."));
@@ -320,6 +506,7 @@ class DistributionIT {
             assertFalse(page.body().contains(">Britain notice</span>"));
             assertFalse(page.body().contains("DEPOT - Britain Distribution"));
             assertEquals(404, get(client, base.resolve("/attachments/download?id=1")).statusCode());
+            assertEquals(400, get(client, base.resolve("/locations/attachments?id=1")).statusCode());
             assertTrue(page.body().contains("Display time zone: UTC"));
             assertTrue(get(client, base.resolve("/notifications?text=Paged")).body().contains("No matching notifications."));
             assertEquals(302, post(client, base.resolve("/notifications/read"), "id=1&_csrf=" + csrf(page.body())).statusCode());
@@ -331,6 +518,17 @@ class DistributionIT {
             page = get(client, base);
             assertTrue(page.body().contains("Notification marked read."));
             assertTrue(page.body().contains(" (read)"));
+            search = get(client, base.resolve("/notifications?readStatus=READ"));
+            assertTrue(search.body().contains("Britain notice"));
+            assertFalse(search.body().contains("Paged notice 10"));
+            search = get(client, base.resolve("/notifications?text=Paged&readStatus=UNREAD"));
+            assertTrue(search.body().contains("Paged notice 10"));
+            assertTrue(search.body().contains("readStatus=UNREAD"));
+            assertTrue(search.body().contains("Next</a>"));
+            assertFalse(search.body().contains("Britain notice"));
+            assertTrue(get(client, base.resolve("/notifications?text=Paged&readStatus=UNREAD&page=1"))
+                    .body().contains("Paged notice 0"));
+            assertEquals(400, get(client, base.resolve("/notifications?readStatus=INVALID")).statusCode());
             assertEquals(302, post(client, base.resolve("/entity/rename"),
                     "name=Denied&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
@@ -349,6 +547,84 @@ class DistributionIT {
             assertEquals(403, get(client, base.resolve("/audit?text=Batch")).statusCode());
             assertEquals(302, post(client, base.resolve("/persona"), "persona=admin&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
+            assertEquals(403, post(client, base.resolve("/personas"), "id=bad&name=Bad&role=VIEWER").statusCode());
+            assertEquals(302, post(client, base.resolve("/personas"),
+                    "id=clerk&name=Clerk&role=VIEWER&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Local persona created."));
+            assertTrue(page.body().contains("Clerk (clerk): access revoked"));
+            assertEquals(302, post(client, base.resolve("/personas"),
+                    "id=manager&name=Manager&role=ADMIN&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Manager (manager, ADMIN)"));
+            assertEquals(302, post(client, base.resolve("/personas/entity-access"),
+                    "personaId=clerk&allowed=true&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Clerk (clerk): access granted"));
+            assertEquals(302, post(client, base.resolve("/notifications"),
+                    "recipient=clerk&message=Clerk+notice&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Local notification sent."));
+            assertEquals(302, post(client, base.resolve("/persona"), "persona=clerk&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains(">Clerk notice</span>"));
+            assertFalse(page.body().contains(">Britain notice</span>"));
+            assertFalse(page.body().contains("Create local persona"));
+            assertEquals(302, post(client, base.resolve("/personas"),
+                    "id=denied&name=Denied&role=ADMIN&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Administrator role required."));
+            assertEquals(302, post(client, base.resolve("/persona"), "persona=manager&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Audit trail"));
+            HttpClient clerkClient = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                    .connectTimeout(Duration.ofSeconds(2)).build();
+            HttpResponse<String> clerkPage = get(clerkClient, base);
+            assertEquals(302, post(clerkClient, base.resolve("/persona"), "persona=clerk&_csrf=" + csrf(clerkPage.body())).statusCode());
+            clerkPage = get(clerkClient, base);
+            assertEquals(302, post(clerkClient, base.resolve("/entity/select"), "id=2&_csrf=" + csrf(clerkPage.body())).statusCode());
+            assertTrue(get(clerkClient, base).body().contains(">Clerk notice</span>"));
+            assertEquals(403, get(clerkClient, base.resolve("/audit")).statusCode());
+            assertEquals(403, post(client, base.resolve("/personas/role"), "personaId=clerk&role=ADMIN").statusCode());
+            assertEquals(302, post(client, base.resolve("/personas/role"),
+                    "personaId=clerk&role=ADMIN&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Persona role saved."));
+            assertEquals(200, get(clerkClient, base.resolve("/audit")).statusCode());
+            assertEquals(302, post(client, base.resolve("/personas/role"),
+                    "personaId=clerk&role=VIEWER&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Clerk (clerk): access granted"));
+            assertEquals(403, get(clerkClient, base.resolve("/audit")).statusCode());
+            assertEquals(302, post(client, base.resolve("/personas/status"),
+                    "personaId=clerk&active=false&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Clerk (clerk, VIEWER) INACTIVE"));
+            assertFalse(page.body().contains("<option value=\"clerk\""));
+            assertEquals(400, get(clerkClient, base.resolve("/notifications")).statusCode());
+            clerkPage = get(clerkClient, base);
+            assertTrue(clerkPage.body().contains("previously selected persona is no longer available"));
+            assertEquals(302, post(client, base.resolve("/personas/status"),
+                    "personaId=clerk&active=true&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Clerk (clerk, VIEWER) ACTIVE"));
+            assertEquals(302, post(clerkClient, base.resolve("/persona"), "persona=clerk&_csrf=" + csrf(clerkPage.body())).statusCode());
+            assertTrue(get(clerkClient, base).body().contains(">Clerk notice</span>"));
+            assertEquals(302, post(client, base.resolve("/personas/entity-access"),
+                    "personaId=clerk&allowed=false&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Clerk (clerk): access revoked"));
+            assertEquals(302, post(client, base.resolve("/persona"), "persona=clerk&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("previously selected entity is no longer available"));
+            assertFalse(page.body().contains(">Clerk notice</span>"));
+            assertEquals(302, post(client, base.resolve("/persona"), "persona=admin&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"), "id=2&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertEquals(302, post(client, base.resolve("/personas/status"),
+                    "personaId=clerk&active=false&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
             assertEquals(302, post(client, base.resolve("/entity/rename"),
                     "name=KitchenSink+UK&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
@@ -366,10 +642,23 @@ class DistributionIT {
                     "allowed=false&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
             assertTrue(page.body().contains("Viewer access: revoked"));
+            HttpResponse<String> adminEntitySearch = get(client, base.resolve("/entities/search?text=gbp"));
+            assertEquals(200, adminEntitySearch.statusCode());
+            assertTrue(adminEntitySearch.body().contains("KS-GBP - KitchenSink UK (GBP)"));
+            assertEquals(400, get(client, base.resolve("/entities/search?page=-1")).statusCode());
+            assertTrue(get(viewerClient, base.resolve("/entities/search?text=gbp"))
+                    .body().contains("No matching accessible entities."));
+            HttpResponse<String> viewerEntitySearch = get(viewerClient, base.resolve("/entities/search?text=eur"));
+            assertTrue(viewerEntitySearch.body().contains("KitchenSink Europe Ltd."));
+            assertEquals(403, post(viewerClient, base.resolve("/entity/select"), "id=1").statusCode());
+            assertTrue(page.body().contains("Clerk (clerk): access revoked"));
+            assertTrue(page.body().contains("Manager (manager, ADMIN)"));
             jobPage = get(client, base.resolve("/jobs"));
             assertTrue(jobPage.body().contains("Open periods: 0; active locations: 0; inactive locations: 1; active units: 1; inactive units: 1"));
             assertEquals(403, get(viewerClient, base.resolve("/notifications")).statusCode());
             assertEquals(403, get(viewerClient, base.resolve("/attachments/download?id=1")).statusCode());
+            assertEquals(403, get(viewerClient, base.resolve("/fiscal-period/lookup?date=2028-01-01")).statusCode());
+            assertEquals(403, get(viewerClient, base.resolve("/locations/attachments?id=1")).statusCode());
             assertEquals(302, post(viewerClient, base.resolve("/notifications/read"),
                     "id=1&_csrf=" + csrf(viewerPage.body())).statusCode());
             viewerPage = get(viewerClient, base);
@@ -377,8 +666,31 @@ class DistributionIT {
             assertFalse(viewerPage.body().contains(">Britain notice</span>"));
             assertFalse(viewerPage.body().contains("KS-GBP - KitchenSink UK"));
             assertEquals(302, post(viewerClient, base.resolve("/entity/select"),
+                    "id=1&_csrf=" + csrf(viewerEntitySearch.body())).statusCode());
+            assertEquals(302, post(viewerClient, base.resolve("/entity/select"),
                     "id=2&_csrf=" + csrf(viewerPage.body())).statusCode());
             assertTrue(get(viewerClient, base).body().contains("Entity access denied."));
+            assertEquals(302, post(client, base.resolve("/personas/rename"),
+                    "personaId=manager&name=Operations+Manager&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Persona name saved."));
+            assertTrue(page.body().contains("Operations Manager (manager, ADMIN)"));
+            assertEquals(302, post(client, base.resolve("/entity/page-size"),
+                    "pageSize=5&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Entity list page size: 5"));
+            assertEquals(403, post(client, base.resolve("/platform-sample"), "").statusCode());
+            assertEquals(302, post(client, base.resolve("/platform-sample"),
+                    "_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            Matcher sampleOption = Pattern.compile("value=\"(\\d+)\"[^>]*>KS-DEMO - KitchenSink Sample Ltd\\.").matcher(page.body());
+            assertTrue(sampleOption.find(), page.body());
+            sampleEntity = Long.parseLong(sampleOption.group(1));
+            assertTrue(page.body().contains("Platform sample ready (entity ID " + sampleEntity + ")"));
+            assertTrue(page.body().contains("KS-DEMO - KitchenSink Sample Ltd."));
+            assertEquals(302, post(client, base.resolve("/platform-sample"),
+                    "_csrf=" + csrf(page.body())).statusCode());
+            assertTrue(get(client, base).body().contains("Platform sample ready (entity ID " + sampleEntity + ")"));
         } finally {
             stop(server);
         }
@@ -405,7 +717,28 @@ class DistributionIT {
             assertTrue(page.body().contains(" - unit ID 2"));
             assertTrue(page.body().contains("123 Example Road"));
             assertTrue(page.body().contains("Viewer access: revoked"));
+            assertTrue(page.body().contains("Clerk (clerk): access revoked"));
+            assertTrue(page.body().contains("Operations Manager (manager, ADMIN)"));
+            assertTrue(page.body().contains("Clerk (clerk, VIEWER) INACTIVE"));
+            assertTrue(page.body().contains("Entity list page size: 5"));
+            assertEquals(302, post(client, base.resolve("/entity/page-size"),
+                    "pageSize=10&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Entity list page size: 10"));
             assertTrue(get(client, base.resolve("/jobs")).body().contains("Open periods: 0; active locations: 0; inactive locations: 1; active units: 1; inactive units: 1"));
+            assertTrue(get(client, base.resolve("/jobs/readiness?page=1")).body().contains("FAILED by admin"));
+            assertTrue(get(client, base.resolve("/jobs/readiness?status=PASSED")).body().contains("PASSED by admin"));
+            assertEquals(302, post(client, base.resolve("/personas/status"),
+                    "personaId=clerk&active=true&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertEquals(302, post(client, base.resolve("/personas/entity-access"),
+                    "personaId=clerk&allowed=true&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"), "persona=clerk&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains(">Clerk notice</span>"));
+            assertEquals(302, post(client, base.resolve("/persona"), "persona=admin&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
             assertEquals(302, post(client, base.resolve("/entity/viewer-access"),
                     "allowed=true&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
@@ -417,17 +750,267 @@ class DistributionIT {
             assertTrue(page.body().contains("[Europe/London]"));
             assertTrue(page.body().contains(" (read)"));
             assertEquals("Example attachment", get(client, base.resolve("/attachments/download?id=1")).body());
+            assertTrue(get(client, base.resolve("/locations/attachments?id=1")).body().contains("example.txt"));
             assertEquals(404, get(client, base.resolve("/attachments/download?id=2")).statusCode());
             assertEquals(302, post(client, base.resolve("/persona"), "persona=admin&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
             assertTrue(page.body().contains("SALES: S- (next 2)"));
             assertTrue(page.body().contains("FY28: 2028-01-01 to 2028-12-31"));
             assertTrue(page.body().contains(" CLOSED"));
+            assertTrue(get(client, base.resolve("/fiscal-period/lookup?date=2028-12-31")).body()
+                    .contains("FY28: 2028-01-01 to 2028-12-31 CLOSED"));
             assertEquals(302, post(client, base.resolve("/number-series/allocate"),
                     "code=SALES&requestKey=order-1&_csrf=" + csrf(page.body())).statusCode());
             assertTrue(get(client, base).body().contains("Allocated reference: S-1"));
             assertTrue(get(client, base.resolve("/audit?text=Test+Kitchen")).body().contains("Organization renamed to Test Kitchen"));
             assertTrue(get(client, base.resolve("/audit?text=KS-GBP")).body().contains("Legal entity created: KS-GBP"));
+            page = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + sampleEntity + "&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("KitchenSink Sample Ltd. (EUR)"));
+            assertTrue(page.body().contains("DEPOT - Sample depot"));
+            assertTrue(page.body().contains("SERVICE - Sample service center"));
+            HttpResponse<String> locationSearch = get(client, base.resolve("/locations/search?text=sample&status=INACTIVE"));
+            assertEquals(200, locationSearch.statusCode());
+            assertTrue(locationSearch.body().contains("SERVICE - Sample service center INACTIVE"));
+            assertFalse(locationSearch.body().contains("DEPOT - Sample depot ACTIVE"));
+            assertTrue(get(client, base.resolve("/locations/search?text=%25")).body().contains("No matching locations."));
+            assertEquals(400, get(client, base.resolve("/locations/search?page=-1")).statusCode());
+            assertEquals(400, get(client, base.resolve("/locations/search?status=INVALID")).statusCode());
+            assertTrue(page.body().contains("FY29: 2029-01-01 to 2029-12-31"));
+            assertTrue(page.body().contains("FY30: 2030-01-01 to 2030-12-31"));
+            for (int i = 0; i < 11; i++) {
+                assertEquals(302, post(client, base.resolve("/locations"),
+                        "code=ZZ-" + i + "&name=Extra+location+" + i + "&_csrf=" + csrf(page.body())).statusCode());
+            }
+            HttpResponse<String> locationFirstPage = get(client, base);
+            assertTrue(locationFirstPage.body().contains("Next locations"));
+            assertFalse(locationFirstPage.body().contains("ZZ-9 - Extra location 9"));
+            HttpResponse<String> locationSecondPage = get(client, base.resolve("/?locationPage=1"));
+            assertTrue(locationSecondPage.body().contains("Previous locations"));
+            assertTrue(locationSecondPage.body().contains("ZZ-9 - Extra location 9"));
+            assertEquals(400, get(client, base.resolve("/?locationPage=-1")).statusCode());
+            locationSearch = get(client, base.resolve("/locations/search?text=extra&status=ACTIVE"));
+            assertTrue(locationSearch.body().contains("Next</a>"));
+            assertTrue(get(client, base.resolve("/locations/search?text=extra&status=ACTIVE&page=1"))
+                    .body().contains("ZZ-9 - Extra location 9 ACTIVE"));
+            for (int i = 0; i < 11; i++) {
+                assertEquals(302, post(client, base.resolve("/units"),
+                        "code=ZZU-" + i + "&name=Extra+unit+" + i + "&_csrf=" + csrf(page.body())).statusCode());
+            }
+            HttpResponse<String> unitFirstPage = get(client, base);
+            assertTrue(unitFirstPage.body().contains("Next units"));
+            assertFalse(unitFirstPage.body().contains("ZZU-9 - Extra unit 9 (ID "));
+            assertFalse(unitFirstPage.body().contains("ZZU-9 - Extra unit 9</option>"));
+            HttpResponse<String> unitSecondPage = get(client, base.resolve("/?unitPage=1&locationPage=1"));
+            assertTrue(unitSecondPage.body().contains("Previous units"));
+            assertTrue(unitSecondPage.body().contains("ZZU-9 - Extra unit 9 (ID "));
+            assertTrue(unitSecondPage.body().contains("ZZU-9 - Extra unit 9</option>"));
+            assertTrue(unitSecondPage.body().contains("ZZ-9 - Extra location 9"));
+            assertEquals(400, get(client, base.resolve("/?unitPage=-1")).statusCode());
+            HttpResponse<String> unitSearch = get(client, base.resolve("/units/search?text=extra&status=ACTIVE"));
+            assertEquals(200, unitSearch.statusCode());
+            assertTrue(unitSearch.body().contains("Next</a>"));
+            assertTrue(get(client, base.resolve("/units/search?text=extra&status=ACTIVE&page=1"))
+                    .body().contains("ZZU-9 - Extra unit 9 (ID "));
+            assertTrue(get(client, base.resolve("/units/search?text=%25")).body().contains("No matching organization units."));
+            assertEquals(400, get(client, base.resolve("/units/search?page=-1")).statusCode());
+            assertEquals(400, get(client, base.resolve("/units/search?status=INVALID")).statusCode());
+            HttpResponse<String> targetUnit = get(client, base.resolve("/units/search?text=ZZU-9"));
+            Matcher unitId = Pattern.compile("ZZU-9 - Extra unit 9 \\(ID (\\d+)\\)").matcher(targetUnit.body());
+            assertTrue(unitId.find());
+            HttpResponse<String> targetLocation = get(client, base.resolve("/locations/search?text=ZZ-9"));
+            Matcher locationId = Pattern.compile("ZZ-9 - Extra location 9 ACTIVE</span>\\s*<span> \\(ID (\\d+)\\)")
+                    .matcher(targetLocation.body());
+            assertTrue(locationId.find(), targetLocation.body());
+            assertEquals(302, post(client, base.resolve("/locations/unit"),
+                    "id=" + locationId.group(1) + "&unitId=" + unitId.group(1) + "&_csrf=" + csrf(targetUnit.body())).statusCode());
+            assertTrue(get(client, base.resolve("/locations/search?text=ZZ-9")).body()
+                    .contains(" - unit ID " + unitId.group(1)));
+            assertTrue(get(client, base.resolve("/?locationPage=1")).body()
+                    .contains("Current unit ID " + unitId.group(1) + "</option>"));
+            assertEquals(302, post(client, base.resolve("/units"),
+                    "code=CHILD&name=Search+child&parentId=" + unitId.group(1) + "&_csrf=" + csrf(targetUnit.body())).statusCode());
+            HttpResponse<String> childSearch = get(client, base.resolve("/units/search?text=CHILD"));
+            Matcher childId = Pattern.compile("CHILD - Search child \\(ID (\\d+)\\)").matcher(childSearch.body());
+            assertTrue(childId.find(), childSearch.body());
+            assertTrue(childSearch.body().contains("parent ID " + unitId.group(1)));
+            assertEquals(302, post(client, base.resolve("/units/move"),
+                    "id=" + childId.group(1) + "&parentId=&_csrf=" + csrf(childSearch.body())).statusCode());
+            assertTrue(get(client, base.resolve("/units/search?text=CHILD")).body().contains(" - top level"));
+            assertEquals(302, post(client, base.resolve("/units/move"),
+                    "id=" + childId.group(1) + "&parentId=" + unitId.group(1) + "&_csrf=" + csrf(childSearch.body())).statusCode());
+            assertTrue(get(client, base.resolve("/units/search?text=CHILD")).body().contains("parent ID " + unitId.group(1)));
+            HttpResponse<String> sampleAttachments = get(client, base.resolve("/attachments"));
+            assertEquals(302, upload(client, base.resolve("/attachments"), csrf(sampleAttachments.body()),
+                    "offpage.txt", "Off-page location attachment").statusCode());
+            sampleAttachments = get(client, base.resolve("/attachments?text=offpage"));
+            Matcher attachmentId = Pattern.compile("offpage\\.txt</a>\\s*<span> \\(ID (\\d+)\\)")
+                    .matcher(sampleAttachments.body());
+            assertTrue(attachmentId.find(), sampleAttachments.body());
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=" + attachmentId.group(1) + "&locationId=" + locationId.group(1)
+                            + "&_csrf=" + csrf(targetLocation.body())).statusCode());
+            sampleAttachments = get(client, base.resolve("/attachments?text=offpage"));
+            assertTrue(sampleAttachments.body().contains(" - location ID " + locationId.group(1)));
+            assertTrue(sampleAttachments.body().contains("selected=\"selected\">Current location ID " + locationId.group(1) + "</option>"));
+            assertFalse(sampleAttachments.body().contains("ZZ-9 - Extra location 9</option>"));
+            assertEquals(403, post(client, base.resolve("/attachments/location"),
+                    "id=" + attachmentId.group(1) + "&locationId=").statusCode());
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=" + attachmentId.group(1) + "&locationId=" + locationId.group(1)
+                            + "&_csrf=" + csrf(sampleAttachments.body())).statusCode());
+            HttpResponse<String> locationAttachments = get(client, base.resolve("/locations/attachments?id=" + locationId.group(1)));
+            assertTrue(locationAttachments.body().contains("offpage.txt"));
+            assertTrue(locationAttachments.body().contains("selected=\"selected\">Current location ID " + locationId.group(1) + "</option>"));
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=" + attachmentId.group(1) + "&locationId=&_csrf=" + csrf(locationAttachments.body())).statusCode());
+            assertFalse(get(client, base.resolve("/locations/attachments?id=" + locationId.group(1))).body().contains("offpage.txt"));
+            assertEquals(302, post(client, base.resolve("/attachments/location"),
+                    "id=" + attachmentId.group(1) + "&locationId=" + locationId.group(1)
+                            + "&_csrf=" + csrf(targetLocation.body())).statusCode());
+            assertEquals(302, post(client, base.resolve("/attachments/archive"),
+                    "id=" + attachmentId.group(1) + "&archived=true&_csrf=" + csrf(sampleAttachments.body())).statusCode());
+            assertTrue(get(client, base.resolve("/attachments?text=offpage&status=ARCHIVED")).body().contains("offpage.txt (archived)"));
+            assertFalse(get(client, base.resolve("/attachments?text=offpage&status=AVAILABLE")).body().contains("offpage.txt"));
+            assertTrue(get(client, base.resolve("/locations/attachments?id=" + locationId.group(1) + "&status=ARCHIVED"))
+                    .body().contains("offpage.txt (archived)"));
+            assertTrue(get(client, base.resolve("/locations/attachments?id=" + locationId.group(1) + "&text=OFFPAGE&status=ARCHIVED"))
+                    .body().contains("offpage.txt (archived)"));
+            assertTrue(get(client, base.resolve("/locations/attachments?id=" + locationId.group(1) + "&text=missing&status=ARCHIVED"))
+                    .body().contains("No matching attachments for this entity."));
+            assertEquals(400, get(client, base.resolve("/locations/attachments?id=" + locationId.group(1) + "&text=" + "a".repeat(101))).statusCode());
+            assertFalse(get(client, base.resolve("/locations/attachments?id=" + locationId.group(1) + "&status=AVAILABLE"))
+                    .body().contains("offpage.txt"));
+            assertEquals(400, get(client, base.resolve("/attachments?status=INVALID")).statusCode());
+            assertEquals(400, get(client, base.resolve("/locations/attachments?id=" + locationId.group(1) + "&status=INVALID")).statusCode());
+            for (int year = 2040; year <= 2050; year++) {
+                assertEquals(302, post(client, base.resolve("/fiscal-period"),
+                        "name=Extra" + year + "&startsOn=" + year + "-01-01&endsOn=" + year + "-12-31&_csrf=" + csrf(page.body())).statusCode());
+            }
+            HttpResponse<String> fiscalFirstPage = get(client, base);
+            assertTrue(fiscalFirstPage.body().contains("Next periods"));
+            assertFalse(fiscalFirstPage.body().contains("Extra2050:"));
+            HttpResponse<String> fiscalSecondPage = get(client, base.resolve("/?fiscalPage=1&unitPage=1&locationPage=1"));
+            assertTrue(fiscalSecondPage.body().contains("Previous periods"));
+            assertTrue(fiscalSecondPage.body().contains("Extra2050: 2050-01-01 to 2050-12-31"));
+            assertTrue(fiscalSecondPage.body().contains("ZZU-9 - Extra unit 9 (ID "));
+            assertTrue(fiscalSecondPage.body().contains("ZZ-9 - Extra location 9"));
+            assertEquals(400, get(client, base.resolve("/?fiscalPage=-1")).statusCode());
+            HttpResponse<String> fiscalSearch = get(client, base.resolve("/fiscal-period/search?text=extra&status=OPEN"));
+            assertEquals(200, fiscalSearch.statusCode());
+            assertTrue(fiscalSearch.body().contains("Next</a>"));
+            String nextFiscalSearch = get(client, base.resolve("/fiscal-period/search?text=extra&status=OPEN&page=1")).body();
+            assertTrue(nextFiscalSearch.contains("Extra2050: 2050-01-01 to 2050-12-31 OPEN"), nextFiscalSearch);
+            assertTrue(get(client, base.resolve("/fiscal-period/search?text=FY&status=CLOSED"))
+                    .body().contains("FY29: 2029-01-01 to 2029-12-31 CLOSED"));
+            assertEquals(400, get(client, base.resolve("/fiscal-period/search?page=-1")).statusCode());
+            assertEquals(400, get(client, base.resolve("/fiscal-period/search?status=INVALID")).statusCode());
+            for (int i = 0; i < 11; i++) {
+                assertEquals(302, post(client, base.resolve("/number-series"),
+                        "code=ZZS-" + i + "&prefix=EXTRA-&_csrf=" + csrf(page.body())).statusCode());
+            }
+            HttpResponse<String> seriesFirstPage = get(client, base);
+            assertTrue(seriesFirstPage.body().contains("Next series"));
+            assertFalse(seriesFirstPage.body().contains("ZZS-9: EXTRA- (next 1)"));
+            assertFalse(seriesFirstPage.body().contains("ZZS-9</option>"));
+            HttpResponse<String> seriesSecondPage = get(client, base.resolve("/?seriesPage=1&fiscalPage=1&unitPage=1&locationPage=1"));
+            assertTrue(seriesSecondPage.body().contains("Previous series"));
+            assertTrue(seriesSecondPage.body().contains("ZZS-9: EXTRA- (next 1)"));
+            assertTrue(seriesSecondPage.body().contains("ZZS-9</option>"));
+            assertTrue(seriesSecondPage.body().contains("Extra2050: 2050-01-01 to 2050-12-31"));
+            assertTrue(seriesSecondPage.body().contains("ZZU-9 - Extra unit 9 (ID "));
+            assertTrue(seriesSecondPage.body().contains("ZZ-9 - Extra location 9"));
+            assertEquals(400, get(client, base.resolve("/?seriesPage=-1")).statusCode());
+            HttpResponse<String> seriesSearch = get(client, base.resolve("/number-series/search?text=extra"));
+            assertEquals(200, seriesSearch.statusCode());
+            assertTrue(seriesSearch.body().contains("Next</a>"));
+            assertTrue(get(client, base.resolve("/number-series/search?text=extra&page=1"))
+                    .body().contains("ZZS-9: EXTRA- (next 1)"));
+            HttpResponse<String> selectedSeries = get(client, base.resolve("/number-series/search?text=ZZS-9"));
+            assertEquals(302, post(client, base.resolve("/number-series/allocate"),
+                    "code=ZZS-9&requestKey=search-retry&_csrf=" + csrf(selectedSeries.body())).statusCode());
+            assertTrue(get(client, base).body().contains("Allocated reference: EXTRA-1"));
+            assertEquals(302, post(client, base.resolve("/number-series/allocate"),
+                    "code=ZZS-9&requestKey=search-retry&_csrf=" + csrf(selectedSeries.body())).statusCode());
+            assertTrue(get(client, base).body().contains("Allocated reference: EXTRA-1"));
+            assertTrue(get(client, base.resolve("/number-series/search?text=%25"))
+                    .body().contains("No matching number series."));
+            assertEquals(400, get(client, base.resolve("/number-series/search?page=-1")).statusCode());
+            for (int i = 0; i < 11; i++) {
+                assertEquals(302, post(client, base.resolve("/entity"),
+                        "code=ZZENT-" + i + "&name=Extra+Entity+" + i + "&currency=EUR&_csrf=" + csrf(page.body())).statusCode());
+            }
+            HttpResponse<String> entitySearch = get(client, base.resolve("/entities/search?text=ZZENT"));
+            assertTrue(entitySearch.body().contains("Next</a>"));
+            assertFalse(entitySearch.body().contains("ZZENT-9 - Extra Entity 9"));
+            assertTrue(get(client, base.resolve("/entities/search?text=ZZENT&page=1"))
+                    .body().contains("ZZENT-9 - Extra Entity 9 (EUR)"));
+            HttpResponse<String> lastEntity = get(client, base.resolve("/entities/search?text=ZZENT-9"));
+            assertTrue(lastEntity.body().contains("ZZENT-9 - Extra Entity 9 (EUR)"));
+            Matcher entityId = Pattern.compile("name=\"id\" value=\"(\\d+)\"").matcher(lastEntity.body());
+            assertTrue(entityId.find());
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + entityId.group(1) + "&_csrf=" + csrf(lastEntity.body())).statusCode());
+            HttpResponse<String> selectedLastEntity = get(client, base);
+            assertTrue(selectedLastEntity.body().contains("Extra Entity 9 (EUR)"));
+            assertTrue(selectedLastEntity.body().contains("The chooser shows the first ten accessible entities"));
+            assertTrue(selectedLastEntity.body().contains("ZZENT-9 - Extra Entity 9</option>"));
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + sampleEntity + "&_csrf=" + csrf(selectedLastEntity.body())).statusCode());
+            for (int i = 0; i < 11; i++) {
+                assertEquals(302, post(client, base.resolve("/personas"),
+                        "id=zzp-" + i + "&name=Extra+Person+" + i + "&role=VIEWER&_csrf=" + csrf(page.body())).statusCode());
+            }
+            HttpResponse<String> personaFirstPage = get(client, base);
+            assertTrue(personaFirstPage.body().contains("Next personas"));
+            assertFalse(personaFirstPage.body().contains("Extra Person 9 (zzp-9, VIEWER) ACTIVE"));
+            assertFalse(personaFirstPage.body().contains("Extra Person 9 (zzp-9, VIEWER)</option>"));
+            assertTrue(personaFirstPage.body().contains("The switcher shows the first ten active personas"));
+            HttpResponse<String> personaSecondPage = get(client, base.resolve("/?personaPage=1&seriesPage=1&fiscalPage=1&unitPage=1&locationPage=1"));
+            assertTrue(personaSecondPage.body().contains("Previous personas"));
+            assertTrue(personaSecondPage.body().contains("Extra Person 9 (zzp-9, VIEWER) ACTIVE"));
+            assertTrue(personaSecondPage.body().contains("Extra Person 9 (zzp-9): access revoked"));
+            assertTrue(personaSecondPage.body().contains("ZZS-9: EXTRA- (next 2)"));
+            assertTrue(personaSecondPage.body().contains("Extra2050: 2050-01-01 to 2050-12-31"));
+            assertEquals(302, post(client, base.resolve("/personas/entity-access"),
+                    "personaId=zzp-9&allowed=true&_csrf=" + csrf(personaSecondPage.body())).statusCode());
+            assertTrue(get(client, base.resolve("/?personaPage=1")).body().contains("Extra Person 9 (zzp-9): access granted"));
+            assertEquals(400, get(client, base.resolve("/?personaPage=-1")).statusCode());
+            HttpResponse<String> personaSearch = get(client, base.resolve("/personas/search?text=zzp&status=ACTIVE"));
+            assertEquals(200, personaSearch.statusCode());
+            assertTrue(personaSearch.body().contains("Next</a>"));
+            assertTrue(get(client, base.resolve("/personas/search?text=zzp&status=ACTIVE&page=1"))
+                    .body().contains("Extra Person 9 (zzp-9, VIEWER) ACTIVE"));
+            assertEquals(302, post(client, base.resolve("/personas/status"),
+                    "personaId=clerk&active=false&_csrf=" + csrf(page.body())).statusCode());
+            assertTrue(get(client, base.resolve("/personas/search?text=clerk&status=INACTIVE"))
+                    .body().contains("Clerk (clerk, VIEWER) INACTIVE"));
+            assertEquals(400, get(client, base.resolve("/personas/search?page=-1")).statusCode());
+            assertEquals(400, get(client, base.resolve("/personas/search?status=INVALID")).statusCode());
+            assertTrue(get(client, base.resolve("/personas/select?text=clerk")).body().contains("No matching active personas."));
+            assertEquals(400, get(client, base.resolve("/personas/select?page=-1")).statusCode());
+            HttpResponse<String> recipients = get(client, base.resolve("/notifications/compose?text=zzp-9"));
+            assertEquals(200, recipients.statusCode());
+            assertTrue(recipients.body().contains("Extra Person 9 (zzp-9, VIEWER)"));
+            assertEquals(302, post(client, base.resolve("/notifications"),
+                    "recipient=zzp-9&message=Search+recipient+notice&_csrf=" + csrf(recipients.body())).statusCode());
+            HttpResponse<String> selectable = get(client, base.resolve("/personas/select?text=zzp-9"));
+            assertEquals(200, selectable.statusCode());
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=zzp-9&_csrf=" + csrf(selectable.body())).statusCode());
+            HttpResponse<String> offPagePersona = get(client, base);
+            assertTrue(offPagePersona.body().contains("Extra Person 9 (zzp-9, VIEWER)</option>"));
+            assertTrue(offPagePersona.body().contains("Search recipient notice"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(offPagePersona.body())).statusCode());
+            assertEquals(302, post(client, base.resolve("/persona"), "persona=viewer&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertTrue(page.body().contains("Sample platform configuration is ready to explore."));
+            assertEquals(403, get(client, base.resolve("/number-series/search")).statusCode());
+            assertEquals(403, get(client, base.resolve("/personas/search")).statusCode());
+            assertEquals(403, get(client, base.resolve("/notifications/compose")).statusCode());
         } finally {
             stop(server);
         }
@@ -477,6 +1060,10 @@ class DistributionIT {
     }
 
     private Process start(int port, Path log) throws IOException {
+        return start(port, log, -1);
+    }
+
+    private Process start(int port, Path log, int smtpPort) throws IOException {
         Path lib = Path.of("..", "erp-app", "target", "distribution", "lib").toAbsolutePath().normalize();
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         String database = "jdbc:h2:file:" + temporary.resolve("data/kitchensink").toAbsolutePath();
@@ -485,11 +1072,15 @@ class DistributionIT {
                 .findFirst().orElseThrow(() -> new IllegalStateException("JaCoCo agent is required"));
         String childAgent = agent.substring(0, agent.indexOf('=')) + "=destfile="
                 + Path.of("target", "jacoco-it.exec").toAbsolutePath() + ",append=true";
-        return new ProcessBuilder(java.toString(), childAgent, "--add-modules", "ALL-MODULE-PATH",
+        var command = new ArrayList<>(List.of(java.toString(), childAgent, "--add-modules", "ALL-MODULE-PATH",
                 "--module-path", lib.toString(), "--module",
                 "org.kitchensink.erp.app/org.kitchensink.erp.app.KitchenSinkApplication",
-                "--server.port=" + port, "--spring.datasource.url=" + database)
-                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+                "--server.port=" + port, "--spring.datasource.url=" + database));
+        if (smtpPort > 0) {
+            command.add("--spring.mail.host=127.0.0.1");
+            command.add("--spring.mail.port=" + smtpPort);
+        }
+        return new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
     }
 
     private static void stop(Process server) throws InterruptedException {

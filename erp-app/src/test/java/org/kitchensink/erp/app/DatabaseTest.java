@@ -9,7 +9,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.platform.api.AttachmentStatus;
+import org.kitchensink.erp.platform.api.ReadinessStatus;
 import org.kitchensink.erp.platform.api.AuditPage;
+import org.kitchensink.erp.platform.api.NotificationReadStatus;
+import org.kitchensink.erp.platform.api.LocationStatus;
+import org.kitchensink.erp.platform.api.OrganizationUnitStatus;
+import org.kitchensink.erp.platform.api.FiscalPeriodStatus;
+import org.kitchensink.erp.platform.api.LocalPersonaStatus;
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,6 +40,245 @@ class DatabaseTest {
     @Autowired
     PlatformService platform;
 
+    /** Persona search is administrator-only and combines literal and status filters. */
+    @Test
+    void localPersonaSearchFiltersAndPaginates() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.createLocalPersona(admin, "search-a", "Search 100% North", Actor.Role.VIEWER);
+            platform.createLocalPersona(admin, "search-b", "Search_South", Actor.Role.VIEWER);
+            platform.createLocalPersona(admin, "search-c", "Search Manager", Actor.Role.ADMIN);
+            platform.setLocalPersonaActive(admin, "search-b", false);
+            var first = platform.searchLocalPersonas(admin, "search", LocalPersonaStatus.ALL, 0, 2);
+            assertEquals(java.util.List.of("search-a", "search-b"), first.entries().stream().map(p -> p.id()).toList());
+            assertTrue(first.hasNext());
+            var second = platform.searchLocalPersonas(admin, "search", LocalPersonaStatus.ALL, 1, 2);
+            assertEquals(java.util.List.of("search-c"), second.entries().stream().map(p -> p.id()).toList());
+            assertEquals(Actor.Role.ADMIN, second.entries().getFirst().role());
+            assertTrue(!second.hasNext());
+            assertEquals("search-b", platform.searchLocalPersonas(admin, "search", LocalPersonaStatus.INACTIVE, 0, 10).entries().getFirst().id());
+            assertEquals(2, platform.searchLocalPersonas(admin, "search", LocalPersonaStatus.ACTIVE, 0, 10).entries().size());
+            assertEquals("search-a", platform.searchLocalPersonas(admin, "%", LocalPersonaStatus.ALL, 0, 10).entries().getFirst().id());
+            assertEquals("search-b", platform.searchLocalPersonas(admin, "_", LocalPersonaStatus.ALL, 0, 10).entries().getFirst().id());
+            assertEquals(java.util.List.of("admin", "search-c"), platform.searchLocalPersonas(admin, "ADMIN", LocalPersonaStatus.ALL, 0, 10)
+                    .entries().stream().map(p -> p.id()).toList());
+            var selectable = platform.searchSelectablePersonas("search", 0, 1);
+            assertEquals("search-a", selectable.entries().getFirst().id());
+            assertTrue(selectable.hasNext());
+            assertEquals("search-c", platform.searchSelectablePersonas("search", 1, 1).entries().getFirst().id());
+            assertTrue(platform.searchSelectablePersonas("_", 0, 10).entries().isEmpty());
+            assertEquals(Actor.Role.ADMIN, platform.selectablePersona("search-c").role());
+            assertThrows(IllegalArgumentException.class, () -> platform.selectablePersona("search-b"));
+            assertThrows(IllegalArgumentException.class, () -> platform.selectablePersona("missing"));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchSelectablePersonas(null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchSelectablePersonas("x".repeat(101), 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchSelectablePersonas("", 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchSelectablePersonas("", 0, 0));
+            assertTrue(platform.searchLocalPersonas(admin, "", LocalPersonaStatus.ALL, 1000, 100).entries().isEmpty());
+            assertThrows(SecurityException.class, () -> platform.searchLocalPersonas(viewer, "", LocalPersonaStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocalPersonas(admin, null, LocalPersonaStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocalPersonas(admin, "x".repeat(101), LocalPersonaStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocalPersonas(admin, "", null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocalPersonas(admin, "", LocalPersonaStatus.ALL, 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocalPersonas(admin, "", LocalPersonaStatus.ALL, 0, 0));
+            transaction.setRollbackOnly();
+        });
+    }
+
+    /** Entity searches filter membership before paging and treat punctuation literally. */
+    @Test
+    void legalEntitySearchFiltersBeforePaging() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.createLegalEntity(admin, "KS-SEARCH-A", "Search 100% North", "EUR");
+            platform.createLegalEntity(admin, "KS-SEARCH-B", "Search Hidden", "GBP");
+            platform.createLegalEntity(admin, "KS-SEARCH-C", "Search_South", "USD");
+            long hidden = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-SEARCH-B"))
+                    .findFirst().orElseThrow().id();
+            platform.setViewerEntityAccess(admin, hidden, false);
+            var adminPage = platform.searchLegalEntities(admin, "search", 0, 2);
+            assertEquals(java.util.List.of("KS-SEARCH-A", "KS-SEARCH-B"),
+                    adminPage.entries().stream().map(e -> e.code()).toList());
+            assertTrue(adminPage.hasNext());
+            var viewerPage = platform.searchLegalEntities(viewer, "search", 0, 2);
+            assertEquals(java.util.List.of("KS-SEARCH-A", "KS-SEARCH-C"),
+                    viewerPage.entries().stream().map(e -> e.code()).toList());
+            assertTrue(!viewerPage.hasNext());
+            assertEquals("KS-SEARCH-C", platform.searchLegalEntities(viewer, "search", 1, 1).entries().getFirst().code());
+            assertEquals("KS-SEARCH-A", platform.searchLegalEntities(viewer, "%", 0, 10).entries().getFirst().code());
+            assertEquals("KS-SEARCH-C", platform.searchLegalEntities(viewer, "_", 0, 10).entries().getFirst().code());
+            assertEquals("KS-SEARCH-C", platform.searchLegalEntities(viewer, "usd", 0, 10).entries().getFirst().code());
+            assertTrue(platform.searchLegalEntities(viewer, "GBP", 0, 10).entries().isEmpty());
+            assertTrue(platform.searchLegalEntities(admin, "", 1000, 100).entries().isEmpty());
+            assertThrows(SecurityException.class, () -> platform.searchLegalEntities(new Actor("viewer", Actor.Role.ADMIN), "", 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLegalEntities(admin, null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLegalEntities(admin, "x".repeat(101), 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLegalEntities(admin, "", 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLegalEntities(admin, "", 0, 0));
+            transaction.setRollbackOnly();
+        });
+    }
+
+    /** Series search enforces administrator scope and literal code/prefix paging. */
+    @Test
+    void numberSeriesSearchFiltersAndPaginates() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.createLegalEntity(admin, "KS-SERSEARCH", "Series search", "EUR");
+            long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-SERSEARCH"))
+                    .findFirst().orElseThrow().id();
+            platform.createNumberSeries(admin, entity, "AAA", "NORTH-");
+            platform.createNumberSeries(admin, entity, "BBB", "NORTH-");
+            platform.createNumberSeries(admin, entity, "NORTH-CCC", "C-");
+            assertEquals("NORTH-1", platform.allocateNumber(admin, entity, "AAA", "test"));
+            var first = platform.searchNumberSeries(admin, entity, "north", 0, 2);
+            assertEquals(java.util.List.of("AAA", "BBB"), first.entries().stream().map(s -> s.code()).toList());
+            assertEquals(2, first.entries().getFirst().nextValue());
+            assertTrue(first.hasNext());
+            var second = platform.searchNumberSeries(admin, entity, "north", 1, 2);
+            assertEquals(java.util.List.of("NORTH-CCC"), second.entries().stream().map(s -> s.code()).toList());
+            assertTrue(!second.hasNext());
+            assertTrue(platform.searchNumberSeries(admin, entity, "%", 0, 10).entries().isEmpty());
+            assertTrue(platform.searchNumberSeries(admin, entity, "_", 0, 10).entries().isEmpty());
+            assertTrue(platform.searchNumberSeries(admin, 1, "north", 0, 10).entries().isEmpty());
+            assertTrue(platform.searchNumberSeries(admin, entity, "", 1000, 100).entries().isEmpty());
+            assertThrows(SecurityException.class, () -> platform.searchNumberSeries(viewer, entity, "", 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchNumberSeries(admin, entity, null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchNumberSeries(admin, entity, "x".repeat(101), 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchNumberSeries(admin, entity, "", 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchNumberSeries(admin, entity, "", 0, 0));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchNumberSeries(admin, -1, "", 0, 10));
+            transaction.setRollbackOnly();
+        });
+    }
+
+    /** Fiscal searches retain date ordering, literal filters, scope and period status. */
+    @Test
+    void fiscalPeriodSearchFiltersAndPaginates() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.createLegalEntity(admin, "KS-FISCSEARCH", "Fiscal search", "EUR");
+            long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-FISCSEARCH"))
+                    .findFirst().orElseThrow().id();
+            platform.createFiscalPeriod(admin, entity, "Year 100%", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 1));
+            platform.createFiscalPeriod(admin, entity, "Year_test", LocalDate.of(2031, 1, 1), LocalDate.of(2031, 1, 1));
+            platform.createFiscalPeriod(admin, entity, "Year end", LocalDate.of(2032, 1, 1), LocalDate.of(2032, 1, 1));
+            long closed = platform.fiscalPeriods(admin, entity).get(1).id();
+            platform.closeFiscalPeriod(admin, entity, closed);
+            var first = platform.searchFiscalPeriods(viewer, entity, "year", FiscalPeriodStatus.ALL, 0, 2);
+            assertEquals(java.util.List.of("Year 100%", "Year_test"), first.entries().stream().map(p -> p.name()).toList());
+            assertTrue(first.hasNext());
+            var second = platform.searchFiscalPeriods(viewer, entity, "year", FiscalPeriodStatus.ALL, 1, 2);
+            assertEquals(java.util.List.of("Year end"), second.entries().stream().map(p -> p.name()).toList());
+            assertEquals(LocalDate.of(2032, 1, 1), second.entries().getFirst().startsOn());
+            assertTrue(!second.hasNext());
+            assertEquals("Year_test", platform.searchFiscalPeriods(viewer, entity, "", FiscalPeriodStatus.CLOSED, 0, 10).entries().getFirst().name());
+            assertEquals(2, platform.searchFiscalPeriods(viewer, entity, "", FiscalPeriodStatus.OPEN, 0, 10).entries().size());
+            assertEquals("Year 100%", platform.searchFiscalPeriods(viewer, entity, "%", FiscalPeriodStatus.ALL, 0, 10).entries().getFirst().name());
+            assertEquals("Year_test", platform.searchFiscalPeriods(viewer, entity, "_", FiscalPeriodStatus.ALL, 0, 10).entries().getFirst().name());
+            assertTrue(platform.searchFiscalPeriods(viewer, 1, "year", FiscalPeriodStatus.ALL, 0, 10).entries().isEmpty());
+            assertTrue(platform.searchFiscalPeriods(viewer, entity, "", FiscalPeriodStatus.ALL, 1000, 100).entries().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> platform.searchFiscalPeriods(admin, entity, null, FiscalPeriodStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchFiscalPeriods(admin, entity, "x".repeat(101), FiscalPeriodStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchFiscalPeriods(admin, entity, "", null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchFiscalPeriods(admin, entity, "", FiscalPeriodStatus.ALL, 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchFiscalPeriods(admin, entity, "", FiscalPeriodStatus.ALL, 0, 0));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchFiscalPeriods(admin, -1, "", FiscalPeriodStatus.ALL, 0, 10));
+            platform.setViewerEntityAccess(admin, entity, false);
+            assertThrows(SecurityException.class, () -> platform.searchFiscalPeriods(viewer, entity, "", FiscalPeriodStatus.ALL, 0, 10));
+            transaction.setRollbackOnly();
+        });
+    }
+
+    /** Unit search combines literal filters, status, scope and reference ordering. */
+    @Test
+    void organizationUnitSearchFiltersAndPaginates() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.createLegalEntity(admin, "KS-UNITSEARCH", "Unit search", "EUR");
+            long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-UNITSEARCH"))
+                    .findFirst().orElseThrow().id();
+            platform.createOrganizationUnit(admin, entity, "AAA", "North 100% Operations", null);
+            long parent = platform.organizationUnits(admin, entity).getFirst().id();
+            platform.createOrganizationUnit(admin, entity, "BBB", "North_warehouse", parent);
+            platform.createOrganizationUnit(admin, entity, "CCC", "North service", parent);
+            long inactive = platform.organizationUnits(admin, entity).getLast().id();
+            platform.setOrganizationUnitActive(admin, entity, inactive, false);
+            var first = platform.searchOrganizationUnits(viewer, entity, "north", OrganizationUnitStatus.ALL, 0, 2);
+            assertEquals(java.util.List.of("AAA", "BBB"), first.entries().stream().map(u -> u.code()).toList());
+            assertTrue(first.hasNext());
+            var second = platform.searchOrganizationUnits(viewer, entity, "north", OrganizationUnitStatus.ALL, 1, 2);
+            assertEquals(java.util.List.of("CCC"), second.entries().stream().map(u -> u.code()).toList());
+            assertEquals(parent, second.entries().getFirst().parentId());
+            assertTrue(!second.hasNext());
+            assertEquals(java.util.List.of("CCC"), platform.searchOrganizationUnits(viewer, entity, "north", OrganizationUnitStatus.INACTIVE, 0, 10)
+                    .entries().stream().map(u -> u.code()).toList());
+            assertEquals(java.util.List.of("AAA", "BBB"), platform.searchOrganizationUnits(viewer, entity, "", OrganizationUnitStatus.ACTIVE, 0, 10)
+                    .entries().stream().map(u -> u.code()).toList());
+            assertEquals("AAA", platform.searchOrganizationUnits(viewer, entity, "%", OrganizationUnitStatus.ALL, 0, 10).entries().getFirst().code());
+            assertEquals("BBB", platform.searchOrganizationUnits(viewer, entity, "_", OrganizationUnitStatus.ALL, 0, 10).entries().getFirst().code());
+            assertEquals("CCC", platform.searchOrganizationUnits(viewer, entity, "ccc", OrganizationUnitStatus.ALL, 0, 10).entries().getFirst().code());
+            assertTrue(platform.searchOrganizationUnits(viewer, 1, "north", OrganizationUnitStatus.ALL, 0, 10).entries().isEmpty());
+            assertTrue(platform.searchOrganizationUnits(viewer, entity, "", OrganizationUnitStatus.ALL, 1000, 100).entries().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> platform.searchOrganizationUnits(admin, entity, null, OrganizationUnitStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchOrganizationUnits(admin, entity, "x".repeat(101), OrganizationUnitStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchOrganizationUnits(admin, entity, "", null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchOrganizationUnits(admin, entity, "", OrganizationUnitStatus.ALL, 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchOrganizationUnits(admin, entity, "", OrganizationUnitStatus.ALL, 0, 0));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchOrganizationUnits(admin, -1, "", OrganizationUnitStatus.ALL, 0, 10));
+            platform.setViewerEntityAccess(admin, entity, false);
+            assertThrows(SecurityException.class, () -> platform.searchOrganizationUnits(viewer, entity, "", OrganizationUnitStatus.ALL, 0, 10));
+            transaction.setRollbackOnly();
+        });
+    }
+
+    /** Location search combines literal filters, status, scope and stable reference ordering. */
+    @Test
+    void locationSearchFiltersAndPaginates() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.createLegalEntity(admin, "KS-LOCSEARCH", "Location search", "EUR");
+            long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-LOCSEARCH"))
+                    .findFirst().orElseThrow().id();
+            platform.createLocation(admin, entity, "AAA", "North 100% Depot");
+            platform.createLocation(admin, entity, "BBB", "South_depot");
+            platform.createLocation(admin, entity, "CCC", "North service");
+            var locations = platform.locations(admin, entity);
+            platform.setLocationAddress(admin, entity, locations.get(1).id(), "15 North Road");
+            platform.setLocationActive(admin, entity, locations.get(2).id(), false);
+            var first = platform.searchLocations(viewer, entity, "north", LocationStatus.ALL, 0, 2);
+            assertEquals(java.util.List.of("AAA", "BBB"), first.entries().stream().map(l -> l.code()).toList());
+            assertTrue(first.hasNext());
+            var second = platform.searchLocations(viewer, entity, "north", LocationStatus.ALL, 1, 2);
+            assertEquals(java.util.List.of("CCC"), second.entries().stream().map(l -> l.code()).toList());
+            assertTrue(!second.hasNext());
+            assertEquals(java.util.List.of("CCC"), platform.searchLocations(viewer, entity, "north", LocationStatus.INACTIVE, 0, 10)
+                    .entries().stream().map(l -> l.code()).toList());
+            assertEquals(java.util.List.of("AAA", "BBB"), platform.searchLocations(viewer, entity, "", LocationStatus.ACTIVE, 0, 10)
+                    .entries().stream().map(l -> l.code()).toList());
+            assertEquals("AAA", platform.searchLocations(viewer, entity, "%", LocationStatus.ALL, 0, 10).entries().getFirst().code());
+            assertEquals("BBB", platform.searchLocations(viewer, entity, "_", LocationStatus.ALL, 0, 10).entries().getFirst().code());
+            assertEquals("CCC", platform.searchLocations(viewer, entity, "ccc", LocationStatus.ALL, 0, 10).entries().getFirst().code());
+            assertTrue(platform.searchLocations(viewer, 1, "north", LocationStatus.ALL, 0, 10).entries().isEmpty());
+            assertTrue(platform.searchLocations(viewer, entity, "", LocationStatus.ALL, 1000, 100).entries().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocations(admin, entity, null, LocationStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocations(admin, entity, "x".repeat(101), LocationStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocations(admin, entity, "", null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocations(admin, entity, "", LocationStatus.ALL, 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocations(admin, entity, "", LocationStatus.ALL, 0, 0));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocations(admin, -1, "", LocationStatus.ALL, 0, 10));
+            platform.setViewerEntityAccess(admin, entity, false);
+            assertThrows(SecurityException.class, () -> platform.searchLocations(viewer, entity, "", LocationStatus.ALL, 0, 10));
+            transaction.setRollbackOnly();
+        });
+    }
+
     /**
      * The migration creates the fictional organization, and rolled-back inserts do not persist.
      */
@@ -49,6 +295,38 @@ class DatabaseTest {
 
         assertEquals(0, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM organization WHERE id = 2", Integer.class));
+    }
+
+    /**
+     * Upgrading persisted legacy memberships and notifications preserves IDs and sequence allocation.
+     * @throws Exception if a migration cannot be applied
+     */
+    @Test
+    void personaMigrationPreservesLegacyData() throws Exception {
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:persona_upgrade;DB_CLOSE_DELAY=-1", "sa", "");
+        var legacy = new JdbcTemplate(source);
+        String root = "META-INF/kitchensink/db/migration/";
+        try (var connection = source.getConnection()) {
+            for (String file : new String[]{"V01001__create_organization.sql", "V01002__legal_entities.sql",
+                    "V01003__local_notifications.sql", "V01009__viewer_entity_membership.sql"}) {
+                org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                        new org.springframework.core.io.ClassPathResource(root + file));
+            }
+            legacy.update("INSERT INTO legal_entity (id, code, name, currency) VALUES (10, 'OLD', 'Old entity', 'EUR')");
+            legacy.update("INSERT INTO viewer_entity_membership (entity_id) VALUES (10)");
+            legacy.update("INSERT INTO local_notification (id, entity_id, recipient, message, created_at, read_at) "
+                    + "VALUES (42, 10, 'viewer', 'Existing', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                    new org.springframework.core.io.ClassPathResource(root + "V01020__local_personas.sql"));
+            assertEquals(2, legacy.queryForObject("SELECT COUNT(*) FROM persona_entity_membership WHERE persona_id = 'viewer'",
+                    Integer.class));
+            assertEquals("Existing", legacy.queryForObject("SELECT message FROM local_notification WHERE id = 42", String.class));
+            assertTrue(legacy.queryForObject("SELECT read_at FROM local_notification WHERE id = 42", java.sql.Timestamp.class) != null);
+            legacy.update("INSERT INTO local_notification (entity_id, recipient, message, created_at) "
+                    + "VALUES (10, 'viewer', 'New', CURRENT_TIMESTAMP)");
+            assertEquals(43L, legacy.queryForObject("SELECT id FROM local_notification WHERE message = 'New'", Long.class));
+        }
     }
 
     /**
@@ -70,6 +348,98 @@ class DatabaseTest {
     }
 
     /**
+     * Entity page-size settings are scoped, validated, idempotent and transactional.
+     */
+    @Test
+    void entityPageSizeSetting() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-PAGE", "Page entity", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-PAGE"))
+                    .findFirst().orElseThrow().id();
+            assertEquals(10, platform.entityPageSize(viewer, other));
+            int beforeChange = platform.audit(admin).size();
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            nested.executeWithoutResult(savepoint -> {
+                platform.setEntityPageSize(admin, other, 5);
+                assertEquals(5, platform.entityPageSize(viewer, other));
+                assertEquals(beforeChange + 1, platform.audit(admin).size());
+                savepoint.setRollbackOnly();
+            });
+            assertEquals(10, platform.entityPageSize(viewer, other));
+            assertEquals(beforeChange, platform.audit(admin).size());
+            for (int size : new int[]{5, 20, 50, 10}) {
+                platform.setEntityPageSize(admin, other, size);
+                assertEquals(size, platform.entityPageSize(viewer, other));
+            }
+            int afterChange = platform.audit(admin).size();
+            platform.setEntityPageSize(admin, other, 10);
+            assertEquals(afterChange, platform.audit(admin).size());
+            assertEquals(10, platform.entityPageSize(viewer, 1));
+            platform.setViewerEntityAccess(admin, other, false);
+            assertThrows(SecurityException.class, () -> platform.entityPageSize(viewer, other));
+            assertThrows(SecurityException.class, () -> platform.setEntityPageSize(viewer, other, 5));
+            assertThrows(IllegalArgumentException.class, () -> platform.setEntityPageSize(admin, other, 0));
+            assertThrows(IllegalArgumentException.class, () -> platform.setEntityPageSize(admin, other, 11));
+            assertThrows(IllegalArgumentException.class, () -> platform.setEntityPageSize(admin, -1, 5));
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
+        assertThrows(IllegalArgumentException.class, () -> platform.entityPageSize(admin, -1));
+        assertThrows(SecurityException.class, () -> platform.entityPageSize(null, 1));
+    }
+
+    /**
+     * The optional sample is atomic, retry-safe and does not reset user edits.
+     */
+    @Test
+    void platformSampleIsTransactionalAndIdempotent() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            nested.executeWithoutResult(savepoint -> {
+                long entity = platform.createPlatformSample(admin);
+                assertEquals("KS-DEMO", platform.legalEntity(viewer, entity).code());
+                assertEquals(2, platform.organizationUnits(viewer, entity).size());
+                assertEquals(2, platform.locations(viewer, entity).size());
+                assertEquals(2, platform.fiscalPeriods(viewer, entity).size());
+                assertTrue(platform.fiscalPeriods(viewer, entity).getFirst().closed());
+                assertEquals(false, platform.fiscalPeriods(viewer, entity).getLast().closed());
+                assertEquals("DEMO-", platform.numberSeries(admin, entity).getFirst().prefix());
+                assertEquals("Sample platform configuration is ready to explore.",
+                        platform.inbox(viewer, entity).getFirst().message());
+                assertTrue(platform.runConfigurationReadiness(admin, entity));
+                savepoint.setRollbackOnly();
+            });
+            assertEquals(auditBefore, platform.audit(admin).size());
+            assertTrue(platform.legalEntities(admin).stream().noneMatch(e -> e.code().equals("KS-DEMO")));
+            long entity = platform.createPlatformSample(admin);
+            platform.renameLegalEntity(admin, entity, "Edited sample");
+            int afterEdit = platform.audit(admin).size();
+            assertEquals(entity, platform.createPlatformSample(admin));
+            assertEquals(afterEdit, platform.audit(admin).size());
+            assertEquals("Edited sample", platform.legalEntity(viewer, entity).name());
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
+        assertThrows(SecurityException.class, () -> platform.createPlatformSample(viewer));
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-DEMO", "Existing unrelated entity", "EUR");
+            int beforeCollision = platform.audit(admin).size();
+            assertThrows(IllegalArgumentException.class, () -> platform.createPlatformSample(admin));
+            assertEquals(beforeCollision, platform.audit(admin).size());
+            assertTrue(platform.legalEntities(admin).stream().anyMatch(e -> e.name().equals("Existing unrelated entity")));
+            status.setRollbackOnly();
+        });
+    }
+
+    /**
      * Viewers cannot change the organization or read audit entries.
      */
     @Test
@@ -85,6 +455,222 @@ class DatabaseTest {
         assertThrows(IllegalArgumentException.class, () -> platform.rename(admin, "  "));
         assertThrows(IllegalArgumentException.class, () -> platform.rename(admin, "x".repeat(201)));
         assertEquals(original, platform.organizationName());
+    }
+
+    /**
+     * Registered personas enforce persisted roles, entity membership and inbox ownership.
+     */
+    @Test
+    void localPersonasMembershipAndNotifications() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-PERSONA", "Persona entity", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-PERSONA"))
+                    .findFirst().orElseThrow().id();
+            platform.createLocalPersona(admin, "clerk-1", " Clerk One ", Actor.Role.VIEWER);
+            platform.createLocalPersona(admin, "manager", "Manager", Actor.Role.ADMIN);
+            Actor clerk = platform.localActor("clerk-1");
+            Actor manager = platform.localActor("manager");
+            assertEquals(Actor.Role.VIEWER, clerk.role());
+            assertEquals(Actor.Role.ADMIN, manager.role());
+            assertEquals("Clerk One", platform.localPersonas().stream().filter(p -> p.id().equals("clerk-1"))
+                    .findFirst().orElseThrow().displayName());
+            assertTrue(platform.personaHasEntityAccess(admin, 1, "clerk-1"));
+            assertEquals(false, platform.personaHasEntityAccess(manager, other, "clerk-1"));
+            assertEquals(1, platform.legalEntities(clerk).size());
+            assertTrue(platform.legalEntities(manager).stream().anyMatch(e -> e.id() == other));
+            assertThrows(SecurityException.class, () -> platform.legalEntity(clerk, other));
+            assertThrows(SecurityException.class, () -> platform.legalEntities(new Actor("manager", Actor.Role.VIEWER)));
+            int beforeGrant = platform.audit(admin).size();
+            platform.setPersonaEntityAccess(manager, other, "clerk-1", true);
+            platform.setPersonaEntityAccess(manager, other, "clerk-1", true);
+            assertEquals(beforeGrant + 1, platform.audit(admin).size());
+            assertEquals(other, platform.legalEntity(clerk, other).id());
+            platform.sendNotification(manager, other, "clerk-1", "Clerk notice");
+            assertEquals("Clerk notice", platform.inbox(clerk, other).getFirst().message());
+            assertTrue(platform.inbox(viewer, other).isEmpty());
+            long notification = platform.inbox(clerk, other).getFirst().id();
+            platform.markNotificationRead(clerk, other, notification);
+            assertTrue(platform.inbox(clerk, other).getFirst().readAt() != null);
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            int beforeRollback = platform.audit(admin).size();
+            nested.executeWithoutResult(savepoint -> {
+                platform.setPersonaEntityAccess(manager, other, "clerk-1", false);
+                assertEquals(false, platform.personaHasEntityAccess(admin, other, "clerk-1"));
+                assertEquals(beforeRollback + 1, platform.audit(admin).size());
+                savepoint.setRollbackOnly();
+            });
+            assertTrue(platform.personaHasEntityAccess(admin, other, "clerk-1"));
+            assertEquals(beforeRollback, platform.audit(admin).size());
+            platform.setPersonaEntityAccess(manager, other, "clerk-1", false);
+            assertThrows(SecurityException.class, () -> platform.inbox(clerk, other));
+            assertThrows(SecurityException.class, () -> platform.rename(new Actor("clerk-1", Actor.Role.ADMIN), "Denied"));
+            assertThrows(IllegalArgumentException.class, () -> platform.personaHasEntityAccess(admin, other, "manager"));
+            assertThrows(IllegalArgumentException.class, () -> platform.personaHasEntityAccess(admin, other, "missing"));
+            assertThrows(IllegalArgumentException.class, () -> platform.setPersonaEntityAccess(admin, 1, "clerk-1", false));
+            assertThrows(SecurityException.class, () -> platform.setPersonaEntityAccess(clerk, other, "clerk-1", true));
+            assertThrows(IllegalArgumentException.class, () -> platform.createLocalPersona(admin, "clerk-1", "Duplicate", Actor.Role.VIEWER));
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
+        assertThrows(IllegalArgumentException.class, () -> platform.localActor("clerk-1"));
+        assertThrows(SecurityException.class, () -> platform.createLocalPersona(viewer, "x", "X", Actor.Role.VIEWER));
+        for (String id : new String[]{"", "Upper", "-bad", "x".repeat(41)}) {
+            assertThrows(IllegalArgumentException.class, () -> platform.createLocalPersona(admin, id, "X", Actor.Role.VIEWER));
+        }
+        assertThrows(IllegalArgumentException.class, () -> platform.createLocalPersona(admin, null, "X", Actor.Role.VIEWER));
+        assertThrows(IllegalArgumentException.class, () -> platform.createLocalPersona(admin, "x", null, Actor.Role.VIEWER));
+        assertThrows(IllegalArgumentException.class, () -> platform.createLocalPersona(admin, "x", " ", Actor.Role.VIEWER));
+        assertThrows(IllegalArgumentException.class, () -> platform.createLocalPersona(admin, "x", "x".repeat(81), Actor.Role.VIEWER));
+        assertThrows(IllegalArgumentException.class, () -> platform.createLocalPersona(admin, "x", "X", null));
+        assertThrows(IllegalArgumentException.class, () -> platform.personaHasEntityAccess(admin, -1, "viewer"));
+        assertThrows(IllegalArgumentException.class, () -> platform.setPersonaEntityAccess(admin, -1, "viewer", true));
+    }
+
+    /**
+     * Persona deactivation preserves memberships and history and invalidates role claims.
+     */
+    @Test
+    void localPersonaActivationAndRollback() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-ACTIVE", "Active entity", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-ACTIVE"))
+                    .findFirst().orElseThrow().id();
+            platform.createLocalPersona(admin, "staff", "Staff", Actor.Role.VIEWER);
+            platform.createLocalPersona(admin, "operator", "Operator", Actor.Role.ADMIN);
+            Actor staff = platform.localActor("staff");
+            Actor operator = platform.localActor("operator");
+            platform.setPersonaEntityAccess(admin, other, "staff", true);
+            platform.sendNotification(admin, other, "staff", "Retained");
+            int beforeStatus = platform.audit(admin).size();
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            nested.executeWithoutResult(savepoint -> {
+                platform.setLocalPersonaActive(admin, "staff", false);
+                assertEquals(false, platform.localPersonas().stream().filter(p -> p.id().equals("staff"))
+                        .findFirst().orElseThrow().active());
+                assertEquals(beforeStatus + 1, platform.audit(admin).size());
+                savepoint.setRollbackOnly();
+            });
+            assertEquals(beforeStatus, platform.audit(admin).size());
+            assertEquals(staff, platform.localActor("staff"));
+            platform.setLocalPersonaActive(admin, "staff", false);
+            platform.setLocalPersonaActive(admin, "staff", false);
+            assertEquals(beforeStatus + 1, platform.audit(admin).size());
+            assertTrue(platform.personaHasEntityAccess(admin, other, "staff"));
+            assertThrows(SecurityException.class, () -> platform.inbox(staff, other));
+            assertThrows(IllegalArgumentException.class, () -> platform.localActor("staff"));
+            assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, other, "staff", "Denied"));
+            platform.setLocalPersonaActive(admin, "staff", true);
+            assertEquals("Retained", platform.inbox(staff, other).getFirst().message());
+            platform.setLocalPersonaActive(operator, "operator", false);
+            assertThrows(SecurityException.class, () -> platform.audit(operator));
+            platform.setLocalPersonaActive(admin, "operator", true);
+            assertEquals(Actor.Role.ADMIN, platform.localActor("operator").role());
+            assertThrows(IllegalArgumentException.class, () -> platform.setLocalPersonaActive(admin, "admin", false));
+            assertThrows(IllegalArgumentException.class, () -> platform.setLocalPersonaActive(admin, "viewer", false));
+            assertThrows(IllegalArgumentException.class, () -> platform.setLocalPersonaActive(admin, "missing", false));
+            assertThrows(SecurityException.class, () -> platform.setLocalPersonaActive(viewer, "staff", false));
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
+    }
+
+    /**
+     * Role changes retain viewer grants, protect original personas and roll back atomically.
+     */
+    @Test
+    void localPersonaRoleChangesAndRollback() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-ROLE", "Role entity", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-ROLE"))
+                    .findFirst().orElseThrow().id();
+            platform.createLocalPersona(admin, "promoted", "Promoted", Actor.Role.VIEWER);
+            platform.createLocalPersona(admin, "demoted", "Demoted", Actor.Role.ADMIN);
+            platform.setPersonaEntityAccess(admin, other, "promoted", true);
+            int beforePromotion = platform.audit(admin).size();
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            nested.executeWithoutResult(savepoint -> {
+                platform.setLocalPersonaRole(admin, "promoted", Actor.Role.ADMIN);
+                assertEquals(Actor.Role.ADMIN, platform.localActor("promoted").role());
+                assertEquals(beforePromotion + 1, platform.audit(admin).size());
+                savepoint.setRollbackOnly();
+            });
+            assertEquals(Actor.Role.VIEWER, platform.localActor("promoted").role());
+            assertEquals(beforePromotion, platform.audit(admin).size());
+            platform.setLocalPersonaRole(admin, "promoted", Actor.Role.ADMIN);
+            platform.setLocalPersonaRole(admin, "promoted", Actor.Role.ADMIN);
+            assertEquals(beforePromotion + 1, platform.audit(admin).size());
+            Actor promoted = platform.localActor("promoted");
+            assertEquals(Actor.Role.ADMIN, promoted.role());
+            assertTrue(platform.legalEntities(promoted).stream().anyMatch(e -> e.id() == other));
+            platform.setLocalPersonaRole(admin, "promoted", Actor.Role.VIEWER);
+            assertTrue(platform.personaHasEntityAccess(admin, other, "promoted"));
+            assertTrue(platform.personaHasEntityAccess(admin, 1, "promoted"));
+            platform.setLocalPersonaActive(admin, "demoted", false);
+            platform.setLocalPersonaRole(admin, "demoted", Actor.Role.VIEWER);
+            assertTrue(platform.personaHasEntityAccess(admin, 1, "demoted"));
+            assertEquals(false, platform.personaHasEntityAccess(admin, other, "demoted"));
+            platform.setLocalPersonaActive(admin, "demoted", true);
+            assertEquals(Actor.Role.VIEWER, platform.localActor("demoted").role());
+            assertThrows(SecurityException.class, () -> platform.audit(promoted));
+            assertThrows(IllegalArgumentException.class, () -> platform.setLocalPersonaRole(admin, "admin", Actor.Role.VIEWER));
+            assertThrows(IllegalArgumentException.class, () -> platform.setLocalPersonaRole(admin, "viewer", Actor.Role.ADMIN));
+            assertThrows(IllegalArgumentException.class, () -> platform.setLocalPersonaRole(admin, "missing", Actor.Role.ADMIN));
+            assertThrows(IllegalArgumentException.class, () -> platform.setLocalPersonaRole(admin, "demoted", null));
+            assertThrows(SecurityException.class, () -> platform.setLocalPersonaRole(viewer, "demoted", Actor.Role.ADMIN));
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
+    }
+
+    /**
+     * Persona names are normalized, audited only on changes, and transactional.
+     */
+    @Test
+    void localPersonaRenameAndRollback() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLocalPersona(admin, "rename-user", "Original", Actor.Role.VIEWER);
+            int beforeRename = platform.audit(admin).size();
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            nested.executeWithoutResult(savepoint -> {
+                platform.renameLocalPersona(admin, "rename-user", " Temporary ");
+                assertEquals("Temporary", platform.localPersonas().stream().filter(p -> p.id().equals("rename-user"))
+                        .findFirst().orElseThrow().displayName());
+                assertEquals(beforeRename + 1, platform.audit(admin).size());
+                savepoint.setRollbackOnly();
+            });
+            assertEquals(beforeRename, platform.audit(admin).size());
+            assertEquals("Original", platform.localPersonas().stream().filter(p -> p.id().equals("rename-user"))
+                    .findFirst().orElseThrow().displayName());
+            platform.setLocalPersonaActive(admin, "rename-user", false);
+            int beforeChange = platform.audit(admin).size();
+            platform.renameLocalPersona(admin, "rename-user", " " + "x".repeat(80) + " ");
+            platform.renameLocalPersona(admin, "rename-user", "x".repeat(80));
+            assertEquals(beforeChange + 1, platform.audit(admin).size());
+            assertTrue(platform.audit(admin).getFirst().description().contains("from Original to " + "x".repeat(80)));
+            assertThrows(IllegalArgumentException.class, () -> platform.renameLocalPersona(admin, "missing", "Valid"));
+            assertThrows(IllegalArgumentException.class, () -> platform.renameLocalPersona(admin, "rename-user", null));
+            assertThrows(IllegalArgumentException.class, () -> platform.renameLocalPersona(admin, "rename-user", " "));
+            assertThrows(IllegalArgumentException.class, () -> platform.renameLocalPersona(admin, "rename-user", "x".repeat(81)));
+            assertThrows(SecurityException.class, () -> platform.renameLocalPersona(viewer, "rename-user", "Denied"));
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
     }
 
     /**
@@ -128,15 +714,66 @@ class DatabaseTest {
             assertEquals(3, platform.searchAudit(admin, "", 0, 100).entries().size());
             assertEquals(0, platform.searchAudit(admin, "", 1000, 100).entries().size());
             assertThrows(UnsupportedOperationException.class, () -> first.entries().clear());
+            platform.createLocalPersona(admin, "audit_admin", "Audit administrator", Actor.Role.ADMIN);
+            Actor otherAdmin = new Actor("audit_admin", Actor.Role.ADMIN);
+            platform.rename(otherAdmin, "Filtered one");
+            platform.rename(admin, "Filtered different");
+            platform.rename(otherAdmin, "Filtered two");
+            platform.rename(otherAdmin, "Filtered three");
+            int beforeSearch = platform.audit(admin).size();
+            AuditPage actorFirst = platform.searchAudit(admin, "FILTERED", "AUDIT_", 0, 2);
+            assertEquals(java.util.List.of("Organization renamed to Filtered three", "Organization renamed to Filtered two"),
+                    actorFirst.entries().stream().map(e -> e.description()).toList());
+            assertTrue(actorFirst.hasNext());
+            var actorSecond = platform.searchAudit(admin, "filtered", "audit_", 1, 2);
+            assertEquals("Organization renamed to Filtered one", actorSecond.entries().getFirst().description());
+            assertEquals(false, actorSecond.hasNext());
+            assertEquals(1, platform.searchAudit(admin, "filtered", "admin", 0, 100).entries().stream()
+                    .filter(e -> e.actorId().equals("admin")).count());
+            assertEquals(0, platform.searchAudit(admin, "filtered", "%", 0, 10).entries().size());
+            assertEquals(beforeSearch, platform.audit(admin).size());
+            platform.setLocalPersonaActive(admin, "audit_admin", false);
+            assertEquals(3, platform.searchAudit(admin, "filtered", "audit_", 0, 10).entries().size());
             status.setRollbackOnly();
         });
         assertThrows(SecurityException.class, () -> platform.searchAudit(viewer, "", 0, 10));
+        assertThrows(SecurityException.class, () -> platform.searchAudit(viewer, "", "admin", 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, "", null, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, "", "x".repeat(41), 0, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, null, 0, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, "x".repeat(101), 0, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, "", -1, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, "", 1001, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, "", 0, 0));
         assertThrows(IllegalArgumentException.class, () -> platform.searchAudit(admin, "", 0, 101));
+    }
+
+    /** Existing audit events stay unchanged as platform commands append new events. */
+    @Test
+    void auditEntriesRemainUnchangedWhenCommandsAppend() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.rename(admin, "Audit baseline");
+            var baseline = platform.audit(admin).getFirst();
+            platform.rename(admin, "Audit successor");
+            platform.sendNotification(admin, 1, "viewer", "Local audit example");
+            long notificationId = platform.inbox(viewer, 1).getFirst().id();
+            platform.markNotificationRead(viewer, 1, notificationId);
+            var history = platform.audit(admin);
+            assertEquals(4, history.size());
+            assertEquals(baseline, history.get(3));
+            assertTrue(history.get(0).id() > history.get(1).id());
+            assertTrue(history.get(1).id() > history.get(2).id());
+            assertTrue(history.get(2).id() > baseline.id());
+            assertEquals("admin", history.get(1).actorId());
+            assertEquals("viewer", history.getFirst().actorId());
+            platform.markNotificationRead(viewer, 1, notificationId);
+            assertEquals(history, platform.audit(admin));
+            assertThrows(SecurityException.class, () -> platform.audit(viewer));
+            transaction.setRollbackOnly();
+        });
+        assertTrue(platform.searchAudit(admin, "Audit baseline", 0, 10).entries().isEmpty());
     }
 
     /**
@@ -215,6 +852,170 @@ class DatabaseTest {
         });
         assertEquals(historyCount, platform.configurationSnapshots(admin, 1, 0, 100).entries().size());
         assertEquals(auditCount, platform.audit(admin).size());
+    }
+
+    /**
+     * Readiness retains both outcomes, independently scoped and rolled back with audit.
+     */
+    @Test
+    void configurationReadinessOutcomesAndRollback() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-READY", "Readiness entity", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-READY"))
+                    .findFirst().orElseThrow().id();
+            int beforeRun = platform.audit(admin).size();
+            assertEquals(false, platform.runConfigurationReadiness(admin, other));
+            var failure = platform.configurationReadinessHistory(admin, other, 0, 1).entries().getFirst();
+            assertEquals(0, failure.openPeriods());
+            assertEquals(0, failure.activeLocations());
+            assertEquals(false, failure.passed());
+            assertEquals("admin", failure.actorId());
+            assertTrue(failure.completedAt() != null);
+            assertEquals(beforeRun + 1, platform.audit(admin).size());
+            assertTrue(platform.audit(admin).getFirst().description().contains("readiness FAILED"));
+            platform.createFiscalPeriod(admin, other, "FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+            assertEquals(false, platform.runConfigurationReadiness(admin, other));
+            var periodsOnly = platform.configurationReadinessHistory(admin, other, 0, 1).entries().getFirst();
+            assertEquals(1, periodsOnly.openPeriods());
+            assertEquals(0, periodsOnly.activeLocations());
+            platform.createLocation(admin, other, "SITE", "Site");
+            assertTrue(platform.runConfigurationReadiness(admin, other));
+            var first = platform.configurationReadinessHistory(admin, other, 0, 1);
+            assertTrue(first.hasNext());
+            assertTrue(first.entries().getFirst().passed());
+            assertEquals(1, first.entries().getFirst().openPeriods());
+            assertEquals(1, first.entries().getFirst().activeLocations());
+            assertThrows(UnsupportedOperationException.class, () -> first.entries().clear());
+            assertEquals(periodsOnly, platform.configurationReadinessHistory(admin, other, 1, 1).entries().getFirst());
+            assertEquals(failure, platform.configurationReadinessHistory(admin, other, 2, 1).entries().getFirst());
+            int auditAfterRuns = platform.audit(admin).size();
+            var failedPage = platform.configurationReadinessHistory(admin, other, ReadinessStatus.FAILED, 0, 1);
+            assertEquals(periodsOnly, failedPage.entries().getFirst());
+            assertTrue(failedPage.hasNext());
+            assertEquals(failure, platform.configurationReadinessHistory(admin, other, ReadinessStatus.FAILED, 1, 1).entries().getFirst());
+            assertEquals(false, platform.configurationReadinessHistory(admin, other, ReadinessStatus.FAILED, 1, 1).hasNext());
+            assertEquals(first.entries().getFirst(), platform.configurationReadinessHistory(admin, other, ReadinessStatus.PASSED, 0, 1).entries().getFirst());
+            assertTrue(platform.configurationReadinessHistory(admin, 1, ReadinessStatus.FAILED, 0, 10).entries().isEmpty());
+            assertEquals(auditAfterRuns, platform.audit(admin).size());
+            assertEquals(false, platform.configurationReadinessHistory(admin, other, 2, 1).hasNext());
+            assertTrue(platform.configurationReadinessHistory(admin, 1, 0, 10).entries().isEmpty());
+            assertTrue(platform.configurationReadinessHistory(admin, other, 1000, 100).entries().isEmpty());
+            int beforeRollback = platform.audit(admin).size();
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            nested.executeWithoutResult(savepoint -> {
+                assertTrue(platform.runConfigurationReadiness(admin, other));
+                assertEquals(beforeRollback + 1, platform.audit(admin).size());
+                savepoint.setRollbackOnly();
+            });
+            assertEquals(beforeRollback, platform.audit(admin).size());
+            assertEquals(first.entries().getFirst(), platform.configurationReadinessHistory(admin, other, 0, 1).entries().getFirst());
+            long period = platform.fiscalPeriods(admin, other).getFirst().id();
+            platform.closeFiscalPeriod(admin, other, period);
+            assertEquals(false, platform.runConfigurationReadiness(admin, other));
+            var locationOnly = platform.configurationReadinessHistory(admin, other, 0, 1).entries().getFirst();
+            assertEquals(0, locationOnly.openPeriods());
+            assertEquals(1, locationOnly.activeLocations());
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
+        assertThrows(SecurityException.class, () -> platform.runConfigurationReadiness(viewer, 1));
+        assertThrows(SecurityException.class, () -> platform.configurationReadinessHistory(viewer, 1, 0, 10));
+        assertThrows(SecurityException.class, () -> platform.configurationReadinessHistory(viewer, 1, ReadinessStatus.FAILED, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.configurationReadinessHistory(admin, 1, null, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.configurationReadinessHistory(admin, 1, ReadinessStatus.PASSED, 1001, 1));
+        assertThrows(IllegalArgumentException.class, () -> platform.runConfigurationReadiness(admin, -1));
+        assertThrows(IllegalArgumentException.class, () -> platform.configurationReadinessHistory(admin, -1, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.configurationReadinessHistory(admin, 1, -1, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.configurationReadinessHistory(admin, 1, 1001, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.configurationReadinessHistory(admin, 1, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> platform.configurationReadinessHistory(admin, 1, 0, 101));
+    }
+
+    /**
+     * A failed readiness result for an existing entity rolls back with its audit.
+     */
+    @Test
+    void failedReadinessRollsBackForExistingEntity() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        int auditBefore = platform.audit(admin).size();
+        int historyBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM configuration_readiness_job WHERE entity_id = 1", Integer.class);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            assertEquals(false, platform.runConfigurationReadiness(admin, 1));
+            assertEquals(historyBefore + 1, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM configuration_readiness_job WHERE entity_id = 1", Integer.class));
+            assertEquals(auditBefore + 1, platform.audit(admin).size());
+            status.setRollbackOnly();
+        });
+        assertEquals(historyBefore, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM configuration_readiness_job WHERE entity_id = 1", Integer.class));
+        assertEquals(auditBefore, platform.audit(admin).size());
+    }
+
+    /**
+     * Date lookup observes inclusive boundaries, status and entity access.
+     */
+    @Test
+    void fiscalPeriodDateLookup() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        LocalDate first = LocalDate.of(2031, 1, 1);
+        LocalDate last = LocalDate.of(2031, 1, 31);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-DATE", "Date entity", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-DATE"))
+                    .findFirst().orElseThrow().id();
+            platform.createFiscalPeriod(admin, other, "January", first, last);
+            platform.createFiscalPeriod(admin, other, "February", last.plusDays(1), last.plusDays(28));
+            assertTrue(platform.fiscalPeriodOn(viewer, other, first.minusDays(1)).isEmpty());
+            assertEquals("January", platform.fiscalPeriodOn(viewer, other, first).orElseThrow().name());
+            assertEquals("January", platform.fiscalPeriodOn(viewer, other, last).orElseThrow().name());
+            assertEquals("February", platform.fiscalPeriodOn(viewer, other, last.plusDays(1)).orElseThrow().name());
+            assertTrue(platform.fiscalPeriodOn(viewer, 1, first).isEmpty());
+            long id = platform.fiscalPeriodOn(admin, other, first).orElseThrow().id();
+            assertEquals(false, platform.fiscalPeriodOn(viewer, other, first).orElseThrow().closed());
+            platform.closeFiscalPeriod(admin, other, id);
+            assertTrue(platform.fiscalPeriodOn(viewer, other, first).orElseThrow().closed());
+            platform.setViewerEntityAccess(admin, other, false);
+            assertThrows(SecurityException.class, () -> platform.fiscalPeriodOn(viewer, other, first));
+            status.setRollbackOnly();
+        });
+        assertThrows(IllegalArgumentException.class, () -> platform.fiscalPeriodOn(admin, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> platform.fiscalPeriodOn(admin, -1, first));
+        assertThrows(SecurityException.class, () -> platform.fiscalPeriodOn(null, 1, first));
+    }
+
+    /**
+     * The posting guard requires an existing transaction and an open inclusive period.
+     */
+    @Test
+    void postingPeriodGuardRequiresOpenPeriodAndTransaction() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        LocalDate first = LocalDate.of(2032, 1, 1);
+        LocalDate last = LocalDate.of(2032, 12, 31);
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+                () -> platform.requireOpenFiscalPeriodForPosting(admin, 1, first));
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-POST-GUARD", "Posting guard", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-POST-GUARD"))
+                    .findFirst().orElseThrow().id();
+            platform.createFiscalPeriod(admin, other, "FY32", first, last);
+            long period = platform.requireOpenFiscalPeriodForPosting(admin, other, first).id();
+            assertEquals(period, platform.requireOpenFiscalPeriodForPosting(admin, other, last).id());
+            platform.closeFiscalPeriod(admin, other, period);
+            assertThrows(IllegalArgumentException.class, () -> platform.requireOpenFiscalPeriodForPosting(admin, other, first));
+            assertThrows(IllegalArgumentException.class, () -> platform.requireOpenFiscalPeriodForPosting(admin, other, first.minusDays(1)));
+            assertThrows(IllegalArgumentException.class, () -> platform.requireOpenFiscalPeriodForPosting(admin, 1, first));
+            assertThrows(IllegalArgumentException.class, () -> platform.requireOpenFiscalPeriodForPosting(admin, other, null));
+            assertThrows(SecurityException.class, () -> platform.requireOpenFiscalPeriodForPosting(viewer, other, first));
+            assertThrows(IllegalArgumentException.class, () -> platform.requireOpenFiscalPeriodForPosting(admin, -1, first));
+            status.setRollbackOnly();
+        });
     }
 
     /**
@@ -314,6 +1115,147 @@ class DatabaseTest {
         });
         assertEquals(historyCount, platform.attachments(admin, 1, 0, 100).entries().size());
         assertEquals(auditCount, platform.audit(admin).size());
+    }
+
+    /**
+     * Location assignments are scoped, paginated, idempotent and transactional.
+     */
+    @Test
+    void attachmentLocationAssignmentAndRollback() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createLegalEntity(admin, "KS-LINK", "Link entity", "EUR");
+            long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-LINK"))
+                    .findFirst().orElseThrow().id();
+            platform.createLocation(admin, 1, "LOCAL", "Local");
+            platform.createLocation(admin, other, "REMOTE", "Remote");
+            platform.createLocation(admin, other, "SECOND", "Second");
+            long local = platform.locations(admin, 1).getFirst().id();
+            long remote = platform.locations(admin, other).stream().filter(l -> l.code().equals("REMOTE"))
+                    .findFirst().orElseThrow().id();
+            long second = platform.locations(admin, other).stream().filter(l -> l.code().equals("SECOND"))
+                    .findFirst().orElseThrow().id();
+            platform.setLocationActive(admin, other, remote, false);
+            platform.addAttachment(admin, other, "first.txt", new byte[]{1});
+            platform.addAttachment(admin, other, "second.txt", new byte[]{2});
+            long first = platform.searchAttachments(admin, other, "first", 0, 10).entries().getFirst().id();
+            long secondFile = platform.searchAttachments(admin, other, "second", 0, 10).entries().getFirst().id();
+            assertEquals(null, platform.searchAttachments(viewer, other, "first", 0, 10).entries().getFirst().locationId());
+            assertThrows(IllegalArgumentException.class, () -> platform.locationAttachments(viewer, other, local, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.locationAttachments(viewer, other, remote, -1, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.locationAttachments(viewer, other, remote, 1001, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.locationAttachments(viewer, other, remote, 0, 0));
+            assertThrows(IllegalArgumentException.class, () -> platform.locationAttachments(viewer, other, remote, 0, 101));
+            assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                    () -> jdbc.update("UPDATE local_attachment SET location_id = ? WHERE id = ?", local, first));
+            int beforeAssignment = platform.audit(admin).size();
+            platform.assignAttachmentLocation(admin, other, first, remote);
+            platform.assignAttachmentLocation(admin, other, first, remote);
+            assertEquals(beforeAssignment + 1, platform.audit(admin).size());
+            assertTrue(platform.audit(admin).getFirst().description().contains("from unassigned to " + remote));
+            platform.setAttachmentArchived(admin, other, first, true);
+            platform.assignAttachmentLocation(admin, other, secondFile, remote);
+            assertEquals(first, platform.searchAttachments(viewer, other, "FIRST", AttachmentStatus.ARCHIVED, 0, 1)
+                    .entries().getFirst().id());
+            assertTrue(platform.searchAttachments(viewer, other, "first", AttachmentStatus.AVAILABLE, 0, 1).entries().isEmpty());
+            assertEquals(secondFile, platform.searchAttachments(viewer, other, "", AttachmentStatus.AVAILABLE, 0, 1)
+                    .entries().getFirst().id());
+            assertEquals(first, platform.locationAttachments(viewer, other, remote, AttachmentStatus.ARCHIVED, 0, 1)
+                    .entries().getFirst().id());
+            assertEquals(secondFile, platform.locationAttachments(viewer, other, remote, AttachmentStatus.AVAILABLE, 0, 1)
+                    .entries().getFirst().id());
+            assertTrue(!platform.locationAttachments(viewer, other, remote, AttachmentStatus.ARCHIVED, 0, 1).hasNext());
+            assertTrue(platform.searchAttachments(viewer, 1, "", AttachmentStatus.ARCHIVED, 0, 10).entries().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> platform.searchAttachments(admin, other, "", null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.locationAttachments(admin, other, remote, null, 0, 10));
+            var firstPage = platform.locationAttachments(viewer, other, remote, 0, 1);
+            assertTrue(firstPage.hasNext());
+            assertEquals(secondFile, firstPage.entries().getFirst().id());
+            var secondPage = platform.locationAttachments(viewer, other, remote, 1, 1);
+            assertEquals(first, secondPage.entries().getFirst().id());
+            assertTrue(secondPage.entries().getFirst().archived());
+            assertEquals(false, secondPage.hasNext());
+            assertThrows(UnsupportedOperationException.class, () -> firstPage.entries().clear());
+            assertTrue(platform.locationAttachments(viewer, other, remote, 1000, 100).entries().isEmpty());
+            platform.assignAttachmentLocation(admin, other, first, second);
+            assertEquals(second, platform.searchAttachments(viewer, other, "first", 0, 10).entries().getFirst().locationId());
+            TransactionTemplate nested = new TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+            int beforeRollback = platform.audit(admin).size();
+            nested.executeWithoutResult(savepoint -> {
+                platform.assignAttachmentLocation(admin, other, first, null);
+                assertEquals(null, platform.searchAttachments(admin, other, "first", 0, 10).entries().getFirst().locationId());
+                assertEquals(beforeRollback + 1, platform.audit(admin).size());
+                savepoint.setRollbackOnly();
+            });
+            assertEquals(second, platform.searchAttachments(admin, other, "first", 0, 10).entries().getFirst().locationId());
+            assertEquals(beforeRollback, platform.audit(admin).size());
+            platform.assignAttachmentLocation(admin, other, first, null);
+            assertTrue(platform.locationAttachments(viewer, other, second, 0, 10).entries().isEmpty());
+            assertThrows(SecurityException.class, () -> platform.assignAttachmentLocation(viewer, other, first, remote));
+            assertThrows(IllegalArgumentException.class, () -> platform.assignAttachmentLocation(admin, 1, first, local));
+            assertThrows(IllegalArgumentException.class, () -> platform.assignAttachmentLocation(admin, other, first, local));
+            assertThrows(IllegalArgumentException.class, () -> platform.assignAttachmentLocation(admin, other, first, -1L));
+            platform.setViewerEntityAccess(admin, other, false);
+            assertThrows(SecurityException.class, () -> platform.locationAttachments(viewer, other, remote, 0, 10));
+            assertThrows(SecurityException.class, () -> platform.searchAttachments(viewer, other, "", AttachmentStatus.ARCHIVED, 0, 10));
+            assertThrows(SecurityException.class, () -> platform.locationAttachments(viewer, other, remote, AttachmentStatus.ARCHIVED, 0, 10));
+            status.setRollbackOnly();
+        });
+        assertEquals(auditBefore, platform.audit(admin).size());
+    }
+
+    /** Archive filtering is applied before pagination, without adding audit events. */
+    @Test
+    void attachmentStatusFilteringAndPaging() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        Actor viewer = new Actor("viewer", Actor.Role.VIEWER);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            platform.createLegalEntity(admin, "KS-FILTER", "Filter entity", "EUR");
+            long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("KS-FILTER"))
+                    .findFirst().orElseThrow().id();
+            platform.createLocation(admin, entity, "FILTER", "Filter location");
+            long location = platform.locations(admin, entity).getFirst().id();
+            for (int i = 1; i <= 4; i++) {
+                platform.addAttachment(admin, entity, "filter-" + i + ".txt", new byte[]{(byte) i});
+                long id = platform.searchAttachments(admin, entity, "filter-" + i, 0, 10).entries().getFirst().id();
+                platform.assignAttachmentLocation(admin, entity, id, location);
+                if (i != 3) {
+                    platform.setAttachmentArchived(admin, entity, id, true);
+                }
+            }
+            int auditCount = platform.audit(admin).size();
+            var first = platform.searchAttachments(viewer, entity, "filter", AttachmentStatus.ARCHIVED, 0, 2);
+            assertEquals(java.util.List.of("filter-4.txt", "filter-2.txt"),
+                    first.entries().stream().map(a -> a.filename()).toList());
+            assertTrue(first.hasNext());
+            var second = platform.searchAttachments(viewer, entity, "filter", AttachmentStatus.ARCHIVED, 1, 2);
+            assertEquals(java.util.List.of("filter-1.txt"), second.entries().stream().map(a -> a.filename()).toList());
+            assertTrue(!second.hasNext());
+            assertEquals(first.entries(), platform.locationAttachments(viewer, entity, location, AttachmentStatus.ARCHIVED, 0, 2).entries());
+            assertEquals(second.entries(), platform.locationAttachments(viewer, entity, location, AttachmentStatus.ARCHIVED, 1, 2).entries());
+            assertEquals(java.util.List.of("filter-3.txt"), platform.locationAttachments(viewer, entity, location,
+                    AttachmentStatus.AVAILABLE, 0, 2).entries().stream().map(a -> a.filename()).toList());
+            assertEquals(first.entries(), platform.searchLocationAttachments(viewer, entity, location, "FILTER-",
+                    AttachmentStatus.ARCHIVED, 0, 2).entries());
+            assertEquals(second.entries(), platform.searchLocationAttachments(viewer, entity, location, "filter-",
+                    AttachmentStatus.ARCHIVED, 1, 2).entries());
+            assertTrue(platform.searchLocationAttachments(viewer, entity, location, "filter-3",
+                    AttachmentStatus.ARCHIVED, 0, 10).entries().isEmpty());
+            assertTrue(platform.searchLocationAttachments(viewer, entity, location, "%", AttachmentStatus.ALL, 0, 10).entries().isEmpty());
+            assertTrue(platform.searchLocationAttachments(viewer, entity, location, "_", AttachmentStatus.ALL, 0, 10).entries().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocationAttachments(admin, entity, location, null, AttachmentStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocationAttachments(admin, entity, location, "x".repeat(101), AttachmentStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocationAttachments(admin, entity, location, "", null, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocationAttachments(admin, entity, -1, "", AttachmentStatus.ALL, 0, 10));
+            assertThrows(IllegalArgumentException.class, () -> platform.searchLocationAttachments(admin, entity, location, "", AttachmentStatus.ALL, 1001, 10));
+            assertEquals(auditCount, platform.audit(admin).size());
+            platform.setViewerEntityAccess(admin, entity, false);
+            assertThrows(SecurityException.class, () -> platform.searchLocationAttachments(viewer, entity, location, "", AttachmentStatus.ALL, 0, 10));
+            transaction.setRollbackOnly();
+        });
     }
 
     /**
@@ -740,6 +1682,7 @@ class DatabaseTest {
         assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, -1, "viewer", "x"));
         assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, 1, null, "x"));
         assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, 1, "other", "x"));
+        assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, 1, "viewer@example.invalid", "x"));
         assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, 1, "viewer", null));
         assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, 1, "viewer", " "));
         assertThrows(IllegalArgumentException.class, () -> platform.sendNotification(admin, 1, "viewer", "x".repeat(241)));
@@ -775,12 +1718,24 @@ class DatabaseTest {
             assertEquals(1, platform.searchNotifications(admin, 1, "", 0, 10).entries().size());
             assertEquals(1, platform.searchNotifications(viewer, other, "", 0, 10).entries().size());
             assertEquals(0, platform.searchNotifications(viewer, 1, "", 1000, 100).entries().size());
+            platform.markNotificationRead(viewer, 1, first.entries().getFirst().id());
+            assertEquals("Search Omega", platform.searchNotifications(viewer, 1, "search",
+                    NotificationReadStatus.READ, 0, 10).entries().getFirst().message());
+            var unread = platform.searchNotifications(viewer, 1, "search", NotificationReadStatus.UNREAD, 0, 1);
+            assertEquals("Search 100%_", unread.entries().getFirst().message());
+            assertTrue(unread.hasNext());
+            assertEquals("Search Alpha", platform.searchNotifications(viewer, 1, "search",
+                    NotificationReadStatus.UNREAD, 1, 1).entries().getFirst().message());
+            assertEquals(0, platform.searchNotifications(viewer, 1, "%_", NotificationReadStatus.READ, 0, 10).entries().size());
+            assertEquals(0, platform.searchNotifications(admin, 1, "", NotificationReadStatus.READ, 0, 10).entries().size());
+            assertEquals(0, platform.searchNotifications(viewer, other, "", NotificationReadStatus.READ, 0, 10).entries().size());
             assertThrows(UnsupportedOperationException.class, () -> first.entries().clear());
             status.setRollbackOnly();
         });
         assertThrows(SecurityException.class, () -> platform.searchNotifications(null, 1, "", 0, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchNotifications(viewer, -1, "", 0, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchNotifications(viewer, 1, null, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> platform.searchNotifications(viewer, 1, "", null, 0, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchNotifications(viewer, 1, "x".repeat(101), 0, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchNotifications(viewer, 1, "", -1, 10));
         assertThrows(IllegalArgumentException.class, () -> platform.searchNotifications(viewer, 1, "", 1001, 10));

@@ -17,15 +17,22 @@
     <form method="post" th:action="@{/persona}">
       <label for="persona">Local persona</label>
       <select class="form-select" id="persona" name="persona">
-        <option value="viewer" th:selected="${actor.id() == 'viewer'}">Viewer</option>
-        <option value="admin" th:selected="${actor.id() == 'admin'}">Administrator</option>
+        <option th:each="persona : ${personaChoices}" th:value="${persona.id()}"
+                th:selected="${actor.id() == persona.id()}"
+                th:text="${persona.displayName() + ' (' + persona.id() + ', ' + persona.role().name() + ')'}"></option>
       </select>
       <button class="btn btn-secondary mt-2" type="submit">Switch persona</button>
     </form>
+    <p th:if="${morePersonas}">The switcher shows the first ten active personas and the current selection.
+      <a th:href="@{/personas/select}">Search active personas</a> to select another.</p>
     <section class="mt-4">
       <h2>Legal entity</h2>
+      <p><a th:href="@{/entities/search}">Search legal entities</a></p>
       <p>Selected: <strong th:text="${selectedEntity.name() + ' (' + selectedEntity.currency() + ')'}"></strong></p>
+      <p th:if="${moreEntities}">The chooser shows the first ten accessible entities and the current selection.
+        Use search to choose another entity.</p>
       <p th:text="${'Display time zone: ' + timeZone.id}"></p>
+      <p th:text="${'Entity list page size: ' + entityPageSize}"></p>
       <form method="post" th:action="@{/entity/select}">
         <label for="entityId">Choose legal entity</label>
         <select class="form-select" id="entityId" name="id">
@@ -45,6 +52,14 @@
         <input class="form-control" id="timeZone" name="timeZone" maxlength="100" required th:value="${timeZone.id}">
         <button class="btn btn-primary mt-2" type="submit">Save time zone</button>
       </form>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/entity/page-size}" class="mt-3">
+        <label for="entityPageSize">Entity list page size</label>
+        <select class="form-select" id="entityPageSize" name="pageSize">
+          <option th:each="size : ${ {5, 10, 20, 50} }" th:value="${size}"
+                  th:selected="${entityPageSize == size}" th:text="${size}"></option>
+        </select>
+        <button class="btn btn-primary mt-2" type="submit">Save page size</button>
+      </form>
       <div th:if="${actor.role().name() == 'ADMIN'}" class="mt-3">
         <p th:text="${viewerAccess ? 'Viewer access: granted' : 'Viewer access: revoked'}"></p>
         <form th:if="${selectedEntity.id() != 1 or !viewerAccess}" method="post" th:action="@{/entity/viewer-access}">
@@ -53,13 +68,24 @@
                   th:text="${viewerAccess ? 'Revoke viewer access' : 'Grant viewer access'}"></button>
         </form>
         <p th:if="${selectedEntity.id() == 1}">Viewer access to the default entity is permanent.</p>
+        <p>Memberships are shown for viewers on the current <a href="#persona-management">persona management page</a>.</p>
+        <div th:each="persona : ${personaResults}" th:if="${persona.role().name() == 'VIEWER' and persona.id() != 'viewer'}">
+          <span th:text="${persona.displayName() + ' (' + persona.id() + '): ' + (personaAccess[persona.id()] ? 'access granted' : 'access revoked')}"></span>
+          <form th:if="${selectedEntity.id() != 1}" method="post" th:action="@{/personas/entity-access}">
+            <input type="hidden" name="personaId" th:value="${persona.id()}">
+            <input type="hidden" name="allowed" th:value="${!personaAccess[persona.id()]}">
+            <button type="submit" class="btn btn-sm btn-secondary" th:text="${personaAccess[persona.id()] ? 'Revoke access' : 'Grant access'}"></button>
+          </form>
+        </div>
       </div>
     </section>
     <section class="mt-4">
       <h2>Organization units</h2>
-      <p th:if="${#lists.isEmpty(units)}">No units for this entity.</p>
+      <p><a th:href="@{/units/search}">Search organization units</a></p>
+      <p>Assignment choices follow the current unit page. Search units to assign other units.</p>
+      <p th:if="${#lists.isEmpty(unitResults)}">No units on this page.</p>
       <ul>
-        <li th:each="unit : ${units}">
+        <li th:each="unit : ${unitResults}">
           <span th:text="${unit.code() + ' - ' + unit.name() + ' (ID ' + unit.id() + ')'}"></span>
           <span th:text="${unit.parentId() == null ? ' - top level' : ' - parent ID ' + unit.parentId()}"></span>
           <span th:text="${unit.active() ? ' ACTIVE' : ' INACTIVE'}"></span>
@@ -81,14 +107,22 @@
             <label th:for="${'unitParent' + unit.id()}">Move under</label>
             <select class="form-select" th:id="${'unitParent' + unit.id()}" name="parentId">
               <option value="">Top level</option>
-              <option th:each="parent : ${units}" th:if="${parent.id() != unit.id()}"
-                      th:value="${parent.id()}" th:selected="${parent.id() == unit.parentId()}"
+              <option th:if="${unit.parentId() != null}" th:value="${unit.parentId()}" selected="selected"
+                      th:text="${'Current unit ID ' + unit.parentId()}"></option>
+              <option th:each="parent : ${unitResults}"
+                      th:if="${parent.id() != unit.id() and (unit.parentId() == null or parent.id() != unit.parentId())}"
+                      th:value="${parent.id()}"
                       th:text="${parent.code() + ' - ' + parent.name()}"></option>
             </select>
             <button type="submit" class="btn btn-sm btn-secondary">Save parent</button>
           </form>
         </li>
       </ul>
+      <nav aria-label="Organization unit management pages">
+        <a th:if="${unitPage > 0}" th:href="@{/(unitPage=${unitPage - 1},locationPage=${locationPage},fiscalPage=${fiscalPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Previous units</a>
+        <span th:text="${'Unit page ' + (unitPage + 1)}"></span>
+        <a th:if="${unitHasNext}" th:href="@{/(unitPage=${unitPage + 1},locationPage=${locationPage},fiscalPage=${fiscalPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Next units</a>
+      </nav>
       <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units}">
         <label for="unitCode">Unit reference</label>
         <input class="form-control" id="unitCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
@@ -97,7 +131,7 @@
         <label for="newUnitParent">Parent unit</label>
         <select class="form-select" id="newUnitParent" name="parentId">
           <option value="">Top level</option>
-          <option th:each="parent : ${units}" th:value="${parent.id()}"
+          <option th:each="parent : ${unitResults}" th:value="${parent.id()}"
                   th:text="${parent.code() + ' - ' + parent.name()}"></option>
         </select>
         <button class="btn btn-primary mt-2" type="submit">Create unit</button>
@@ -105,12 +139,14 @@
     </section>
     <section class="mt-4">
       <h2>Locations</h2>
-      <p th:if="${#lists.isEmpty(locations)}">No locations for this entity.</p>
+      <p><a th:href="@{/locations/search}">Search locations</a></p>
+      <p th:if="${#lists.isEmpty(locations)}">No locations on this page.</p>
       <ul>
         <li th:each="location : ${locations}">
           <span th:text="${location.code() + ' - ' + location.name()}"></span>
           <span th:text="${location.active() ? ' ACTIVE' : ' INACTIVE'}"></span>
           <span th:text="${location.unitId() == null ? ' - unassigned' : ' - unit ID ' + location.unitId()}"></span>
+          <a th:href="@{/locations/attachments(id=${location.id()})}">Location attachments</a>
           <p th:if="${!location.address().isEmpty()}" th:text="${location.address()}"></p>
           <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/rename}">
             <input type="hidden" name="id" th:value="${location.id()}">
@@ -130,8 +166,10 @@
             <label th:for="${'locationUnit' + location.id()}">Organization unit</label>
             <select class="form-select" th:id="${'locationUnit' + location.id()}" name="unitId">
               <option value="">Unassigned</option>
-              <option th:each="unit : ${units}" th:value="${unit.id()}"
-                      th:selected="${unit.id() == location.unitId()}"
+              <option th:if="${location.unitId() != null}" th:value="${location.unitId()}" selected="selected"
+                      th:text="${'Current unit ID ' + location.unitId()}"></option>
+              <option th:each="unit : ${unitResults}" th:value="${unit.id()}"
+                      th:if="${location.unitId() == null or unit.id() != location.unitId()}"
                       th:text="${unit.code() + ' - ' + unit.name()}"></option>
             </select>
             <button type="submit" class="btn btn-sm btn-secondary">Save unit</button>
@@ -145,6 +183,11 @@
           </form>
         </li>
       </ul>
+      <nav aria-label="Location management pages">
+        <a th:if="${locationPage > 0}" th:href="@{/(locationPage=${locationPage - 1},unitPage=${unitPage},fiscalPage=${fiscalPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Previous locations</a>
+        <span th:text="${'Location page ' + (locationPage + 1)}"></span>
+        <a th:if="${locationHasNext}" th:href="@{/(locationPage=${locationPage + 1},unitPage=${unitPage},fiscalPage=${fiscalPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Next locations</a>
+      </nav>
       <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations}">
         <label for="locationCode">Location reference</label>
         <input class="form-control" id="locationCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
@@ -174,7 +217,13 @@
     <section class="mt-4">
       <h2>Fiscal periods</h2>
       <p>Calendar configuration only; no posting controls are implemented yet.</p>
-      <p th:if="${#lists.isEmpty(fiscalPeriods)}">No fiscal periods for this entity.</p>
+      <p><a th:href="@{/fiscal-period/search}">Search fiscal periods</a></p>
+      <p th:if="${#lists.isEmpty(fiscalPeriods)}">No fiscal periods on this page.</p>
+      <form method="get" th:action="@{/fiscal-period/lookup}">
+        <label for="fiscalLookupDate">Find period for date</label>
+        <input class="form-control" type="date" id="fiscalLookupDate" name="date" required>
+        <button class="btn btn-secondary mt-2" type="submit">Find fiscal period</button>
+      </form>
       <ul>
         <li th:each="period : ${fiscalPeriods}">
           <span th:text="${period.name() + ': ' + period.startsOn().toString() + ' to ' + period.endsOn().toString()}"></span>
@@ -185,6 +234,11 @@
           </form>
         </li>
       </ul>
+      <nav aria-label="Fiscal period management pages">
+        <a th:if="${fiscalPage > 0}" th:href="@{/(fiscalPage=${fiscalPage - 1},unitPage=${unitPage},locationPage=${locationPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Previous periods</a>
+        <span th:text="${'Fiscal period page ' + (fiscalPage + 1)}"></span>
+        <a th:if="${fiscalHasNext}" th:href="@{/(fiscalPage=${fiscalPage + 1},unitPage=${unitPage},locationPage=${locationPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Next periods</a>
+      </nav>
       <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/fiscal-period}">
         <label for="periodName">Period name</label>
         <input class="form-control" id="periodName" name="name" maxlength="40" required>
@@ -197,9 +251,15 @@
     </section>
     <section th:if="${actor.role().name() == 'ADMIN'}" class="mt-4">
       <h2>Document number series</h2>
-      <p th:if="${#lists.isEmpty(numberSeries)}">No number series for this entity.</p>
-      <ul><li th:each="series : ${numberSeries}"
+      <p><a th:href="@{/number-series/search}">Search number series</a></p>
+      <p th:if="${#lists.isEmpty(seriesResults)}">No number series on this page.</p>
+      <ul><li th:each="series : ${seriesResults}"
               th:text="${series.code() + ': ' + series.prefix() + ' (next ' + series.nextValue() + ')'}"></li></ul>
+      <nav aria-label="Number series management pages">
+        <a th:if="${seriesPage > 0}" th:href="@{/(seriesPage=${seriesPage - 1},unitPage=${unitPage},locationPage=${locationPage},fiscalPage=${fiscalPage},personaPage=${personaPage})}">Previous series</a>
+        <span th:text="${'Series page ' + (seriesPage + 1)}"></span>
+        <a th:if="${seriesHasNext}" th:href="@{/(seriesPage=${seriesPage + 1},unitPage=${unitPage},locationPage=${locationPage},fiscalPage=${fiscalPage},personaPage=${personaPage})}">Next series</a>
+      </nav>
       <form method="post" th:action="@{/number-series}">
         <label for="seriesCode">Series code</label>
         <input class="form-control" id="seriesCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
@@ -207,26 +267,79 @@
         <input class="form-control" id="seriesPrefix" name="prefix" maxlength="20" pattern="[A-Z0-9-]+" required>
         <button class="btn btn-primary mt-2" type="submit">Create series</button>
       </form>
-      <form th:if="${!#lists.isEmpty(numberSeries)}" method="post" th:action="@{/number-series/allocate}" class="mt-3">
+      <p>Allocation choices below match the current series page. Use search to allocate from another series.</p>
+      <form th:if="${!#lists.isEmpty(seriesResults)}" method="post" th:action="@{/number-series/allocate}" class="mt-3">
         <label for="allocateSeries">Series</label>
         <select class="form-select" id="allocateSeries" name="code">
-          <option th:each="series : ${numberSeries}" th:value="${series.code()}" th:text="${series.code()}"></option>
+          <option th:each="series : ${seriesResults}" th:value="${series.code()}" th:text="${series.code()}"></option>
         </select>
         <label for="requestKey">Retry key (reuse for the same allocation)</label>
         <input class="form-control" id="requestKey" name="requestKey" maxlength="64" pattern="[A-Za-z0-9_-]+" required>
         <button class="btn btn-secondary mt-2" type="submit">Allocate reference</button>
       </form>
       <h2>Send local notification</h2>
+      <p th:if="${morePersonas}">The recipient list shows the first ten active personas.
+        <a th:href="@{/notifications/compose}">Search recipients</a> to send to another.</p>
       <form method="post" th:action="@{/notifications}">
         <label for="recipient">Recipient</label>
         <select class="form-select" id="recipient" name="recipient">
-          <option value="viewer">Viewer</option><option value="admin">Administrator</option>
+          <option th:each="persona : ${recipients}" th:value="${persona.id()}"
+                  th:text="${persona.displayName() + ' (' + persona.id() + ')'}"></option>
         </select>
         <label for="notificationMessage">Message</label>
         <input class="form-control" id="notificationMessage" name="message" maxlength="240" required>
         <button class="btn btn-primary mt-2" type="submit">Send locally</button>
       </form>
+      <h2 id="persona-management">Create local persona</h2>
+      <p>Personas are freely selectable teaching identities, not authentication.</p>
+      <p><a th:href="@{/personas/search}">Search personas</a></p>
+      <p th:if="${#lists.isEmpty(personaResults)}">No personas on this page.</p>
+      <ul>
+        <li th:each="persona : ${personaResults}">
+          <span th:text="${persona.displayName() + ' (' + persona.id() + ', ' + persona.role().name() + ') ' + (persona.active() ? 'ACTIVE' : 'INACTIVE')}"></span>
+          <form method="post" th:action="@{/personas/rename}">
+            <input type="hidden" name="personaId" th:value="${persona.id()}">
+            <label th:for="${'name-' + persona.id()}">Display name</label>
+            <input class="form-control" th:id="${'name-' + persona.id()}" name="name"
+                   maxlength="80" required th:value="${persona.displayName()}">
+            <button type="submit" class="btn btn-sm btn-secondary">Save persona name</button>
+          </form>
+          <form th:if="${persona.id() != 'admin' and persona.id() != 'viewer'}" method="post" th:action="@{/personas/status}">
+            <input type="hidden" name="personaId" th:value="${persona.id()}">
+            <input type="hidden" name="active" th:value="${!persona.active()}">
+            <button type="submit" class="btn btn-sm btn-secondary" th:text="${persona.active() ? 'Deactivate persona' : 'Activate persona'}"></button>
+          </form>
+          <form th:if="${persona.id() != 'admin' and persona.id() != 'viewer'}" method="post" th:action="@{/personas/role}">
+            <input type="hidden" name="personaId" th:value="${persona.id()}">
+            <label th:for="${'role-' + persona.id()}">Role</label>
+            <select class="form-select" th:id="${'role-' + persona.id()}" name="role">
+              <option value="VIEWER" th:selected="${persona.role().name() == 'VIEWER'}">VIEWER</option>
+              <option value="ADMIN" th:selected="${persona.role().name() == 'ADMIN'}">ADMIN</option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-secondary">Save role</button>
+          </form>
+        </li>
+      </ul>
+      <nav aria-label="Persona management pages">
+        <a th:if="${personaPage > 0}" th:href="@{/(personaPage=${personaPage - 1},seriesPage=${seriesPage},unitPage=${unitPage},locationPage=${locationPage},fiscalPage=${fiscalPage})}">Previous personas</a>
+        <span th:text="${'Persona page ' + (personaPage + 1)}"></span>
+        <a th:if="${personaHasNext}" th:href="@{/(personaPage=${personaPage + 1},seriesPage=${seriesPage},unitPage=${unitPage},locationPage=${locationPage},fiscalPage=${fiscalPage})}">Next personas</a>
+      </nav>
+      <form method="post" th:action="@{/personas}">
+        <label for="personaId">Identifier (lowercase letters, digits, hyphens, underscores)</label>
+        <input class="form-control" id="personaId" name="id" maxlength="40" pattern="[a-z0-9][a-z0-9_-]*" required>
+        <label for="personaName">Display name</label>
+        <input class="form-control" id="personaName" name="name" maxlength="80" required>
+        <label for="personaRole">Role</label>
+        <select class="form-select" id="personaRole" name="role"><option>VIEWER</option><option>ADMIN</option></select>
+        <button class="btn btn-primary mt-2" type="submit">Create persona</button>
+      </form>
       <h2>Create legal entity</h2>
+      <p>Create an optional fictional sample entity with units, locations, fiscal periods and a number series.
+        Repeating the request does not reset its data.</p>
+      <form method="post" th:action="@{/platform-sample}">
+        <button class="btn btn-secondary" type="submit">Create platform sample</button>
+      </form>
       <form method="post" th:action="@{/entity}">
         <label for="code">Reference (uppercase letters, digits and hyphens)</label>
         <input class="form-control" id="code" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>

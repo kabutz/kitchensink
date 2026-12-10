@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Search number series - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Search number series</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <form method="get" th:action="@{/number-series/search}">
+    <label for="text">Code or prefix</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <button class="btn btn-primary mt-2" type="submit">Search</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching number series.</p>
+  <ul class="mt-4">
+    <li th:each="series : ${result.entries()}">
+      <span th:text="${series.code() + ': ' + series.prefix() + ' (next ' + series.nextValue() + ')'}"></span>
+      <form method="post" th:action="@{/number-series/allocate}">
+        <input type="hidden" name="code" th:value="${series.code()}">
+        <label th:for="${'request-' + series.code()}">Retry key</label>
+        <input class="form-control" th:id="${'request-' + series.code()}" name="requestKey"
+               maxlength="64" pattern="[A-Za-z0-9_-]+" required>
+        <button class="btn btn-sm btn-secondary mt-2" type="submit">Allocate reference</button>
+      </form>
+    </li>
+  </ul>
+  <nav aria-label="Number series search pages">
+    <a th:if="${page > 0}" th:href="@{/number-series/search(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/number-series/search(text=${text},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

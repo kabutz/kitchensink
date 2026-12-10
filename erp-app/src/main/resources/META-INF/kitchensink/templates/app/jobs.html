@@ -13,6 +13,8 @@
   <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <p>Snapshot counts configuration only; it does not validate accounting or stock workflows.</p>
+  <p><a th:href="@{/jobs/readiness}">Configuration readiness history</a></p>
+  <p><a th:href="@{/jobs/failures}">Job execution failure history</a></p>
   <form method="post" th:action="@{/jobs/configuration-snapshot}">
     <button class="btn btn-primary" type="submit">Run configuration snapshot</button>
   </form>

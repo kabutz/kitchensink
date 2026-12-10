@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Search legal entities - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Search legal entities</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <form method="get" th:action="@{/entities/search}">
+    <label for="text">Reference, name or currency</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <button class="btn btn-primary mt-2" type="submit">Search</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching accessible entities.</p>
+  <ul class="mt-4">
+    <li th:each="entity : ${result.entries()}">
+      <span th:text="${entity.code() + ' - ' + entity.name() + ' (' + entity.currency() + ')'}"></span>
+      <form method="post" th:action="@{/entity/select}">
+        <input type="hidden" name="id" th:value="${entity.id()}">
+        <button class="btn btn-sm btn-secondary" type="submit">Select entity</button>
+      </form>
+    </li>
+  </ul>
+  <nav aria-label="Legal entity search pages">
+    <a th:if="${page > 0}" th:href="@{/entities/search(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/entities/search(text=${text},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

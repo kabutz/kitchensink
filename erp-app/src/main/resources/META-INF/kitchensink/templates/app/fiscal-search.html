@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Search fiscal periods - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Search fiscal periods</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <form method="get" th:action="@{/fiscal-period/search}">
+    <label for="text">Period name</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <label for="status">Status</label>
+    <select class="form-select" id="status" name="status">
+      <option th:each="option : ${T(org.kitchensink.erp.platform.api.FiscalPeriodStatus).values()}"
+              th:value="${option.name()}" th:text="${option.name()}" th:selected="${option == status}"></option>
+    </select>
+    <button class="btn btn-primary mt-2" type="submit">Search</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching fiscal periods.</p>
+  <ul class="mt-4">
+    <li th:each="period : ${result.entries()}"
+        th:text="${period.name() + ': ' + period.startsOn().toString() + ' to ' + period.endsOn().toString() + (period.closed() ? ' CLOSED' : ' OPEN')}"></li>
+  </ul>
+  <nav aria-label="Fiscal period search pages">
+    <a th:if="${page > 0}" th:href="@{/fiscal-period/search(text=${text},status=${status},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/fiscal-period/search(text=${text},status=${status},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

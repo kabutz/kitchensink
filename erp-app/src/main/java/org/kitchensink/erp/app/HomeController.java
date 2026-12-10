@@ -18,9 +18,23 @@ import org.springframework.ui.Model;
 import jakarta.servlet.http.HttpSession;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.platform.api.PlatformJobRunner;
+import org.kitchensink.erp.platform.api.JobExecutionException;
+import org.kitchensink.erp.platform.api.AttachmentStatus;
+import org.kitchensink.erp.platform.api.NotificationReadStatus;
+import org.kitchensink.erp.platform.api.PlatformJobType;
+import org.kitchensink.erp.platform.api.ReadinessStatus;
+import org.kitchensink.erp.platform.api.LocationStatus;
+import org.kitchensink.erp.platform.api.OrganizationUnitStatus;
+import org.kitchensink.erp.platform.api.FiscalPeriodStatus;
+import org.kitchensink.erp.platform.api.LocalPersonaStatus;
+import org.kitchensink.erp.platform.api.LegalEntity;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Map;
 
 /**
  * Serves the local application's landing page.
@@ -28,46 +42,113 @@ import java.io.IOException;
 @Controller
 public class HomeController {
     private final PlatformService platform;
+    private final PlatformJobRunner jobRunner;
 
     /**
      * Constructs the controller.
      * @param platform public platform use cases
+     * @param jobRunner standalone monitored job entry point
      */
-    public HomeController(PlatformService platform) {
+    public HomeController(PlatformService platform, PlatformJobRunner jobRunner) {
         this.platform = platform;
+        this.jobRunner = jobRunner;
     }
 
     /**
      * Selects the landing-page template.
      *
+     * @param locationPage zero-based location management page
+     * @param unitPage zero-based unit management page
+     * @param fiscalPage zero-based fiscal-period management page
+     * @param seriesPage zero-based number-series management page
+     * @param personaPage zero-based persona management page
      * @param session local demo session
      * @param model view model
      * @return the template name
      */
     @GetMapping("/")
-    public String home(HttpSession session, Model model) {
-        Actor actor = actor(session);
-        model.addAttribute("actor", actor);
-        model.addAttribute("organization", platform.organizationName());
-        model.addAttribute("entities", platform.legalEntities(actor));
-        long entityId = selectedEntityId(session);
+    public String home(@RequestParam(defaultValue = "0") int locationPage,
+                       @RequestParam(defaultValue = "0") int unitPage,
+                       @RequestParam(defaultValue = "0") int fiscalPage,
+                       @RequestParam(defaultValue = "0") int seriesPage,
+                       @RequestParam(defaultValue = "0") int personaPage, HttpSession session, Model model) {
+        if (locationPage < 0 || locationPage > 1000 || unitPage < 0 || unitPage > 1000
+                || fiscalPage < 0 || fiscalPage > 1000 || seriesPage < 0 || seriesPage > 1000
+                || personaPage < 0 || personaPage > 1000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid dashboard page.");
+        }
+        Actor actor;
         try {
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            actor = actor(session);
+        } catch (IllegalArgumentException ex) {
+            session.setAttribute("persona", "viewer");
+            actor = actor(session);
+            model.addAttribute("error", "The previously selected persona is no longer available; Viewer is selected.");
+        }
+        model.addAttribute("actor", actor);
+        var activePersonas = platform.searchSelectablePersonas("", 0, 10);
+        var personaChoices = new ArrayList<>(activePersonas.entries());
+        String actorId = actor.id();
+        if (personaChoices.stream().noneMatch(persona -> persona.id().equals(actorId))) {
+            personaChoices.add(platform.selectablePersona(actorId));
+        }
+        model.addAttribute("personaChoices", personaChoices);
+        model.addAttribute("recipients", activePersonas.entries());
+        model.addAttribute("morePersonas", activePersonas.hasNext());
+        model.addAttribute("organization", platform.organizationName());
+        long entityId = selectedEntityId(session);
+        LegalEntity selectedEntity;
+        try {
+            selectedEntity = platform.legalEntity(actor, entityId);
         } catch (SecurityException ex) {
             session.setAttribute("entityId", 1L);
             entityId = 1L;
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            selectedEntity = platform.legalEntity(actor, entityId);
             model.addAttribute("error", "The previously selected entity is no longer available; the default entity is selected.");
         }
+        model.addAttribute("selectedEntity", selectedEntity);
+        var entityPage = platform.searchLegalEntities(actor, "", 0, 10);
+        var entityChoices = new ArrayList<>(entityPage.entries());
+        long chosenEntityId = selectedEntity.id();
+        if (entityChoices.stream().noneMatch(entity -> entity.id() == chosenEntityId)) {
+            entityChoices.add(selectedEntity);
+        }
+        model.addAttribute("entities", entityChoices);
+        model.addAttribute("moreEntities", entityPage.hasNext());
         model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
-        model.addAttribute("locations", platform.locations(actor, entityId));
-        model.addAttribute("units", platform.organizationUnits(actor, entityId));
+        int entityPageSize = platform.entityPageSize(actor, entityId);
+        model.addAttribute("entityPageSize", entityPageSize);
+        var locationResult = platform.searchLocations(actor, entityId, "", LocationStatus.ALL, locationPage, entityPageSize);
+        model.addAttribute("locations", locationResult.entries());
+        model.addAttribute("locationHasNext", locationResult.hasNext());
+        model.addAttribute("locationPage", locationPage);
+        var unitResult = platform.searchOrganizationUnits(actor, entityId, "", OrganizationUnitStatus.ALL, unitPage, entityPageSize);
+        model.addAttribute("unitResults", unitResult.entries());
+        model.addAttribute("unitHasNext", unitResult.hasNext());
+        model.addAttribute("unitPage", unitPage);
         model.addAttribute("inbox", platform.inbox(actor, entityId));
-        model.addAttribute("fiscalPeriods", platform.fiscalPeriods(actor, entityId));
+        var fiscalResult = platform.searchFiscalPeriods(actor, entityId, "", FiscalPeriodStatus.ALL, fiscalPage, entityPageSize);
+        model.addAttribute("fiscalPeriods", fiscalResult.entries());
+        model.addAttribute("fiscalHasNext", fiscalResult.hasNext());
+        model.addAttribute("fiscalPage", fiscalPage);
         if (actor.role() == Actor.Role.ADMIN) {
             model.addAttribute("audit", platform.searchAudit(actor, "", 0, 10).entries());
-            model.addAttribute("numberSeries", platform.numberSeries(actor, entityId));
+            var seriesResult = platform.searchNumberSeries(actor, entityId, "", seriesPage, entityPageSize);
+            model.addAttribute("seriesResults", seriesResult.entries());
+            model.addAttribute("seriesHasNext", seriesResult.hasNext());
+            var personaResult = platform.searchLocalPersonas(actor, "", LocalPersonaStatus.ALL, personaPage, 10);
+            model.addAttribute("personaResults", personaResult.entries());
+            model.addAttribute("personaHasNext", personaResult.hasNext());
             model.addAttribute("viewerAccess", platform.viewerHasEntityAccess(actor, entityId));
+            Map<String, Boolean> personaAccess = new HashMap<>();
+            for (var persona : personaResult.entries()) {
+                if (persona.role() == Actor.Role.VIEWER && !persona.id().equals("viewer")) {
+                    personaAccess.put(persona.id(), platform.personaHasEntityAccess(actor, entityId, persona.id()));
+                }
+                model.addAttribute("seriesPage", seriesPage);
+                model.addAttribute("personaPage", personaPage);
+            }
+            model.addAttribute("personaAccess", personaAccess);
         }
 
         return "app/home";
@@ -87,6 +168,7 @@ public class HomeController {
     /**
      * Searches the administrator-only audit trail.
      * @param text literal description filter
+     * @param actorText literal actor identifier filter
      * @param page zero-based page number
      * @param session local demo session
      * @param model view model
@@ -94,16 +176,18 @@ public class HomeController {
      */
     @GetMapping("/audit")
     public String audit(@RequestParam(defaultValue = "") String text,
+                        @RequestParam(defaultValue = "") String actorText,
                         @RequestParam(defaultValue = "0") int page,
                         HttpSession session, Model model) {
         try {
-            model.addAttribute("result", platform.searchAudit(actor(session), text, page, 10));
+            model.addAttribute("result", platform.searchAudit(actor(session), text, actorText, page, 10));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }
         model.addAttribute("text", text);
+        model.addAttribute("actorText", actorText);
         model.addAttribute("page", page);
         return "app/audit";
     }
@@ -111,6 +195,7 @@ public class HomeController {
     /**
      * Searches notifications belonging to the selected persona and entity.
      * @param text literal message filter
+     * @param readStatus read-state filter
      * @param page zero-based page number
      * @param session local demo session
      * @param model view model
@@ -118,11 +203,40 @@ public class HomeController {
      */
     @GetMapping("/notifications")
     public String notifications(@RequestParam(defaultValue = "") String text,
+                                @RequestParam(defaultValue = "ALL") NotificationReadStatus readStatus,
                                 @RequestParam(defaultValue = "0") int page,
                                 HttpSession session, Model model) {
         try {
-            model.addAttribute("result", platform.searchNotifications(actor(session), selectedEntityId(session), text, page, 10));
-            model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor(session), selectedEntityId(session))));
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.searchNotifications(actor, entityId, text, readStatus, page,
+                    platform.entityPageSize(actor, entityId)));
+            model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("readStatus", readStatus);
+        model.addAttribute("page", page);
+        return "app/notifications";
+    }
+
+    /**
+     * Searches legal entities accessible to the selected persona.
+     * @param text literal reference, name or currency filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return legal-entity search template
+     */
+    @GetMapping("/entities/search")
+    public String searchEntities(@RequestParam(defaultValue = "") String text,
+                                 @RequestParam(defaultValue = "0") int page,
+                                 HttpSession session, Model model) {
+        try {
+            model.addAttribute("result", platform.searchLegalEntities(actor(session), text, page, 10));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
@@ -130,7 +244,204 @@ public class HomeController {
         }
         model.addAttribute("text", text);
         model.addAttribute("page", page);
-        return "app/notifications";
+        return "app/entity-search";
+    }
+
+    /**
+     * Searches registered personas for administrator management.
+     * @param text literal identifier, name or role filter
+     * @param status active-state filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return persona search template
+     */
+    @GetMapping("/personas/search")
+    public String searchPersonas(@RequestParam(defaultValue = "") String text,
+                                 @RequestParam(defaultValue = "ALL") LocalPersonaStatus status,
+                                 @RequestParam(defaultValue = "0") int page,
+                                 HttpSession session, Model model) {
+        try {
+            model.addAttribute("result", platform.searchLocalPersonas(actor(session), text, status, page, 10));
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("status", status);
+        model.addAttribute("page", page);
+        return "app/persona-search";
+    }
+
+    /**
+     * Searches freely selectable active personas.
+     * @param text literal identifier, name or role filter
+     * @param page zero-based page number
+     * @param model view model
+     * @return selectable persona search template
+     */
+    @GetMapping("/personas/select")
+    public String selectablePersonas(@RequestParam(defaultValue = "") String text,
+                                     @RequestParam(defaultValue = "0") int page, Model model) {
+        try {
+            model.addAttribute("result", platform.searchSelectablePersonas(text, page, 10));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("page", page);
+        return "app/persona-select";
+    }
+
+    /**
+     * Searches active recipients for local notification composition.
+     * @param text literal identifier, name or role filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return notification composition template
+     */
+    @GetMapping("/notifications/compose")
+    public String notificationCompose(@RequestParam(defaultValue = "") String text,
+                                      @RequestParam(defaultValue = "0") int page,
+                                      HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.searchLocalPersonas(actor, text, LocalPersonaStatus.ACTIVE, page, 10));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("page", page);
+        return "app/notification-compose";
+    }
+
+    /**
+     * Searches locations accessible in the selected entity.
+     * @param text literal code, name or address filter
+     * @param status active-state filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return location search template
+     */
+    @GetMapping("/locations/search")
+    public String searchLocations(@RequestParam(defaultValue = "") String text,
+                                  @RequestParam(defaultValue = "ALL") LocationStatus status,
+                                  @RequestParam(defaultValue = "0") int page,
+                                  HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.searchLocations(actor, entityId, text, status, page,
+                    platform.entityPageSize(actor, entityId)));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            model.addAttribute("actor", actor);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("status", status);
+        model.addAttribute("page", page);
+        return "app/location-search";
+    }
+
+    /**
+     * Searches organizational units accessible in the selected entity.
+     * @param text literal reference or name filter
+     * @param status active-state filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return unit search template
+     */
+    @GetMapping("/units/search")
+    public String searchUnits(@RequestParam(defaultValue = "") String text,
+                              @RequestParam(defaultValue = "ALL") OrganizationUnitStatus status,
+                              @RequestParam(defaultValue = "0") int page,
+                              HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.searchOrganizationUnits(actor, entityId, text, status, page,
+                    platform.entityPageSize(actor, entityId)));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            model.addAttribute("actor", actor);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("status", status);
+        model.addAttribute("page", page);
+        return "app/unit-search";
+    }
+
+    /**
+     * Searches fiscal periods accessible in the selected entity.
+     * @param text literal name filter
+     * @param status open/closed filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return fiscal-period search template
+     */
+    @GetMapping("/fiscal-period/search")
+    public String searchFiscalPeriods(@RequestParam(defaultValue = "") String text,
+                                      @RequestParam(defaultValue = "ALL") FiscalPeriodStatus status,
+                                      @RequestParam(defaultValue = "0") int page,
+                                      HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.searchFiscalPeriods(actor, entityId, text, status, page,
+                    platform.entityPageSize(actor, entityId)));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("status", status);
+        model.addAttribute("page", page);
+        return "app/fiscal-search";
+    }
+
+    /**
+     * Searches number series in the selected entity.
+     * @param text literal code or prefix filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return number-series search template
+     */
+    @GetMapping("/number-series/search")
+    public String searchNumberSeries(@RequestParam(defaultValue = "") String text,
+                                     @RequestParam(defaultValue = "0") int page,
+                                     HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.searchNumberSeries(actor, entityId, text, page,
+                    platform.entityPageSize(actor, entityId)));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("text", text);
+        model.addAttribute("page", page);
+        return "app/series-search";
     }
 
     /**
@@ -145,7 +456,7 @@ public class HomeController {
         try {
             Actor actor = actor(session);
             long entityId = selectedEntityId(session);
-            model.addAttribute("result", platform.configurationSnapshots(actor, entityId, page, 10));
+            model.addAttribute("result", platform.configurationSnapshots(actor, entityId, page, platform.entityPageSize(actor, entityId)));
             model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
         } catch (SecurityException ex) {
@@ -166,7 +477,14 @@ public class HomeController {
     @PostMapping("/jobs/configuration-snapshot")
     public String runConfigurationSnapshot(HttpSession session, RedirectAttributes redirect) {
         try {
-            platform.runConfigurationSnapshot(actor(session), selectedEntityId(session));
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            try {
+                jobRunner.runSnapshot(actor, entityId);
+            } catch (JobExecutionException ex) {
+                redirect.addFlashAttribute("error", "Configuration snapshot failed. Reference: " + ex.reference());
+                return "redirect:/jobs/failures";
+            }
             redirect.addFlashAttribute("message", "Configuration snapshot completed.");
             return "redirect:/jobs";
         } catch (IllegalArgumentException | SecurityException ex) {
@@ -176,8 +494,119 @@ public class HomeController {
     }
 
     /**
+     * Lists configuration readiness results for the selected entity.
+     * @param status readiness outcome filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return readiness history template
+     */
+    @GetMapping("/jobs/readiness")
+    public String readinessHistory(@RequestParam(defaultValue = "ALL") ReadinessStatus status,
+                                   @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.configurationReadinessHistory(actor, entityId, status, page, platform.entityPageSize(actor, entityId)));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("page", page);
+        model.addAttribute("status", status);
+        model.addAttribute("statuses", ReadinessStatus.values());
+        return "app/readiness";
+    }
+
+    /**
+     * Runs the readiness check and records either outcome.
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to readiness history
+     */
+    @PostMapping("/jobs/readiness")
+    public String runConfigurationReadiness(HttpSession session, RedirectAttributes redirect) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            boolean passed;
+            try {
+                passed = jobRunner.runReadiness(actor, entityId);
+            } catch (JobExecutionException ex) {
+                redirect.addFlashAttribute("error", "Readiness check could not run. Reference: " + ex.reference());
+                return "redirect:/jobs/failures";
+            }
+            redirect.addFlashAttribute(passed ? "message" : "error",
+                    passed ? "Readiness check passed." : "Readiness check failed; see the recorded counts.");
+            return "redirect:/jobs/readiness";
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+            return "redirect:/";
+        }
+    }
+
+    /**
+     * Lists execution failures recorded by standalone monitored jobs.
+     * @param referenceText diagnostic reference substring
+     * @param jobType optional job filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return failure history template
+     */
+    @GetMapping("/jobs/failures")
+    public String jobFailures(@RequestParam(defaultValue = "") String referenceText,
+                              @RequestParam(required = false) PlatformJobType jobType,
+                              @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("result", platform.searchJobExecutionFailures(actor, entityId, referenceText, jobType, page,
+                    platform.entityPageSize(actor, entityId)));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("page", page);
+        model.addAttribute("referenceText", referenceText);
+        model.addAttribute("jobType", jobType);
+        model.addAttribute("jobTypes", PlatformJobType.values());
+        return "app/job-failures";
+    }
+
+    /**
+     * Looks up the fiscal period containing a date in the selected entity.
+     * @param date requested date
+     * @param session local demo session
+     * @param model view model
+     * @return fiscal date lookup template
+     */
+    @GetMapping("/fiscal-period/lookup")
+    public String fiscalPeriodLookup(@RequestParam LocalDate date, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            model.addAttribute("period", platform.fiscalPeriodOn(actor, entityId, date).orElse(null));
+            model.addAttribute("date", date);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        return "app/fiscal-lookup";
+    }
+
+    /**
      * Lists local attachments for the selected entity.
      * @param text literal filename filter
+     * @param status archive status filter
      * @param page zero-based page number
      * @param session local demo session
      * @param model view model
@@ -185,14 +614,17 @@ public class HomeController {
      */
     @GetMapping("/attachments")
     public String attachments(@RequestParam(defaultValue = "") String text,
+                              @RequestParam(defaultValue = "ALL") AttachmentStatus status,
                               @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
         try {
             Actor actor = actor(session);
             long entityId = selectedEntityId(session);
-            model.addAttribute("result", platform.searchAttachments(actor, entityId, text, page, 10));
+            int pageSize = platform.entityPageSize(actor, entityId);
+            model.addAttribute("result", platform.searchAttachments(actor, entityId, text, status, page, pageSize));
             model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
             model.addAttribute("actor", actor);
+            model.addAttribute("locations", platform.searchLocations(actor, entityId, "", LocationStatus.ALL, 0, pageSize).entries());
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
@@ -200,6 +632,45 @@ public class HomeController {
         }
         model.addAttribute("page", page);
         model.addAttribute("text", text);
+        model.addAttribute("status", status);
+        model.addAttribute("statuses", AttachmentStatus.values());
+        return "app/attachments";
+    }
+
+    /**
+     * Lists attachments assigned to a location in the selected entity.
+     * @param id location identifier
+     * @param text literal filename filter
+     * @param status archive status filter
+     * @param page zero-based page number
+     * @param session local demo session
+     * @param model view model
+     * @return attachment list template
+     */
+    @GetMapping("/locations/attachments")
+    public String locationAttachments(@RequestParam long id, @RequestParam(defaultValue = "") String text,
+                                      @RequestParam(defaultValue = "ALL") AttachmentStatus status,
+                                      @RequestParam(defaultValue = "0") int page,
+                                      HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            int pageSize = platform.entityPageSize(actor, entityId);
+            model.addAttribute("result", platform.searchLocationAttachments(actor, entityId, id, text, status, page, pageSize));
+            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
+            model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
+            model.addAttribute("actor", actor);
+            model.addAttribute("locations", platform.searchLocations(actor, entityId, "", LocationStatus.ALL, 0, pageSize).entries());
+            model.addAttribute("locationFilter", id);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        model.addAttribute("page", page);
+        model.addAttribute("text", text);
+        model.addAttribute("status", status);
+        model.addAttribute("statuses", AttachmentStatus.values());
         return "app/attachments";
     }
 
@@ -272,7 +743,28 @@ public class HomeController {
     }
 
     /**
-     * Selects one of the two fixed local personas for the session.
+     * Assigns an attachment to a location in the selected entity.
+     * @param id attachment identifier
+     * @param locationId optional location identifier
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to attachment list
+     */
+    @PostMapping("/attachments/location")
+    public String assignAttachmentLocation(@RequestParam long id, @RequestParam(required = false) Long locationId,
+                                           HttpSession session, RedirectAttributes redirect) {
+        try {
+            platform.assignAttachmentLocation(actor(session), selectedEntityId(session), id, locationId);
+            redirect.addFlashAttribute("message", "Attachment location saved.");
+            return "redirect:/attachments";
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+            return "redirect:/";
+        }
+    }
+
+    /**
+     * Selects a registered local persona for the session.
      * @param persona submitted persona identifier
      * @param session local demo session
      * @param redirect flash messages
@@ -280,10 +772,124 @@ public class HomeController {
      */
     @PostMapping("/persona")
     public String selectPersona(@RequestParam String persona, HttpSession session, RedirectAttributes redirect) {
-        if (!persona.equals("admin") && !persona.equals("viewer")) {
-            redirect.addFlashAttribute("error", "Unknown persona.");
-        } else {
+        try {
+            platform.localActor(persona);
             session.setAttribute("persona", persona);
+        } catch (IllegalArgumentException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /**
+     * Creates a local persona as an administrator.
+     * @param id stable identifier
+     * @param name display name
+     * @param role role name
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to dashboard
+     */
+    @PostMapping("/personas")
+    public String createPersona(@RequestParam String id, @RequestParam String name, @RequestParam String role,
+                                HttpSession session, RedirectAttributes redirect) {
+        try {
+            Actor.Role parsed;
+            try {
+                parsed = Actor.Role.valueOf(role);
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("Choose a persona role.", ex);
+            }
+            platform.createLocalPersona(actor(session), id, name, parsed);
+            redirect.addFlashAttribute("message", "Local persona created.");
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /**
+     * Renames a registered persona.
+     * @param personaId persona identifier
+     * @param name display name
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to dashboard
+     */
+    @PostMapping("/personas/rename")
+    public String renamePersona(@RequestParam String personaId, @RequestParam String name,
+                                HttpSession session, RedirectAttributes redirect) {
+        try {
+            platform.renameLocalPersona(actor(session), personaId, name);
+            redirect.addFlashAttribute("message", "Persona name saved.");
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /**
+     * Activates or deactivates a registered persona.
+     * @param personaId persona identifier
+     * @param active desired state
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to dashboard
+     */
+    @PostMapping("/personas/status")
+    public String setPersonaActive(@RequestParam String personaId, @RequestParam boolean active,
+                                   HttpSession session, RedirectAttributes redirect) {
+        try {
+            platform.setLocalPersonaActive(actor(session), personaId, active);
+            redirect.addFlashAttribute("message", "Persona status saved.");
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /**
+     * Changes a registered persona's role.
+     * @param personaId persona identifier
+     * @param role desired role
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to dashboard
+     */
+    @PostMapping("/personas/role")
+    public String setPersonaRole(@RequestParam String personaId, @RequestParam String role,
+                                 HttpSession session, RedirectAttributes redirect) {
+        try {
+            Actor.Role parsed;
+            try {
+                parsed = Actor.Role.valueOf(role);
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("Choose a persona role.", ex);
+            }
+            platform.setLocalPersonaRole(actor(session), personaId, parsed);
+            redirect.addFlashAttribute("message", "Persona role saved.");
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /**
+     * Changes a viewer persona's membership in the selected entity.
+     * @param personaId viewer identifier
+     * @param allowed desired membership
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to dashboard
+     */
+    @PostMapping("/personas/entity-access")
+    public String setPersonaAccess(@RequestParam String personaId, @RequestParam boolean allowed,
+                                   HttpSession session, RedirectAttributes redirect) {
+        try {
+            platform.setPersonaEntityAccess(actor(session), selectedEntityId(session), personaId, allowed);
+            redirect.addFlashAttribute("message", "Persona entity access saved.");
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
         }
         return "redirect:/";
     }
@@ -328,6 +934,23 @@ public class HomeController {
     }
 
     /**
+     * Creates the optional fictional platform sample once.
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to the dashboard
+     */
+    @PostMapping("/platform-sample")
+    public String createPlatformSample(HttpSession session, RedirectAttributes redirect) {
+        try {
+            long entity = platform.createPlatformSample(actor(session));
+            redirect.addFlashAttribute("message", "Platform sample ready (entity ID " + entity + "). Select KS-DEMO to explore it.");
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /**
      * Renames the selected legal entity as an administrator.
      * @param name new display name
      * @param session local demo session
@@ -357,6 +980,24 @@ public class HomeController {
         try {
             platform.setEntityTimeZone(actor(session), selectedEntityId(session), timeZone);
             redirect.addFlashAttribute("message", "Entity time zone saved.");
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /**
+     * Changes the selected entity's page size.
+     * @param pageSize configured number of entries
+     * @param session local demo session
+     * @param redirect flash messages
+     * @return redirect to the dashboard
+     */
+    @PostMapping("/entity/page-size")
+    public String setPageSize(@RequestParam int pageSize, HttpSession session, RedirectAttributes redirect) {
+        try {
+            platform.setEntityPageSize(actor(session), selectedEntityId(session), pageSize);
+            redirect.addFlashAttribute("message", "Entity page size saved.");
         } catch (IllegalArgumentException | SecurityException ex) {
             redirect.addFlashAttribute("error", ex.getMessage());
         }
@@ -704,8 +1345,7 @@ public class HomeController {
     }
 
     private Actor actor(HttpSession session) {
-        return "admin".equals(session.getAttribute("persona"))
-                ? new Actor("admin", Actor.Role.ADMIN)
-                : new Actor("viewer", Actor.Role.VIEWER);
+        Object selected = session.getAttribute("persona");
+        return platform.localActor(selected instanceof String id ? id : "viewer");
     }
 }

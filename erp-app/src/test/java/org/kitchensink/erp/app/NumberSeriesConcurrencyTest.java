@@ -155,6 +155,127 @@ class NumberSeriesConcurrencyTest {
     }
 
     /**
+     * Concurrent sample requests produce one fixture and return the same entity.
+     * @throws Exception if a worker fails or times out
+     */
+    @Test
+    void concurrentPlatformSampleRequestsAreIdempotent() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            List<Future<Long>> requests = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                requests.add(executor.submit(() -> {
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Start timed out");
+                    }
+                    return platform.createPlatformSample(admin);
+                }));
+            }
+            start.countDown();
+            long first = requests.getFirst().get(15, TimeUnit.SECONDS);
+            assertEquals(first, requests.getLast().get(15, TimeUnit.SECONDS));
+            assertEquals(2, platform.locations(admin, first).size());
+            assertEquals(1, platform.searchAudit(admin, "Platform sample created for entity " + first, 0, 10).entries().size());
+        }
+    }
+
+    /**
+     * Promotion and viewer membership changes serialize on the target persona.
+     * @throws Exception if a worker fails or times out
+     */
+    @Test
+    void promotionAndMembershipChangeSerialize() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "CONCURRENT-ROLE", "Concurrent role", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("CONCURRENT-ROLE"))
+                .findFirst().orElseThrow().id();
+        platform.createLocalPersona(admin, "concurrent-role", "Concurrent role", Actor.Role.VIEWER);
+        platform.setPersonaEntityAccess(admin, entity, "concurrent-role", true);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Future<?> promotion = executor.submit(() -> {
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Start timed out");
+                }
+                platform.setLocalPersonaRole(admin, "concurrent-role", Actor.Role.ADMIN);
+                return null;
+            });
+            Future<Boolean> revocation = executor.submit(() -> {
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Start timed out");
+                }
+                try {
+                    platform.setPersonaEntityAccess(admin, entity, "concurrent-role", false);
+                    return true;
+                } catch (IllegalArgumentException ex) {
+                    assertEquals("Choose a viewer persona.", ex.getMessage());
+                    return false;
+                }
+            });
+            start.countDown();
+            promotion.get(15, TimeUnit.SECONDS);
+            boolean revoked = revocation.get(15, TimeUnit.SECONDS);
+            assertEquals(Actor.Role.ADMIN, platform.localActor("concurrent-role").role());
+            platform.setLocalPersonaRole(admin, "concurrent-role", Actor.Role.VIEWER);
+            assertEquals(!revoked, platform.personaHasEntityAccess(admin, entity, "concurrent-role"));
+        }
+    }
+
+    /**
+     * Closing a period waits until an in-flight guarded transaction completes.
+     * @throws Exception if a worker fails or times out
+     */
+    @Test
+    void fiscalPostingGuardSerializesWithClose() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "CONCURRENT-POST", "Concurrent posting", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("CONCURRENT-POST"))
+                .findFirst().orElseThrow().id();
+        LocalDate date = LocalDate.of(2035, 6, 30);
+        platform.createFiscalPeriod(admin, entity, "FY35", LocalDate.of(2035, 1, 1), LocalDate.of(2035, 12, 31));
+        long period = platform.fiscalPeriods(admin, entity).getFirst().id();
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch closing = new CountDownLatch(1);
+        CountDownLatch closed = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Future<?> posting = executor.submit(() -> {
+                new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                    platform.requireOpenFiscalPeriodForPosting(admin, entity, date);
+                    locked.countDown();
+                    try {
+                        if (!release.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Posting release timed out");
+                        }
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("Posting interrupted", ex);
+                    }
+                });
+                return null;
+            });
+            try {
+                assertTrue(locked.await(10, TimeUnit.SECONDS));
+                Future<?> closer = executor.submit(() -> {
+                    closing.countDown();
+                    platform.closeFiscalPeriod(admin, entity, period);
+                    closed.countDown();
+                    return null;
+                });
+                assertTrue(closing.await(10, TimeUnit.SECONDS));
+                assertEquals(false, closed.await(200, TimeUnit.MILLISECONDS));
+                release.countDown();
+                posting.get(15, TimeUnit.SECONDS);
+                closer.get(15, TimeUnit.SECONDS);
+                assertTrue(platform.fiscalPeriodOn(admin, entity, date).orElseThrow().closed());
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    /**
      * Opposing simultaneous moves cannot create a cycle.
      * @throws Exception if a worker fails or times out
      */

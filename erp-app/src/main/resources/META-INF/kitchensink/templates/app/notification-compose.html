@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Search notification recipients - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Search notification recipients</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <form method="get" th:action="@{/notifications/compose}">
+    <label for="text">Identifier, name or role</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <button class="btn btn-primary mt-2" type="submit">Search</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching active recipients.</p>
+  <ul class="mt-4">
+    <li th:each="persona : ${result.entries()}">
+      <span th:text="${persona.displayName() + ' (' + persona.id() + ', ' + persona.role().name() + ')'}"></span>
+      <form method="post" th:action="@{/notifications}">
+        <input type="hidden" name="recipient" th:value="${persona.id()}">
+        <label th:for="${'message-' + persona.id()}">Message</label>
+        <input class="form-control" th:id="${'message-' + persona.id()}" name="message" maxlength="240" required>
+        <button class="btn btn-sm btn-secondary mt-2" type="submit">Send locally</button>
+      </form>
+    </li>
+  </ul>
+  <nav aria-label="Recipient pages">
+    <a th:if="${page > 0}" th:href="@{/notifications/compose(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/notifications/compose(text=${text},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

@@ -11,6 +11,8 @@ import java.time.Instant;
  * @param actorId administrator who uploaded it
  * @param createdAt database transaction timestamp
  * @param archived whether the attachment is withdrawn from downloads
+ * @param locationId associated location, or null if unassigned
  */
-public record Attachment(long id, String filename, int byteCount, String actorId, Instant createdAt, boolean archived) {
+public record Attachment(long id, String filename, int byteCount, String actorId, Instant createdAt,
+                         boolean archived, Long locationId) {
 }

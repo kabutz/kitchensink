@@ -14,6 +14,12 @@
   <form method="get" th:action="@{/notifications}">
     <label for="text">Message contains</label>
     <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <label for="readStatus">Read status</label>
+    <select class="form-select" id="readStatus" name="readStatus">
+      <option value="ALL" th:selected="${readStatus.name() == 'ALL'}">All</option>
+      <option value="UNREAD" th:selected="${readStatus.name() == 'UNREAD'}">Unread</option>
+      <option value="READ" th:selected="${readStatus.name() == 'READ'}">Read</option>
+    </select>
     <button class="btn btn-primary mt-2" type="submit">Search</button>
   </form>
   <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching notifications.</p>
@@ -30,9 +36,9 @@
     </li>
   </ul>
   <nav aria-label="Notification pages">
-    <a th:if="${page > 0}" th:href="@{/notifications(text=${text},page=${page - 1})}">Previous</a>
+    <a th:if="${page > 0}" th:href="@{/notifications(text=${text},readStatus=${readStatus},page=${page - 1})}">Previous</a>
     <span th:text="${'Page ' + (page + 1)}"></span>
-    <a th:if="${result.hasNext()}" th:href="@{/notifications(text=${text},page=${page + 1})}">Next</a>
+    <a th:if="${result.hasNext()}" th:href="@{/notifications(text=${text},readStatus=${readStatus},page=${page + 1})}">Next</a>
   </nav>
 </main>
 <footer>AI-generated educational example. Not production software.</footer>

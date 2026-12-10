@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Search organization units - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Search organization units</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <form method="get" th:action="@{/units/search}">
+    <label for="text">Reference or name</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <label for="status">Status</label>
+    <select class="form-select" id="status" name="status">
+      <option th:each="option : ${T(org.kitchensink.erp.platform.api.OrganizationUnitStatus).values()}"
+              th:value="${option.name()}" th:text="${option.name()}" th:selected="${option == status}"></option>
+    </select>
+    <button class="btn btn-primary mt-2" type="submit">Search</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching organization units.</p>
+  <ul class="mt-4">
+    <li th:each="unit : ${result.entries()}">
+      <span th:text="${unit.code() + ' - ' + unit.name() + ' (ID ' + unit.id() + ')' + (unit.active() ? ' ACTIVE' : ' INACTIVE')}"></span>
+      <span th:text="${unit.parentId() == null ? ' - top level' : ' - parent ID ' + unit.parentId()}"></span>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units/move}">
+        <input type="hidden" name="id" th:value="${unit.id()}">
+        <label th:for="${'parent-' + unit.id()}">New parent unit ID (blank for top level)</label>
+        <input class="form-control" type="number" min="1" th:id="${'parent-' + unit.id()}" name="parentId"
+               th:value="${unit.parentId()}">
+        <button class="btn btn-sm btn-secondary mt-2" type="submit">Save parent</button>
+      </form>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units}">
+        <input type="hidden" name="parentId" th:value="${unit.id()}">
+        <label th:for="${'child-code-' + unit.id()}">Child reference</label>
+        <input class="form-control" th:id="${'child-code-' + unit.id()}" name="code"
+               maxlength="20" pattern="[A-Z0-9-]+" required>
+        <label th:for="${'child-name-' + unit.id()}">Child name</label>
+        <input class="form-control" th:id="${'child-name-' + unit.id()}" name="name" maxlength="120" required>
+        <button class="btn btn-sm btn-secondary mt-2" type="submit">Create child unit</button>
+      </form>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/unit}">
+        <input type="hidden" name="unitId" th:value="${unit.id()}">
+        <label th:for="${'location-' + unit.id()}">Location ID to assign</label>
+        <input class="form-control" type="number" min="1" th:id="${'location-' + unit.id()}" name="id" required>
+        <button class="btn btn-sm btn-secondary mt-2" type="submit">Assign location</button>
+      </form>
+    </li>
+  </ul>
+  <p th:if="${actor.role().name() == 'ADMIN'}"><a th:href="@{/locations/search}">Find a location ID</a></p>
+  <nav aria-label="Organization unit search pages">
+    <a th:if="${page > 0}" th:href="@{/units/search(text=${text},status=${status},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/units/search(text=${text},status=${status},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

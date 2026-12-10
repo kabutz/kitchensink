@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Configuration readiness - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Configuration readiness</h1>
+  <p><a th:href="@{/jobs}">Back to job console</a></p>
+  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p>A check passes only when this entity has at least one open fiscal period and one active location.
+    It does not validate financial or stock readiness.</p>
+  <form method="post" th:action="@{/jobs/readiness}">
+    <button class="btn btn-primary" type="submit">Run readiness check</button>
+  </form>
+  <form method="get" th:action="@{/jobs/readiness}">
+    <label for="status">Outcome</label>
+    <select class="form-select" id="status" name="status">
+      <option th:each="option : ${statuses}" th:value="${option.name()}" th:text="${option.name()}" th:selected="${option == status}"></option>
+    </select>
+    <button class="btn btn-secondary mt-2" type="submit">Filter</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No readiness checks.</p>
+  <ul class="mt-4">
+    <li th:each="run : ${result.entries()}">
+      <span th:text="${'Run ' + run.id() + ' - ' + (run.passed() ? 'PASSED' : 'FAILED') + ' by ' + run.actorId() + ' at ' + run.completedAt().atZone(timeZone).toString()}"></span>
+      <span th:text="${' - Open periods: ' + run.openPeriods() + '; active locations: ' + run.activeLocations()}"></span>
+    </li>
+  </ul>
+  <nav aria-label="Readiness history pages">
+    <a th:if="${page > 0}" th:href="@{/jobs/readiness(status=${status},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/jobs/readiness(status=${status},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

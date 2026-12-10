@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Search personas - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Search personas</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <form method="get" th:action="@{/personas/search}">
+    <label for="text">Identifier, name or role</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <label for="status">Status</label>
+    <select class="form-select" id="status" name="status">
+      <option th:each="option : ${T(org.kitchensink.erp.platform.api.LocalPersonaStatus).values()}"
+              th:value="${option.name()}" th:text="${option.name()}" th:selected="${option == status}"></option>
+    </select>
+    <button class="btn btn-primary mt-2" type="submit">Search</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching personas.</p>
+  <ul class="mt-4">
+    <li th:each="persona : ${result.entries()}"
+        th:text="${persona.displayName() + ' (' + persona.id() + ', ' + persona.role().name() + ') ' + (persona.active() ? 'ACTIVE' : 'INACTIVE')}"></li>
+  </ul>
+  <nav aria-label="Persona search pages">
+    <a th:if="${page > 0}" th:href="@{/personas/search(text=${text},status=${status},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/personas/search(text=${text},status=${status},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

@@ -11,11 +11,27 @@
   <h1>Local attachments</h1>
   <p><a th:href="@{/}">Back to dashboard</a></p>
   <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p th:if="${locationFilter != null}" th:text="${'Attachments for location ID ' + locationFilter}"></p>
+  <p th:if="${locationFilter != null}"><a th:href="@{/attachments}">All entity attachments</a></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-  <form method="get" th:action="@{/attachments}">
+  <form th:if="${locationFilter == null}" method="get" th:action="@{/attachments}">
     <label for="text">Filename contains</label>
     <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <label for="status">Status</label>
+    <select class="form-select" id="status" name="status">
+      <option th:each="option : ${statuses}" th:value="${option.name()}" th:text="${option.name()}" th:selected="${option == status}"></option>
+    </select>
     <button class="btn btn-secondary mt-2" type="submit">Search</button>
+  </form>
+  <form th:if="${locationFilter != null}" method="get" th:action="@{/locations/attachments}">
+    <input type="hidden" name="id" th:value="${locationFilter}">
+    <label for="locationText">Filename contains</label>
+    <input class="form-control" id="locationText" name="text" maxlength="100" th:value="${text}">
+    <label for="locationStatus">Status</label>
+    <select class="form-select" id="locationStatus" name="status">
+      <option th:each="option : ${statuses}" th:value="${option.name()}" th:text="${option.name()}" th:selected="${option == status}"></option>
+    </select>
+    <button class="btn btn-secondary mt-2" type="submit">Filter</button>
   </form>
   <form th:if="${actor.role().name() == 'ADMIN'}" method="post" enctype="multipart/form-data" th:action="@{/attachments}">
     <label for="file">File (1 byte to 1 MiB; simple ASCII filename)</label>
@@ -27,18 +43,37 @@
     <li th:each="item : ${result.entries()}">
       <a th:if="${!item.archived()}" th:href="@{/attachments/download(id=${item.id()})}" th:text="${item.filename()}"></a>
       <span th:if="${item.archived()}" th:text="${item.filename() + ' (archived)'}"></span>
+      <span th:text="${' (ID ' + item.id() + ')'}"></span>
       <span th:text="${' - ' + item.byteCount() + ' bytes, uploaded by ' + item.actorId() + ' at ' + item.createdAt().atZone(timeZone).toString()}"></span>
+      <span th:text="${item.locationId() == null ? ' - unassigned' : ' - location ID ' + item.locationId()}"></span>
       <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/attachments/archive}">
         <input type="hidden" name="id" th:value="${item.id()}">
         <input type="hidden" name="archived" th:value="${!item.archived()}">
         <button type="submit" class="btn btn-sm btn-secondary" th:text="${item.archived() ? 'Restore' : 'Archive'}"></button>
       </form>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/attachments/location}">
+        <input type="hidden" name="id" th:value="${item.id()}">
+        <label th:for="${'attachmentLocation' + item.id()}">Location</label>
+        <select class="form-select" th:id="${'attachmentLocation' + item.id()}" name="locationId">
+          <option value="">Unassigned</option>
+          <option th:if="${item.locationId() != null}" th:value="${item.locationId()}" selected="selected"
+                  th:text="${'Current location ID ' + item.locationId()}"></option>
+          <option th:each="location : ${locations}" th:value="${location.id()}"
+                  th:if="${item.locationId() == null or location.id() != item.locationId()}"
+                  th:text="${location.code() + ' - ' + location.name() + (location.active() ? '' : ' (inactive)')}"></option>
+        </select>
+        <button type="submit" class="btn btn-sm btn-secondary">Save location</button>
+      </form>
     </li>
   </ul>
+  <p th:if="${actor.role().name() == 'ADMIN'}">Location choices show the first location page and the current assignment.
+    <a th:href="@{/locations/search}">Search locations</a> to assign an attachment to another location by ID.</p>
   <nav aria-label="Attachment pages">
-    <a th:if="${page > 0}" th:href="@{/attachments(text=${text},page=${page - 1})}">Previous</a>
+    <a th:if="${page > 0 and locationFilter == null}" th:href="@{/attachments(text=${text},status=${status},page=${page - 1})}">Previous</a>
+    <a th:if="${page > 0 and locationFilter != null}" th:href="@{/locations/attachments(id=${locationFilter},text=${text},status=${status},page=${page - 1})}">Previous</a>
     <span th:text="${'Page ' + (page + 1)}"></span>
-    <a th:if="${result.hasNext()}" th:href="@{/attachments(text=${text},page=${page + 1})}">Next</a>
+    <a th:if="${result.hasNext() and locationFilter == null}" th:href="@{/attachments(text=${text},status=${status},page=${page + 1})}">Next</a>
+    <a th:if="${result.hasNext() and locationFilter != null}" th:href="@{/locations/attachments(id=${locationFilter},text=${text},status=${status},page=${page + 1})}">Next</a>
   </nav>
 </main>
 <footer>AI-generated educational example. Not production software.</footer>

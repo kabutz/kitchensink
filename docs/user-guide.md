@@ -9,41 +9,112 @@ trail. Renaming requires a nonblank name of at most 200 characters. The
 change and its audit event are committed together, and both survive restart.
 Switch back to Viewer to hide the administrative controls. All personas can
 be selected freely; this is a teaching convenience, not secure login.
+Administrators can create additional viewer or administrator
+personas. Identifiers are 1–40 lowercase ASCII letters, digits, hyphens or
+underscores and must begin with a letter or digit. Names are 1–80 characters
+after trimming. Administrators may rename personas. Identifiers cannot be
+changed and personas cannot be removed.
+Administrators can change additional personas' roles, including while inactive;
+previous viewer memberships are preserved on promotion and demotion, and
+demoted administrators receive default-entity access. Role changes affect the
+next request. Original admin and viewer roles cannot change.
+Administrators can deactivate and reactivate additional
+personas; their memberships and notifications are retained, but they cannot be
+selected, act or receive new notifications while inactive. The original admin
+and viewer cannot be deactivated. A session using a deactivated persona is
+rejected until its dashboard returns it to Viewer. Any user can switch to any
+active persona, including an
+administrator, so these controls provide no real security.
+Administrators can use **Search personas** to find identifiers, names or roles
+as case-insensitive literal substrings and filter active or inactive personas.
+The search and dashboard management list use pages of ten. The freely
+selectable persona switcher shows the first ten active personas and the current
+selection; use **Search active personas** to select another. Membership
+controls for the selected entity display viewers on the current persona
+management page; change that page to manage other viewers.
 
 Administrators can select **Search all audit events** to search descriptions
-case-insensitively. The search treats punctuation, including `%` and `_`, as
-literal text. Results are newest first in pages of ten; previous/next links
+case-insensitively and optionally filter by a literal actor identifier substring,
+including identifiers of inactive personas. The search treats punctuation,
+including `%` and `_`, as literal text. Results are newest first in pages of ten; previous/next links
 retain the search. Because the list is live, new events can shift page
-boundaries while browsing. The search accepts up to 100 characters and
+boundaries while browsing. The description accepts up to 100 characters, the
+actor filter up to 40, and search
 supports at most 1,001 pages.
 
 The entity chooser defaults to KitchenSink Europe. Administrators may create
 another fictional legal entity with a unique uppercase reference and EUR, GBP
 or USD functional currency; creating one records an audit event. Administrators
 can select any entity and grant or revoke viewer access to each non-default
-entity. Existing and newly created entities initially grant viewer access; the
+entity. Existing and newly created entities initially grant the original
+`viewer` persona access. Additional viewer personas initially have access only
+to the default entity; administrators can grant access individually. Every
 viewer always has access to the default entity. If a viewer's selected entity
 is revoked, the next dashboard visit selects the default instead. Administrators may rename the selected entity;
 its reference and functional currency cannot be changed. The choice remains
 in the current session, but a new session starts with the default entity. These
 freely selectable personas are not authentication or a production security
 boundary.
+Use **Search legal entities** to find accessible entities by reference, name
+or currency and select one from the results. Search is case-insensitive and
+literal, with ten results per page. Membership restrictions are applied before
+pagination. The dashboard chooser lists the first ten accessible entities and
+the current selection; use search to select any other accessible entity.
+
+An administrator can select **Create platform sample** on the dashboard to
+create a separate fictional `KS-DEMO` entity. Select it in the entity chooser
+to explore Operations and Warehouse units, an active depot, an inactive service
+center, closed FY29 and open FY30 periods, a `DEMO-SALES` number series and a
+local Viewer notification. The fixed dates are synthetic, not current-year
+setup. Repeating the action returns the same entity and preserves subsequent
+edits; it does not reset or restore the sample. If an unrelated entity already
+uses `KS-DEMO`, the action reports an error instead of changing it.
 
 Administrators can change the selected entity's display time zone from UTC to
 an available Java region ID such as `Europe/London`. Both the dashboard and
 notification search display creation times in that zone, including daylight
 saving where applicable. Existing event instants do not change; the global
 audit trail continues to show UTC.
+Administrators can also set the entity list page size to 5, 10, 20 or 50.
+This controls notification search, unit, location, fiscal-period and
+number-series management and search, attachment lists and job histories for the
+selected entity. The default is 10; the global audit search stays at 10.
 
 Administrators can open **Configuration snapshot history** from the job
 console and run a synchronous count of open fiscal periods and active and
 inactive locations and organizational units. The results are historical,
 entity-scoped snapshots, not a financial or stock validation. Each request
 records a new completed run. The job and audit roll back together on error;
-failed attempts are not retained in job history. History is paged in tens.
+failed attempts do not create completed snapshot rows. History uses the entity page size.
+From the job console, open **Configuration readiness history** to run a
+separate check for at least one open fiscal period and one active location.
+Each check records either PASSED or FAILED with its counts; if it fails,
+configure the missing items and run it again. Past results do not change.
+This limited check does not authorize or validate posting or stock operations.
+An infrastructure error does not create a readiness result. The separate
+**Job execution failure history** lists unexpected runtime failures
+observed by the standalone job runner, if they could be recorded after the
+failed transaction. The failure message and recorded history include a reference
+for the server log, which records the exception type without its message.
+Older history may have no reference. Investigate the environment
+and retry.
+Administrators can filter readiness history by passed or failed outcome and
+execution failure history by job type. Both default to all results and retain
+the chosen filter while paging; new results can shift later pages.
+Failure history can also search by a case-insensitive literal diagnostic
+reference substring of at most 36 characters. Older records without references
+only appear when that filter is empty.
+An unavailable database or terminated process can prevent a failure record;
+the application reports an error if recording fails. A transaction completion
+error can leave the job outcome uncertain; inspect completed history before
+retrying. Transaction-joining service calls are not monitored; standalone
+programmatic callers can instead use the monitored job runner.
 
 Use **Local attachments** to list, search by literal filename substring or
-download files for the selected entity.
+download files for the selected entity. The entity and location attachment
+lists can also filter available or archived files; the default shows both.
+Location attachment lists also support the filename filter. Changes while
+browsing can shift later pages.
 Administrators can upload files between 1 byte and 1 MiB. Names must start
 with an ASCII letter or digit and use only letters, digits, dots, underscores
 or hyphens; paths and consecutive dots are rejected. Files are stored in the
@@ -52,6 +123,14 @@ attachments; only open files from sources you trust. Uploads above the container
 limit receive HTTP 413. Administrators may archive files to prevent downloads
 and restore them later; archived metadata remains visible. Permanent deletion,
 versioning and links to business documents are not yet available.
+Administrators can assign or unassign a file using its location selector;
+inactive locations and archived files can be assigned. The location's
+**Location attachments** link lists its files, including archived metadata,
+in pages. Authorized personas can browse locations accessible in the selected entity;
+archived files remain unavailable for download. Location selectors show the
+first location page and retain the current assignment, even when it is off-page.
+To choose another location, find it in **Search locations** and enter the
+attachment ID shown on the attachment list.
 
 Administrators can create and rename organizational units within the selected
 entity and move them between top level and other units. References are unique within the
@@ -60,25 +139,43 @@ personas can see units in entities they can access; unit hierarchy does not
 grant or restrict access. Administrators can deactivate or reactivate units;
 inactive units remain visible and editable. Status is informational: children
 are unaffected and active units can still be placed under an inactive parent.
+Use **Search organization units** for a paged, case-insensitive literal
+reference or name search with an optional status filter. The dashboard unit
+management list is paged too; unit, location, fiscal-period, series and persona page navigation
+preserves the other lists' pages. A management action returns them to their first pages.
+Parent and location assignment selectors offer units on the current unit page
+plus the existing selection. To create a child under another unit or assign a
+location to it, find that unit using search and use its action form; location
+search displays location IDs. Unit search also lets an administrator move a
+unit by entering a parent ID, or clear the parent for a top-level unit.
 
-Either persona can see the selected entity's locations. Administrators may
+Authorized personas can see the selected entity's locations. Administrators may
 create a location with a per-entity uppercase reference and a name; the same
 reference can be used in a different entity. Locations are not linked to stock
 workflows. Administrators can set or clear a display address and rename a
 location, deactivate it, or reactivate it. Inactive locations remain visible;
 their state does not yet constrain stock transactions.
+Use **Search locations** to find reference, name or address text as a
+case-insensitive literal substring and optionally filter by active state.
+Results are ordered by reference, use the entity page size and include links to
+location attachments. Changes while browsing can shift later pages. Location
+editing remains on the dashboard, whose management list is also paged.
+After a management action the dashboard returns to the first location page.
 Administrators may assign a location to an organizational unit in the same
 entity or leave it unassigned. The assignment is informational and can include
 inactive units or locations.
 
-Administrators can send a local notification to either persona within the
+Administrators can send a local notification to any active registered persona within the
 selected entity. The recipient sees the newest 100 notices for that entity
 and can mark them read. Switching entity or persona changes the inbox; read
 state survives restart. Sending and the first read are audited. This is an
-in-app simulation and does not send email or make outbound connections. Use
+in-app simulation and does not send email or make outbound connections. The
+dashboard recipient list shows the first ten active personas; use **Search
+recipients** to send to another. Use
 **Search all notifications** to search the current inbox by case-insensitive
-literal message text, including `%` and `_`. Results use pages of ten and can
-shift when new notifications arrive; marking one read returns to the dashboard.
+literal message text, including `%` and `_`. Results use the entity page size and can
+also be filtered to read or unread notices. Pages can shift when notifications
+arrive or their read state changes; marking one read returns to the dashboard.
 
 Administrators can create a document number series in the selected entity.
 For example, code `SALES` and prefix `S-` allocate `S-1`, `S-2`, and so on.
@@ -87,12 +184,21 @@ returns the original number without advancing the series. Use a distinct key
 for a different allocation. References are unique within a series, not
 necessarily across series. A series stops after 999999999, and the number is
 only durable after its transaction commits.
+Administrators can use **Search number series** to find codes or prefixes as
+literal case-insensitive substrings. The search and dashboard list are paged; the
+dashboard allocation selector shows the current page, and each search result
+provides an allocation form for that series.
 
 Administrators can create a fiscal period for the selected entity using ISO
 dates such as `2028-01-01`. Both boundaries are inclusive; periods cannot
 overlap, including with closed periods. Closing an open period is irreversible.
-This currently configures the calendar only: closing a period does not enforce
-posting restrictions because posting workflows do not yet exist.
+Authorized personas can use **Find fiscal period** to look up an open or closed
+period covering a date in the selected entity; a gap is shown explicitly.
+They can also use **Search fiscal periods** to filter a paged list by literal
+name and open/closed state. The dashboard management list is paged separately.
+This currently configures the calendar only: posting workflows do not yet
+exist. The platform provides a transactional open-period guard for those
+future workflows, but the lookup itself does not authorize posting.
 
 If the page is unavailable, check Java 25, the build result, the port and
 startup logs. To use a different local port, supply `--server.port=8081` to

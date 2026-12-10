@@ -3,9 +3,140 @@ package org.kitchensink.erp.platform.api;
 
 import org.kitchensink.erp.foundation.api.Actor;
 import java.util.List;
+import java.util.Optional;
+import java.time.LocalDate;
 
 /** Operations on the local fictional organization. */
 public interface PlatformService {
+    /**
+     * Lists local teaching personas, including inactive entries.
+     * @return personas ordered by identifier
+     */
+    List<LocalPersona> localPersonas();
+
+    /**
+     * Searches registered personas by literal, case-insensitive ID, name or role.
+     * Results are ordered by ID; concurrent changes can shift pages.
+     * @param actor administrator
+     * @param text literal search text of at most 100 characters
+     * @param status active-state filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching personas and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid filters or paging
+     * @throws SecurityException if actor is not an administrator
+     */
+    LocalPersonaPage searchLocalPersonas(Actor actor, String text, LocalPersonaStatus status, int page, int size);
+
+    /**
+     * Searches active, freely selectable teaching personas by literal ID, name or role.
+     * This is not authentication. Concurrent changes may shift pages.
+     * @param text literal, case-insensitive search text of at most 100 characters
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching personas and whether another page exists
+     * @throws IllegalArgumentException for invalid filters or paging
+     */
+    LocalPersonaPage searchSelectablePersonas(String text, int page, int size);
+
+    /**
+     * Finds an active teaching persona by identifier.
+     * @param id persona identifier
+     * @return active persona
+     * @throws IllegalArgumentException if the persona is unknown or inactive
+     */
+    LocalPersona selectablePersona(String id);
+
+    /**
+     * Resolves a selectable local persona into its actor context.
+     * @param id persona identifier
+     * @return actor with its persisted role
+     * @throws IllegalArgumentException if the persona does not exist or is inactive
+     */
+    Actor localActor(String id);
+
+    /**
+     * Creates an active teaching persona with a permanent identifier. Administrators have access to all
+     * entities; viewers initially have access only to the default entity.
+     * @param actor administrator
+     * @param id identifier of 1–40 lowercase ASCII letters, digits, hyphens or underscores
+     * @param displayName nonblank name of at most 80 characters after trimming
+     * @param role ADMIN or VIEWER
+     * @throws IllegalArgumentException for invalid or duplicate input
+     * @throws SecurityException if actor is not an administrator
+     */
+    void createLocalPersona(Actor actor, String id, String displayName, Actor.Role role);
+
+    /**
+     * Renames a persona without changing its identifier or notification history.
+     * Repeating the normalized name is a no-op; changes and audit are atomic.
+     * @param actor administrator
+     * @param personaId registered persona
+     * @param displayName nonblank name of at most 80 characters after trimming
+     * @throws IllegalArgumentException for a missing persona or invalid name
+     * @throws SecurityException if actor is not an administrator
+     */
+    void renameLocalPersona(Actor actor, String personaId, String displayName);
+
+    /**
+     * Activates or deactivates a persona without deleting history or memberships.
+     * The original admin and viewer personas cannot be deactivated.
+     * Repeating the current state is a no-op; changes and audit are atomic.
+     * @param actor administrator
+     * @param personaId registered persona
+     * @param active desired state
+     * @throws IllegalArgumentException for a missing or protected persona
+     * @throws SecurityException if actor is not an administrator
+     */
+    void setLocalPersonaActive(Actor actor, String personaId, boolean active);
+
+    /**
+     * Changes a persona's role while preserving its existing viewer memberships.
+     * Demotion ensures default-entity membership. Original personas are protected;
+     * inactive personas can be changed. Repeating the role is a no-op.
+     * Changes and audit participate in the caller's transaction.
+     * @param actor administrator
+     * @param personaId registered persona
+     * @param role desired role
+     * @throws IllegalArgumentException for a missing persona, null role or protected role change
+     * @throws SecurityException if actor is not an administrator
+     */
+    void setLocalPersonaRole(Actor actor, String personaId, Actor.Role role);
+
+    /**
+     * Checks a viewer's entity membership.
+     * @param actor administrator
+     * @param entityId existing entity
+     * @param personaId existing viewer identifier
+     * @return true if the viewer has access
+     * @throws IllegalArgumentException for a missing entity or non-viewer persona
+     * @throws SecurityException if actor is not an administrator
+     */
+    boolean personaHasEntityAccess(Actor actor, long entityId, String personaId);
+
+    /**
+     * Grants or revokes a viewer's access. Default-entity access is permanent.
+     * Repeating the current state is a no-op; changes and audit are atomic.
+     * @param actor administrator
+     * @param entityId existing entity
+     * @param personaId existing viewer identifier
+     * @param allowed desired membership
+     * @throws IllegalArgumentException for a missing entity, non-viewer, or default-entity revocation
+     * @throws SecurityException if actor is not an administrator
+     */
+    void setPersonaEntityAccess(Actor actor, long entityId, String personaId, boolean allowed);
+
+    /**
+     * Creates the optional fictional platform sample entity once, or returns
+     * the previously created entity without changing it. The fixture and its
+     * audit records join the caller's transaction.
+     * @param actor administrator
+     * @return sample entity identifier
+     * @throws IllegalArgumentException if the sample entity reference is already used by another entity
+     * @throws SecurityException if actor is not an administrator
+     */
+    long createPlatformSample(Actor actor);
+
     /**
      * Reads the organization name.
      * @return the current name
@@ -44,8 +175,23 @@ public interface PlatformService {
     AuditPage searchAudit(Actor actor, String text, int page, int size);
 
     /**
+     * Searches audit descriptions and actor identifiers using literal, case-insensitive
+     * substrings, before pagination. Concurrent inserts may shift later pages.
+     * @param actor selected demo administrator
+     * @param text description text, at most 100 characters
+     * @param actorText actor identifier text, at most 40 characters; empty matches all
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching immutable page
+     * @throws IllegalArgumentException if filters or pagination are invalid
+     * @throws SecurityException when the actor is not an administrator
+     */
+    AuditPage searchAudit(Actor actor, String text, String actorText, int page, int size);
+
+    /**
      * Synchronously snapshots entity configuration counts and audits the completed run.
      * The snapshot and audit participate in the caller's transaction.
+     * For standalone execution with failure history, use {@link PlatformJobRunner}.
      * @param actor local administrator
      * @param entityId owning entity
      * @throws IllegalArgumentException if the entity does not exist
@@ -65,6 +211,101 @@ public interface PlatformService {
      * @throws SecurityException if actor is not the local administrator
      */
     ConfigurationSnapshotPage configurationSnapshots(Actor actor, long entityId, int page, int size);
+
+    /**
+     * Checks whether an entity has an open fiscal period and an active location.
+     * A failed check is a recorded result, not an exception; the history and audit
+     * participate in the caller's transaction.
+     * For standalone execution with failure history, use {@link PlatformJobRunner}.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @return true if both requirements are met
+     * @throws IllegalArgumentException if the entity does not exist
+     * @throws SecurityException if actor is not the local administrator
+     */
+    boolean runConfigurationReadiness(Actor actor, long entityId);
+
+    /**
+     * Lists passed and failed readiness checks, newest first. Concurrent runs may shift pages.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return immutable page and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid pagination or a missing entity
+     * @throws SecurityException if actor is not the local administrator
+     */
+    ConfigurationReadinessPage configurationReadinessHistory(Actor actor, long entityId, int page, int size);
+
+    /**
+     * Filters readiness outcomes before pagination, newest first. Concurrent runs may shift pages.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param status outcome filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching immutable page
+     * @throws IllegalArgumentException for invalid filters, pagination or a missing entity
+     * @throws SecurityException if actor is not the local administrator
+     */
+    ConfigurationReadinessPage configurationReadinessHistory(Actor actor, long entityId, ReadinessStatus status, int page, int size);
+
+    /**
+     * Records a job execution failure observed after its transaction has failed.
+     * The record and audit commit in a separate transaction. No exception details
+     * are persisted; callers must log a safe diagnostic reference. Recording may itself fail.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param jobType job that failed
+     * @param reference unique diagnostic reference, shared with the caller's log
+     * @throws IllegalArgumentException for a missing entity, job type or reference
+     * @throws SecurityException if actor is not an administrator
+     */
+    void recordJobExecutionFailure(Actor actor, long entityId, PlatformJobType jobType, java.util.UUID reference);
+
+    /**
+     * Lists recorded execution failures for an entity, newest first.
+     * Concurrent records may shift pages.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return immutable page and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid pagination or a missing entity
+     * @throws SecurityException if actor is not an administrator
+     */
+    JobExecutionFailurePage jobExecutionFailures(Actor actor, long entityId, int page, int size);
+
+    /**
+     * Filters recorded execution failures by job before pagination, newest first.
+     * Concurrent records may shift pages.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param jobType job type, or null to include every type
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching immutable page
+     * @throws IllegalArgumentException for invalid pagination or a missing entity
+     * @throws SecurityException if actor is not the local administrator
+     */
+    JobExecutionFailurePage jobExecutionFailures(Actor actor, long entityId, PlatformJobType jobType, int page, int size);
+
+    /**
+     * Searches failure diagnostic references and optionally filters by job type before
+     * pagination. Legacy records without references match only an empty reference filter.
+     * Concurrent records may shift pages.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param referenceText case-insensitive literal reference substring, at most 36 characters
+     * @param jobType job type, or null to include every type
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching immutable page
+     * @throws IllegalArgumentException for invalid filters, pagination or a missing entity
+     * @throws SecurityException if actor is not the local administrator
+     */
+    JobExecutionFailurePage searchJobExecutionFailures(Actor actor, long entityId, String referenceText,
+                                                       PlatformJobType jobType, int page, int size);
 
     /**
      * Stores a bounded attachment in the entity's database and audits the upload.
@@ -105,6 +346,20 @@ public interface PlatformService {
     AttachmentPage searchAttachments(Actor actor, long entityId, String text, int page, int size);
 
     /**
+     * Searches entity attachment filenames and archive status before pagination.
+     * @param actor recognized local persona
+     * @param entityId owning entity
+     * @param text literal search text of at most 100 characters
+     * @param status archive status filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching metadata and whether another page exists
+     * @throws IllegalArgumentException for invalid filters, pagination or a missing entity
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    AttachmentPage searchAttachments(Actor actor, long entityId, String text, AttachmentStatus status, int page, int size);
+
+    /**
      * Reads one non-archived attachment in an accessible entity.
      * @param actor recognized local persona
      * @param entityId owning entity
@@ -128,12 +383,82 @@ public interface PlatformService {
     void setAttachmentArchived(Actor actor, long entityId, long attachmentId, boolean archived);
 
     /**
+     * Assigns an attachment to a location in the same entity, or clears the assignment.
+     * Archived attachments and inactive locations can be assigned; repeating the value is a no-op.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param attachmentId attachment identifier
+     * @param locationId location identifier, or null to clear the assignment
+     * @throws IllegalArgumentException for a missing entity-owned attachment or location
+     * @throws SecurityException if actor is not the local administrator
+     */
+    void assignAttachmentLocation(Actor actor, long entityId, long attachmentId, Long locationId);
+
+    /**
+     * Lists attachments assigned to a specific location, newest first, including archived entries.
+     * Concurrent changes can shift later pages.
+     * @param actor recognized local persona
+     * @param entityId owning entity
+     * @param locationId location identifier
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching metadata and whether another accessible page exists
+     * @throws IllegalArgumentException for a missing entity-owned location or invalid pagination
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    AttachmentPage locationAttachments(Actor actor, long entityId, long locationId, int page, int size);
+
+    /**
+     * Lists attachments at an entity-owned location filtered by archive status.
+     * @param actor recognized local persona
+     * @param entityId owning entity
+     * @param locationId location identifier
+     * @param status archive status filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching metadata and whether another page exists
+     * @throws IllegalArgumentException for a missing location or invalid filter or pagination
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    AttachmentPage locationAttachments(Actor actor, long entityId, long locationId, AttachmentStatus status, int page, int size);
+
+    /**
+     * Searches filenames and archive status at an entity-owned location before pagination.
+     * Concurrent changes may shift later pages.
+     * @param actor recognized local persona
+     * @param entityId owning entity
+     * @param locationId location identifier
+     * @param text case-insensitive literal filename substring of at most 100 characters
+     * @param status archive status filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching immutable metadata page
+     * @throws IllegalArgumentException for a missing location or invalid filters or pagination
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    AttachmentPage searchLocationAttachments(Actor actor, long entityId, long locationId, String text,
+                                             AttachmentStatus status, int page, int size);
+
+    /**
      * Lists entities available to the selected local persona.
      * @param actor selected local demo persona
      * @return entities ordered by reference
      * @throws SecurityException for an unrecognized actor
      */
     List<LegalEntity> legalEntities(Actor actor);
+
+    /**
+     * Searches entities accessible to the actor by literal code, name or currency.
+     * Results are ordered by code; concurrent changes can shift pages.
+     * @param actor active registered persona
+     * @param text literal, case-insensitive search text of at most 100 characters
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching accessible entities and whether another page exists
+     * @throws IllegalArgumentException for invalid filters or paging
+     * @throws SecurityException for an unrecognized actor
+     */
+    LegalEntityPage searchLegalEntities(Actor actor, String text, int page, int size);
 
     /**
      * Resolves a selected entity for a local persona.
@@ -189,6 +514,27 @@ public interface PlatformService {
     void setEntityTimeZone(Actor actor, long entityId, String timeZone);
 
     /**
+     * Reads the default page size for entity-scoped lists.
+     * @param actor recognized local persona
+     * @param entityId accessible entity
+     * @return configured page size
+     * @throws IllegalArgumentException if the entity does not exist
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    int entityPageSize(Actor actor, long entityId);
+
+    /**
+     * Changes the default page size for entity-scoped lists. Repeating the
+     * existing value is a no-op; changes and audit commit together.
+     * @param actor local administrator
+     * @param entityId existing entity
+     * @param pageSize one of 5, 10, 20 or 50
+     * @throws IllegalArgumentException if the entity or page size is invalid
+     * @throws SecurityException if actor is not an administrator
+     */
+    void setEntityPageSize(Actor actor, long entityId, int pageSize);
+
+    /**
      * Checks whether the local viewer can access an entity.
      * @param actor local administrator
      * @param entityId existing entity
@@ -218,6 +564,22 @@ public interface PlatformService {
      * @throws SecurityException for an unrecognized actor or inaccessible entity
      */
     List<OrganizationUnit> organizationUnits(Actor actor, long entityId);
+
+    /**
+     * Searches entity units by literal, case-insensitive code or name.
+     * Results are ordered by code; concurrent edits can shift pages.
+     * @param actor recognized local persona
+     * @param entityId accessible entity
+     * @param text literal search text of at most 100 characters
+     * @param status active-state filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching units and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid filters, paging or missing entity
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    OrganizationUnitPage searchOrganizationUnits(Actor actor, long entityId, String text,
+                                                   OrganizationUnitStatus status, int page, int size);
 
     /**
      * Creates an organizational unit, optionally under another unit in the same entity.
@@ -276,6 +638,21 @@ public interface PlatformService {
      * @throws SecurityException for an unrecognized actor or inaccessible entity
      */
     List<Location> locations(Actor actor, long entityId);
+
+    /**
+     * Searches entity locations by literal, case-insensitive code, name or address.
+     * Results are ordered by code; concurrent edits can shift pages.
+     * @param actor recognized local persona
+     * @param entityId accessible entity
+     * @param text literal search text of at most 100 characters
+     * @param status active-state filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching locations and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid filters, paging or missing entity
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    LocationPage searchLocations(Actor actor, long entityId, String text, LocationStatus status, int page, int size);
 
     /**
      * Creates an entity-owned location and records its audit event atomically.
@@ -337,7 +714,7 @@ public interface PlatformService {
      * Sends a local-only notification, recording an audit event atomically.
      * @param actor administrator sending the notification
      * @param entityId existing recipient entity
-     * @param recipient local persona identifier, admin or viewer
+     * @param recipient active registered local persona identifier; recipient membership is checked on reading
      * @param message nonblank text, at most 240 characters after trimming
      * @throws IllegalArgumentException for invalid input or missing entity
      * @throws SecurityException if the actor is not an administrator
@@ -369,6 +746,22 @@ public interface PlatformService {
     NotificationPage searchNotifications(Actor actor, long entityId, String text, int page, int size);
 
     /**
+     * Searches the current recipient's notifications by literal text and read state.
+     * Results are newest first; concurrent changes can shift later pages.
+     * @param actor recognized local persona
+     * @param entityId existing entity
+     * @param text case-insensitive literal search text of at most 100 characters
+     * @param readStatus read-state filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching notifications and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid search, filter, page or missing entity
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    NotificationPage searchNotifications(Actor actor, long entityId, String text,
+                                         NotificationReadStatus readStatus, int page, int size);
+
+    /**
      * Marks a notification read, idempotently; ownership and entity must match.
      * @param actor recognized recipient persona
      * @param entityId selected existing entity
@@ -387,6 +780,20 @@ public interface PlatformService {
      * @throws IllegalArgumentException if the entity does not exist
      */
     List<NumberSeries> numberSeries(Actor actor, long entityId);
+
+    /**
+     * Searches entity series by literal, case-insensitive code or prefix.
+     * Results are ordered by code; concurrent creations can shift pages.
+     * @param actor administrator
+     * @param entityId accessible entity
+     * @param text literal search text of at most 100 characters
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching series and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid filters, paging or missing entity
+     * @throws SecurityException if actor is not an administrator
+     */
+    NumberSeriesPage searchNumberSeries(Actor actor, long entityId, String text, int page, int size);
 
     /**
      * Creates a series starting at one and records the creation atomically.
@@ -422,6 +829,49 @@ public interface PlatformService {
      * @throws SecurityException for an unrecognized persona or inaccessible entity
      */
     List<FiscalPeriod> fiscalPeriods(Actor actor, long entityId);
+
+    /**
+     * Searches entity periods by literal, case-insensitive name and status.
+     * Results are ordered by start date and identifier; changes can shift pages.
+     * @param actor recognized local persona
+     * @param entityId accessible entity
+     * @param text literal search text of at most 100 characters
+     * @param status open/closed filter
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching periods and whether another accessible page exists
+     * @throws IllegalArgumentException for invalid filters, paging or missing entity
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    FiscalPeriodPage searchFiscalPeriods(Actor actor, long entityId, String text,
+                                         FiscalPeriodStatus status, int page, int size);
+
+    /**
+     * Finds the period containing a date, including its start and end dates.
+     * This informational query does not authorize or lock a posting.
+     * @param actor recognized persona
+     * @param entityId existing entity
+     * @param date date to find
+     * @return the open or closed period, or empty when no period covers the date
+     * @throws IllegalArgumentException if the date is null or the entity does not exist
+     * @throws SecurityException for an unrecognized persona or inaccessible entity
+     */
+    Optional<FiscalPeriod> fiscalPeriodOn(Actor actor, long entityId, LocalDate date);
+
+    /**
+     * Locks and requires an open period covering a posting date until the caller's
+     * transaction ends. The caller must already have an active transaction and
+     * must perform its posting effects in that same transaction. This guard does
+     * not itself post anything.
+     * @param actor administrator
+     * @param entityId existing entity
+     * @param date posting date
+     * @return the locked open period
+     * @throws IllegalArgumentException if the date is invalid or no open period covers it
+     * @throws SecurityException if actor is not an administrator
+     * @throws org.springframework.transaction.IllegalTransactionStateException if no transaction is active
+     */
+    FiscalPeriod requireOpenFiscalPeriodForPosting(Actor actor, long entityId, LocalDate date);
 
     /**
      * Creates an open, non-overlapping inclusive fiscal period.

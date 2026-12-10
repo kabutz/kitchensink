@@ -2,6 +2,9 @@
 
 AI-generated educational example. Not production software.
 
+For current columns, types, keys and constraints, see the
+[platform data dictionary](data-dictionary.md).
+
 Platform owns `organization` and `organization_audit`, created by immutable
 migration `V01001__create_organization.sql`. The former currently contains
 one fictional organization; the latter records actor, description and UTC
@@ -11,7 +14,8 @@ modifying them directly.
 Migration V01010 expands audit descriptions to 500 characters so maximum-length
 location rename events, including old and new names, fit without truncation.
 Audit searches use a parameterized query over platform-owned audit descriptions;
-they do not modify events or create additional audit records.
+an optional literal actor-identifier filter is applied before pagination. They
+do not modify events or create additional audit records.
 
 Platform owns `legal_entity`, introduced by V01002, with a unique reference,
 name and supported functional currency. `local_notification`, introduced by
@@ -21,22 +25,49 @@ recipient; notifications and their audit records are committed atomically.
 An entity's display name can be changed by an administrator; its reference
 and functional currency are immutable. Actual name changes and their audit
 events commit together.
-Migration V01009 adds `viewer_entity_membership`, initially granting access to
-all existing entities; creating an entity also grants it. Administrators may
-revoke or restore viewer membership except on the default entity, and changes
-are audited transactionally. Administrators have access to all entities.
+Entity search uses persona membership in its query before applying pagination;
+it reads but does not modify entity or membership records.
+Migration V01022 adds the entity list page size, constrained to 5, 10, 20 or
+50 with a default of 10. Changes and audit commit atomically.
+Migration V01009 originally added `viewer_entity_membership`. V01020 replaces
+it with `local_persona` and `persona_entity_membership`, migrating existing
+viewer grants. It also copies existing notifications and preserves their IDs,
+read timestamps and next ID. The original viewer retains access to existing
+entities and receives access to new entities; additional viewers start with
+default-entity access only. Administrators may change individual viewer grants
+except on the default entity, and changes are audited transactionally.
+Administrator personas have access to all entities.
+Migration V01021 adds a persona active flag, defaulting existing personas to
+active. Status changes and audit commit together; deactivation retains
+memberships and notification history.
+Role changes preserve existing viewer membership rows, create a default-entity
+membership when needed for demotion, and commit with audit. Changes to a
+persona's role or membership serialize on its persona row.
+Persona search reads the registry by literal identifier, display name or role,
+with an optional active-state filter, without changing persona or audit data.
+The public teaching-persona selection search returns only active personas;
+the switch and notification commands still recheck status.
 Other future business tables must independently enforce their own entity scope.
 Platform owns `number_series` and `number_allocation`, created by V01004.
 Both use the entity and series code as part of their keys. The allocation
 ledger stores retry keys and immutable sequence values; a row lock serializes
 allocations per series. Rollback undoes the increment, ledger and audit together.
+Series search reads entity-owned codes, prefixes and next values without
+allocating a number or adding audit history.
 Platform owns `fiscal_period`, created by V01005, with an entity reference,
 name, inclusive date boundaries and open/closed state. Creation serializes on
 the legal-entity row to reject concurrent overlaps; creation and closure are
-audited in the same transaction. This calendar does not yet constrain posting.
+audited in the same transaction. The platform posting guard locks the matching
+open period until its caller's transaction ends. Future posting workflows must
+call it within their own transaction; no posting workflow exists yet.
+Period search reads entity-owned periods by literal name and status without
+locking them for posting or changing data.
 Platform owns `platform_location`, introduced by V01006, with an entity
 foreign key, per-entity unique reference and display name. Location creation
 and its audit event commit atomically.
+The location search reads the same entity-owned records by literal
+case-insensitive reference, name or address and optional active status; it
+does not modify data or audit history.
 Migration V01008 adds the active state, defaulting existing locations to
 active. Location name and status changes lock the entity-owned location and
 commit with their audit entries.
@@ -47,6 +78,8 @@ Platform owns `organization_unit`, introduced by V01011. Its composite parent
 foreign key confines each hierarchy to one legal entity. Creation, renames and
 moves lock the entity row; moves reject cycles, and changes append their audit
 entries transactionally.
+Unit search reads entity-owned references and names as case-insensitive literal
+substrings and optionally filters status; it has no write or audit effects.
 Migration V01012 adds organization-unit status, defaulting existing units to
 active. Status transitions use the same entity lock and transactional audit.
 Migration V01013 adds an optional location-to-unit assignment with a composite
@@ -59,6 +92,23 @@ Platform owns `configuration_snapshot_job`, introduced by V01015. Each row
 records a completed, administrator-requested configuration count snapshot,
 the entity, actor and database transaction timestamp. The snapshot and audit
 record commit or roll back together; failed transactions do not leave a run.
+Platform owns `configuration_readiness_job`, introduced by V01019. It stores
+the two measured counts and a passed/failed business outcome for each run,
+with a check constraint enforcing consistency. Run history and audit commit
+together; infrastructure or transaction failures do not leave a readiness row.
+Platform owns `job_execution_failure`, introduced by V01024. After an
+standalone monitored job encounters an unexpected runtime exception, the runner
+logs a diagnostic reference and exception type and attempts a separate transaction to record the entity, actor,
+job type and time with an audit entry. Failure details are not stored. Recording
+itself can fail, and failures from direct transaction-joining service calls or
+process termination are not captured.
+Migration V01025 adds a unique diagnostic reference to failure history. Existing
+rows retain a null reference; new console records store the same reference shown
+to the operator and logged with the exception type.
+Readiness outcome and execution failure job-type filters select entity-owned
+history before pagination. Failure references can also be searched literally;
+legacy null references match only an empty reference filter. These searches do
+not modify history or audit events.
 Platform owns `local_attachment`, introduced by V01016. The content is stored
 as a bounded database blob rather than using the submitted filename as a path.
 Servlet multipart handling can use container-managed temporary files. Metadata,
@@ -67,6 +117,17 @@ selected entity and viewer membership.
 Migration V01017 adds an archive flag. Archived content is retained but
 unavailable through the download API; archive and restore changes and their
 audit records commit together.
+Migration V01018 adds an optional location reference to attachments and a
+composite foreign key enforcing that the location belongs to the same entity.
+Existing attachments remain unassigned. Assignment changes and audit events
+commit together; neither archived nor inactive status prevents assignment.
+Entity and location attachment searches can filter metadata by literal filename
+and archive status before pagination without modifying attachments or their
+audit history.
+Platform owns the singleton `platform_sample_marker` from V01023. It
+references the optional fixture's legal entity, distinguishing it from an
+unrelated entity with the same reference. The marker, synthetic records and
+audit entries share one transaction; the organization row serializes creation.
 
 The local session stores the selected persona and entity. It is not persisted
 across restart and is not an authentication credential. Tests use isolated

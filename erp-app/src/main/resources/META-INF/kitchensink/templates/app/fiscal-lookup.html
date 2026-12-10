@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Fiscal period lookup - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Fiscal period lookup</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p th:text="${'Date: ' + date.toString()}"></p>
+  <p th:if="${period == null}">No fiscal period covers this date.</p>
+  <p th:if="${period != null}" th:text="${period.name() + ': ' + period.startsOn().toString() + ' to ' + period.endsOn().toString() + (period.closed() ? ' CLOSED' : ' OPEN')}"></p>
+  <p>This lookup does not authorize posting.</p>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>
