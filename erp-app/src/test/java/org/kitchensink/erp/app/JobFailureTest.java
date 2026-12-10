@@ -177,6 +177,8 @@ class JobFailureTest {
         try {
             JobExecutionException failure = assertThrows(JobExecutionException.class, () -> jobRunner.runSnapshot(admin, 1));
             assertEquals(failure.reference(), platform.jobExecutionFailures(admin, 1, 0, 1).entries().getFirst().reference());
+            assertFalse(failure.getMessage().contains("Injected test failure"));
+            assertTrue(failure.getCause() instanceof DataAccessException);
             assertEquals(snapshotCount, platform.configurationSnapshots(admin, 1, 0, 100).entries().size());
         } finally {
             dataSource.failSnapshots = false;
@@ -189,8 +191,10 @@ class JobFailureTest {
             dataSource.failReadiness = false;
         }
         assertEquals(historyBeforeStandalone + 2, platform.jobExecutionFailures(admin, 1, 0, 100).entries().size());
+        int historyBeforeInvalidCalls = platform.jobExecutionFailures(admin, 1, 0, 100).entries().size();
         assertThrows(SecurityException.class, () -> jobRunner.runSnapshot(viewer, 1));
         assertThrows(IllegalArgumentException.class, () -> jobRunner.runReadiness(admin, -1));
+        assertEquals(historyBeforeInvalidCalls, platform.jobExecutionFailures(admin, 1, 0, 100).entries().size());
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             assertThrows(IllegalStateException.class, () -> jobRunner.runSnapshot(admin, 1));
             assertThrows(IllegalStateException.class, () -> jobRunner.runReadiness(admin, 1));

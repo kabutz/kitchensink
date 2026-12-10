@@ -23,6 +23,7 @@
   <modules>
     <module>erp-foundation</module>
     <module>erp-platform</module>
+    <module>erp-crm</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>

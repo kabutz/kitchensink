@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>CRM accounts - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>CRM accounts</h1>
+  <p><a th:href="@{/}">Dashboard</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p>Legal entity ID: <strong th:text="${entityId}"></strong>. Contacts are stored locally; this screen never sends communications.</p>
+
+  <form method="get" th:action="@{/crm/accounts}" class="row g-2 mb-4">
+    <div class="col-auto">
+      <label class="form-label" for="text">Search reference, name or customer/supplier identifier</label>
+      <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    </div>
+    <div class="col-auto align-self-end"><button class="btn btn-primary" type="submit">Search accounts</button></div>
+  </form>
+
+  <p th:if="${#lists.isEmpty(result.entries())}">No matching accounts.</p>
+  <div class="table-responsive" th:unless="${#lists.isEmpty(result.entries())}">
+    <table class="table table-striped">
+      <thead><tr><th>Reference</th><th>Name</th><th>Type</th><th>Credit</th><th>Hierarchy / merge</th></tr></thead>
+      <tbody>
+      <tr th:each="account : ${result.entries()}">
+        <td><a th:href="@{/crm/accounts/{id}(id=${account.id()})}" th:text="${account.reference()}"></a></td>
+        <td th:text="${account.name()}"></td>
+        <td th:text="${account.type()}"></td>
+        <td th:text="${account.creditStatus()}"></td>
+        <td th:text="${account.mergedIntoAccountId() == null ? (account.parentAccountId() == null ? 'Top level' : 'Parent ID ' + account.parentAccountId()) : 'Merged into account ' + account.mergedIntoAccountId()}"></td>
+      </tr>
+      </tbody>
+    </table>
+  </div>
+  <nav aria-label="Account search pages" class="d-flex gap-3">
+    <a th:if="${page > 0}" th:href="@{/crm/accounts(text=${text},page=${page - 1})}">Previous accounts</a>
+    <a th:if="${result.hasNext()}" th:href="@{/crm/accounts(text=${text},page=${page + 1})}">Next accounts</a>
+  </nav>
+
+  <section class="mt-5" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Create account</h2>
+    <form method="post" th:action="@{/crm/accounts/create}" class="row g-3">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="reference">Reference</label><input class="form-control" id="reference" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
+      <div class="col-md-4"><label class="form-label" for="name">Name</label><input class="form-control" id="name" name="name" maxlength="120" required></div>
+      <div class="col-md-2"><label class="form-label" for="type">Type</label><select class="form-select" id="type" name="type"><option th:each="type : ${accountTypes}" th:value="${type}" th:text="${type}"></option></select></div>
+      <div class="col-md-3"><label class="form-label" for="parentAccountId">Parent account ID (optional)</label><input class="form-control" id="parentAccountId" name="parentAccountId" type="number" min="1"></div>
+      <div class="col-md-3"><label class="form-label" for="customerIdentifier">Customer identifier</label><input class="form-control" id="customerIdentifier" name="customerIdentifier" maxlength="40"></div>
+      <div class="col-md-3"><label class="form-label" for="supplierIdentifier">Supplier identifier</label><input class="form-control" id="supplierIdentifier" name="supplierIdentifier" maxlength="40"></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Create account</button></div>
+    </form>
+  </section>
+  <footer class="mt-5"><small>AI-generated educational example. Not production software.</small></footer>
+</main>
+</body>
+</html>

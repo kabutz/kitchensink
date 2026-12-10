@@ -242,6 +242,17 @@ public class JdbcPlatformService implements PlatformService {
     }
 
     @Override
+    @Transactional
+    public void recordAuditEvent(Actor actor, String description) {
+        requireAdmin(actor);
+        if (description == null || description.isBlank() || description.length() > 500) {
+            throw new IllegalArgumentException("Invalid audit description.");
+        }
+        jdbc.update("INSERT INTO organization_audit (actor_id, description, occurred_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+                actor.id(), description.strip());
+    }
+
+    @Override
     public AuditPage searchAudit(Actor actor, String text, int page, int size) {
         return searchAudit(actor, text, "", page, size);
     }

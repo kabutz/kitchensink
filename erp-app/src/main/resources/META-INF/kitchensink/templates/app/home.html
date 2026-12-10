@@ -13,6 +13,7 @@
     <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
     <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
     <p>Organization: <strong th:text="${organization}"></strong></p>
+    <p><a th:href="@{/crm/accounts}">CRM account directory</a></p>
     <p><a th:href="@{/attachments}">Local attachments</a></p>
     <form method="post" th:action="@{/persona}">
       <label for="persona">Local persona</label>

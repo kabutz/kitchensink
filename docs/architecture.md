@@ -5,8 +5,11 @@ AI-generated educational example. Not production software.
 The application is a single-process Spring Boot application and a single H2
 database, with named JPMS modules and ordinary jar files on the module path.
 `app` is the composition root. `foundation` defines the actor value contract;
-`platform` owns organization and audit operations and its Flyway migration.
-The UI invokes platform's public API; persistence stays in platform. See
+`platform` owns organization and audit operations, local configuration jobs,
+notifications and attachments, and their Flyway migrations. The CRM module
+owns entity-scoped account, contact, address and merge records; it invokes
+platform's public API for entity authorization and shared audit writes. The UI
+invokes public APIs; persistence stays in its owning module. See
 [module dependencies](module-dependencies.md) and
 [data ownership](data-ownership.md).
 

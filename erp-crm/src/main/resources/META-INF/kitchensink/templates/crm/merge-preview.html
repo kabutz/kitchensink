@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>CRM merge preview - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Account merge preview</h1>
+  <p><a th:href="@{/crm/accounts/{id}(id=${source.id()})}">Return to source account</a></p>
+  <p>The preview is read-only. No account data changes until an administrator confirms below.</p>
+  <h2 th:text="${source.reference() + ' - ' + source.name()}"></h2>
+  <p>Source credit status: <strong th:text="${source.creditStatus()}"></strong></p>
+  <p>Source marketing consent: <strong th:text="${source.marketingConsent() ? 'Allowed' : 'Not allowed'}"></strong></p>
+  <h2 th:text="${target.reference() + ' - ' + target.name()}"></h2>
+  <p>Target credit status is retained unchanged: <strong th:text="${target.creditStatus()}"></strong></p>
+  <p>Contacts to move: <strong th:text="${contactCount}"></strong>;
+    addresses to move: <strong th:text="${addressCount}"></strong>;
+    child accounts to reparent: <strong th:text="${childCount}"></strong>.</p>
+  <ul>
+    <li>Contact and address IDs remain stable; address history remains attached to each address.</li>
+    <li>The source account remains searchable and links to the target.</li>
+    <li>Consent on the target remains allowed only if both source and target currently allow it.</li>
+    <li>Target credit status, reference and display name remain unchanged. Identifiers remain on the source reference.</li>
+  </ul>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/crm/accounts/merge}">
+    <input type="hidden" name="sourceId" th:value="${source.id()}">
+    <input type="hidden" name="targetId" th:value="${target.id()}">
+    <input type="hidden" name="confirm" value="true">
+    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+    <button class="btn btn-danger" type="submit">Confirm merge</button>
+  </form>
+  <p th:if="${actor.role().name() != 'ADMIN'}">Only an administrator can apply a merge.</p>
+  <footer class="mt-5"><small>AI-generated educational example. Not production software.</small></footer>
+</main>
+</body>
+</html>

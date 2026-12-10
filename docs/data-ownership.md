@@ -96,14 +96,14 @@ Platform owns `configuration_readiness_job`, introduced by V01019. It stores
 the two measured counts and a passed/failed business outcome for each run,
 with a check constraint enforcing consistency. Run history and audit commit
 together; infrastructure or transaction failures do not leave a readiness row.
-Platform owns `job_execution_failure`, introduced by V01024. After an
+Platform owns `job_execution_failure`, introduced by V01024. After a
 standalone monitored job encounters an unexpected runtime exception, the runner
 logs a diagnostic reference and exception type and attempts a separate transaction to record the entity, actor,
 job type and time with an audit entry. Failure details are not stored. Recording
 itself can fail, and failures from direct transaction-joining service calls or
 process termination are not captured.
 Migration V01025 adds a unique diagnostic reference to failure history. Existing
-rows retain a null reference; new console records store the same reference shown
+rows retain a null reference; new monitored records store the same reference shown
 to the operator and logged with the exception type.
 Readiness outcome and execution failure job-type filters select entity-owned
 history before pagination. Failure references can also be searched literally;
@@ -128,6 +128,24 @@ Platform owns the singleton `platform_sample_marker` from V01023. It
 references the optional fixture's legal entity, distinguishing it from an
 unrelated entity with the same reference. The marker, synthetic records and
 audit entries share one transaction; the organization row serializes creation.
+
+CRM owns `crm_account`, `crm_contact`, `crm_address`,
+`crm_address_history` and `crm_account_merge_history`, introduced by V02001.
+Every row is scoped to a legal entity. Composite foreign keys keep account
+hierarchy, merged-account references, contacts, addresses and merge history
+within that entity. CRM services authorize reads and writes through the
+platform API; only administrators may mutate CRM records. CRM does not write
+platform tables directly: its public shared-audit operation appends the audit
+event in the same transaction as the CRM change. A failed operation rolls
+back both. The merge operation moves source contacts, addresses and child
+accounts, preserves the source as a searchable reference, and records one
+merge-history row. Repeating the same merge is a no-op.
+
+CRM address history stores the prior complete address values and actor each
+time a material revision is made; a no-op edit creates neither a history row
+nor an audit event. Contact and account marketing consent are local flags only.
+They do not authorize or trigger communication. Credit status is an
+illustrative CRM state and does not change financial or sales documents.
 
 The local session stores the selected persona and entity. It is not persisted
 across restart and is not an authentication credential. Tests use isolated

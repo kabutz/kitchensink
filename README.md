@@ -4,11 +4,14 @@ AI-generated educational example. Not production software. This independent
 case study is not endorsed by Apache OFBiz. The organization and data are
 fictional. The repository owner has not yet selected a license for this work.
 
-The walking skeleton implements a local persona selector, organization rename
-and audit trail; it is **not** a complete ERP. The personas are not
-authentication, and accounting, tax and other policies are not production
-ready. See [implementation status](docs/implementation-status.md) and
-[architecture](docs/architecture.md).
+The walking skeleton and first CRM slice implement a local persona selector,
+organization rename and audit trail, plus entity-scoped accounts, contacts,
+addresses and account merge; this is **not** a complete ERP. The personas are
+not authentication, and accounting, tax and other policies are not production
+ready. See [implementation status](docs/implementation-status.md),
+[architecture](docs/architecture.md), the [business rules and test
+matrix](docs/business-rules.md), [data ownership](docs/data-ownership.md) and
+the [data dictionary](docs/data-dictionary.md).
 
 ## Build and run
 

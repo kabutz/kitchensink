@@ -2,6 +2,7 @@
 package org.kitchensink.erp.acceptance;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.io.TempDir;
 import org.jacoco.core.analysis.Analyzer;
 import org.jacoco.core.analysis.CoverageBuilder;
@@ -1014,6 +1015,133 @@ class DistributionIT {
         } finally {
             stop(server);
         }
+    }
+
+    /**
+     * Exercises CRM account creation, history, merge, permissions and restart persistence through the
+     * packaged named-module application.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void crmAccountsMergeAndPersistAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("crm-server.log");
+        Process server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("CRM account directory"));
+            assertEquals(200, get(client, base.resolve("/crm/accounts")).statusCode());
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> directory = get(client, base.resolve("/crm/accounts"));
+            assertEquals(200, directory.statusCode());
+            HttpResponse<String> sourceCreated = post(client, base.resolve("/crm/accounts/create"),
+                    "reference=CRM-SOURCE&name=Example+Kitchens&type=ORGANIZATION&customerIdentifier=CUST-SOURCE&_csrf="
+                            + csrf(directory.body()));
+            assertEquals(302, sourceCreated.statusCode());
+            URI sourceUri = base.resolve(sourceCreated.headers().firstValue("location").orElseThrow());
+            Matcher sourceMatcher = Pattern.compile("/crm/accounts/(\\d+)$").matcher(sourceUri.getPath());
+            assertTrue(sourceMatcher.find());
+            long sourceId = Long.parseLong(sourceMatcher.group(1));
+
+            HttpResponse<String> sourcePage = get(client, sourceUri);
+            HttpResponse<String> targetCreated = post(client, base.resolve("/crm/accounts/create"),
+                    "reference=CRM-TARGET&name=Example+Kitchens&type=ORGANIZATION&supplierIdentifier=SUP-TARGET&_csrf="
+                            + csrf(sourcePage.body()));
+            assertEquals(302, targetCreated.statusCode());
+            URI targetUri = base.resolve(targetCreated.headers().firstValue("location").orElseThrow());
+            Matcher targetMatcher = Pattern.compile("/crm/accounts/(\\d+)$").matcher(targetUri.getPath());
+            assertTrue(targetMatcher.find());
+            long targetId = Long.parseLong(targetMatcher.group(1));
+            HttpResponse<String> targetCreatedPage = get(client, targetUri);
+            assertTrue(targetCreatedPage.body().contains("CRM account created."));
+
+            sourcePage = get(client, sourceUri);
+            assertTrue(sourcePage.body().contains("Possible duplicates"));
+            assertTrue(sourcePage.body().contains("Preview merge into this account"));
+            assertEquals(302, post(client, base.resolve("/crm/contacts/create"),
+                    "accountId=" + sourceId + "&name=Casey+Example&title=Buyer&email=casey%40example.invalid"
+                            + "&phone=000-000-0000&marketingConsent=true&_csrf=" + csrf(sourcePage.body())).statusCode());
+            sourcePage = get(client, sourceUri);
+            assertTrue(sourcePage.body().contains("Casey Example"));
+            assertTrue(sourcePage.body().contains("no communication was sent"));
+            assertEquals(302, post(client, base.resolve("/crm/addresses/create"),
+                    "accountId=" + sourceId + "&type=SHIPPING&line1=3+Merge+Road&city=Example+City"
+                            + "&postalCode=E3+3EE&countryCode=GB&_csrf=" + csrf(sourcePage.body())).statusCode());
+            sourcePage = get(client, sourceUri);
+            assertTrue(sourcePage.body().contains("3 Merge Road"));
+            assertEquals(302, post(client, base.resolve("/crm/addresses/update"),
+                    "accountId=" + sourceId + "&addressId=1&type=SHIPPING&line1=4+Merge+Road"
+                            + "&city=Example+City&postalCode=E3+3EE&countryCode=GB&_csrf=" + csrf(sourcePage.body())).statusCode());
+            sourcePage = get(client, sourceUri);
+            assertTrue(sourcePage.body().contains("Address history (1 prior revisions)"));
+
+            HttpResponse<String> preview = get(client,
+                    base.resolve("/crm/accounts/merge-preview?sourceId=" + sourceId + "&targetId=" + targetId));
+            assertEquals(200, preview.statusCode());
+            assertTrue(preview.body().contains("Contacts to move: <strong>1</strong>"));
+            assertTrue(preview.body().contains("addresses to move: <strong>1</strong>"));
+            assertEquals(302, post(client, base.resolve("/crm/accounts/merge"),
+                    "sourceId=" + sourceId + "&targetId=" + targetId + "&confirm=true&_csrf="
+                            + csrf(preview.body())).statusCode());
+
+            HttpResponse<String> targetPage = get(client, targetUri);
+            assertTrue(targetPage.body().contains("Casey Example"));
+            assertTrue(targetPage.body().contains("4 Merge Road"));
+            assertTrue(targetPage.body().contains("Address history (1 prior revisions)"));
+            assertEquals(302, post(client, base.resolve("/crm/accounts/credit"),
+                    "id=" + targetId + "&status=APPROVED&_csrf=" + csrf(targetPage.body())).statusCode());
+            assertTrue(get(client, targetUri).body().contains("APPROVED"));
+            HttpResponse<String> directoryWithAlias = get(client, base.resolve("/crm/accounts?text=CUST-SOURCE"));
+            assertTrue(directoryWithAlias.body().contains("CRM-SOURCE"));
+            assertTrue(directoryWithAlias.body().contains("Merged into account " + targetId));
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertTrue(dashboard.body().contains("Viewer (viewer, VIEWER)"));
+            assertEquals(302, post(client, base.resolve("/crm/accounts/credit"),
+                    "id=" + targetId + "&status=ON_HOLD&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> deniedCrmWrite = get(client, targetUri);
+            assertTrue(deniedCrmWrite.body().contains("APPROVED"));
+            assertFalse(deniedCrmWrite.body().contains("ON_HOLD"));
+            assertTrue(deniedCrmWrite.body().contains("Only administrators may change CRM records."),
+                    deniedCrmWrite.body());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> directory = get(client, base.resolve("/crm/accounts?text=CRM-SOURCE"));
+            assertTrue(directory.body().contains("Merged into account"));
+            HttpResponse<String> target = get(client, base.resolve("/crm/accounts?text=CRM-TARGET"));
+            Matcher targetMatcher = Pattern.compile("href=\"/crm/accounts/(\\d+)\"").matcher(target.body());
+            assertTrue(targetMatcher.find());
+            HttpResponse<String> detail = get(client, base.resolve("/crm/accounts/" + targetMatcher.group(1)));
+            assertTrue(detail.body().contains("Casey Example"));
+            assertTrue(detail.body().contains("Address history (1 prior revisions)"));
+            assertTrue(detail.body().contains("APPROVED"));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /** Enforces coverage after every packaged workflow has contributed its execution data. */
+    @AfterAll
+    static void enforceCoverage() throws IOException {
         verifyCoverage();
     }
 
@@ -1022,7 +1150,8 @@ class DistributionIT {
         data.load(Path.of("..", "erp-app", "target", "jacoco.exec").toFile());
         data.load(Path.of("target", "jacoco-it.exec").toFile());
         CoverageBuilder total = new CoverageBuilder();
-        for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation"}) {
+        data.load(Path.of("..", "erp-crm", "target", "jacoco.exec").toFile());
+        for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm"}) {
             Path jar = moduleJar(module);
             new Analyzer(data.getExecutionDataStore(), total).analyzeAll(jar.toFile());
         }
@@ -1035,6 +1164,11 @@ class DistributionIT {
                 .analyzeAll(moduleJar("erp-platform").toFile());
         assertCoverage(platform.getBundle("platform").getLineCounter(), 0.90, "platform line");
         assertCoverage(platform.getBundle("platform").getBranchCounter(), 0.85, "platform branch");
+
+        CoverageBuilder crm = new CoverageBuilder();
+        new Analyzer(data.getExecutionDataStore(), crm).analyzeAll(moduleJar("erp-crm").toFile());
+        assertCoverage(crm.getBundle("crm").getLineCounter(), 0.90, "CRM line");
+        assertCoverage(crm.getBundle("crm").getBranchCounter(), 0.85, "CRM branch");
     }
 
     private static HttpResponse<String> upload(HttpClient client, URI uri, String token,

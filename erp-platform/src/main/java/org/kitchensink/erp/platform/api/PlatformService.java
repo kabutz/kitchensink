@@ -161,6 +161,17 @@ public interface PlatformService {
     List<AuditEntry> audit(Actor actor);
 
     /**
+     * Appends an audit event for a collaborating business module.
+     * Participates in the caller's transaction so the event commits with the
+     * business change.
+     * @param actor selected administrator
+     * @param description nonblank event text of at most 500 characters; do not include contact details
+     * @throws IllegalArgumentException for invalid text
+     * @throws SecurityException if actor is not an administrator
+     */
+    void recordAuditEvent(Actor actor, String description);
+
+    /**
      * Searches audit descriptions using a case-insensitive literal substring.
      * Pagination is zero-based and ordered by newest event ID first; concurrent
      * inserts can shift later pages.

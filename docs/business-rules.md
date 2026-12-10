@@ -100,3 +100,31 @@ modules or the remaining work in the implementation status.
 
 Financial business rules are not implemented. See the mandatory reference
 case in the master specification; no statutory policy is represented here.
+
+## CRM rules
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| CRM-001 | CRM reads require access to the selected legal entity; all CRM writes require an administrator. Every query and mutation is entity-scoped. CRM changes and platform audit events share a transaction. | `CrmServiceTest.accountSearchHierarchyAndScope`, `CrmServiceTest.accountAndAuditRollbackTogether`, `CrmWebTest.roleEntityAndInputFailures`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+| CRM-002 | Account references are trimmed uppercase letters/digits/underscore/hyphen, 1–40 characters; names are trimmed, nonblank and at most 120 characters. Optional customer and supplier identifiers are 1–40 letters/digits/dot/underscore/hyphen and unique per entity. | `CrmServiceTest.accountSearchHierarchyAndScope`, `CrmWebTest.roleEntityAndInputFailures` |
+| CRM-003 | Accounts are ordered by case-insensitive name then ID. Search is a literal, case-insensitive substring over reference, name and customer/supplier identifiers; merged accounts remain searchable. Pages are zero-based 0–1000, sizes 1–100, and return a next-page indicator. `%` and `_` are ordinary literal characters. | `CrmServiceTest.accountSearchHierarchyAndScope`, `CrmWebTest.roleEntityAndInputFailures`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+| CRM-004 | Account parents must be unmerged accounts in the same entity. Self-parenting and descendant cycles are rejected. Repeating the current parent is a no-op. | `CrmServiceTest.accountSearchHierarchyAndScope`, `CrmWebTest.accountPagesAndCommands` |
+| CRM-005 | Credit transitions allow UNASSESSED to any status; APPROVED to ON_HOLD or REJECTED; ON_HOLD to APPROVED or REJECTED; and no change from REJECTED. Repeating the current state is a no-op. This simulation has no financial effect. | `CrmServiceTest.contactsConsentCreditAndAddressHistory`, `CrmWebTest.accountPagesAndCommands`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+| CRM-006 | Account and contact consent flags record local decisions only. Creating, editing and consenting a contact never sends email, makes a call or triggers another communication. | `CrmServiceTest.contactsConsentCreditAndAddressHistory`, `CrmWebTest.accountPagesAndCommands`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+| CRM-007 | Addresses require a billing/shipping/other type, trimmed bounded fields and a two-letter uppercase country code. Each material update snapshots the complete prior values, actor and timestamp and increments revision; an identical update changes neither revision nor audit history. | `CrmServiceTest.contactsConsentCreditAndAddressHistory`, `CrmServiceTest.addressFieldChangesCreateHistory`, `CrmWebTest.accountPagesAndCommands`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+| CRM-008 | Potential duplicate suggestions are limited to 20 same-entity, unmerged accounts matching exact case-insensitive name within the same account type or exact non-null customer/supplier identifier. Suggestions do not change records. | `CrmServiceTest.duplicateReviewAndMergePreserveReferences`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+| CRM-009 | A merge requires distinct, same-entity, unmerged source and target accounts and cannot target a merged account. It atomically reparents children, moves contacts and addresses, preserves the source as a searchable alias, and records merge history. Repeating the same merge is idempotent; another target is rejected. Target consent becomes the logical AND of source and target consent; target credit status is unchanged. | `CrmServiceTest.duplicateReviewAndMergePreserveReferences`, `CrmWebTest.accountPagesAndCommands`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+
+### CRM feature-to-rule-to-test index
+
+| Feature or UI | Rules | Test evidence |
+| --- | --- | --- |
+| Account directory and account 360 | CRM-001–004 | `CrmServiceTest.accountSearchHierarchyAndScope`, `CrmWebTest.accountPagesAndCommands`, `CrmWebTest.roleEntityAndInputFailures` |
+| Credit and consent | CRM-005–006 | `CrmServiceTest.contactsConsentCreditAndAddressHistory`, `CrmWebTest.accountPagesAndCommands` |
+| Contacts and address revision history | CRM-006–007 | `CrmServiceTest.contactsConsentCreditAndAddressHistory`, `CrmServiceTest.addressFieldChangesCreateHistory`, `CrmWebTest.accountPagesAndCommands` |
+| Duplicate review and account merge | CRM-008–009 | `CrmServiceTest.duplicateReviewAndMergePreserveReferences`, `CrmWebTest.accountPagesAndCommands`, `DistributionIT.crmAccountsMergeAndPersistAcrossRestart` |
+
+Leads and conversion, opportunities and stages, activities and follow-ups,
+campaigns and segmentation, territory assignment, account notes and the
+associated operator workflows are not implemented. CRM is an incomplete
+prompt 02 slice; the matrix above covers only the behaviors shipped so far.

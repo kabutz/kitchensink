@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>CRM account - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Account 360</h1>
+  <p><a th:href="@{/crm/accounts}">Account directory</a> · <a th:href="@{/}">Dashboard</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <section>
+    <h2 th:text="${account.name()}"></h2>
+    <dl class="row">
+      <dt class="col-sm-3">Reference</dt><dd class="col-sm-9" th:text="${account.reference()}"></dd>
+      <dt class="col-sm-3">Type</dt><dd class="col-sm-9" th:text="${account.type()}"></dd>
+      <dt class="col-sm-3">Customer identifier</dt><dd class="col-sm-9" th:text="${account.customerIdentifier() == null ? 'Not set' : account.customerIdentifier()}"></dd>
+      <dt class="col-sm-3">Supplier identifier</dt><dd class="col-sm-9" th:text="${account.supplierIdentifier() == null ? 'Not set' : account.supplierIdentifier()}"></dd>
+      <dt class="col-sm-3">Credit status</dt><dd class="col-sm-9" th:text="${account.creditStatus()}"></dd>
+      <dt class="col-sm-3">Marketing consent</dt><dd class="col-sm-9" th:text="${account.marketingConsent() ? 'Allowed' : 'Not allowed'}"></dd>
+      <dt class="col-sm-3">Parent</dt><dd class="col-sm-9" th:text="${account.parentAccountId() == null ? 'None' : 'Account ID ' + account.parentAccountId()}"></dd>
+      <dt class="col-sm-3" th:if="${account.mergedIntoAccountId() != null}">Merged into</dt>
+      <dd class="col-sm-9" th:if="${account.mergedIntoAccountId() != null}">
+        <a th:href="@{/crm/accounts/{id}(id=${account.mergedIntoAccountId()})}" th:text="${'Account ID ' + account.mergedIntoAccountId()}"></a>
+      </dd>
+    </dl>
+  </section>
+
+  <section th:if="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}" class="mb-4">
+    <h2>Edit account</h2>
+    <form method="post" th:action="@{/crm/accounts/rename}" class="row g-2 mb-3">
+      <input type="hidden" name="id" th:value="${account.id()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-md-5"><label class="form-label" for="accountName">Name</label><input class="form-control" id="accountName" name="name" maxlength="120" required th:value="${account.name()}"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary" type="submit">Save name</button></div>
+    </form>
+    <form method="post" th:action="@{/crm/accounts/parent}" class="row g-2 mb-3">
+      <input type="hidden" name="id" th:value="${account.id()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-md-5"><label class="form-label" for="parent">Parent account</label>
+        <select class="form-select" id="parent" name="parentAccountId">
+          <option value="">No parent</option>
+          <option th:each="candidate : ${candidateParents}" th:value="${candidate.id()}"
+                  th:selected="${candidate.id() == account.parentAccountId()}"
+                  th:text="${candidate.reference() + ' - ' + candidate.name()}"></option>
+        </select>
+      </div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary" type="submit">Save parent</button></div>
+    </form>
+    <form th:if="${account.creditStatus().name() != 'REJECTED'}" method="post" th:action="@{/crm/accounts/credit}" class="row g-2 mb-3">
+      <input type="hidden" name="id" th:value="${account.id()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-md-4"><label class="form-label" for="credit">Credit status</label>
+        <select class="form-select" id="credit" name="status">
+          <option th:if="${account.creditStatus().name() == 'UNASSESSED'}" value="UNASSESSED" selected>UNASSESSED</option>
+          <option th:if="${account.creditStatus().name() == 'UNASSESSED'}" value="APPROVED">APPROVED</option>
+          <option th:if="${account.creditStatus().name() == 'UNASSESSED'}" value="ON_HOLD">ON_HOLD</option>
+          <option th:if="${account.creditStatus().name() == 'UNASSESSED'}" value="REJECTED">REJECTED</option>
+          <option th:if="${account.creditStatus().name() == 'APPROVED'}" value="APPROVED" selected>APPROVED</option>
+          <option th:if="${account.creditStatus().name() == 'APPROVED'}" value="ON_HOLD">ON_HOLD</option>
+          <option th:if="${account.creditStatus().name() == 'APPROVED'}" value="REJECTED">REJECTED</option>
+          <option th:if="${account.creditStatus().name() == 'ON_HOLD'}" value="ON_HOLD" selected>ON_HOLD</option>
+          <option th:if="${account.creditStatus().name() == 'ON_HOLD'}" value="APPROVED">APPROVED</option>
+          <option th:if="${account.creditStatus().name() == 'ON_HOLD'}" value="REJECTED">REJECTED</option>
+        </select>
+      </div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary" type="submit">Save credit status</button></div>
+    </form>
+    <p th:if="${account.creditStatus().name() == 'REJECTED'}">Rejected credit status is terminal in this teaching workflow.</p>
+    <form method="post" th:action="@{/crm/accounts/consent}" class="mb-3">
+      <input type="hidden" name="id" th:value="${account.id()}">
+      <input type="hidden" name="allowed" th:value="${!account.marketingConsent()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <button class="btn btn-outline-secondary" type="submit"
+              th:text="${account.marketingConsent() ? 'Withdraw account marketing consent' : 'Record account marketing consent'}"></button>
+    </form>
+  </section>
+  <p th:if="${account.mergedIntoAccountId() != null}" class="alert alert-info">
+    This account is retained as a searchable reference. Its contacts, addresses and child accounts were moved to the target.
+  </p>
+
+  <section class="mb-4">
+    <h2>Contacts</h2>
+    <p th:if="${#lists.isEmpty(contacts)}">No contacts recorded.</p>
+    <div th:each="contact : ${contacts}" class="border rounded p-3 mb-2">
+      <form th:if="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}" method="post" th:action="@{/crm/contacts/update}" class="row g-2">
+        <input type="hidden" name="accountId" th:value="${account.id()}">
+        <input type="hidden" name="contactId" th:value="${contact.id()}">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <div class="col-md-3"><label class="form-label" th:for="${'contactName' + contact.id()}">Name</label><input class="form-control" th:id="${'contactName' + contact.id()}" name="name" maxlength="120" required th:value="${contact.name()}"></div>
+        <div class="col-md-2"><label class="form-label" th:for="${'contactTitle' + contact.id()}">Title</label><input class="form-control" th:id="${'contactTitle' + contact.id()}" name="title" maxlength="80" th:value="${contact.title()}"></div>
+        <div class="col-md-3"><label class="form-label" th:for="${'contactEmail' + contact.id()}">Email (stored only)</label><input class="form-control" th:id="${'contactEmail' + contact.id()}" name="email" type="email" maxlength="254" th:value="${contact.email()}"></div>
+        <div class="col-md-2"><label class="form-label" th:for="${'contactPhone' + contact.id()}">Phone (stored only)</label><input class="form-control" th:id="${'contactPhone' + contact.id()}" name="phone" maxlength="40" th:value="${contact.phone()}"></div>
+        <div class="col-auto align-self-end"><button class="btn btn-sm btn-secondary" type="submit">Save contact</button></div>
+      </form>
+      <p th:unless="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}">
+        <strong th:text="${contact.name()}"></strong> · <span th:text="${contact.title()}"></span>
+        · <span th:text="${contact.email()}"></span> · <span th:text="${contact.phone()}"></span>
+      </p>
+      <p>Marketing consent: <span th:text="${contact.marketingConsent() ? 'Allowed' : 'Not allowed'}"></span></p>
+      <form th:if="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}" method="post" th:action="@{/crm/contacts/consent}">
+        <input type="hidden" name="accountId" th:value="${account.id()}">
+        <input type="hidden" name="contactId" th:value="${contact.id()}">
+        <input type="hidden" name="allowed" th:value="${!contact.marketingConsent()}">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <button class="btn btn-sm btn-outline-secondary" type="submit"
+                th:text="${contact.marketingConsent() ? 'Withdraw consent' : 'Record consent'}"></button>
+      </form>
+    </div>
+    <form th:if="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}" method="post" th:action="@{/crm/contacts/create}" class="row g-2 mt-3">
+      <input type="hidden" name="accountId" th:value="${account.id()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="newContactName">Name</label><input class="form-control" id="newContactName" name="name" maxlength="120" required></div>
+      <div class="col-md-2"><label class="form-label" for="newContactTitle">Title</label><input class="form-control" id="newContactTitle" name="title" maxlength="80"></div>
+      <div class="col-md-3"><label class="form-label" for="newContactEmail">Email (stored only)</label><input class="form-control" id="newContactEmail" name="email" type="email" maxlength="254"></div>
+      <div class="col-md-2"><label class="form-label" for="newContactPhone">Phone (stored only)</label><input class="form-control" id="newContactPhone" name="phone" maxlength="40"></div>
+      <div class="col-md-2 form-check align-self-center"><input class="form-check-input" id="newContactConsent" name="marketingConsent" type="checkbox" value="true"><label class="form-check-label" for="newContactConsent">Marketing consent</label></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Add contact</button></div>
+    </form>
+    <p class="text-muted">All contact details are local records. The application does not send email or make calls.</p>
+  </section>
+
+  <section class="mb-4">
+    <h2>Billing, shipping and other addresses</h2>
+    <p th:if="${#lists.isEmpty(addresses)}">No addresses recorded.</p>
+    <div th:each="address : ${addresses}" class="border rounded p-3 mb-3">
+      <form th:if="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}" method="post" th:action="@{/crm/addresses/update}" class="row g-2">
+        <input type="hidden" name="accountId" th:value="${account.id()}">
+        <input type="hidden" name="addressId" th:value="${address.id()}">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <div class="col-md-2"><label class="form-label" th:for="${'addressType' + address.id()}">Type</label><select class="form-select" th:id="${'addressType' + address.id()}" name="type"><option th:each="type : ${addressTypes}" th:value="${type}" th:selected="${type == address.type()}" th:text="${type}"></option></select></div>
+        <div class="col-md-3"><label class="form-label" th:for="${'line1' + address.id()}">Address line 1</label><input class="form-control" th:id="${'line1' + address.id()}" name="line1" maxlength="120" required th:value="${address.line1()}"></div>
+        <div class="col-md-2"><label class="form-label" th:for="${'line2' + address.id()}">Address line 2</label><input class="form-control" th:id="${'line2' + address.id()}" name="line2" maxlength="120" th:value="${address.line2()}"></div>
+        <div class="col-md-2"><label class="form-label" th:for="${'city' + address.id()}">City</label><input class="form-control" th:id="${'city' + address.id()}" name="city" maxlength="80" required th:value="${address.city()}"></div>
+        <div class="col-md-1"><label class="form-label" th:for="${'region' + address.id()}">Region</label><input class="form-control" th:id="${'region' + address.id()}" name="region" maxlength="80" th:value="${address.region()}"></div>
+        <div class="col-md-1"><label class="form-label" th:for="${'postal' + address.id()}">Postal</label><input class="form-control" th:id="${'postal' + address.id()}" name="postalCode" maxlength="20" required th:value="${address.postalCode()}"></div>
+        <div class="col-md-1"><label class="form-label" th:for="${'country' + address.id()}">Country</label><input class="form-control" th:id="${'country' + address.id()}" name="countryCode" pattern="[A-Z]{2}" maxlength="2" required th:value="${address.countryCode()}"></div>
+        <div class="col-12"><span th:text="${address.type() + ' address · revision ' + address.revision()}"></span>
+          <button class="btn btn-sm btn-secondary" type="submit">Save address</button></div>
+      </form>
+      <p th:unless="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}"
+         th:text="${address.type() + ': ' + address.line1() + ', ' + address.city() + ' ' + address.postalCode() + ', ' + address.countryCode()}"></p>
+      <details>
+        <summary th:text="${'Address history (' + #lists.size(addressHistory[address.id()]) + ' prior revisions)'}"></summary>
+        <ul><li th:each="history : ${addressHistory[address.id()]}"
+                th:text="${'Revision ' + history.revision() + ': ' + history.line1() + ', ' + history.city() + ', ' + history.countryCode() + ' changed by ' + history.changedBy()}"></li></ul>
+      </details>
+    </div>
+    <form th:if="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}" method="post" th:action="@{/crm/addresses/create}" class="row g-2">
+      <input type="hidden" name="accountId" th:value="${account.id()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="newAddressType">Type</label><select class="form-select" id="newAddressType" name="type"><option th:each="type : ${addressTypes}" th:value="${type}" th:text="${type}"></option></select></div>
+      <div class="col-md-3"><label class="form-label" for="newLine1">Address line 1</label><input class="form-control" id="newLine1" name="line1" maxlength="120" required></div>
+      <div class="col-md-2"><label class="form-label" for="newLine2">Address line 2</label><input class="form-control" id="newLine2" name="line2" maxlength="120"></div>
+      <div class="col-md-2"><label class="form-label" for="newCity">City</label><input class="form-control" id="newCity" name="city" maxlength="80" required></div>
+      <div class="col-md-1"><label class="form-label" for="newRegion">Region</label><input class="form-control" id="newRegion" name="region" maxlength="80"></div>
+      <div class="col-md-1"><label class="form-label" for="newPostal">Postal</label><input class="form-control" id="newPostal" name="postalCode" maxlength="20" required></div>
+      <div class="col-md-1"><label class="form-label" for="newCountry">Country</label><input class="form-control" id="newCountry" name="countryCode" pattern="[A-Z]{2}" maxlength="2" required></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Add address</button></div>
+    </form>
+  </section>
+
+  <section class="mb-4" th:if="${account.mergedIntoAccountId() == null}">
+    <h2>Possible duplicates</h2>
+    <p>Suggestions match an exact case-insensitive name within the same account type, or a customer/supplier identifier.</p>
+    <p th:if="${#lists.isEmpty(duplicates)}">No matching possible duplicates.</p>
+    <ul>
+      <li th:each="duplicate : ${duplicates}">
+        <span th:text="${duplicate.reference() + ' - ' + duplicate.name()}"></span>
+        <a th:href="@{/crm/accounts/merge-preview(sourceId=${account.id()},targetId=${duplicate.id()})}">Preview merge into this account</a>
+      </li>
+    </ul>
+  </section>
+  <footer class="mt-5"><small>AI-generated educational example. Not production software.</small></footer>
+</main>
+</body>
+</html>

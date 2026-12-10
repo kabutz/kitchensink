@@ -130,5 +130,6 @@ audit record commit together. Periods are calendar configuration only and do
 not yet enforce posting restrictions. See PL-015 and PL-016.
 
 The audit search does not create financial or stock effects. For rule and
-test mapping see `docs/business-rules.md`; for remaining platform work see
+test mapping see `docs/business-rules.md`, schema details see
+`docs/data-dictionary.md`; for remaining platform work see
 `docs/implementation-status.md`. Existing migration versions are immutable.

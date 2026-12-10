@@ -5,6 +5,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.ApplicationRunner;
@@ -15,7 +17,7 @@ import org.springframework.core.env.Environment;
  * Starts the local educational application.
  */
 @SpringBootApplication
-@Import(PlatformConfiguration.class)
+@Import({PlatformConfiguration.class, CrmConfiguration.class})
 public class KitchenSinkApplication {
     /**
      * Constructs the application configuration.
@@ -40,12 +42,16 @@ public class KitchenSinkApplication {
     @Bean
     public ApplicationRunner verifyRuntime(Environment environment) {
         return args -> {
-            for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, Actor.class, PlatformService.class}) {
+            for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, Actor.class,
+                    PlatformService.class, CrmService.class}) {
                 if (!type.getModule().isNamed()) {
                     throw new IllegalStateException("Expected a named module for " + type.getName());
                 }
                 Module platform = PlatformService.class.getModule();
-                if (!platform.canRead(Actor.class.getModule()) || platform.canRead(KitchenSinkApplication.class.getModule())) {
+                Module crm = CrmService.class.getModule();
+                if (!platform.canRead(Actor.class.getModule()) || platform.canRead(KitchenSinkApplication.class.getModule())
+                        || !crm.canRead(PlatformService.class.getModule())
+                        || !crm.canRead(Actor.class.getModule()) || crm.canRead(KitchenSinkApplication.class.getModule())) {
                     throw new IllegalStateException("Platform module dependency boundaries are invalid");
                 }
                 System.getLogger(KitchenSinkApplication.class.getName()).log(System.Logger.Level.INFO,
