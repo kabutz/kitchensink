@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catalog detail | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog}">Products</a> · <a th:href="@{/catalog/publications}">Publications</a></nav>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h1 th:text="${publication.code() + ' — ' + publication.name()}"></h1>
+  <p><span th:text="${publication.channel()}"></span> · <span class="badge text-bg-secondary" th:text="${publication.status()}"></span>
+    · <span th:text="${publication.eligibleSkuCount() + ' active eligible SKUs'}"></span></p>
+  <form method="get" th:action="@{/catalog/publications/{id}(id=${publication.id()})}" class="input-group mb-3">
+    <label class="visually-hidden" for="text">Search included SKUs</label><input class="form-control" id="text" name="text" maxlength="100" th:value="${text}" placeholder="Search included SKUs">
+    <button class="btn btn-outline-primary">Search</button></form>
+  <table class="table"><thead><tr><th>SKU</th><th>Name</th><th>Lifecycle</th><th></th></tr></thead><tbody>
+    <tr th:each="sku : ${eligibleSkus.entries()}">
+      <td><a th:href="@{/catalog/sku/{id}(id=${sku.id()})}" th:text="${sku.sku()}"></a></td><td th:text="${sku.name()}"></td><td th:text="${sku.lifecycle()}"></td>
+      <td th:if="${publication.status().name() == 'DRAFT' and actor.role().name() == 'ADMIN'}"><form method="post" th:action="@{/catalog/publications/exclude}">
+        <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="publicationId" th:value="${publication.id()}"><input type="hidden" name="skuId" th:value="${sku.id()}">
+        <button class="btn btn-sm btn-outline-danger">Remove</button></form></td><td th:if="${publication.status().name() != 'DRAFT'}"></td>
+    </tr></tbody></table>
+  <p th:if="${#lists.isEmpty(eligibleSkus.entries())}">No SKUs are included on this page.</p>
+  <nav aria-label="Catalog SKU pages"><a th:if="${page > 0}" th:href="@{/catalog/publications/{id}(id=${publication.id()},text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span><a th:if="${eligibleSkus.hasNext()}" th:href="@{/catalog/publications/{id}(id=${publication.id()},text=${text},page=${page + 1})}">Next</a></nav>
+  <section th:if="${publication.status().name() == 'DRAFT' and actor.role().name() == 'ADMIN'}" class="mt-4">
+    <h2>Include an active SKU</h2><form method="post" th:action="@{/catalog/publications/include}" class="input-group">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="publicationId" th:value="${publication.id()}">
+      <label class="visually-hidden" for="skuId">SKU to include</label><select class="form-select" id="skuId" name="skuId" required>
+        <option th:each="sku : ${searchableSkus}" th:value="${sku.id()}" th:text="${sku.sku() + ' — ' + sku.name()}"></option></select>
+      <button class="btn btn-primary">Include SKU</button></form>
+    <p class="form-text">The selector lists the first 100 active SKUs. Open a SKU detail page to include other products.</p>
+  </section>
+  <section class="mt-4"><h2>Publication lifecycle</h2>
+    <form th:if="${publication.status().name() == 'DRAFT' and actor.role().name() == 'ADMIN'}" method="post" th:action="@{/catalog/publications/status}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="publicationId" th:value="${publication.id()}"><input type="hidden" name="status" value="ACTIVE">
+      <button class="btn btn-success">Activate catalog</button></form>
+    <form th:if="${publication.status().name() == 'ACTIVE' and actor.role().name() == 'ADMIN'}" method="post" th:action="@{/catalog/publications/status}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="publicationId" th:value="${publication.id()}"><input type="hidden" name="status" value="CLOSED">
+      <button class="btn btn-warning">Close catalog</button></form>
+    <p th:if="${publication.status().name() == 'CLOSED'}">Closed publications are read-only historical catalogs.</p>
+  </section>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main></body></html>

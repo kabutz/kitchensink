@@ -177,3 +177,34 @@ Credit status is illustrative and does not change financial documents.
 The local session stores the selected persona and entity. It is not persisted
 across restart and is not an authentication credential. Tests use isolated
 in-memory or temporary file databases, not the distribution demo database.
+
+Catalog owns `catalog_unit`, `catalog_family`, `catalog_category`,
+`catalog_attribute_definition`, `catalog_product`, `catalog_sku`,
+`catalog_sku_attribute`, `catalog_sku_lifecycle_history`,
+`catalog_packaging`, `catalog_relationship`, `catalog_publication`,
+`catalog_publication_sku`, `catalog_publication_history` and
+`catalog_sku_image`, introduced by immutable migration V03001. All rows are
+scoped by legal entity and composite foreign keys keep family, category, unit,
+product, SKU, publication and image references within that entity. Catalog
+authorizes through the platform API and writes audit events through the shared
+platform contract; it does not write platform or CRM-owned tables.
+
+The optional SKU barcode is stored on the generated `EA` packaging record.
+That makes SKU and package barcodes share one per-entity unique constraint.
+Pack quantities are exact base-unit counts. Unit factors are base-units per
+unit; conversion only joins matching dimensions and rounds the final quotient
+to six decimal places, `HALF_UP`. Variant identity is a canonical sorted
+attribute key; service validation enforces required and allowed values before
+insertion. Bundle and supersession cycle checks serialize on the entity row.
+SKU/publication lifecycle snapshots and platform audit events share the
+mutating command transaction.
+
+An active publication is a local list of eligible SKU references, not an
+external channel transfer. Historical membership remains queryable after an
+SKU becomes inactive, while channel search filters to currently active SKUs.
+Image bytes are stored in the `catalog_sku_image` BLOB with a strict size/type
+allowlist; uploaded filenames are never paths. CSV imports validate the entire
+batch before creating any SKU and persist all rows and audit events atomically.
+Catalog has no stock, accounting, pricing, sales, or outbound-network side
+effects. Later modules must use these public API contracts and the prompt-23
+workflow boundary for any coupled operations.

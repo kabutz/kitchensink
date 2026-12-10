@@ -17,6 +17,14 @@ persistence stays in its owning module. See
 [module dependencies](module-dependencies.md) and
 [data ownership](data-ownership.md).
 
+The Catalog module owns entity-scoped product families, categories, units,
+attributes, SKUs and variants, package/barcode records, product relationships,
+local images and channel catalog publications. Catalog uses platform only for
+entity authorization and shared audit events. Its publications are local
+eligibility records: they do not publish externally, change prices, reserve
+stock or create sales documents. See its module README for deterministic
+conversion, lifecycle and import policies.
+
 Runtime resolution uses `--add-modules ALL-MODULE-PATH`: Spring and several
 dependencies are automatic modules, and otherwise dependencies such as
 commons-logging are not resolved. This does not open first-party modules.

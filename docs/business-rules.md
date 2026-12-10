@@ -156,3 +156,43 @@ external communication, sales posting or financial posting. Prompt 23 is the
 planned workflow-orchestration integration boundary for future downstream
 conversion. CRM is a complete educational local workflow slice, not a
 production CRM or a complete ERP module.
+
+### Catalog feature-to-rule-to-test index
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| CAT-001 | Catalog reads and writes are scoped to an accessible legal entity; only administrators may mutate. Catalog does not write platform tables directly, and each successful mutation appends its platform audit event in the same local transaction. | `CatalogServiceTest.authorizationEntityScopeAndTransactionRollback`, `CatalogWebTest.viewerCannotCreateCatalogMasterRecords`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
+| CAT-002 | Family, category and unit codes are trimmed, uppercased, syntax-checked and unique within the entity. Categories can only point to an existing same-entity parent. Product references to missing families, categories or units are rejected. | `CatalogServiceTest.masterDataAndUnitConversion`, `CatalogServiceTest.authorizationEntityScopeAndTransactionRollback` |
+| CAT-003 | Unit conversion factors are positive and describe base units per configured unit. Conversion requires equal dimensions and computes `quantity × from.factorToBase ÷ to.factorToBase`, with one final division rounded to six decimal places using `HALF_UP`. | `CatalogServiceTest.masterDataAndUnitConversion` |
+| CAT-004 | Product/SKU codes are entity-unique. An optional barcode is entity-unique across SKU default each-package records and additional packaging; duplicate SKU or barcode rolls back the product transaction. New products and variants start in DRAFT. | `CatalogServiceTest.productsVariantsRelationsAndLifecycle`, `CatalogServiceTest.csvDryRunImportAndAtomicValidation`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
+| CAT-005 | Family attribute codes are unique within a family. Required attributes must be present, unknown attributes are rejected, and configured choices compare case-insensitively. Variants require at least one attribute; canonical variant identity sorts family attribute IDs and compares values case-insensitively, so case-only duplicates are rejected. | `CatalogServiceTest.productsVariantsRelationsAndLifecycle`, `CatalogServiceTest.catalogValidationBoundaries`, `CatalogServiceTest.csvDryRunImportAndAtomicValidation` |
+| CAT-006 | Dimensions and weight are nonnegative, allow at most three decimal places and fit `DECIMAL(12,3)`. SKU lifecycle transitions are DRAFT→ACTIVE/INACTIVE, ACTIVE→INACTIVE/DISCONTINUED, INACTIVE→ACTIVE/DISCONTINUED; DISCONTINUED is terminal. Repeating the current state is a no-op; actual changes append history and audit. | `CatalogServiceTest.productsVariantsRelationsAndLifecycle`, `CatalogServiceTest.skuSearchComparisonAndLifecycleBoundaries`, `CatalogServiceTest.catalogValidationBoundaries` |
+| CAT-007 | Packaging codes are unique per SKU and entity; package quantities are positive at up to six decimal places; packaging barcodes share an entity-wide unique namespace. | `CatalogServiceTest.productsVariantsRelationsAndLifecycle` |
+| CAT-008 | Relationships require two distinct same-entity SKUs. Bundle components require a positive six-decimal quantity; all other types reject a quantity. Bundle and supersession graphs reject cycles; compatibility and alternate records remain directional. Duplicate relationships are rejected. | `CatalogServiceTest.productsVariantsRelationsAndLifecycle`, `CatalogServiceTest.relationshipGraphAndImageBoundaries` |
+| CAT-009 | Publications are entity-unique by code and start DRAFT. Drafts may include only active SKUs; duplicate inclusions fail. DRAFT may become ACTIVE or CLOSED; ACTIVE may become CLOSED; CLOSED is terminal. Activation requires at least one currently active included SKU. Same-state requests are no-ops; actual transitions append history and audit. | `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
+| CAT-010 | Publication detail returns included SKU records for draft review and closed historical inspection, even if an included SKU later becomes inactive. Channel search returns only SKUs included in an ACTIVE publication for that channel whose current SKU lifecycle is ACTIVE. | `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
+| CAT-011 | Images are stored in the database, not at a client-derived path. Filename paths are rejected; media types are PNG, JPEG, GIF or WebP; content is 1 byte to 1 MiB. Saving replaces the current image atomically; reads return defensive byte copies. | `CatalogServiceTest.localImageValidationAndReplacement`, `CatalogServiceTest.relationshipGraphAndImageBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
+| CAT-012 | CSV requires the exact eight-column header. Rows are validated before writes; dry-run creates nothing, and any invalid row prevents all product creation. A valid import creates draft products and audit history in one transaction. Quoted commas and doubled-quote syntax are supported. | `CatalogServiceTest.csvDryRunImportAndAtomicValidation`, `CatalogServiceTest.csvParsingAndValidationBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
+| CAT-013 | Catalog text search uses case-insensitive literal substrings (`%` and `_` are ordinary characters) and stable code/SKU order. Search pages are zero-based, pages 0–1000, sizes 1–100; list/detail queries reject invalid filters and missing or cross-entity references. | `CatalogServiceTest.masterDataAndUnitConversion`, `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `CatalogServiceTest.skuSearchComparisonAndLifecycleBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
+| CAT-014 | Catalog writes affect product-master data only. They do not reserve or move inventory, price products, create orders or invoices, or contact external channels. Those effects require their owning modules and the later workflow integration. | `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
+
+### Catalog calculation and lifecycle examples
+
+Configured factors are ratios to a dimension's base unit, not pairwise
+conversion rates. With `kg=1` and `g=0.001`, `2.5 × 1 ÷ 0.001` is
+`2500.000000 g`. With source factor 1 and target factor 6,
+`1 × 1 ÷ 6 = 0.166666...`, rounded once at the final quantity to
+`0.166667`. No intermediate quantity is rounded. A dimension mismatch fails
+before a result is returned. The service supports quantities without monetary
+rounding; catalog contains no prices or monetary calculations.
+
+SKU and publication lifecycle transitions are listed in CAT-006 and CAT-009.
+Discontinuing a SKU and closing a publication cannot be reversed. Historical
+publication membership remains readable after an SKU becomes inactive, but
+channel search immediately excludes that SKU. Draft catalogs can be reviewed
+before activation. The acceptance scenario creates a family/category/unit,
+creates and activates a SKU, includes it in a B2B publication, activates the
+publication, checks channel visibility, then restarts the packaged process and
+checks the persisted result. A failure scenario in the service tests submits a
+valid CSV row alongside an invalid SKU and confirms no product from the batch
+is written.

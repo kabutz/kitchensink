@@ -22,10 +22,11 @@ is not a production security boundary or an ERP feature baseline.
 | foundation | Actor contract; exercised by application and acceptance tests |
 | platform | Basic organization and units, audit search, legal entities, display time zones, locations, notifications, number series, fiscal calendar, configuration snapshots, readiness checks, monitored job failure history and local attachments; role, validation, transaction and concurrency checks |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
+| catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search, comparison and atomic CSV dry-run/import. Ten service/database and two MVC tests plus packaged module-path/restart coverage; service coverage is 96.0% lines and 85.2% branches. Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
-| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus coverage gate |
+| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM and Catalog service coverage gates |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
-| catalog, pricing, accounting, inventory, procurement | Not started |
+| pricing, accounting, inventory, procurement | Not started |
 | quotations, sales, fulfillment, receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
@@ -35,7 +36,8 @@ is not a production security boundary or an ERP feature baseline.
 ### Latest verification
 
 With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc javadoc:aggregate`
-passed: 71 unit, database, MVC, contract and subprocess acceptance tests; no
+passed: 80 Surefire unit, database, MVC and contract tests and four packaged
+Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
@@ -45,7 +47,10 @@ a temporary file database. The CRM subprocess also verifies account creation,
 contact and address operations, address history, merge preview/confirmation,
 viewer write denial, lead conversion, opportunity amendments/stages, follow-up
 completion, territory assignment, campaign consent snapshot, notes, and CRM
-workflow persistence across restart. The 15 CRM service/database/MVC tests
+workflow persistence across restart. The Catalog acceptance scenario also
+creates family/category/unit records and a product, activates its SKU, publishes
+it to a channel, checks viewer write denial and verifies publication/SKU
+persistence across restart. The 15 CRM service/database/MVC tests
 cover account scoping and paging, hierarchy, credit/consent transitions,
 contact validation, address snapshots, duplicate review and transfer of
 related records on merge, lead validation/conversion/rollback/concurrency,
@@ -74,11 +79,16 @@ Windows scripts were not executed on this macOS host.
 
 The aggregate JaCoCo report at
 `erp-acceptance-tests/target/site/jacoco-aggregate/` includes the application
-test and instrumented subprocesses: 1368/1427 lines (95.9%) and 618/663 branches
-(93.2%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
-The acceptance test includes CRM's 90% line / 85% branch gate in addition to
-the prior overall and platform thresholds. The current runtime modules contain
-7,340 physical Java lines, 27 screens, 74 documented rules and 71 tests. These
+test and instrumented subprocesses: 1373/1432 lines (95.9%) and 622/671 branches
+(92.7%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
+The Catalog module reports 850/994 lines (85.5%) and 310/390 branches (79.5%)
+overall; its `JdbcCatalogService` reports 695/724 lines (96.0%) and 300/352
+branches (85.2%). The acceptance test gates Catalog's service at 90% line /
+85% branch coverage, alongside CRM's module gate and the existing overall and
+platform thresholds. The aggregate JaCoCo HTML report does not include Catalog;
+its standalone report is in `erp-catalog/target/site/jacoco/`. The current
+runtime modules contain 9,538 physical Java lines, 35 screens, 88 documented
+rules and 84 Surefire/Failsafe tests. These
 figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
 
@@ -86,6 +96,25 @@ The per-module Javadoc output is in each module's
 `target/reports/apidocs/` and the aggregate in `target/reports/apidocs/`.
 The generated Apache Maven Wrapper scripts retain their upstream license
 notices; Bootstrap's MIT license accompanies the distribution.
+
+## Prompt 03 completion and integration boundary
+
+Catalog migration V03001 and the requested entity-scoped product-master and
+local catalog workflows are implemented, documented and verified. Mutations
+are administrator-only, use explicit local transactions and append platform
+audit events atomically. SKU and publication histories are persisted, unit
+conversion rounds once to six places HALF_UP, and the CSV import validates the
+whole batch before creating any products. The service coverage gate passes.
+The named-module distribution smoke test exercises product creation, SKU
+activation, publication eligibility, permission denial and persistence across
+restart. CAT-001 through CAT-014 document the feature-to-rule-to-test matrix.
+
+Catalog does not reserve stock, price products, create orders/invoices, or
+contact channels. Integration with pricing, inventory and sales remains
+pending their owning modules and the workflow module in prompt 23. Images are
+bounded local database blobs; image content is not decoded or scanned. CSV
+imports create draft products with zero dimensions. Mutation testing and
+license review remain outstanding.
 
 ## Prompt 02 completion and integration boundary
 
@@ -125,8 +154,9 @@ distribution dependency-license review. Mutation testing and a Windows run
 have not been performed. The current runtime graph check covers the initial
 first-party dependencies, not future modules. Document and test each new
 dependency edge and extend the coverage gate and acceptance suite as modules
-are implemented. Continue `specs/01-platform.md` in vertical slices while prompt 02 advances as
-requested. Entity
+are implemented. Platform prompt 01 still has open requirements; do not treat
+its current slice as complete. Prompt 03 is complete; prompt 04 (Pricing) is
+the next business-module backlog. Entity
 time-zone and page-size settings are implemented; other settings are not
 specified yet. The monitored runner covers the existing snapshot and readiness
 jobs only; background scheduling and other job types are not implemented.

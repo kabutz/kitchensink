@@ -1,9 +1,9 @@
-# Platform and CRM data dictionary
+# Platform, CRM and Catalog data dictionary
 
 AI-generated educational example. Not production software.
 
-This describes the schema after platform migrations V01001–V01025 and the
-current CRM migrations V02001–V02002. Each module owns and writes its listed tables;
+This describes the schema after platform migrations V01001–V01025, CRM
+migrations V02001–V02002 and Catalog migration V03001. Each module owns and writes its listed tables;
 other modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
@@ -68,3 +68,29 @@ documents. Lead conversion coordinates CRM account/contact APIs in one local
 transaction. Campaign activation snapshots account-level consent; it performs
 no communication. Opportunity outcomes do not create orders or financial
 postings.
+
+Catalog tables are created by V03001 and owned by `erp-catalog`:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `catalog_unit` | `id`, `entity_id`, `code VARCHAR(20)`, `name VARCHAR(80)`, `dimension VARCHAR(20)`, `factor_to_base DECIMAL(19,8)` | Code is entity-unique; factor must be positive. Factor expresses base units per configured unit. |
+| `catalog_family` | `id`, `entity_id`, `code VARCHAR(30)`, `name VARCHAR(120)` | Code is unique per entity. |
+| `catalog_category` | `id`, `entity_id`, `code VARCHAR(30)`, `name VARCHAR(120)`, nullable `parent_id` | Code is unique per entity; composite self-FK confines parent to same entity; self-parent is prohibited. |
+| `catalog_attribute_definition` | `id`, `entity_id`, `family_id`, `code VARCHAR(30)`, `name VARCHAR(80)`, `required BOOLEAN`, `allowed_values VARCHAR(1000)` | Code unique within family; allowed values are comma-separated choices validated by the service. |
+| `catalog_product` | `id`, `entity_id`, `family_id`, `category_id`, `base_unit_id`, `name VARCHAR(160)`, `description VARCHAR(2000)`, `created_by`, `created_at` | Family, category and base-unit FKs include entity ID. |
+| `catalog_sku` | `id`, `entity_id`, `product_id`, `sku VARCHAR(40)`, `variant_key VARCHAR(500)`, `variant_name VARCHAR(160)`, `unit_id`, `tracking_policy`, `lifecycle`, dimensions and weight `DECIMAL(12,3)`, `created_at` | SKU is entity-unique; canonical variant key unique per product; lifecycle is DRAFT/ACTIVE/INACTIVE/DISCONTINUED; dimensions are nonnegative; all FKs are entity-scoped. |
+| `catalog_sku_attribute` | `entity_id`, `sku_id`, `attribute_id`, `attribute_value VARCHAR(500)` | Composite primary key ensures one value per defined attribute and SKU; both FKs enforce entity ownership. |
+| `catalog_sku_lifecycle_history` | `entity_id`, `sku_id`, `revision`, nullable `from_status`, `to_status`, `changed_by`, `changed_at` | Composite key `(entity_id, sku_id, revision)`; append-only transition snapshots through the API. |
+| `catalog_packaging` | `id`, `entity_id`, `sku_id`, `code VARCHAR(30)`, `name VARCHAR(100)`, `units_per_package DECIMAL(19,6)`, nullable `barcode VARCHAR(80)`, packaging dimensions and weight | Code unique per SKU; non-null barcode unique across the entity; positive base-unit quantity; initial SKU barcode is kept on the `EA` package. |
+| `catalog_relationship` | `id`, `entity_id`, `source_sku_id`, `target_sku_id`, `relationship_type`, nullable `component_quantity DECIMAL(19,6)`, `note VARCHAR(500)`, `created_by`, `created_at` | Unique by entity/source/target/type; self-relations prohibited; bundle quantity is positive and required only for BUNDLE_COMPONENT; both SKU FKs are entity-scoped. |
+| `catalog_publication` | `id`, `entity_id`, `code VARCHAR(30)`, `name VARCHAR(120)`, `channel`, `status`, `created_by`, `created_at` | Code is unique per entity; channels B2B/B2C/WHOLESALE/REPAIR; states DRAFT/ACTIVE/CLOSED. |
+| `catalog_publication_sku` | `entity_id`, `publication_id`, `sku_id`, `included_by`, `included_at` | Composite primary key prevents duplicate inclusion; publication and SKU FKs are same-entity. |
+| `catalog_publication_history` | `entity_id`, `publication_id`, `revision`, nullable `from_status`, `to_status`, `changed_by`, `changed_at` | Composite key `(entity_id, publication_id, revision)`; append-only status snapshots. |
+| `catalog_sku_image` | `entity_id`, `sku_id`, `filename VARCHAR(120)`, `media_type VARCHAR(40)`, `content BLOB`, `byte_count`, `changed_by`, `changed_at` | One image per SKU; media type is allowlisted; byte count is 1–1,048,576; image FK is same-entity. |
+
+Catalog uses the platform `legal_entity` key but never modifies platform-owned
+tables. Optional barcodes are stored on packaging records so the generated
+`EA` each-package can carry the initial SKU barcode and uniqueness can be
+enforced uniformly across package levels. The service also validates product
+variant keys, relationship cycles and lifecycle transitions; those rules are
+not fully expressible as SQL constraints.

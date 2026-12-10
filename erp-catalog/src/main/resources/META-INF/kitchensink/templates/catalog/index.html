@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catalog | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog/publications}">Catalog publications</a> ·
+    <a th:href="@{/catalog/import}">CSV import</a> · <a th:href="@{/catalog/convert}">Unit conversion</a></nav>
+  <h1>Product catalog</h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <form method="get" th:action="@{/catalog}" class="row g-2 mb-4">
+    <div class="col-md-4"><label class="form-label" for="text">Search products</label>
+      <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}"></div>
+    <div class="col-md-2"><label class="form-label" for="familyCode">Family</label>
+      <select class="form-select" id="familyCode" name="familyCode"><option value="">All</option>
+        <option th:each="family : ${families}" th:value="${family.code()}" th:selected="${family.code() == familyCode}"
+                th:text="${family.code() + ' - ' + family.name()}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="categoryCode">Category</label>
+      <select class="form-select" id="categoryCode" name="categoryCode"><option value="">All</option>
+        <option th:each="category : ${categories}" th:value="${category.code()}"
+                th:selected="${category.code() == categoryCode}" th:text="${category.code() + ' - ' + category.name()}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="lifecycle">Lifecycle</label>
+      <select class="form-select" id="lifecycle" name="lifecycle"><option value="">All</option>
+        <option th:each="state : ${lifecycles}" th:value="${state}" th:selected="${state == lifecycle}" th:text="${state}"></option></select></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
+  </form>
+  <h2>SKUs</h2>
+  <p th:if="${#lists.isEmpty(skus.entries())}">No products match this search.</p>
+  <table class="table table-striped" th:if="${!#lists.isEmpty(skus.entries())}">
+    <thead><tr><th>SKU</th><th>Name</th><th>Family</th><th>Category</th><th>Unit</th><th>Tracking</th><th>Status</th></tr></thead>
+    <tbody><tr th:each="sku : ${skus.entries()}">
+      <td><a th:href="@{/catalog/sku/{id}(id=${sku.id()})}" th:text="${sku.sku()}"></a></td>
+      <td th:text="${sku.name()}"></td><td th:text="${sku.familyCode()}"></td><td th:text="${sku.categoryCode()}"></td>
+      <td th:text="${sku.unitCode()}"></td><td th:text="${sku.trackingPolicy()}"></td><td th:text="${sku.lifecycle()}"></td>
+    </tr></tbody>
+  </table>
+  <nav aria-label="Product pages"><a th:if="${page > 0}" th:href="@{/catalog(text=${text},familyCode=${familyCode},categoryCode=${categoryCode},lifecycle=${lifecycle},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${skus.hasNext()}" th:href="@{/catalog(text=${text},familyCode=${familyCode},categoryCode=${categoryCode},lifecycle=${lifecycle},page=${page + 1})}">Next</a></nav>
+  <form class="mt-3" method="get" th:action="@{/catalog/compare}">
+    <label class="form-label" for="compareIds">Compare two to four SKU IDs (comma-separated)</label>
+    <div class="input-group"><input class="form-control" id="compareIds" name="ids" required pattern="[0-9]+(,[0-9]+){1,3}">
+      <button class="btn btn-outline-primary" type="submit">Compare</button></div>
+  </form>
+  <hr><h2>Product master setup</h2>
+  <div class="row g-3" th:if="${actor.role().name() == 'ADMIN'}">
+    <form class="col-lg-3" method="post" th:action="@{/catalog/families}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <h3>New family</h3><label class="form-label" for="familyNewCode">Code</label><input class="form-control" id="familyNewCode" name="code" maxlength="30" required>
+      <label class="form-label" for="familyNewName">Name</label><input class="form-control" id="familyNewName" name="name" maxlength="120" required>
+      <button class="btn btn-primary mt-2" type="submit">Create family</button>
+    </form>
+    <form class="col-lg-3" method="post" th:action="@{/catalog/attributes}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <h3>Family attribute</h3><label class="form-label" for="attributeFamily">Family</label><select class="form-select" id="attributeFamily" name="familyId" required>
+        <option th:each="family : ${families}" th:value="${family.id()}" th:text="${family.code() + ' - ' + family.name()}"></option></select>
+      <label class="form-label" for="attributeCode">Code</label><input class="form-control" id="attributeCode" name="code" maxlength="30" required>
+      <label class="form-label" for="attributeName">Name</label><input class="form-control" id="attributeName" name="name" maxlength="80" required>
+      <label class="form-label" for="attributeValues">Allowed values (comma-separated, optional)</label><input class="form-control" id="attributeValues" name="allowedValues" maxlength="1000">
+      <label><input type="checkbox" name="required" value="true"> Required</label><br><button class="btn btn-primary mt-2" type="submit">Add attribute</button>
+    </form>
+    <form class="col-lg-3" method="post" th:action="@{/catalog/categories}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <h3>New category</h3><label class="form-label" for="categoryCodeNew">Code</label><input class="form-control" id="categoryCodeNew" name="code" maxlength="30" required>
+      <label class="form-label" for="categoryNameNew">Name</label><input class="form-control" id="categoryNameNew" name="name" maxlength="120" required>
+      <label class="form-label" for="categoryParent">Parent</label><select class="form-select" id="categoryParent" name="parentId"><option value="">Top level</option>
+        <option th:each="category : ${categories}" th:value="${category.id()}" th:text="${category.code() + ' - ' + category.name()}"></option></select>
+      <button class="btn btn-primary mt-2" type="submit">Create category</button>
+    </form>
+    <form class="col-lg-3" method="post" th:action="@{/catalog/units}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <h3>New unit</h3><label class="form-label" for="unitCodeNew">Code</label><input class="form-control" id="unitCodeNew" name="code" maxlength="20" required>
+      <label class="form-label" for="unitNameNew">Name</label><input class="form-control" id="unitNameNew" name="name" maxlength="80" required>
+      <label class="form-label" for="unitDimension">Dimension</label><input class="form-control" id="unitDimension" name="dimension" maxlength="20" placeholder="MASS" required>
+      <label class="form-label" for="unitFactor">Factor to base unit</label><input class="form-control" id="unitFactor" name="factorToBase" type="number" step="any" min="0.00000001" required>
+      <button class="btn btn-primary mt-2" type="submit">Create unit</button>
+    </form>
+  </div>
+  <hr><h2>Create a product and first draft SKU</h2>
+  <form method="post" th:action="@{/catalog/products}" class="row g-2" th:if="${actor.role().name() == 'ADMIN'}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="col-md-2"><label class="form-label" for="sku">SKU</label><input class="form-control" id="sku" name="sku" maxlength="40" required></div>
+    <div class="col-md-3"><label class="form-label" for="productName">Name</label><input class="form-control" id="productName" name="name" maxlength="160" required></div>
+    <div class="col-md-2"><label class="form-label" for="productFamily">Family</label><select class="form-select" id="productFamily" name="familyCode" required>
+      <option th:each="family : ${families}" th:value="${family.code()}" th:text="${family.code()}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="productCategory">Category</label><select class="form-select" id="productCategory" name="categoryCode" required>
+      <option th:each="category : ${categories}" th:value="${category.code()}" th:text="${category.code()}"></option></select></div>
+    <div class="col-md-1"><label class="form-label" for="productUnit">Unit</label><select class="form-select" id="productUnit" name="unitCode" required>
+      <option th:each="unit : ${units}" th:value="${unit.code()}" th:text="${unit.code()}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="trackingPolicy">Tracking</label><select class="form-select" id="trackingPolicy" name="trackingPolicy" required>
+      <option th:each="policy : ${trackingPolicies}" th:value="${policy}" th:text="${policy}"></option></select></div>
+    <div class="col-md-3"><label class="form-label" for="productAttributes">Attributes (CODE=value;CODE=value)</label><input class="form-control" id="productAttributes" name="attributes"></div>
+    <div class="col-md-3"><label class="form-label" for="barcode">Barcode (optional)</label><input class="form-control" id="barcode" name="barcode" maxlength="80"></div>
+    <div class="col-12"><button class="btn btn-success" type="submit">Create draft product</button></div>
+  </form>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main>
+</body>
+</html>

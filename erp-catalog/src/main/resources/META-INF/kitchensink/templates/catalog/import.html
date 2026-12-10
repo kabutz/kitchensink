@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catalog CSV import | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4"><nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog}">Products</a> · <a th:href="@{/catalog/publications}">Publications</a></nav>
+  <h1>Product CSV import</h1><p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p>One CSV row per draft product. Quoted fields and doubled quotes are supported. Any invalid row prevents the entire import.</p>
+  <p><code th:text="${csvHeader}"></code></p>
+  <form method="post" th:action="@{/catalog/import}" th:if="${actor.role().name() == 'ADMIN'}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <label class="form-label" for="csv">CSV content</label><textarea class="form-control font-monospace" id="csv" name="csv" rows="12" maxlength="1000000" required th:text="${csv}"></textarea>
+    <fieldset class="mt-2"><legend class="fs-6">Operation</legend>
+      <div class="form-check"><input class="form-check-input" id="dryRun" type="radio" name="dryRun" value="true" checked>
+        <label class="form-check-label" for="dryRun">Validate only (dry run; no changes)</label></div>
+      <div class="form-check"><input class="form-check-input" id="importNow" type="radio" name="dryRun" value="false">
+        <label class="form-check-label" for="importNow">Import all valid rows atomically</label></div>
+    </fieldset>
+    <button class="btn btn-primary mt-2" type="submit">Validate or import</button>
+  </form>
+  <section th:if="${result != null}" class="mt-4"><h2>Validation report</h2><p th:text="${result.dryRun() ? 'Dry run' : 'Import complete'}"></p>
+    <p th:text="${result.createdCount() + ' products created'}"></p>
+    <table class="table"><thead><tr><th>CSV line</th><th>SKU</th><th>Name</th><th>Valid</th><th>Issues</th></tr></thead>
+      <tbody><tr th:each="row : ${result.rows()}"><td th:text="${row.lineNumber()}"></td><td th:text="${row.sku()}"></td>
+        <td th:text="${row.name()}"></td><td th:text="${row.valid() ? 'Yes' : 'No'}"></td><td th:text="${#strings.listJoin(row.issues(), '; ')}"></td></tr></tbody></table>
+  </section>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main></body></html>

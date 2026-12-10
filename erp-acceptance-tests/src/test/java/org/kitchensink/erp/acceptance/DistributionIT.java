@@ -1253,13 +1253,110 @@ class DistributionIT {
         verifyCoverage();
     }
 
+    /**
+     * Exercises catalog setup, product lifecycle, channel publication and restart persistence in the
+     * packaged named-module application.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void catalogPublicationPersistsAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("catalog-server.log");
+        Process server = start(port, log);
+        String skuId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Product catalog"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(200, catalogPage.statusCode());
+            assertTrue(catalogPage.body().contains("Create a product and first draft SKU"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=ACCEPTANCE&name=Acceptance+Products&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=ACCEPTANCE&name=Acceptance+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=ACCEPT-1&name=Acceptance+Pump&familyCode=ACCEPTANCE&categoryCode=ACCEPTANCE"
+                            + "&unitCode=EA&trackingPolicy=BULK&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            skuId = skuMatcher.group(1);
+
+            URI skuUri = base.resolve("/catalog/sku/" + skuId);
+            HttpResponse<String> skuPage = get(client, skuUri);
+            assertTrue(skuPage.body().contains("ACCEPTANCE"));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> publications = get(client, base.resolve("/catalog/publications"));
+            HttpResponse<String> created = post(client, base.resolve("/catalog/publications"),
+                    "code=ACCEPT-CATALOG&name=Acceptance+Channel+Catalog&channel=B2B&_csrf="
+                            + csrf(publications.body()));
+            assertEquals(302, created.statusCode());
+            URI publicationUri = base.resolve(created.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> publication = get(client, publicationUri);
+            assertTrue(publication.body().contains("Acceptance Channel Catalog"));
+            String publicationId = publicationUri.getPath()
+                    .substring(publicationUri.getPath().lastIndexOf('/') + 1);
+            assertEquals(302, post(client, base.resolve("/catalog/publications/include"),
+                    "publicationId=" + publicationId + "&skuId=" + skuId + "&_csrf="
+                            + csrf(publication.body())).statusCode());
+            publication = get(client, publicationUri);
+            assertTrue(publication.body().contains("ACCEPT-1"));
+            assertEquals(302, post(client, base.resolve("/catalog/publications/status"),
+                    "publicationId=" + publicationId + "&status=ACTIVE&_csrf="
+                            + csrf(publication.body())).statusCode());
+            HttpResponse<String> channel = get(client, base.resolve("/catalog/channel?channel=B2B"));
+            assertTrue(channel.body().contains("ACCEPT-1"));
+            assertTrue(channel.body().contains("Acceptance Pump"));
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=VIEWER-DENIED&name=Denied&_csrf=" + csrf(dashboard.body())).statusCode());
+            assertTrue(get(client, base.resolve("/catalog")).body()
+                    .contains("Only administrators may change catalog records."));
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> channel = get(client, base.resolve("/catalog/channel?channel=B2B"));
+            assertTrue(channel.body().contains("ACCEPT-1"));
+            assertTrue(channel.body().contains("Acceptance Pump"));
+            assertTrue(get(client, base.resolve("/catalog/sku/" + skuId)).body().contains("ACTIVE"));
+        } finally {
+            stop(server);
+        }
+    }
+
     private static void verifyCoverage() throws IOException {
         ExecFileLoader data = new ExecFileLoader();
         data.load(Path.of("..", "erp-app", "target", "jacoco.exec").toFile());
         data.load(Path.of("target", "jacoco-it.exec").toFile());
         CoverageBuilder total = new CoverageBuilder();
         data.load(Path.of("..", "erp-crm", "target", "jacoco.exec").toFile());
-        for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm"}) {
+        data.load(Path.of("..", "erp-catalog", "target", "jacoco.exec").toFile());
+        for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm", "erp-catalog"}) {
             Path jar = moduleJar(module);
             new Analyzer(data.getExecutionDataStore(), total).analyzeAll(jar.toFile());
         }
@@ -1277,6 +1374,14 @@ class DistributionIT {
         new Analyzer(data.getExecutionDataStore(), crm).analyzeAll(moduleJar("erp-crm").toFile());
         assertCoverage(crm.getBundle("crm").getLineCounter(), 0.90, "CRM line");
         assertCoverage(crm.getBundle("crm").getBranchCounter(), 0.85, "CRM branch");
+
+        CoverageBuilder catalog = new CoverageBuilder();
+        new Analyzer(data.getExecutionDataStore(), catalog).analyzeAll(moduleJar("erp-catalog").toFile());
+        var catalogService = catalog.getClasses().stream()
+                .filter(type -> type.getName().equals("org/kitchensink/erp/catalog/internal/JdbcCatalogService"))
+                .findFirst().orElseThrow(() -> new AssertionError("Catalog service class was not measured"));
+        assertCoverage(catalogService.getLineCounter(), 0.90, "Catalog service line");
+        assertCoverage(catalogService.getBranchCounter(), 0.85, "Catalog service branch");
     }
 
     private static HttpResponse<String> upload(HttpClient client, URI uri, String token,

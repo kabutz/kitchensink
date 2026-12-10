@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unit conversion | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog}">Products</a> · <a th:href="@{/catalog/publications}">Publications</a></nav>
+  <h1>Unit conversion</h1>
+  <p>Conversions require matching dimensions. Factors express base units per configured unit; results are rounded to six decimal places, HALF_UP.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${converted != null}"
+     th:text="${quantity + ' ' + fromCode + ' = ' + converted + ' ' + toCode}"></p>
+  <form method="get" th:action="@{/catalog/convert}" class="row g-2">
+    <div class="col-md-3"><label class="form-label" for="quantity">Quantity</label><input class="form-control" id="quantity" name="quantity" type="number" step="any" required th:value="${quantity}"></div>
+    <div class="col-md-3"><label class="form-label" for="fromCode">From unit</label><select class="form-select" id="fromCode" name="fromCode" required>
+      <option th:each="unit : ${units}" th:value="${unit.code()}" th:selected="${unit.code() == fromCode}" th:text="${unit.code() + ' - ' + unit.name() + ' (' + unit.dimension() + ')'}"></option></select></div>
+    <div class="col-md-3"><label class="form-label" for="toCode">To unit</label><select class="form-select" id="toCode" name="toCode" required>
+      <option th:each="unit : ${units}" th:value="${unit.code()}" th:selected="${unit.code() == toCode}" th:text="${unit.code() + ' - ' + unit.name() + ' (' + unit.dimension() + ')'}"></option></select></div>
+    <div class="col-md-3 align-self-end"><button class="btn btn-primary" type="submit">Convert</button></div>
+  </form>
+  <h2 class="mt-4">Entity units</h2><p th:if="${#lists.isEmpty(units)}">No units are configured. An administrator can create units in the product catalog.</p>
+  <table class="table" th:if="${!#lists.isEmpty(units)}"><thead><tr><th>Code</th><th>Name</th><th>Dimension</th><th>Base units per unit</th></tr></thead><tbody>
+    <tr th:each="unit : ${units}"><td th:text="${unit.code()}"></td><td th:text="${unit.name()}"></td><td th:text="${unit.dimension()}"></td><td th:text="${unit.factorToBase()}"></td></tr>
+  </tbody></table>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main></body></html>

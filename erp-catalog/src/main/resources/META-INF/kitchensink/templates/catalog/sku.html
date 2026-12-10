@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SKU | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog}">Product catalog</a> · <a th:href="@{/catalog/publications}">Publications</a></nav>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h1 th:text="${sku.sku() + ' - ' + sku.name()}"></h1>
+  <p><span class="badge text-bg-secondary" th:text="${sku.lifecycle()}"></span> - <span th:text="${sku.familyCode() + ' / ' + sku.categoryCode()}"></span>
+    - <span th:text="${sku.unitCode() + ' / ' + sku.trackingPolicy()}"></span></p>
+  <p th:text="${'Dimensions (mm): ' + sku.lengthMm() + ' x ' + sku.widthMm() + ' x ' + sku.heightMm()
+    + '; weight (g): ' + sku.weightGrams()}"></p>
+  <img th:if="${hasImage}" th:src="@{/catalog/sku/{id}/image(id=${sku.id()})}" alt="Local product image" class="img-thumbnail mb-3" style="max-height: 240px">
+  <h2>Attributes</h2><p th:if="${#maps.isEmpty(attributes)}">No attributes recorded.</p>
+  <dl class="row"><th:block th:each="entry : ${attributes}"><dt class="col-sm-3" th:text="${entry.key}"></dt><dd class="col-sm-9" th:text="${entry.value}"></dd></th:block></dl>
+  <form method="post" th:action="@{/catalog/sku/lifecycle}" class="d-flex gap-2 align-items-end mb-4"
+        th:if="${actor.role().name() == 'ADMIN'}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="id" th:value="${sku.id()}">
+    <div><label class="form-label" for="newLifecycle">Change lifecycle</label><select class="form-select" id="newLifecycle" name="status" required>
+      <option th:each="state : ${lifecycles}" th:value="${state}" th:text="${state}"></option></select></div>
+    <button class="btn btn-primary" type="submit">Apply transition</button>
+  </form>
+  <h2>Lifecycle history</h2><ul><li th:each="event : ${history}" th:text="${event.fromStatus() == null ? 'Created as ' + event.toStatus() : event.fromStatus() + ' → ' + event.toStatus()}"></li></ul>
+  <h2>Product variants</h2>
+  <table class="table"><thead><tr><th>SKU</th><th>Name</th><th>Attributes</th><th>Lifecycle</th></tr></thead><tbody>
+    <tr th:each="variant : ${variants.entries()}"><td><a th:href="@{/catalog/sku/{id}(id=${variant.id()})}" th:text="${variant.sku()}"></a></td>
+      <td th:text="${variant.name()}"></td><td th:text="${variant.variantKey()}"></td><td th:text="${variant.lifecycle()}"></td></tr>
+  </tbody></table>
+  <nav aria-label="Product variant pages"><a th:if="${variantPage > 0}" th:href="@{/catalog/sku/{id}(id=${sku.id()},variantPage=${variantPage - 1})}">Previous variants</a>
+    <span th:text="${'Variant page ' + (variantPage + 1)}"></span>
+    <a th:if="${variants.hasNext()}" th:href="@{/catalog/sku/{id}(id=${sku.id()},variantPage=${variantPage + 1})}">Next variants</a></nav>
+  <h2>Packaging and barcodes</h2>
+  <table class="table"><thead><tr><th>Code</th><th>Name</th><th>Base units</th><th>Barcode</th></tr></thead><tbody>
+    <tr th:each="pack : ${packaging}"><td th:text="${pack.code()}"></td><td th:text="${pack.name()}"></td><td th:text="${pack.unitsPerPackage()}"></td><td th:text="${pack.barcode()}"></td></tr>
+  </tbody></table>
+  <form method="post" th:action="@{/catalog/sku/packaging}" class="row g-2" th:if="${actor.role().name() == 'ADMIN'}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="skuId" th:value="${sku.id()}">
+    <div class="col-md-2"><label class="form-label" for="packCode">Code</label><input class="form-control" id="packCode" name="code" maxlength="30" required></div>
+    <div class="col-md-3"><label class="form-label" for="packName">Name</label><input class="form-control" id="packName" name="name" maxlength="100" required></div>
+    <div class="col-md-2"><label class="form-label" for="packQty">Base units/package</label><input class="form-control" id="packQty" name="unitsPerPackage" type="number" step="any" min="0.000001" required></div>
+    <div class="col-md-3"><label class="form-label" for="packBarcode">Barcode</label><input class="form-control" id="packBarcode" name="barcode" maxlength="80"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Add packaging</button></div>
+  </form>
+  <h2 class="mt-4">Add product variant</h2>
+  <form method="post" th:action="@{/catalog/sku/{id}/variants(id=${sku.id()})}" class="row g-2"
+        th:if="${actor.role().name() == 'ADMIN'}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="col-md-2"><label class="form-label" for="variantSku">SKU</label><input class="form-control" id="variantSku" name="sku" maxlength="40" required></div>
+    <div class="col-md-2"><label class="form-label" for="variantName">Variant name</label><input class="form-control" id="variantName" name="variantName" maxlength="160"></div>
+    <div class="col-md-2"><label class="form-label" for="variantUnit">Unit</label><select class="form-select" id="variantUnit" name="unitCode" required><option th:each="unit : ${units}" th:value="${unit.code()}" th:text="${unit.code()}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="variantTracking">Tracking</label><select class="form-select" id="variantTracking" name="trackingPolicy" required><option th:each="policy : ${trackingPolicies}" th:value="${policy}" th:text="${policy}"></option></select></div>
+    <div class="col-md-4"><label class="form-label" for="variantAttributes">Attributes (CODE=value;CODE=value)</label><input class="form-control" id="variantAttributes" name="attributes" required></div>
+    <div class="col-md-3"><label class="form-label" for="variantBarcode">Barcode</label><input class="form-control" id="variantBarcode" name="barcode" maxlength="80"></div>
+    <div class="col-md-2"><label class="form-label" for="variantLength">Length mm</label><input class="form-control" id="variantLength" name="lengthMm" type="number" step="0.001" min="0" value="0"></div>
+    <div class="col-md-2"><label class="form-label" for="variantWidth">Width mm</label><input class="form-control" id="variantWidth" name="widthMm" type="number" step="0.001" min="0" value="0"></div>
+    <div class="col-md-2"><label class="form-label" for="variantHeight">Height mm</label><input class="form-control" id="variantHeight" name="heightMm" type="number" step="0.001" min="0" value="0"></div>
+    <div class="col-md-2"><label class="form-label" for="variantWeight">Weight g</label><input class="form-control" id="variantWeight" name="weightGrams" type="number" step="0.001" min="0" value="0"></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Create draft variant</button></div>
+  </form>
+  <h2 class="mt-4">Compatibility and product relationships</h2>
+  <ul><li th:each="relation : ${relationships}">
+    <a th:href="@{/catalog/sku/{id}(id=${relation.sourceSkuId() == sku.id() ? relation.targetSkuId() : relation.sourceSkuId()})}"
+       th:text="${relatedSkus[relation.sourceSkuId() == sku.id() ? relation.targetSkuId() : relation.sourceSkuId()].sku()}"></a>
+    <span th:text="${relation.type() + (relation.componentQuantity() == null ? '' : ' x ' + relation.componentQuantity()) + (relation.note().isEmpty() ? '' : ' - ' + relation.note())}"></span>
+  </li></ul>
+  <form method="post" th:action="@{/catalog/relationships}" class="row g-2" th:if="${actor.role().name() == 'ADMIN'}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="sourceSkuId" th:value="${sku.id()}">
+    <div class="col-md-2"><label class="form-label" for="targetSkuId">Target SKU ID</label><input class="form-control" id="targetSkuId" name="targetSkuId" type="number" min="1" required></div>
+    <div class="col-md-3"><label class="form-label" for="relationType">Relation</label><select class="form-select" id="relationType" name="type" required><option th:each="type : ${relationshipTypes}" th:value="${type}" th:text="${type}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="componentQty">Bundle quantity</label><input class="form-control" id="componentQty" name="componentQuantity" type="number" step="any" min="0.000001"></div>
+    <div class="col-md-3"><label class="form-label" for="relationNote">Note</label><input class="form-control" id="relationNote" name="note" maxlength="500"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Add relation</button></div>
+  </form>
+  <h2 class="mt-4">Local product image</h2><form method="post" enctype="multipart/form-data" th:action="@{/catalog/sku/image}" th:if="${actor.role().name() == 'ADMIN'}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="skuId" th:value="${sku.id()}">
+    <label class="form-label" for="image">PNG, JPEG, GIF or WebP (up to 1 MiB)</label><input class="form-control" id="image" type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp" required>
+    <button class="btn btn-primary mt-2" type="submit">Save image locally</button></form>
+  <h2 class="mt-4">Include in a draft catalog</h2><form method="post" th:action="@{/catalog/publications/include}" class="d-flex gap-2"
+        th:if="${actor.role().name() == 'ADMIN' and !#lists.isEmpty(catalogs)}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="skuId" th:value="${sku.id()}">
+    <select class="form-select" name="publicationId" required><option th:each="publication : ${catalogs}" th:value="${publication.id()}" th:text="${publication.code() + ' — ' + publication.name()}"></option></select>
+    <button class="btn btn-primary" type="submit">Include SKU</button></form>
+  <p th:if="${actor.role().name() == 'ADMIN' and #lists.isEmpty(catalogs)}">Create a draft catalog before including this SKU.</p>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main></body></html>

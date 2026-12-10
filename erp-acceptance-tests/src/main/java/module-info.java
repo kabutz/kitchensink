@@ -2,6 +2,7 @@
 /** Module containing the packaged-runtime acceptance test harness. */
 module org.kitchensink.erp.acceptance.tests {
     requires org.kitchensink.erp.app;
+    requires org.kitchensink.erp.catalog;
     requires java.net.http;
     requires java.management;
 }

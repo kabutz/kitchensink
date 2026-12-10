@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Channel catalog | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4"><nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog/publications}">Publications</a> · <a th:href="@{/catalog}">Products</a></nav>
+  <h1 th:text="${channel + ' catalog'}"></h1>
+  <form method="get" th:action="@{/catalog/channel}" class="input-group mb-3"><input type="hidden" name="channel" th:value="${channel}">
+    <label class="visually-hidden" for="text">Search channel catalog</label><input class="form-control" id="text" name="text" maxlength="100" th:value="${text}" placeholder="Search active catalog SKUs">
+    <button class="btn btn-primary">Search</button></form>
+  <p th:if="${#lists.isEmpty(skus.entries())}">No eligible active SKUs are published for this channel.</p>
+  <table class="table"><thead><tr><th>SKU</th><th>Name</th><th>Family</th><th>Category</th><th>Unit</th></tr></thead><tbody>
+    <tr th:each="sku : ${skus.entries()}"><td><a th:href="@{/catalog/sku/{id}(id=${sku.id()})}" th:text="${sku.sku()}"></a></td>
+      <td th:text="${sku.name()}"></td><td th:text="${sku.familyCode()}"></td><td th:text="${sku.categoryCode()}"></td><td th:text="${sku.unitCode()}"></td></tr>
+  </tbody></table>
+  <nav aria-label="Channel pages"><a th:if="${page > 0}" th:href="@{/catalog/channel(channel=${channel},text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span><a th:if="${skus.hasNext()}" th:href="@{/catalog/channel(channel=${channel},text=${text},page=${page + 1})}">Next</a></nav>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main></body></html>

@@ -2,6 +2,68 @@
 
 AI-generated educational example. Not production software.
 
+## Product catalog
+
+Select **Product catalog** to browse the current entity's SKUs or use the
+administrator forms to create a family, family attributes, category nodes,
+units and a first draft product/SKU. Category selectors show existing
+entity-scoped nodes; a child category is created under an optional parent.
+Search accepts literal case-insensitive text and optional family, category and
+lifecycle filters. Open a SKU for its product variants, attributes, lifecycle
+history, packaging/barcodes and linked compatibility, bundle, supersession or
+alternate references. SKU detail links let you follow related products. A
+comparison accepts two to four distinct SKU IDs.
+
+Lifecycle changes are checked by the server: a draft can be activated or
+inactivated; an active SKU can be inactivated or discontinued; an inactive SKU
+can be reactivated or discontinued; a discontinued SKU is terminal. A repeated
+status is a no-op. Draft SKUs are excluded from new catalog publications.
+Dimensions and weight are expressed in millimeters and grams. A product family
+can define required attributes and optional allowed values. Variant attributes
+use `CODE=value;CODE=value`, and variants with the same case-insensitive
+attribute combination are duplicates.
+
+Select **Unit conversion** to view configured units and convert a quantity.
+Each unit factor is base units per unit; source and target dimensions must
+match. The final converted quantity is rounded to six decimal places using
+`HALF_UP`. For example, with kilogram factor 1 and gram factor 0.001,
+`2.5 kg` is `2500.000000 g`. No inventory quantity is changed by a conversion.
+
+An administrator may add packaging with a positive base-unit quantity.
+Barcode uniqueness applies across the SKU's default each-package and all
+additional entity packaging. Product relationships require a distinct SKU in
+the same entity. Bundle component quantities are positive; bundle and
+supersession chains cannot form cycles. Compatibility and alternate relations
+are descriptions only, not stock availability or automatic substitutions.
+
+Upload a PNG, JPEG, GIF or WebP product image up to 1 MiB. It is stored in the
+local database and can be replaced; it is not written to a filesystem path.
+Catalog images and all product master records are local to the selected legal
+entity.
+
+Use **Catalog publications** to create a DRAFT for B2B, B2C, WHOLESALE or
+REPAIR. Add active SKUs from a detail page or publication form, review draft
+members and activate only when at least one included SKU is active. ACTIVE
+publications can be closed; CLOSED is final. Draft and closed publication
+membership remains reviewable. Channel pages show only currently active
+publications and currently active included SKUs; an inactive SKU disappears
+from new channel search without erasing its publication history. Nothing is
+transmitted to a storefront or external system.
+
+**CSV import** requires the exact header
+`sku,name,familyCode,categoryCode,unitCode,trackingPolicy,barcode,attributes`.
+Use one row per draft product and the same attribute-pair syntax. Quoted CSV
+fields may contain commas and use doubled quotes. Choose **Validate only** to
+review line-level issues without writes. **Import all valid rows atomically**
+creates every row only when the complete file validates; one invalid or
+duplicate SKU prevents all rows from that file from being written.
+
+Catalog write forms are shown to administrators. The server independently
+enforces administrator access, legal-entity scope and CSRF protection. Catalog
+does not reserve stock, calculate prices, make sales, post financial records
+or contact external channels. Those operations belong to future modules and
+the later workflow integration.
+
 Start the application as described in the root README. The first page shows
 the fictional organization. A new session starts as Viewer; select
 Administrator and submit the persona form to reveal the rename form and audit
