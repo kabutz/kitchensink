@@ -13,6 +13,7 @@
     <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
     <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
     <p>Organization: <strong th:text="${organization}"></strong></p>
+    <p><a th:href="@{/attachments}">Local attachments</a></p>
     <form method="post" th:action="@{/persona}">
       <label for="persona">Local persona</label>
       <select class="form-select" id="persona" name="persona">
@@ -21,7 +22,222 @@
       </select>
       <button class="btn btn-secondary mt-2" type="submit">Switch persona</button>
     </form>
+    <section class="mt-4">
+      <h2>Legal entity</h2>
+      <p>Selected: <strong th:text="${selectedEntity.name() + ' (' + selectedEntity.currency() + ')'}"></strong></p>
+      <p th:text="${'Display time zone: ' + timeZone.id}"></p>
+      <form method="post" th:action="@{/entity/select}">
+        <label for="entityId">Choose legal entity</label>
+        <select class="form-select" id="entityId" name="id">
+          <option th:each="entity : ${entities}" th:value="${entity.id()}"
+                  th:selected="${entity.id() == selectedEntity.id()}"
+                  th:text="${entity.code() + ' - ' + entity.name()}"></option>
+        </select>
+        <button class="btn btn-secondary mt-2" type="submit">Select entity</button>
+      </form>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/entity/rename}" class="mt-3">
+        <label for="renameEntity">Rename selected entity</label>
+        <input class="form-control" id="renameEntity" name="name" maxlength="120" required th:value="${selectedEntity.name()}">
+        <button class="btn btn-primary mt-2" type="submit">Save entity name</button>
+      </form>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/entity/time-zone}" class="mt-3">
+        <label for="timeZone">Display time zone (UTC or IANA region, e.g. Europe/London)</label>
+        <input class="form-control" id="timeZone" name="timeZone" maxlength="100" required th:value="${timeZone.id}">
+        <button class="btn btn-primary mt-2" type="submit">Save time zone</button>
+      </form>
+      <div th:if="${actor.role().name() == 'ADMIN'}" class="mt-3">
+        <p th:text="${viewerAccess ? 'Viewer access: granted' : 'Viewer access: revoked'}"></p>
+        <form th:if="${selectedEntity.id() != 1 or !viewerAccess}" method="post" th:action="@{/entity/viewer-access}">
+          <input type="hidden" name="allowed" th:value="${!viewerAccess}">
+          <button type="submit" class="btn btn-secondary"
+                  th:text="${viewerAccess ? 'Revoke viewer access' : 'Grant viewer access'}"></button>
+        </form>
+        <p th:if="${selectedEntity.id() == 1}">Viewer access to the default entity is permanent.</p>
+      </div>
+    </section>
+    <section class="mt-4">
+      <h2>Organization units</h2>
+      <p th:if="${#lists.isEmpty(units)}">No units for this entity.</p>
+      <ul>
+        <li th:each="unit : ${units}">
+          <span th:text="${unit.code() + ' - ' + unit.name() + ' (ID ' + unit.id() + ')'}"></span>
+          <span th:text="${unit.parentId() == null ? ' - top level' : ' - parent ID ' + unit.parentId()}"></span>
+          <span th:text="${unit.active() ? ' ACTIVE' : ' INACTIVE'}"></span>
+          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units/rename}">
+            <input type="hidden" name="id" th:value="${unit.id()}">
+            <label th:for="${'unitRename' + unit.id()}">Unit name</label>
+            <input class="form-control" th:id="${'unitRename' + unit.id()}" name="name"
+                   maxlength="120" required th:value="${unit.name()}">
+            <button type="submit" class="btn btn-sm btn-secondary">Rename unit</button>
+          </form>
+          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units/status}">
+            <input type="hidden" name="id" th:value="${unit.id()}">
+            <input type="hidden" name="active" th:value="${!unit.active()}">
+            <button type="submit" class="btn btn-sm btn-secondary"
+                    th:text="${unit.active() ? 'Deactivate unit' : 'Activate unit'}"></button>
+          </form>
+          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units/move}">
+            <input type="hidden" name="id" th:value="${unit.id()}">
+            <label th:for="${'unitParent' + unit.id()}">Move under</label>
+            <select class="form-select" th:id="${'unitParent' + unit.id()}" name="parentId">
+              <option value="">Top level</option>
+              <option th:each="parent : ${units}" th:if="${parent.id() != unit.id()}"
+                      th:value="${parent.id()}" th:selected="${parent.id() == unit.parentId()}"
+                      th:text="${parent.code() + ' - ' + parent.name()}"></option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-secondary">Save parent</button>
+          </form>
+        </li>
+      </ul>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units}">
+        <label for="unitCode">Unit reference</label>
+        <input class="form-control" id="unitCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
+        <label for="unitName">Unit name</label>
+        <input class="form-control" id="unitName" name="name" maxlength="120" required>
+        <label for="newUnitParent">Parent unit</label>
+        <select class="form-select" id="newUnitParent" name="parentId">
+          <option value="">Top level</option>
+          <option th:each="parent : ${units}" th:value="${parent.id()}"
+                  th:text="${parent.code() + ' - ' + parent.name()}"></option>
+        </select>
+        <button class="btn btn-primary mt-2" type="submit">Create unit</button>
+      </form>
+    </section>
+    <section class="mt-4">
+      <h2>Locations</h2>
+      <p th:if="${#lists.isEmpty(locations)}">No locations for this entity.</p>
+      <ul>
+        <li th:each="location : ${locations}">
+          <span th:text="${location.code() + ' - ' + location.name()}"></span>
+          <span th:text="${location.active() ? ' ACTIVE' : ' INACTIVE'}"></span>
+          <span th:text="${location.unitId() == null ? ' - unassigned' : ' - unit ID ' + location.unitId()}"></span>
+          <p th:if="${!location.address().isEmpty()}" th:text="${location.address()}"></p>
+          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/rename}">
+            <input type="hidden" name="id" th:value="${location.id()}">
+            <label th:for="${'locationRename' + location.id()}">Location name</label>
+            <input class="form-control" th:id="${'locationRename' + location.id()}" name="name"
+                   maxlength="120" required th:value="${location.name()}">
+            <button type="submit" class="btn btn-sm btn-secondary">Rename location</button>
+          </form>
+          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/status}">
+            <input type="hidden" name="id" th:value="${location.id()}">
+            <input type="hidden" name="active" th:value="${!location.active()}">
+            <button type="submit" class="btn btn-sm btn-secondary"
+                    th:text="${location.active() ? 'Deactivate' : 'Activate'}"></button>
+          </form>
+          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/unit}">
+            <input type="hidden" name="id" th:value="${location.id()}">
+            <label th:for="${'locationUnit' + location.id()}">Organization unit</label>
+            <select class="form-select" th:id="${'locationUnit' + location.id()}" name="unitId">
+              <option value="">Unassigned</option>
+              <option th:each="unit : ${units}" th:value="${unit.id()}"
+                      th:selected="${unit.id() == location.unitId()}"
+                      th:text="${unit.code() + ' - ' + unit.name()}"></option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-secondary">Save unit</button>
+          </form>
+          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/address}">
+            <input type="hidden" name="id" th:value="${location.id()}">
+            <label th:for="${'locationAddress' + location.id()}">Address (optional)</label>
+            <input class="form-control" th:id="${'locationAddress' + location.id()}" name="address"
+                   maxlength="240" th:value="${location.address()}">
+            <button type="submit" class="btn btn-sm btn-secondary">Save address</button>
+          </form>
+        </li>
+      </ul>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations}">
+        <label for="locationCode">Location reference</label>
+        <input class="form-control" id="locationCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
+        <label for="locationName">Location name</label>
+        <input class="form-control" id="locationName" name="name" maxlength="120" required>
+        <button class="btn btn-primary mt-2" type="submit">Create location</button>
+      </form>
+    </section>
+    <section class="mt-4">
+      <h2>Local notifications</h2>
+      <p>Showing up to 100 newest notifications for the selected entity and persona.</p>
+      <p th:if="${#lists.isEmpty(inbox)}">No notifications.</p>
+      <ul>
+        <li th:each="notification : ${inbox}">
+          <span th:text="${notification.message()}"></span>
+          <time th:datetime="${notification.createdAt().toString()}"
+                th:text="${' - ' + notification.createdAt().atZone(timeZone).toString()}"></time>
+          <span th:if="${notification.readAt() != null}"> (read)</span>
+          <form th:if="${notification.readAt() == null}" method="post" th:action="@{/notifications/read}">
+            <input type="hidden" name="id" th:value="${notification.id()}">
+            <button type="submit" class="btn btn-sm btn-secondary">Mark read</button>
+          </form>
+        </li>
+      </ul>
+      <a th:href="@{/notifications}">Search all notifications</a>
+    </section>
+    <section class="mt-4">
+      <h2>Fiscal periods</h2>
+      <p>Calendar configuration only; no posting controls are implemented yet.</p>
+      <p th:if="${#lists.isEmpty(fiscalPeriods)}">No fiscal periods for this entity.</p>
+      <ul>
+        <li th:each="period : ${fiscalPeriods}">
+          <span th:text="${period.name() + ': ' + period.startsOn().toString() + ' to ' + period.endsOn().toString()}"></span>
+          <span th:text="${period.closed() ? ' CLOSED' : ' OPEN'}"></span>
+          <form th:if="${!period.closed() and actor.role().name() == 'ADMIN'}" method="post" th:action="@{/fiscal-period/close}">
+            <input type="hidden" name="id" th:value="${period.id()}">
+            <button type="submit" class="btn btn-sm btn-secondary">Close period</button>
+          </form>
+        </li>
+      </ul>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/fiscal-period}">
+        <label for="periodName">Period name</label>
+        <input class="form-control" id="periodName" name="name" maxlength="40" required>
+        <label for="startsOn">Start date</label>
+        <input class="form-control" type="date" id="startsOn" name="startsOn" required>
+        <label for="endsOn">End date</label>
+        <input class="form-control" type="date" id="endsOn" name="endsOn" required>
+        <button class="btn btn-primary mt-2" type="submit">Create period</button>
+      </form>
+    </section>
     <section th:if="${actor.role().name() == 'ADMIN'}" class="mt-4">
+      <h2>Document number series</h2>
+      <p th:if="${#lists.isEmpty(numberSeries)}">No number series for this entity.</p>
+      <ul><li th:each="series : ${numberSeries}"
+              th:text="${series.code() + ': ' + series.prefix() + ' (next ' + series.nextValue() + ')'}"></li></ul>
+      <form method="post" th:action="@{/number-series}">
+        <label for="seriesCode">Series code</label>
+        <input class="form-control" id="seriesCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
+        <label for="seriesPrefix">Prefix</label>
+        <input class="form-control" id="seriesPrefix" name="prefix" maxlength="20" pattern="[A-Z0-9-]+" required>
+        <button class="btn btn-primary mt-2" type="submit">Create series</button>
+      </form>
+      <form th:if="${!#lists.isEmpty(numberSeries)}" method="post" th:action="@{/number-series/allocate}" class="mt-3">
+        <label for="allocateSeries">Series</label>
+        <select class="form-select" id="allocateSeries" name="code">
+          <option th:each="series : ${numberSeries}" th:value="${series.code()}" th:text="${series.code()}"></option>
+        </select>
+        <label for="requestKey">Retry key (reuse for the same allocation)</label>
+        <input class="form-control" id="requestKey" name="requestKey" maxlength="64" pattern="[A-Za-z0-9_-]+" required>
+        <button class="btn btn-secondary mt-2" type="submit">Allocate reference</button>
+      </form>
+      <h2>Send local notification</h2>
+      <form method="post" th:action="@{/notifications}">
+        <label for="recipient">Recipient</label>
+        <select class="form-select" id="recipient" name="recipient">
+          <option value="viewer">Viewer</option><option value="admin">Administrator</option>
+        </select>
+        <label for="notificationMessage">Message</label>
+        <input class="form-control" id="notificationMessage" name="message" maxlength="240" required>
+        <button class="btn btn-primary mt-2" type="submit">Send locally</button>
+      </form>
+      <h2>Create legal entity</h2>
+      <form method="post" th:action="@{/entity}">
+        <label for="code">Reference (uppercase letters, digits and hyphens)</label>
+        <input class="form-control" id="code" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
+        <label for="entityName">Name</label>
+        <input class="form-control" id="entityName" name="name" maxlength="120" required>
+        <label for="currency">Functional currency</label>
+        <select class="form-select" id="currency" name="currency">
+          <option>EUR</option><option>GBP</option><option>USD</option>
+        </select>
+        <button class="btn btn-primary mt-2" type="submit">Create entity</button>
+      </form>
       <h2>Rename organization</h2>
       <form method="post" th:action="@{/organization}">
         <label for="name">Name</label>
@@ -31,6 +247,9 @@
       <h2 class="mt-4">Audit trail</h2>
       <p th:if="${#lists.isEmpty(audit)}">No changes yet.</p>
       <ul><li th:each="event : ${audit}" th:text="${event.occurredAt() + ' — ' + event.actorId() + ': ' + event.description()}"></li></ul>
+      <a th:href="@{/audit}">Search all audit events</a>
+      <h2 class="mt-4">Job console</h2>
+      <a th:href="@{/jobs}">Configuration snapshot history</a>
     </section>
     <p class="mt-4">Personas are for local demonstration only, not authentication.</p>
   </main>

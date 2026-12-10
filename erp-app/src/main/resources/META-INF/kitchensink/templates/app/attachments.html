@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Local attachments - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Local attachments</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <form method="get" th:action="@{/attachments}">
+    <label for="text">Filename contains</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <button class="btn btn-secondary mt-2" type="submit">Search</button>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post" enctype="multipart/form-data" th:action="@{/attachments}">
+    <label for="file">File (1 byte to 1 MiB; simple ASCII filename)</label>
+    <input class="form-control" id="file" name="file" type="file" required>
+    <button class="btn btn-primary mt-2" type="submit">Upload</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching attachments for this entity.</p>
+  <ul class="mt-4">
+    <li th:each="item : ${result.entries()}">
+      <a th:if="${!item.archived()}" th:href="@{/attachments/download(id=${item.id()})}" th:text="${item.filename()}"></a>
+      <span th:if="${item.archived()}" th:text="${item.filename() + ' (archived)'}"></span>
+      <span th:text="${' - ' + item.byteCount() + ' bytes, uploaded by ' + item.actorId() + ' at ' + item.createdAt().atZone(timeZone).toString()}"></span>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/attachments/archive}">
+        <input type="hidden" name="id" th:value="${item.id()}">
+        <input type="hidden" name="archived" th:value="${!item.archived()}">
+        <button type="submit" class="btn btn-sm btn-secondary" th:text="${item.archived() ? 'Restore' : 'Archive'}"></button>
+      </form>
+    </li>
+  </ul>
+  <nav aria-label="Attachment pages">
+    <a th:if="${page > 0}" th:href="@{/attachments(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/attachments(text=${text},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

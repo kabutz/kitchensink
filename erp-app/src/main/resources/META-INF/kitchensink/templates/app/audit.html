@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Audit search - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Audit search</h1>
+  <p><a th:href="@{/}">Back to dashboard</a></p>
+  <form method="get" th:action="@{/audit}">
+    <label for="text">Description contains</label>
+    <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+    <button class="btn btn-primary mt-2" type="submit">Search</button>
+  </form>
+  <p class="mt-4" th:if="${#lists.isEmpty(result.entries())}">No matching audit events.</p>
+  <ul class="mt-4"><li th:each="event : ${result.entries()}"
+      th:text="${event.occurredAt() + ' — ' + event.actorId() + ': ' + event.description()}"></li></ul>
+  <nav aria-label="Audit pages">
+    <a th:if="${page > 0}" th:href="@{/audit(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${result.hasNext()}" th:href="@{/audit(text=${text},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

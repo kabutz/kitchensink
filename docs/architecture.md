@@ -18,6 +18,8 @@ transaction proxies avoid a CGLIB class-definition failure on the module path.
 Resources use `META-INF/kitchensink/` so framework resource lookup can find
 them inside named jars. The app checks its first-party named modules at startup.
 The local `/health` endpoint reads the platform data before returning `UP`.
+The administrator audit search is a read-only platform API with bounded
+pagination; the dashboard shows only the ten most recent audit events.
 
 The role selector is a local simulation, not identity verification. All
 personas are deliberately selectable. Spring Security supplies CSRF
