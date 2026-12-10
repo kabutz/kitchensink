@@ -9,7 +9,8 @@
 <body>
 <main class="container py-4">
   <h1>Account 360</h1>
-  <p><a th:href="@{/crm/accounts}">Account directory</a> · <a th:href="@{/}">Dashboard</a></p>
+  <p><a th:href="@{/crm/accounts}">Account directory</a> · <a th:href="@{/crm/opportunities}">Pipeline</a>
+    · <a th:href="@{/crm/activities(accountId=${account.id()})}">Activity timeline</a> · <a th:href="@{/}">Dashboard</a></p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <section>
@@ -22,6 +23,8 @@
       <dt class="col-sm-3">Credit status</dt><dd class="col-sm-9" th:text="${account.creditStatus()}"></dd>
       <dt class="col-sm-3">Marketing consent</dt><dd class="col-sm-9" th:text="${account.marketingConsent() ? 'Allowed' : 'Not allowed'}"></dd>
       <dt class="col-sm-3">Parent</dt><dd class="col-sm-9" th:text="${account.parentAccountId() == null ? 'None' : 'Account ID ' + account.parentAccountId()}"></dd>
+      <dt class="col-sm-3">Territory</dt><dd class="col-sm-9"
+        th:text="${territory == null ? 'Unassigned' : territory.reference() + ' - ' + territory.name()}"></dd>
       <dt class="col-sm-3" th:if="${account.mergedIntoAccountId() != null}">Merged into</dt>
       <dd class="col-sm-9" th:if="${account.mergedIntoAccountId() != null}">
         <a th:href="@{/crm/accounts/{id}(id=${account.mergedIntoAccountId()})}" th:text="${'Account ID ' + account.mergedIntoAccountId()}"></a>
@@ -77,7 +80,30 @@
       <button class="btn btn-outline-secondary" type="submit"
               th:text="${account.marketingConsent() ? 'Withdraw account marketing consent' : 'Record account marketing consent'}"></button>
     </form>
+    <form method="post" th:action="@{/crm/accounts/territory}" class="row g-2 mb-3">
+      <input type="hidden" name="accountId" th:value="${account.id()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-md-5"><label class="form-label" for="accountTerritory">Territory</label>
+        <select class="form-select" id="accountTerritory" name="territoryId">
+          <option value="">Unassigned</option>
+          <option th:each="option : ${territories}" th:value="${option.id()}"
+                  th:selected="${territory != null and option.id() == territory.id()}"
+                  th:text="${option.reference() + ' - ' + option.name()}"></option>
+        </select>
+      </div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary" type="submit">Save territory</button></div>
+    </form>
   </section>
+  <details class="mb-4">
+    <summary th:text="${'Credit status history (' + #lists.size(creditHistory) + ' events)'}"></summary>
+    <ul><li th:each="event : ${creditHistory}"
+            th:text="${(event.fromStatus() == null ? 'Initial' : event.fromStatus()) + ' -> ' + event.toStatus() + ' by ' + event.actorId()}"></li></ul>
+  </details>
+  <details class="mb-4">
+    <summary th:text="${'Territory assignment history (' + #lists.size(territoryHistory) + ' events)'}"></summary>
+    <ul><li th:each="event : ${territoryHistory}"
+            th:text="${(event.fromStatus() == null ? 'Unassigned' : event.fromStatus()) + ' -> ' + (event.toStatus() == null ? 'Unassigned' : event.toStatus()) + ' by ' + event.actorId()}"></li></ul>
+  </details>
   <p th:if="${account.mergedIntoAccountId() != null}" class="alert alert-info">
     This account is retained as a searchable reference. Its contacts, addresses and child accounts were moved to the target.
   </p>
@@ -121,6 +147,27 @@
       <div class="col-12"><button class="btn btn-primary" type="submit">Add contact</button></div>
     </form>
     <p class="text-muted">All contact details are local records. The application does not send email or make calls.</p>
+  </section>
+
+  <section class="mb-4">
+    <h2>Account notes</h2>
+    <p th:if="${#lists.isEmpty(notes.entries())}">No notes recorded.</p>
+    <article th:each="note : ${notes.entries()}" class="border rounded p-3 mb-2">
+      <p th:text="${note.text()}"></p>
+      <small th:text="${'Recorded by ' + note.authorId() + ' at ' + note.createdAt()}"></small>
+    </article>
+    <form th:if="${actor.role().name() == 'ADMIN' and account.mergedIntoAccountId() == null}"
+          method="post" th:action="@{/crm/accounts/notes}">
+      <input type="hidden" name="accountId" th:value="${account.id()}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <label class="form-label" for="accountNote">Add note</label>
+      <textarea class="form-control mb-2" id="accountNote" name="text" maxlength="2000" required></textarea>
+      <button class="btn btn-primary" type="submit">Add note</button>
+    </form>
+    <nav class="d-flex gap-3"><a th:if="${notePage > 0}"
+       th:href="@{/crm/accounts/{id}(id=${account.id()},notePage=${notePage - 1})}">Previous notes</a>
+      <a th:if="${notes.hasNext()}"
+         th:href="@{/crm/accounts/{id}(id=${account.id()},notePage=${notePage + 1})}">Next notes</a></nav>
   </section>
 
   <section class="mb-4">

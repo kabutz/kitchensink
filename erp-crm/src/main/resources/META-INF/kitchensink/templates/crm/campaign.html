@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>CRM campaign detail - KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1>Campaign segment review</h1><p><a th:href="@{/crm/campaigns}">Campaign list</a> · <a th:href="@{/}">Dashboard</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h2 th:text="${campaign.name()}"></h2>
+  <dl class="row"><dt class="col-sm-3">Reference</dt><dd class="col-sm-9" th:text="${campaign.reference()}"></dd>
+    <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${campaign.status()}"></dd>
+    <dt class="col-sm-3">Segment criteria</dt><dd class="col-sm-9" th:text="${(campaign.targetAccountType() == null ? 'Any type' : campaign.targetAccountType()) + ', account consent required'}"></dd>
+    <dt class="col-sm-3">Snapshot count</dt><dd class="col-sm-9" th:text="${campaign.memberCount()}"></dd></dl>
+  <p>A draft preview is calculated live. Activation snapshots current eligible accounts and sends nothing. Later consent changes do not rewrite the historical snapshot.</p>
+  <form method="get" th:action="@{/crm/campaigns/{id}(id=${campaign.id()})}" class="row g-2">
+    <div class="col-md-5"><label class="form-label" for="text">Search segment accounts</label><input class="form-control" id="text" name="text" maxlength="100" th:value="${text}"></div>
+    <div class="col-auto align-self-end"><button class="btn btn-primary" type="submit">Preview segment</button></div>
+  </form>
+  <p th:if="${#lists.isEmpty(members.entries())}">No eligible accounts in this segment.</p>
+  <table class="table" th:unless="${#lists.isEmpty(members.entries())}"><thead><tr><th>Account reference</th><th>Name</th></tr></thead>
+    <tbody><tr th:each="member : ${members.entries()}"><td th:text="${member.accountReference()}"></td><td th:text="${member.accountName()}"></td></tr></tbody></table>
+  <nav class="d-flex gap-3"><a th:if="${page > 0}"
+       th:href="@{/crm/campaigns/{id}(id=${campaign.id()},text=${text},page=${page - 1})}">Previous segment page</a>
+    <a th:if="${members.hasNext()}"
+       th:href="@{/crm/campaigns/{id}(id=${campaign.id()},text=${text},page=${page + 1})}">Next segment page</a></nav>
+  <form th:if="${actor.role().name() == 'ADMIN' and campaign.status().name() == 'DRAFT'}" method="post" th:action="@{/crm/campaigns/activate}" class="d-inline">
+    <input type="hidden" name="id" th:value="${campaign.id()}"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><button class="btn btn-primary" type="submit">Activate local snapshot</button>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN' and campaign.status().name() != 'CLOSED'}" method="post" th:action="@{/crm/campaigns/close}" class="d-inline">
+    <input type="hidden" name="id" th:value="${campaign.id()}"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><button class="btn btn-outline-secondary" type="submit">Close campaign</button>
+  </form>
+  <h2 class="mt-4">Lifecycle history</h2><ol><li th:each="event : ${history}" th:text="${(event.fromStatus() == null ? 'Initial' : event.fromStatus()) + ' -> ' + event.toStatus() + ' by ' + event.actorId()}"></li></ol>
+</main></body></html>

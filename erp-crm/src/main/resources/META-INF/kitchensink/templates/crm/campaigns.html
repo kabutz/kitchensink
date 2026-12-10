@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>CRM campaigns - KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1>Campaign planning</h1><p><a th:href="@{/crm/accounts}">Accounts</a> · <a th:href="@{/crm/activities}">Activities</a> · <a th:href="@{/}">Dashboard</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p>Campaigns only create consent-gated local segment snapshots. The system never sends campaign communications.</p>
+  <form method="get" th:action="@{/crm/campaigns}" class="row g-2 mb-3">
+    <div class="col-md-5"><label class="form-label" for="text">Search reference or name</label><input class="form-control" id="text" name="text" maxlength="100" th:value="${text}"></div>
+    <div class="col-md-3"><label class="form-label" for="status">Status</label><select class="form-select" id="status" name="status"><option value="">All</option><option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == status}" th:text="${option}"></option></select></div>
+    <div class="col-auto align-self-end"><button class="btn btn-primary" type="submit">Search campaigns</button></div>
+  </form>
+  <p th:if="${#lists.isEmpty(campaigns.entries())}">No matching campaigns.</p>
+  <table class="table table-striped" th:unless="${#lists.isEmpty(campaigns.entries())}">
+    <thead><tr><th>Reference</th><th>Name</th><th>Account type</th><th>Status</th><th>Snapshot members</th></tr></thead>
+    <tbody><tr th:each="campaign : ${campaigns.entries()}">
+      <td><a th:href="@{/crm/campaigns/{id}(id=${campaign.id()})}" th:text="${campaign.reference()}"></a></td>
+      <td th:text="${campaign.name()}"></td><td th:text="${campaign.targetAccountType() == null ? 'All types' : campaign.targetAccountType()}"></td>
+      <td th:text="${campaign.status()}"></td><td th:text="${campaign.memberCount()}"></td>
+    </tr></tbody>
+  </table>
+  <nav class="d-flex gap-3"><a th:if="${page > 0}" th:href="@{/crm/campaigns(text=${text},status=${status},page=${page - 1})}">Previous</a><a th:if="${campaigns.hasNext()}" th:href="@{/crm/campaigns(text=${text},status=${status},page=${page + 1})}">Next</a></nav>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/crm/campaigns/create}" class="row g-2 mt-4">
+    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+    <div class="col-md-3"><label class="form-label" for="reference">Reference</label><input class="form-control" id="reference" name="reference" maxlength="40" required></div>
+    <div class="col-md-4"><label class="form-label" for="name">Name</label><input class="form-control" id="name" name="name" maxlength="120" required></div>
+    <div class="col-md-3"><label class="form-label" for="targetType">Account type segment</label><select class="form-select" id="targetType" name="targetType"><option value="">All account types</option><option th:each="type : ${accountTypes}" th:value="${type}" th:text="${type}"></option></select></div>
+    <div class="col-auto align-self-end"><button class="btn btn-primary" type="submit">Create draft</button></div>
+  </form>
+</main></body></html>

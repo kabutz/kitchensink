@@ -8,6 +8,7 @@ import org.kitchensink.erp.crm.api.AddressType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.crm.api.CrmWorkflowService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.http.HttpStatus;
@@ -25,15 +26,18 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class CrmController {
     private final CrmService crm;
     private final PlatformService platform;
+    private final CrmWorkflowService workflows;
 
     /**
      * Creates the controller.
      * @param crm CRM use cases
      * @param platform local persona and entity services
+     * @param workflows credit-history, territory and account-note use cases
      */
-    public CrmController(CrmService crm, PlatformService platform) {
+    public CrmController(CrmService crm, PlatformService platform, CrmWorkflowService workflows) {
         this.crm = crm;
         this.platform = platform;
+        this.workflows = workflows;
     }
 
     /**
@@ -69,12 +73,14 @@ public class CrmController {
     /**
      * Shows the account 360 slice: hierarchy, credit/consent, contacts and address history.
      * @param id account ID
+     * @param notePage zero-based note page
      * @param session local persona and entity selection
      * @param model view model
      * @return account detail
      */
     @GetMapping("/crm/accounts/{id}")
-    public String account(@PathVariable long id, HttpSession session, Model model) {
+    public String account(@PathVariable long id, @RequestParam(defaultValue = "0") int notePage,
+                          HttpSession session, Model model) {
         Actor actor = actor(session);
         long entityId = selectedEntityId(session);
         try {
@@ -89,7 +95,14 @@ public class CrmController {
             model.addAttribute("duplicates", account.mergedIntoAccountId() == null
                     ? crm.potentialDuplicates(actor, entityId, id) : java.util.List.of());
             model.addAttribute("creditStatuses", CreditStatus.values());
+            model.addAttribute("creditHistory", workflows.creditHistory(actor, entityId, id));
             model.addAttribute("addressTypes", AddressType.values());
+            model.addAttribute("territory", workflows.accountTerritory(actor, entityId, id));
+            model.addAttribute("territoryHistory", workflows.territoryAssignmentHistory(actor, entityId, id));
+            model.addAttribute("territories",
+                    workflows.searchTerritories(actor, entityId, "", true, 0, 100).entries());
+            model.addAttribute("notes", workflows.accountNotes(actor, entityId, id, "", notePage, 10));
+            model.addAttribute("notePage", notePage);
             var parents = new ArrayList<>(crm.searchAccounts(actor, entityId, "", 0, 100).entries().stream()
                     .filter(candidate -> candidate.id() != id && candidate.mergedIntoAccountId() == null).toList());
             if (account.parentAccountId() != null
@@ -270,6 +283,24 @@ public class CrmController {
         }
         return runUpdate(() -> crm.mergeAccounts(actor(session), selectedEntityId(session), sourceId, targetId),
                 "/crm/accounts/" + targetId, "Accounts merged. The original account remains as a searchable reference.", redirect);
+    }
+
+    /** Appends an account note without allowing later edits to erase its history. */
+    @PostMapping("/crm/accounts/notes")
+    public String addAccountNote(@RequestParam long accountId, @RequestParam String text,
+                                 HttpSession session, RedirectAttributes redirect) {
+        return runUpdate(() -> workflows.addAccountNote(actor(session), selectedEntityId(session), accountId, text),
+                "/crm/accounts/" + accountId, "Account note added.", redirect);
+    }
+
+    /** Assigns or clears an account's territory from its account 360 page. */
+    @PostMapping("/crm/accounts/territory")
+    public String assignAccountTerritory(@RequestParam long accountId,
+                                         @RequestParam(defaultValue = "") String territoryId,
+                                         HttpSession session, RedirectAttributes redirect) {
+        return runUpdate(() -> workflows.assignTerritory(actor(session), selectedEntityId(session), accountId,
+                        optionalId(territoryId)),
+                "/crm/accounts/" + accountId, "Account territory assignment updated.", redirect);
     }
 
     private String runUpdate(Runnable command, String path, String success, RedirectAttributes redirect) {

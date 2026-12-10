@@ -6,6 +6,8 @@ import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.AddressType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.crm.api.CrmWorkflowService;
+import org.kitchensink.erp.crm.api.ActivityType;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +34,7 @@ class CrmServiceTest {
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
 
     @Autowired CrmService crm;
+    @Autowired CrmWorkflowService workflows;
     @Autowired PlatformService platform;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
@@ -228,6 +231,17 @@ class CrmServiceTest {
                 "casey@example.invalid", "", true);
         long address = crm.createAddress(ADMIN, 1, source, AddressType.SHIPPING, "3 Merge Road", "",
                 "Example City", "", "E3 3EE", "GB");
+        long territory = workflows.createTerritory(ADMIN, 1, "T-MERGE", "Merge Territory");
+        workflows.assignTerritory(ADMIN, 1, source, territory);
+        long opportunity = workflows.createOpportunity(ADMIN, 1, source, "OPP-MERGE", "Merged pipeline",
+                java.math.BigDecimal.valueOf(250), java.time.LocalDate.of(2027, 9, 30));
+        long activity = workflows.recordActivity(ADMIN, 1, source, null, null, ActivityType.NOTE,
+                "Merge context", "", null, null);
+        workflows.addAccountNote(ADMIN, 1, source, "Merge note");
+        crm.setAccountMarketingConsent(ADMIN, 1, source, true);
+        long campaign = workflows.createCampaign(ADMIN, 1, "CMP-MERGE", "Merge snapshot",
+                AccountType.ORGANIZATION);
+        workflows.activateCampaign(ADMIN, 1, campaign);
         assertTrue(crm.potentialDuplicates(VIEWER, 1, source).stream().anyMatch(a -> a.id() == target));
         int auditBefore = platform.audit(ADMIN).size();
 
@@ -243,6 +257,20 @@ class CrmServiceTest {
         assertEquals(address, crm.addresses(VIEWER, 1, target).getFirst().id());
         assertEquals("SUP-MERGE", crm.account(VIEWER, 1, target).supplierIdentifier());
         assertFalse(crm.account(VIEWER, 1, target).marketingConsent());
+        assertEquals(territory, workflows.accountTerritory(VIEWER, 1, target).id());
+        assertEquals(territory, jdbc.queryForObject(
+                "SELECT territory_id FROM crm_opportunity WHERE id = ?", Long.class, opportunity));
+        assertEquals(target, workflows.opportunity(VIEWER, 1, opportunity).accountId());
+        var mergedActivity = workflows.searchActivities(VIEWER, 1, "Merge context", null, null, 0, 10)
+                .entries().getFirst();
+        assertEquals(activity, mergedActivity.id());
+        assertEquals(target, mergedActivity.accountId());
+        assertEquals("Merge note", workflows.accountNotes(VIEWER, 1, target, "", 0, 10)
+                .entries().getFirst().text());
+        var mergedCampaignMember = workflows.campaignMembers(VIEWER, 1, campaign, "", 0, 10)
+                .entries().getFirst();
+        assertEquals(target, mergedCampaignMember.accountId());
+        assertEquals("CRM-SOURCE", mergedCampaignMember.accountReference());
         assertTrue(crm.potentialDuplicates(VIEWER, 1, target).isEmpty());
         assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account_merge_history "

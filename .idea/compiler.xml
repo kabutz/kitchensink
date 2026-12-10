@@ -19,6 +19,7 @@
         <module name="erp-foundation" />
         <module name="erp-app" />
         <module name="erp-platform" />
+        <module name="erp-crm" />
         <module name="erp-acceptance-tests" />
       </profile>
     </annotationProcessing>
@@ -27,6 +28,7 @@
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
       <module name="erp-acceptance-tests" options="-parameters" />
       <module name="erp-app" options="-parameters" />
+      <module name="erp-crm" options="-parameters" />
       <module name="erp-foundation" options="-parameters" />
       <module name="erp-platform" options="-parameters" />
     </option>

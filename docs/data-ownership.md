@@ -129,23 +129,50 @@ references the optional fixture's legal entity, distinguishing it from an
 unrelated entity with the same reference. The marker, synthetic records and
 audit entries share one transaction; the organization row serializes creation.
 
-CRM owns `crm_account`, `crm_contact`, `crm_address`,
-`crm_address_history` and `crm_account_merge_history`, introduced by V02001.
-Every row is scoped to a legal entity. Composite foreign keys keep account
-hierarchy, merged-account references, contacts, addresses and merge history
-within that entity. CRM services authorize reads and writes through the
-platform API; only administrators may mutate CRM records. CRM does not write
-platform tables directly: its public shared-audit operation appends the audit
-event in the same transaction as the CRM change. A failed operation rolls
-back both. The merge operation moves source contacts, addresses and child
-accounts, preserves the source as a searchable reference, and records one
-merge-history row. Repeating the same merge is a no-op.
+CRM owns its account, contact, address, lead, opportunity, activity, campaign,
+territory, note and history tables, introduced by V02001–V02002. Every record
+is scoped to a legal entity. Composite foreign keys keep hierarchy and all
+cross-record references within that entity. CRM services authorize reads and
+writes through the platform API; only administrators may mutate CRM records.
+CRM does not write platform tables directly: its public shared-audit operation
+appends the audit event in the same transaction as each state-changing CRM
+command. A failed operation rolls back both.
+
+V02002 adds account credit/territory history and lead, opportunity, activity,
+campaign and account-note records. Lifecycle histories are immutable revisions.
+Lead conversion creates its account and contact through CRM's public account
+API inside one local transaction, then links the converted lead. A retry
+returns the original account; an aborted conversion rolls all coupled writes
+and audit rows back. It does not create an order or send a communication.
+
+Opportunity estimates and stages are pipeline metadata. Estimates use the
+legal entity's functional currency and do not post financial entries. Amendments
+retain the entire prior amount/date pair. Territory is copied to an opportunity
+when created; later account assignment changes do not rewrite that opportunity.
+Merge moves opportunities to the surviving account while preserving their
+captured territory. Won/lost stages are terminal but are not sales conversion.
+Prompt 23 is the integration boundary for future workflow orchestration.
+
+Activities are local, append-only descriptions linked to exactly one account,
+lead or opportunity. Follow-ups are due-dated tasks; completion and cancellation
+are terminal. The application sends no email, makes no calls, and schedules no
+external work. Territory assignment is account metadata; deactivation prevents
+new assignments but does not erase existing ones. Account notes cannot be
+edited or deleted; merge moves them to the target.
+
+Campaign activation materializes the currently eligible, non-merged accounts
+whose account-level marketing consent is true and whose type matches the
+optional segment. It stores account identity fields and the activation time.
+Consent changes after activation do not alter this historical snapshot. Merge
+deduplicates source/target memberships, keeps the existing target snapshot if
+present, otherwise preserves the source snapshot values under the surviving
+account key. Campaign activation sends no communication. Contact-level consent
+is recorded separately and is not part of this account-level segment.
 
 CRM address history stores the prior complete address values and actor each
 time a material revision is made; a no-op edit creates neither a history row
 nor an audit event. Contact and account marketing consent are local flags only.
-They do not authorize or trigger communication. Credit status is an
-illustrative CRM state and does not change financial or sales documents.
+Credit status is illustrative and does not change financial documents.
 
 The local session stores the selected persona and entity. It is not persisted
 across restart and is not an authentication credential. Tests use isolated

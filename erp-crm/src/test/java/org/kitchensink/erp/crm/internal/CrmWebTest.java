@@ -126,6 +126,114 @@ class CrmWebTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Merged into account " + targetId)));
     }
 
+    /** Renders the workflow screens and exercises their local lifecycle commands through HTTP. */
+    @Test
+    @Transactional
+    void workflowPagesAndCommands() throws Exception {
+        MockHttpSession admin = session("admin", 1L);
+        mvc.perform(get("/crm/leads").session(admin)).andExpect(status().isOk())
+                .andExpect(view().name("crm/leads"));
+        mvc.perform(post("/crm/leads/create").session(admin)
+                        .param("reference", "WEB-LEAD").param("name", "Jordan Example")
+                        .param("accountType", "PERSON").param("email", "jordan@example.invalid"))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        long leadId = jdbc.queryForObject("SELECT id FROM crm_lead WHERE reference = 'WEB-LEAD'", Long.class);
+        mvc.perform(get("/crm/leads/" + leadId).session(admin)).andExpect(status().isOk())
+                .andExpect(view().name("crm/lead"));
+        mvc.perform(post("/crm/leads/convert").session(admin).param("id", Long.toString(leadId)))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        mvc.perform(post("/crm/leads/qualify").session(admin).param("id", Long.toString(leadId))
+                        .param("qualified", "true"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/crm/leads/" + leadId + "/convert").session(admin))
+                .andExpect(status().isOk()).andExpect(view().name("crm/lead-convert"));
+        mvc.perform(post("/crm/leads/convert").session(admin).param("id", Long.toString(leadId))
+                        .param("confirm", "true"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/crm/accounts/" + jdbc.queryForObject(
+                        "SELECT converted_account_id FROM crm_lead WHERE id = ?", Long.class, leadId)));
+
+        long accountId = createAccount(admin, "WEB-WORKFLOW", "Workflow Account", "");
+        mvc.perform(post("/crm/accounts/consent").session(admin).param("id", Long.toString(accountId))
+                        .param("allowed", "true"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/crm/opportunities").session(admin)).andExpect(status().isOk())
+                .andExpect(view().name("crm/opportunities"));
+        mvc.perform(post("/crm/opportunities/create").session(admin).param("accountId", Long.toString(accountId))
+                        .param("reference", "WEB-OPP").param("name", "Local installation")
+                        .param("estimatedValue", "123.45").param("expectedCloseDate", "2027-06-30"))
+                .andExpect(status().is3xxRedirection());
+        long opportunityId = jdbc.queryForObject(
+                "SELECT id FROM crm_opportunity WHERE reference = 'WEB-OPP'", Long.class);
+        mvc.perform(post("/crm/opportunities/amend").session(admin).param("id", Long.toString(opportunityId))
+                        .param("estimatedValue", "135.50").param("expectedCloseDate", "2027-07-31"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        mvc.perform(post("/crm/opportunities/stage").session(admin).param("id", Long.toString(opportunityId))
+                        .param("stage", "QUALIFICATION"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/crm/opportunities").session(admin).param("text", "WEB-OPP"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("PROSPECTING -&gt; QUALIFICATION")));
+
+        mvc.perform(get("/crm/activities").session(admin)).andExpect(status().isOk())
+                .andExpect(view().name("crm/activities"));
+        mvc.perform(post("/crm/activities/create").session(admin).param("accountId", Long.toString(accountId))
+                        .param("type", "FOLLOW_UP").param("subject", "Confirm installation")
+                        .param("dueDate", "2027-06-01"))
+                .andExpect(status().is3xxRedirection());
+        long activityId = jdbc.queryForObject(
+                "SELECT id FROM crm_activity WHERE subject = 'Confirm installation'", Long.class);
+        mvc.perform(post("/crm/activities/complete").session(admin).param("id", Long.toString(activityId)))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/crm/activities").session(admin).param("text", "Confirm installation"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("OPEN -&gt; COMPLETED")));
+
+        mvc.perform(get("/crm/territories").session(admin)).andExpect(status().isOk())
+                .andExpect(view().name("crm/territories"));
+        mvc.perform(post("/crm/territories/create").session(admin)
+                        .param("reference", "WEB-TERRITORY").param("name", "Web Territory"))
+                .andExpect(status().is3xxRedirection());
+        long territoryId = jdbc.queryForObject(
+                "SELECT id FROM crm_territory WHERE reference = 'WEB-TERRITORY'", Long.class);
+        mvc.perform(post("/crm/accounts/territory").session(admin).param("accountId", Long.toString(accountId))
+                        .param("territoryId", Long.toString(territoryId)))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post("/crm/territories/status").session(admin).param("id", Long.toString(territoryId))
+                        .param("active", "false"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/crm/territories").session(admin).param("text", "WEB-TERRITORY"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("ACTIVE -&gt; INACTIVE")));
+
+        mvc.perform(get("/crm/campaigns").session(admin)).andExpect(status().isOk())
+                .andExpect(view().name("crm/campaigns"));
+        mvc.perform(post("/crm/campaigns/create").session(admin).param("reference", "WEB-CAMPAIGN")
+                        .param("name", "Local consent review").param("targetType", "ORGANIZATION"))
+                .andExpect(status().is3xxRedirection());
+        long campaignId = jdbc.queryForObject(
+                "SELECT id FROM crm_campaign WHERE reference = 'WEB-CAMPAIGN'", Long.class);
+        mvc.perform(get("/crm/campaigns/" + campaignId).session(admin)).andExpect(status().isOk())
+                .andExpect(view().name("crm/campaign"));
+        mvc.perform(post("/crm/campaigns/activate").session(admin).param("id", Long.toString(campaignId)))
+                .andExpect(status().is3xxRedirection());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM crm_campaign_member "
+                + "WHERE campaign_id = ? AND account_id = ?", Integer.class, campaignId, accountId));
+        mvc.perform(post("/crm/campaigns/close").session(admin).param("id", Long.toString(campaignId)))
+                .andExpect(status().is3xxRedirection());
+
+        mvc.perform(post("/crm/accounts/notes").session(admin).param("accountId", Long.toString(accountId))
+                        .param("text", "HTTP note"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/crm/accounts/" + accountId).session(admin)).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("HTTP note")));
+        mvc.perform(get("/crm/opportunities").session(session("viewer", 1L)))
+                .andExpect(status().isOk());
+        mvc.perform(post("/crm/activities/create").session(session("viewer", 1L))
+                        .param("accountId", Long.toString(accountId)).param("type", "NOTE").param("subject", "Denied"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+    }
+
     /** Maps invalid requests and prevents unauthorized writes and cross-entity reads. */
     @Test
     @Transactional

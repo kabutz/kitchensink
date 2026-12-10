@@ -21,7 +21,7 @@ is not a production security boundary or an ERP feature baseline.
 | --- | --- |
 | foundation | Actor contract; exercised by application and acceptance tests |
 | platform | Basic organization and units, audit search, legal entities, display time zones, locations, notifications, number series, fiscal calendar, configuration snapshots, readiness checks, monitored job failure history and local attachments; role, validation, transaction and concurrency checks |
-| crm | First slice: entity-scoped accounts, hierarchy, identifiers, credit/consent flags, contacts, address revisions, duplicate suggestions and confirmed account merge; focused service/MVC and packaged module-path tests pass. Prompt 02 remains incomplete. |
+| crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
 | acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus coverage gate |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
@@ -32,33 +32,28 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
-### Latest CRM verification
-
-After adding CRM, `./mvnw -B -q -pl erp-crm -am verify` passed five
-service/database tests and two MVC tests. The CRM JaCoCo report measured
-409/416 covered lines (98.3%) and 148/174 covered branches (85.1%), meeting
-the module's 90% line and 85% branch floor. The selected packaged acceptance
-command
-`./mvnw -B -q -pl erp-acceptance-tests -am -Dit.test=DistributionIT#crmAccountsMergeAndPersistAcrossRestart -Dfailsafe.failIfNoSpecifiedTests=false verify`
-passed one subprocess scenario using the named-module distribution, including
-CSRF-protected account creation, contacts, address revision, merge preview and
-confirmation, viewer denial, and persistence across restart. The module
-currently contains 1,078 production Java lines and three CRM templates.
-These are focused checks; a root `clean verify` and aggregate Javadocs have
-not yet been rerun after the CRM changes.
+### Latest verification
 
 With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc javadoc:aggregate`
-passed: sixty unit, database, MVC and contract tests and three subprocess
-acceptance scenarios; no failures or skips. The subprocess runs the actual named-module application, verifies the
+passed: 71 unit, database, MVC, contract and subprocess acceptance tests; no
+failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
 isolation, read state and paginated read-filtered search, persona creation, activation, roles, membership, paged management, off-page selection and notification recipients, time zones, configurable page sizes, paged unit, location, fiscal-period and number-series management and search,
 fiscal periods and date lookup, configuration snapshots, readiness failure/recovery, failure-history access, local attachments, archive-status filters and off-page location links, optional sample creation and retries, and restarts against
 a temporary file database. The CRM subprocess also verifies account creation,
 contact and address operations, address history, merge preview/confirmation,
-viewer write denial and CRM persistence across restart. CRM service/MVC tests
+viewer write denial, lead conversion, opportunity amendments/stages, follow-up
+completion, territory assignment, campaign consent snapshot, notes, and CRM
+workflow persistence across restart. The 15 CRM service/database/MVC tests
 cover account scoping and paging, hierarchy, credit/consent transitions,
-contact validation, address snapshots, duplicate review and merge behavior.
+contact validation, address snapshots, duplicate review and transfer of
+related records on merge, lead validation/conversion/rollback/concurrency,
+opportunity lifecycle and monetary boundaries, activity lifecycle, campaign
+snapshots, territory assignment, notes, route rendering and user-visible errors.
+CRM JaCoCo coverage is 1173/1247 lines (94.1%) and 352/414 branches (85.0%),
+meeting its 90% line / 85% branch floor. Packaged tests use the flat named
+module distribution and verify state across process restarts.
 The JDBC tests check transaction rollback of changes
 and audit records, idempotent and concurrent numbering and membership changes,
 fiscal-period boundaries and concurrent overlapping creations, and concurrent
@@ -81,11 +76,10 @@ The aggregate JaCoCo report at
 `erp-acceptance-tests/target/site/jacoco-aggregate/` includes the application
 test and instrumented subprocesses: 1368/1427 lines (95.9%) and 618/663 branches
 (93.2%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
-The acceptance
-test now includes CRM's 90% line / 85% branch gate in addition to the prior
-overall and platform thresholds. The current source has 5,549 physical Java
-lines in the four runtime modules, nineteen screens, sixty-six documented
-rules, and sixty-three tests. These figures are far below the
+The acceptance test includes CRM's 90% line / 85% branch gate in addition to
+the prior overall and platform thresholds. The current runtime modules contain
+7,340 physical Java lines, 27 screens, 74 documented rules and 71 tests. These
+figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
 
 The per-module Javadoc output is in each module's
@@ -93,23 +87,27 @@ The per-module Javadoc output is in each module's
 The generated Apache Maven Wrapper scripts retain their upstream license
 notices; Bootstrap's MIT license accompanies the distribution.
 
-## Prompt 02 progress and open work
+## Prompt 02 completion and integration boundary
 
-CRM migration V02001 and the CRM module are implemented. The current account
-slice covers the directory, account 360, hierarchy, credit/consent, contact
-records, address revision history, duplicate suggestions, merge preview and
-confirmed merge. The merge retains a searchable source reference, transfers
-contacts, addresses and children, records merge history and applies the
-documented consent rule. Platform entity authorization and shared audit writes
-remain in platform ownership.
+CRM migrations V02001–V02002 and the requested local account and engagement
+workflows are implemented, documented and verified. Account merge is
+transactional and preserves the source reference while moving contacts,
+addresses, children, opportunities, direct-account activities and notes,
+deduplicating campaign membership and applying the documented consent and
+territory policies. CRM reads and writes remain entity-scoped, mutations are
+administrator-only, and state-changing operations append platform audit events
+in the same transaction. The feature-to-rule-to-test matrix and numeric
+estimate example are in `docs/business-rules.md`; schema and integration
+ownership are in the data dictionary and ownership document.
 
-Prompt 02 remains substantially incomplete: leads and qualification,
-idempotent lead conversion, opportunities and stage history, activity
-timeline and follow-ups, campaigns and segmentation, territory assignment,
-account notes, and remaining filter/paging, status-history, failure/recovery,
-concurrency and scenario cases. No outbound communication is implemented.
-Do not mark CRM complete until these workflows, docs, full acceptance matrix,
-clean root build and Javadocs pass.
+No email, call, campaign delivery, sales order, stock movement or financial
+posting is performed. Opportunity WON/LOST is only a local CRM result.
+Conversion from CRM opportunities/leads into downstream sales documents is an
+explicit safe intermediate workflow and remains registered for orchestration
+in prompt 23. Synthetic cross-module demo data belongs to prompt 25; CRM tests
+use deterministic fictional fixtures. Full ERP completion, other business
+modules, production security/accounting, dependency-license review, mutation
+testing and Windows distribution validation remain outstanding.
 
 ## Platform decisions and open work
 

@@ -1,38 +1,47 @@
 <!-- AI-generated educational example. Not production software. -->
 # CRM
 
-This module provides the first CRM slice: entity-scoped account directory and
-account detail, account hierarchy and identifiers, contact records, consent
-flags, billing/shipping/other addresses with revision history, duplicate
-review and confirmed account merge. It is an educational example, not
-production software or a complete CRM.
+The `erp-crm` named module provides an entity-scoped local CRM directory and
+workflow slice: accounts and hierarchy, identifiers, credit/consent flags,
+contacts, address revisions, duplicate review and merge, leads and conversion,
+opportunities and pipeline stages, activities and follow-ups, territories,
+campaign segment snapshots and append-only account notes. It is an educational
+example, not production software.
 
-The local persona selector is not authentication. Reads require access to the
-selected legal entity; writes are administrator-only. Contact information is
-stored locally and no email, phone call or other communication is sent.
-Account merges retain the source account as a searchable reference and move
-its contacts, addresses and child accounts to the target in one transaction.
-Address changes retain the previous values. Credit status is illustrative.
+Reads require access to the selected legal entity. Mutations are
+administrator-only and audited in the same local transaction as the CRM
+change. CRM owns its schema and migrations V02001–V02002; platform owns entity
+membership and audit records. Business modules are not allowed to share CRM's
+internal implementation or write its tables directly.
 
-CRM owns its tables and migration V02001. It uses platform's public API for
-entity authorization and append-only audit events; the account mutation and
-audit event share the caller's transaction. No CRM implementation package or
-table is a cross-module API.
+**Safe integration boundary:** an opportunity is an illustrative estimate in
+the legal entity's functional currency. WON/LOST do not create a quote, order,
+stock movement or financial posting. Qualified-lead conversion only creates
+one local account and contact. Campaign activation snapshots non-merged
+accounts that currently match the optional account-type filter and have
+account-level marketing consent. It sends nothing; later consent changes do
+not rewrite the snapshot. Activity CALL/MEETING values are local notes, not
+communication commands. Workflow orchestration for future downstream modules
+belongs to prompt 23.
 
-Run the focused checks from the repository root:
+**Operator screens:** account directory and 360, contact/address editors,
+duplicate merge preview, lead directory/detail/conversion review, pipeline
+board, activity timeline, territory management, campaign preview/snapshot,
+and notes. Mutating forms use POST/redirect/GET and display errors. Bootstrap
+is loaded locally; no external service is contacted.
+
+**Verification from the repository root:**
 
 ```sh
 ./mvnw -pl erp-crm -am verify
 ./mvnw -pl erp-acceptance-tests -am \
   -Dit.test=DistributionIT#crmAccountsMergeAndPersistAcrossRestart \
   -Dfailsafe.failIfNoSpecifiedTests=false verify
+./mvnw clean verify javadoc:javadoc javadoc:aggregate
 ```
 
-See [business rules](../docs/business-rules.md), [data ownership](../docs/data-ownership.md),
-[data dictionary](../docs/data-dictionary.md) and
-[implementation status](../docs/implementation-status.md) for rule IDs,
-schema semantics, test evidence and incomplete prompt 02 capabilities.
-
-Leads and conversion, opportunities and stages, activities and follow-ups,
-campaigns and segmentation, territory assignment, notes and the broader CRM
-acceptance matrix remain unimplemented.
+See [business rules](../docs/business-rules.md) for rule IDs, lifecycle and
+feature/test matrix; [data ownership](../docs/data-ownership.md) for
+transaction and integration boundaries; [data dictionary](../docs/data-dictionary.md)
+for schema semantics; and [implementation status](../docs/implementation-status.md)
+for current evidence and unresolved work across the ERP.

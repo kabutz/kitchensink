@@ -7,9 +7,13 @@ database, with named JPMS modules and ordinary jar files on the module path.
 `app` is the composition root. `foundation` defines the actor value contract;
 `platform` owns organization and audit operations, local configuration jobs,
 notifications and attachments, and their Flyway migrations. The CRM module
-owns entity-scoped account, contact, address and merge records; it invokes
-platform's public API for entity authorization and shared audit writes. The UI
-invokes public APIs; persistence stays in its owning module. See
+owns entity-scoped accounts, contacts, addresses, leads, opportunities,
+activities, campaigns, territories, notes and their histories. It invokes
+platform's public API for entity authorization and shared audit writes, and
+its own public account API when converting a lead. Opportunity outcomes do
+not yet create sales or financial records; campaign activation and activities
+have no outbound communication effects. The UI invokes public APIs;
+persistence stays in its owning module. See
 [module dependencies](module-dependencies.md) and
 [data ownership](data-ownership.md).
 

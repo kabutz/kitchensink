@@ -153,6 +153,13 @@ public class JdbcCrmService implements CrmService {
         }
         jdbc.update("UPDATE crm_account SET credit_status = ? WHERE entity_id = ? AND id = ?",
                 status.name(), entityId, accountId);
+        int revision = jdbc.queryForObject("SELECT COALESCE(MAX(revision), 0) + 1 "
+                        + "FROM crm_account_credit_history WHERE entity_id = ? AND account_id = ?",
+                Integer.class, entityId, accountId);
+        jdbc.update("INSERT INTO crm_account_credit_history "
+                        + "(entity_id, account_id, revision, from_status, to_status, changed_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, accountId, revision, account.creditStatus().name(), status.name(), actor.id());
         audit(actor, "CRM credit status changed: " + account.reference() + " to " + status
                 + " for entity " + entityId);
     }
@@ -339,6 +346,37 @@ public class JdbcCrmService implements CrmService {
                 targetAccountId, entityId, sourceAccountId);
         jdbc.update("UPDATE crm_address SET account_id = ? WHERE entity_id = ? AND account_id = ?",
                 targetAccountId, entityId, sourceAccountId);
+        jdbc.update("UPDATE crm_opportunity SET account_id = ? WHERE entity_id = ? AND account_id = ?",
+                targetAccountId, entityId, sourceAccountId);
+        jdbc.update("UPDATE crm_activity SET account_id = ? WHERE entity_id = ? AND account_id = ?",
+                targetAccountId, entityId, sourceAccountId);
+        jdbc.update("UPDATE crm_account_note SET account_id = ? WHERE entity_id = ? AND account_id = ?",
+                targetAccountId, entityId, sourceAccountId);
+        jdbc.update("INSERT INTO crm_campaign_member "
+                        + "(entity_id, campaign_id, account_id, account_reference, account_name, added_at) "
+                        + "SELECT source.entity_id, source.campaign_id, ?, source.account_reference, "
+                        + "source.account_name, source.added_at FROM crm_campaign_member source "
+                        + "WHERE source.entity_id = ? AND source.account_id = ? AND NOT EXISTS ("
+                        + "SELECT 1 FROM crm_campaign_member target WHERE target.entity_id = source.entity_id "
+                        + "AND target.campaign_id = source.campaign_id AND target.account_id = ?)",
+                targetAccountId, entityId, sourceAccountId, targetAccountId);
+        jdbc.update("DELETE FROM crm_campaign_member WHERE entity_id = ? AND account_id = ?",
+                entityId, sourceAccountId);
+        Long sourceTerritoryId = jdbc.queryForObject("SELECT territory_id FROM crm_account "
+                        + "WHERE entity_id = ? AND id = ?", Long.class, entityId, sourceAccountId);
+        Long targetTerritoryId = jdbc.queryForObject("SELECT territory_id FROM crm_account "
+                        + "WHERE entity_id = ? AND id = ?", Long.class, entityId, targetAccountId);
+        if (targetTerritoryId == null && sourceTerritoryId != null) {
+            jdbc.update("UPDATE crm_account SET territory_id = ? WHERE entity_id = ? AND id = ?",
+                    sourceTerritoryId, entityId, targetAccountId);
+            int territoryRevision = jdbc.queryForObject("SELECT COALESCE(MAX(revision), 0) + 1 "
+                            + "FROM crm_account_territory_history WHERE entity_id = ? AND account_id = ?",
+                    Integer.class, entityId, targetAccountId);
+            jdbc.update("INSERT INTO crm_account_territory_history "
+                            + "(entity_id, account_id, revision, from_territory_id, to_territory_id, changed_by) "
+                            + "VALUES (?, ?, ?, NULL, ?, ?)",
+                    entityId, targetAccountId, territoryRevision, sourceTerritoryId, actor.id());
+        }
         jdbc.update("UPDATE crm_account SET marketing_consent = marketing_consent AND ? "
                         + "WHERE entity_id = ? AND id = ?",
                 source.marketingConsent(), entityId, targetAccountId);

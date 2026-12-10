@@ -1118,6 +1118,99 @@ class DistributionIT {
             dashboard = get(client, base);
             assertEquals(302, post(client, base.resolve("/persona"),
                     "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            targetPage = get(client, targetUri);
+            assertEquals(302, post(client, base.resolve("/crm/accounts/consent"),
+                    "id=" + targetId + "&allowed=true&_csrf=" + csrf(targetPage.body())).statusCode());
+
+            HttpResponse<String> territories = get(client, base.resolve("/crm/territories"));
+            assertEquals(200, territories.statusCode());
+            assertEquals(302, post(client, base.resolve("/crm/territories/create"),
+                    "reference=CRM-NORTH&name=Northern+Region&_csrf=" + csrf(territories.body())).statusCode());
+            territories = get(client, base.resolve("/crm/territories"));
+            Matcher territoryMatcher = Pattern.compile("option value=\"(\\d+)\">CRM-NORTH - Northern Region")
+                    .matcher(territories.body());
+            assertTrue(territoryMatcher.find(), territories.body());
+            long territoryId = Long.parseLong(territoryMatcher.group(1));
+            assertEquals(302, post(client, base.resolve("/crm/territories/assign"),
+                    "accountId=" + targetId + "&territoryId=" + territoryId
+                            + "&_csrf=" + csrf(territories.body())).statusCode());
+            assertTrue(get(client, targetUri).body().contains("CRM-NORTH - Northern Region"));
+
+            HttpResponse<String> leads = get(client, base.resolve("/crm/leads"));
+            HttpResponse<String> leadCreated = post(client, base.resolve("/crm/leads/create"),
+                    "reference=CRM-LEAD&name=Jordan+Example&organizationName=Jordan+Works"
+                            + "&accountType=ORGANIZATION&email=jordan%40example.invalid&_csrf="
+                            + csrf(leads.body()));
+            assertEquals(302, leadCreated.statusCode());
+            URI leadUri = base.resolve(leadCreated.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> leadPage = get(client, leadUri);
+            Matcher leadMatcher = Pattern.compile("/crm/leads/(\\d+)$").matcher(leadUri.getPath());
+            assertTrue(leadMatcher.find());
+            String leadId = leadMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/crm/leads/qualify"),
+                    "id=" + leadId + "&qualified=true&_csrf=" + csrf(leadPage.body())).statusCode());
+            HttpResponse<String> conversion = get(client, base.resolve("/crm/leads/" + leadId + "/convert"));
+            assertTrue(conversion.body().contains("Confirm conversion"));
+            HttpResponse<String> converted = post(client, base.resolve("/crm/leads/convert"),
+                    "id=" + leadId + "&confirm=true&_csrf=" + csrf(conversion.body()));
+            assertEquals(302, converted.statusCode());
+            URI convertedAccountUri = base.resolve(converted.headers().firstValue("location").orElseThrow());
+            assertTrue(get(client, convertedAccountUri).body().contains("Jordan Works"));
+
+            HttpResponse<String> pipeline = get(client, base.resolve("/crm/opportunities"));
+            assertEquals(302, post(client, base.resolve("/crm/opportunities/create"),
+                    "accountId=" + targetId + "&reference=CRM-OPP&name=Kitchen+installation"
+                            + "&estimatedValue=1250.00&expectedCloseDate=2027-03-31&_csrf="
+                            + csrf(pipeline.body())).statusCode());
+            pipeline = get(client, base.resolve("/crm/opportunities?text=CRM-OPP"));
+            Matcher opportunityMatcher = Pattern.compile("name=\"id\" value=\"(\\d+)\"")
+                    .matcher(pipeline.body());
+            assertTrue(opportunityMatcher.find(), pipeline.body());
+            String opportunityId = opportunityMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/crm/opportunities/amend"),
+                    "id=" + opportunityId + "&estimatedValue=1300.50&expectedCloseDate=2027-04-30&_csrf="
+                            + csrf(pipeline.body())).statusCode());
+            assertEquals(302, post(client, base.resolve("/crm/opportunities/stage"),
+                    "id=" + opportunityId + "&stage=QUALIFICATION&_csrf=" + csrf(pipeline.body())).statusCode());
+
+            HttpResponse<String> activities = get(client, base.resolve("/crm/activities"));
+            assertEquals(302, post(client, base.resolve("/crm/activities/create"),
+                    "accountId=" + targetId + "&type=FOLLOW_UP&subject=Confirm+delivery"
+                            + "&dueDate=2027-02-01&_csrf=" + csrf(activities.body())).statusCode());
+            activities = get(client, base.resolve("/crm/activities?text=Confirm"));
+            Matcher activityMatcher = Pattern.compile("name=\"id\" value=\"(\\d+)\"")
+                    .matcher(activities.body());
+            assertTrue(activityMatcher.find(), activities.body());
+            String activityId = activityMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/crm/activities/complete"),
+                    "id=" + activityId + "&_csrf=" + csrf(activities.body())).statusCode());
+
+            HttpResponse<String> campaigns = get(client, base.resolve("/crm/campaigns"));
+            HttpResponse<String> campaignCreated = post(client, base.resolve("/crm/campaigns/create"),
+                    "reference=CRM-CAMPAIGN&name=Local+consent+snapshot&targetType=ORGANIZATION&_csrf="
+                            + csrf(campaigns.body()));
+            assertEquals(302, campaignCreated.statusCode());
+            URI campaignUri = base.resolve(campaignCreated.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> campaignPage = get(client, campaignUri);
+            assertTrue(campaignPage.body().contains("CRM-TARGET"));
+            String campaignId = campaignUri.getPath().substring(campaignUri.getPath().lastIndexOf('/') + 1);
+            assertEquals(302, post(client, base.resolve("/crm/campaigns/activate"),
+                    "id=" + campaignId + "&_csrf=" + csrf(campaignPage.body())).statusCode());
+            campaignPage = get(client, campaignUri);
+            assertTrue(campaignPage.body().contains("Snapshot count</dt><dd class=\"col-sm-9\">1</dd>"));
+            assertEquals(302, post(client, base.resolve("/crm/accounts/consent"),
+                    "id=" + targetId + "&allowed=false&_csrf=" + csrf(get(client, targetUri).body())).statusCode());
+            campaignPage = get(client, campaignUri);
+            assertTrue(campaignPage.body().contains("CRM-TARGET"));
+            assertEquals(302, post(client, base.resolve("/crm/campaigns/close"),
+                    "id=" + campaignId + "&_csrf=" + csrf(campaignPage.body())).statusCode());
+
+            targetPage = get(client, targetUri);
+            assertEquals(302, post(client, base.resolve("/crm/accounts/notes"),
+                    "accountId=" + targetId + "&text=Review+the+installation+plan&_csrf="
+                            + csrf(targetPage.body())).statusCode());
+            assertTrue(get(client, targetUri).body().contains("Review the installation plan"));
         } finally {
             stop(server);
         }
@@ -1134,6 +1227,21 @@ class DistributionIT {
             assertTrue(detail.body().contains("Casey Example"));
             assertTrue(detail.body().contains("Address history (1 prior revisions)"));
             assertTrue(detail.body().contains("APPROVED"));
+            assertTrue(detail.body().contains("Review the installation plan"));
+            assertTrue(detail.body().contains("CRM-NORTH - Northern Region"));
+            assertTrue(get(client, base.resolve("/crm/leads?text=CRM-LEAD")).body().contains("CONVERTED"));
+            assertTrue(get(client, base.resolve("/crm/opportunities?text=CRM-OPP")).body()
+                    .contains("QUALIFICATION"));
+            assertTrue(get(client, base.resolve("/crm/activities?text=Confirm")).body()
+                    .contains("COMPLETED"));
+            HttpResponse<String> campaign = get(client, base.resolve("/crm/campaigns?text=CRM-CAMPAIGN"));
+            Matcher campaignMatcher = Pattern.compile("href=\"/crm/campaigns/(\\d+)\"")
+                    .matcher(campaign.body());
+            assertTrue(campaignMatcher.find(), campaign.body());
+            HttpResponse<String> campaignDetail = get(client,
+                    base.resolve("/crm/campaigns/" + campaignMatcher.group(1)));
+            assertTrue(campaignDetail.body().contains("Snapshot count</dt><dd class=\"col-sm-9\">1</dd>"));
+            assertTrue(campaignDetail.body().contains("CLOSED"));
         } finally {
             stop(server);
         }

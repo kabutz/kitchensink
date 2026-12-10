@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>CRM lead - KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1>Lead detail</h1><p><a th:href="@{/crm/leads}">Lead directory</a> · <a th:href="@{/crm/activities}">Activity timeline</a> · <a th:href="@{/}">Dashboard</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h2 th:text="${lead.name()}"></h2>
+  <dl class="row"><dt class="col-sm-3">Reference</dt><dd class="col-sm-9" th:text="${lead.reference()}"></dd>
+    <dt class="col-sm-3">Organization</dt><dd class="col-sm-9" th:text="${lead.organizationName()}"></dd>
+    <dt class="col-sm-3">Email</dt><dd class="col-sm-9" th:text="${lead.email()}"></dd>
+    <dt class="col-sm-3">Phone</dt><dd class="col-sm-9" th:text="${lead.phone()}"></dd>
+    <dt class="col-sm-3">Source</dt><dd class="col-sm-9" th:text="${lead.source()}"></dd>
+    <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${lead.status()}"></dd></dl>
+  <section th:if="${actor.role().name() == 'ADMIN' and lead.status().name() == 'NEW'}" class="d-flex gap-2">
+    <form method="post" th:action="@{/crm/leads/qualify}"><input type="hidden" name="id" th:value="${lead.id()}"><input type="hidden" name="qualified" value="true"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><button class="btn btn-primary" type="submit">Qualify lead</button></form>
+    <form method="post" th:action="@{/crm/leads/qualify}"><input type="hidden" name="id" th:value="${lead.id()}"><input type="hidden" name="qualified" value="false"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><button class="btn btn-outline-secondary" type="submit">Disqualify lead</button></form>
+  </section>
+  <p th:if="${lead.status().name() == 'QUALIFIED'}"><a class="btn btn-primary" th:href="@{/crm/leads/{id}/convert(id=${lead.id()})}">Review lead conversion</a></p>
+  <p th:if="${lead.convertedAccountId() != null}"><a th:href="@{/crm/accounts/{id}(id=${lead.convertedAccountId()})}" th:text="${'Converted account ' + lead.convertedAccountId()}"></a></p>
+  <h2 class="mt-4">Status history</h2><ol><li th:each="event : ${history}" th:text="${(event.fromStatus() == null ? 'Initial' : event.fromStatus()) + ' -> ' + event.toStatus() + ' by ' + event.actorId()}"></li></ol>
+</main></body></html>
