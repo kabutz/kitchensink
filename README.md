@@ -1,0 +1,45 @@
+# KitchenSink ERP
+
+AI-generated educational example. Not production software. This independent
+case study is not endorsed by Apache OFBiz. The organization and data are
+fictional. The repository owner has not yet selected a license for this work.
+
+The walking skeleton implements a local persona selector, organization rename
+and audit trail; it is **not** a complete ERP. The personas are not
+authentication, and accounting, tax and other policies are not production
+ready. See [implementation status](docs/implementation-status.md) and
+[architecture](docs/architecture.md).
+
+## Build and run
+
+Select a Java 25 JDK, then execute:
+
+```sh
+./mvnw clean verify
+./scripts/run.sh
+```
+
+On Windows use `mvnw.cmd clean verify` and `scripts\run.cmd`. The application
+listens on `http://127.0.0.1:8080/`; pass `--server.port=8081` to the launch
+script to change the port. The distribution is assembled at
+`erp-app/target/distribution/` and its own `scripts/` directory can be used
+independently. It contains ordinary module jars and bundled Bootstrap 5.3.8;
+its license is in `scripts/BOOTSTRAP-LICENSE.txt`. Dependency licenses must be
+reviewed before redistribution.
+
+The app stores its H2 file in the repository's `data/` directory when run from
+the build; a separately relocated distribution stores it in its own `data/`
+directory. Stop the
+app before resetting: `./scripts/reset-demo.sh --confirm` (Windows:
+`scripts\reset-demo.cmd --confirm`). Reset only targets the default demo
+database, not a separately configured datasource. Maven clean does not remove
+the repository's `data/` directory. Only one application instance may use the
+same database file.
+
+All write forms use CSRF protection; authorization is deliberately only a
+local role check. Exposing the server on a network is unsafe. The server
+logs a warning if `server.address` is changed from the loopback default.
+
+Spring Boot 4.0.9, Java 25, Maven Wrapper 3.9.11, H2 2.3.232,
+Flyway 11.14.1 and JaCoCo 0.8.14 are used. Build and tests may download
+dependencies; the running application requires no external services.

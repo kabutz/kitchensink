@@ -1,0 +1,7 @@
+// AI-generated educational example. Not production software.
+/** Module containing the packaged-runtime acceptance test harness. */
+module org.kitchensink.erp.acceptance.tests {
+    requires org.kitchensink.erp.app;
+    requires java.net.http;
+    requires java.management;
+}

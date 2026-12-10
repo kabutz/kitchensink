@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+  <main class="container py-4">
+    <h1>KitchenSink ERP</h1>
+    <p>An educational ERP case study for a fictional business.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <p>Organization: <strong th:text="${organization}"></strong></p>
+    <form method="post" th:action="@{/persona}">
+      <label for="persona">Local persona</label>
+      <select class="form-select" id="persona" name="persona">
+        <option value="viewer" th:selected="${actor.id() == 'viewer'}">Viewer</option>
+        <option value="admin" th:selected="${actor.id() == 'admin'}">Administrator</option>
+      </select>
+      <button class="btn btn-secondary mt-2" type="submit">Switch persona</button>
+    </form>
+    <section th:if="${actor.role().name() == 'ADMIN'}" class="mt-4">
+      <h2>Rename organization</h2>
+      <form method="post" th:action="@{/organization}">
+        <label for="name">Name</label>
+        <input class="form-control" id="name" name="name" maxlength="200" required th:value="${organization}">
+        <button class="btn btn-primary mt-2" type="submit">Save</button>
+      </form>
+      <h2 class="mt-4">Audit trail</h2>
+      <p th:if="${#lists.isEmpty(audit)}">No changes yet.</p>
+      <ul><li th:each="event : ${audit}" th:text="${event.occurredAt() + ' — ' + event.actorId() + ': ' + event.description()}"></li></ul>
+    </section>
+    <p class="mt-4">Personas are for local demonstration only, not authentication.</p>
+  </main>
+  <footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

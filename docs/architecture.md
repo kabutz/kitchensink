@@ -1,0 +1,25 @@
+# Architecture
+
+AI-generated educational example. Not production software.
+
+The application is a single-process Spring Boot application and a single H2
+database, with named JPMS modules and ordinary jar files on the module path.
+`app` is the composition root. `foundation` defines the actor value contract;
+`platform` owns organization and audit operations and its Flyway migration.
+The UI invokes platform's public API; persistence stays in platform. See
+[module dependencies](module-dependencies.md) and
+[data ownership](data-ownership.md).
+
+Runtime resolution uses `--add-modules ALL-MODULE-PATH`: Spring and several
+dependencies are automatic modules, and otherwise dependencies such as
+commons-logging are not resolved. This does not open first-party modules.
+`app` and `platform` use qualified `opens` for Spring reflection. Interface
+transaction proxies avoid a CGLIB class-definition failure on the module path.
+Resources use `META-INF/kitchensink/` so framework resource lookup can find
+them inside named jars. The app checks its first-party named modules at startup.
+The local `/health` endpoint reads the platform data before returning `UP`.
+
+The role selector is a local simulation, not identity verification. All
+personas are deliberately selectable. Spring Security supplies CSRF
+protection; the platform service enforces its own role check. Avoid exposing
+the application to untrusted users.

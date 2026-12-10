@@ -1,0 +1,20 @@
+// AI-generated educational example. Not production software.
+/**
+ * Composition root for the KitchenSink educational application.
+ */
+module org.kitchensink.erp.app {
+    requires spring.boot;
+    requires spring.boot.autoconfigure;
+    requires spring.beans;
+    requires spring.context;
+    requires spring.core;
+    requires spring.web;
+    requires spring.webmvc;
+    requires spring.security.config;
+    requires spring.security.web;
+    requires org.apache.tomcat.embed.core;
+    requires org.kitchensink.erp.foundation;
+    requires org.kitchensink.erp.platform;
+
+    opens org.kitchensink.erp.app to spring.core, spring.beans, spring.context, spring.web;
+}

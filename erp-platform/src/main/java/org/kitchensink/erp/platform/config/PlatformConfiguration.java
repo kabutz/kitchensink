@@ -1,0 +1,27 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.platform.config;
+
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.platform.internal.JdbcPlatformService;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+
+/** Wires platform operations into the composition root. */
+@Configuration(proxyBeanMethods = false)
+@EnableTransactionManagement
+public class PlatformConfiguration {
+    /** Creates platform configuration. */
+    public PlatformConfiguration() {}
+
+    /**
+     * Creates the platform service.
+     * @param jdbc transactional JDBC access
+     * @return platform use-case service
+     */
+    @Bean
+    public PlatformService platformService(JdbcTemplate jdbc) {
+        return new JdbcPlatformService(jdbc);
+    }
+}
