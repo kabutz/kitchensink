@@ -17,7 +17,7 @@ AI-generated educational example. Not production software.
 | Treasury wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
 | Risk module SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
-| Operator UI polish SHA | _(set after commit)_ |
+| Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | Overall finance | **READY_FOR_REVIEW** |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
@@ -75,7 +75,7 @@ AI-generated educational example. Not production software.
 10. ~~Receivables gap-fill (write-off, debit, dunning, statement UI, print, preview)~~ DONE (`9be2bab`).
 11. ~~Payables gap-fill (disputes, proposals, expenses, supplier statements)~~ DONE (`e21e530`).
 12. Merged `origin/master` into `feature/finance` (`e3b6258`).
-13. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`9b1a71d`).
+13. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`cd206c3`).
 14. Finance-owned modules **READY_FOR_REVIEW**. Remaining outside finance: Integration orchestration / e2e acceptance; Workflow owns receipt accrual+stock coupling.
 
 ## Payables gap-fill evidence
