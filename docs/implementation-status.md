@@ -442,3 +442,18 @@ standalone job runner now records failures for direct standalone callers as
 well as the console, while rejecting ambient transactions and preserving the
 existing transaction-joining API. Continue reviewing platform operations and
 cross-module contracts; these additions do not complete prompt 01.
+
+## Existing demo database migration blocker
+
+The reported launch failure is caused by an existing database whose Flyway
+history already contains a migration later than Accounting V05002, while
+V05002 was absent when that database was last migrated. The fresh-database
+reactor check `./mvnw -B clean verify` passes (204 Surefire and 12 Failsafe
+tests, no failures, errors or skips), so this is an upgrade-order issue rather
+than a fresh-install failure. Do not enable out-of-order migrations, ignore
+the migration, repair the history, or rewrite V05002; those workarounds
+conflict with the migration protocol. For a disposable demo database only,
+`./scripts/reset-demo.sh --confirm` removes the default `data/kitchensink`
+database files before the next launch. Preserving an affected database needs
+an explicitly reviewed migration-order recovery; no data was reset or
+modified for this report.
