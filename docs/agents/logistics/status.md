@@ -38,3 +38,30 @@ Focused result: `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents
 JaCoCo 82.08% lines and 57.08% branches; required branch/business coverage targets
 remain unmet. Root full reactor, module-path smoke, Javadoc, upgrade migration
 and end-to-end posting have not been verified in this checkpoint.
+
+## Allocation and issue retry checkpoint
+
+Receipt retry correction committed as 0e1f3fd. Additional owned changes:
+- INV-IDEM-02: compare issue selection identity including lot/serial, date,
+  description, bin, memo and aggregated base quantities instead of SKU totals.
+- INV-ALLOC-01: exclude inactive bins/warehouses from new allocations; preserve
+  visible stock and existing reservations. Failure/recovery regression added.
+- INV-ALLOC-02: synchronized reserve oversell test verifies exact 10 on-hand,
+  6 reserved, 4 available and one active reservation.
+- PROC-IDEM-01: concurrent partial purchasing receipt retry plus return
+  reconciliation test; explicitly asserts no invented inventory movement.
+- Fulfillment templates label physical operations and pending journal integration.
+
+`JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home ./mvnw
+-pl erp-inventory -am verify` PASS after allocation changes: inventory 12 tests,
+0 failures/errors/skips; catalog 12 tests, 0 failures/errors/skips. Inventory
+coverage before full clean run: 83.35% lines, 60.33% branches, still below targets.
+Full `./mvnw clean verify` on Java 25 running; final result pending.
+
+Full reactor result: `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home
+./mvnw clean verify` PASS outside sandbox (local loopback tests authorized),
+2026-12-11. Inventory 12, procurement 11, fulfillment 5 tests: zero failures,
+errors or skips. Packaged module-path DistributionIT passed. Earlier sandbox run
+failed three procurement HTTP tests with SocketException: Operation not permitted;
+all eight procurement database tests passed in that run. No tests were disabled.
+This verifies existing named-module/persistence flows, not absent journal workflows.

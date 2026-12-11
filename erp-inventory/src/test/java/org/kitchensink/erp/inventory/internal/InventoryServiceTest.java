@@ -306,6 +306,101 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
     }
 
+    /** INV-ALLOC-01: inactive storage is visible but cannot satisfy new reservations. */
+    @Test
+    void inactiveStorageCannotSatisfyReservationsAndFailureLeavesNoAllocation() {
+        receive(bulkSku, "INACTIVE-RCV", "10", "4", null, null, List.of());
+        inventory.setBinActive(ADMIN, entityId, bin, false);
+        assertThrows(IllegalArgumentException.class, () -> inventory.reserve(ADMIN, entityId,
+                "INACTIVE-RSV", bulkSku, new BigDecimal("6"), "EA", DATE, null, null));
+        assertEquals(new BigDecimal("10.000000"), inventory.searchStock(VIEWER, entityId,
+                "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertTrue(inventory.searchReservations(VIEWER, entityId, "INACTIVE-RSV", null, 0, 10)
+                .entries().isEmpty());
+        inventory.setBinActive(ADMIN, entityId, bin, true);
+        inventory.setWarehouseActive(ADMIN, entityId, warehouse, false);
+        assertThrows(IllegalArgumentException.class, () -> inventory.reserve(ADMIN, entityId,
+                "INACTIVE-RSV", bulkSku, new BigDecimal("6"), "EA", DATE, null, null));
+        inventory.setWarehouseActive(ADMIN, entityId, warehouse, true);
+        long reservation = inventory.reserve(ADMIN, entityId, "INACTIVE-RSV", bulkSku,
+                new BigDecimal("6"), "EA", DATE, null, null);
+        assertEquals("ACTIVE", inventory.reservation(VIEWER, entityId, reservation).status());
+        assertEquals(new BigDecimal("4.000000"), inventory.searchStock(VIEWER, entityId,
+                "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().available());
+    }
+
+    /** INV-ALLOC-02: concurrent reservations cannot promise more than on-hand quantity. */
+    @Test
+    void concurrentReservationsRejectOversell() throws Exception {
+        receive(bulkSku, "RESERVE-RCV", "10", "4", null, null, List.of());
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> tryReserve(ready, start, "RESERVE-A"));
+            var second = executor.submit(() -> tryReserve(ready, start, "RESERVE-B"));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(1, (first.get(10, TimeUnit.SECONDS) ? 1 : 0)
+                    + (second.get(10, TimeUnit.SECONDS) ? 1 : 0));
+        }
+        var balance = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10)
+                .entries().getFirst();
+        assertEquals(new BigDecimal("10.000000"), balance.onHand());
+        assertEquals(new BigDecimal("6.000000"), balance.reserved());
+        assertEquals(new BigDecimal("4.000000"), balance.available());
+        assertEquals(1, inventory.searchReservations(VIEWER, entityId, "RESERVE-", "ACTIVE", 0, 10)
+                .entries().size());
+    }
+
+    /** Runs one synchronized allocation attempt without suppressing unexpected failures. */
+    private boolean tryReserve(CountDownLatch ready, CountDownLatch start, String reference) throws Exception {
+        ready.countDown();
+        assertTrue(start.await(5, TimeUnit.SECONDS));
+        try {
+            inventory.reserve(ADMIN, entityId, reference, bulkSku, new BigDecimal("6"), "EA", DATE, null, null);
+            return true;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    /** INV-IDEM-02: retries compare normalized quantities and the requested lot/serial identity. */
+    @Test
+    void issueRetryChecksSelectionsAndAggregatesRepeatedSkuLines() {
+        receive(bulkSku, "RETRY-BULK", "10", "4", null, null, List.of());
+        receive(lotSku, "RETRY-LOT-A", "5", "4", "LOT-A", DATE.plusDays(20), List.of());
+        receive(lotSku, "RETRY-LOT-B", "5", "4", "LOT-B", DATE.plusDays(20), List.of());
+        receive(serialSku, "RETRY-SERIAL", "2", "4", null, null, List.of("SER-A", "SER-B"));
+        var split = List.of(item(bulkSku, "2", "EA", "0", null, null, List.of()),
+                item(bulkSku, "3", "EA", "0", null, null, List.of()));
+        var issued = inventory.issue(ADMIN, entityId, "SPLIT-ISS", bin, DATE, "Split", split);
+        assertEquals(issued.id(), inventory.issue(ADMIN, entityId, "SPLIT-ISS", bin, DATE,
+                "Split", split).id());
+        assertEquals(issued.id(), inventory.issue(ADMIN, entityId, "SPLIT-ISS", bin, DATE,
+                "Split", List.of(item(bulkSku, "5", "EA", "0", null, null, List.of()))).id());
+        assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId,
+                "SPLIT-ISS", bin, DATE.plusDays(1), "Split", split));
+        assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId,
+                "SPLIT-ISS", secondBin, DATE, "Split", split));
+        var lotLines = List.of(item(lotSku, "2", "EA", "0", "LOT-A", null, List.of()));
+        var lotIssue = inventory.issue(ADMIN, entityId, "LOT-ISS", bin, DATE, "Lot issue", lotLines);
+        assertEquals(lotIssue.id(), inventory.issue(ADMIN, entityId, "LOT-ISS", bin, DATE,
+                "Lot issue", lotLines).id());
+        assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId,
+                "LOT-ISS", bin, DATE, "Lot issue",
+                List.of(item(lotSku, "2", "EA", "0", "LOT-B", null, List.of()))));
+        var serialLines = List.of(item(serialSku, "1", "EA", "0", null, null, List.of("SER-A")));
+        var serialIssue = inventory.issue(ADMIN, entityId, "SER-ISS", bin, DATE, "Serial issue", serialLines);
+        assertEquals(serialIssue.id(), inventory.issue(ADMIN, entityId, "SER-ISS", bin, DATE,
+                "Serial issue", serialLines).id());
+        assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId,
+                "SER-ISS", bin, DATE, "Serial issue",
+                List.of(item(serialSku, "1", "EA", "0", null, null, List.of("SER-B")))));
+        assertEquals(new BigDecimal("5.000000"), inventory.searchStock(VIEWER, entityId,
+                "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "SER-ISS", 0, 10).entries().size());
+    }
+
     /** INV-IDEM-01: simultaneous receipt retries return one event and one set of layers. */
     @Test
     void concurrentReceiptPostingReturnsOriginalMovement() throws Exception {

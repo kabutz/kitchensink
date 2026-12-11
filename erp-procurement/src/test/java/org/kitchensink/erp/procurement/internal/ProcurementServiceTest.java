@@ -145,6 +145,47 @@ class ProcurementServiceTest {
                 + "WHERE entity_id = 1 AND source_key = 'DELIVERY-001'", Integer.class));
     }
 
+    /** PROC-IDEM-01: simultaneous delivery retries record a partial receipt only once. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void concurrentPartialReceiptRetriesPreserveOrderedReceivedReturnedQuantities() throws Exception {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-CONCURRENT", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
+                        new BigDecimal("40.00"), "Concurrent receiving")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-CONCURRENT", TODAY);
+        var lines = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", "", ""));
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Long> receive = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                return procurement.recordReceipt(admin, 1, order, "CONCURRENT-DELIVERY", "RCV-CONCURRENT",
+                        TODAY, lines);
+            };
+            var first = executor.submit(receive);
+            var second = executor.submit(receive);
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            long receipt = first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(receipt, second.get(10, java.util.concurrent.TimeUnit.SECONDS).longValue());
+            procurement.returnToSupplier(admin, 1, receipt, 1, "RET-CONCURRENT", BigDecimal.ONE,
+                    TODAY, "Damaged unit");
+        }
+        var snapshot = procurement.purchaseOrder(admin, 1, order);
+        assertEquals("PARTIALLY_RECEIVED", snapshot.status());
+        assertEquals(new BigDecimal("10.000000"), snapshot.lines().getFirst().orderedQuantity());
+        assertEquals(new BigDecimal("4.000000"), snapshot.lines().getFirst().receivedQuantity());
+        assertEquals(new BigDecimal("1.000000"), snapshot.lines().getFirst().returnedQuantity());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt "
+                + "WHERE entity_id = 1 AND source_key = 'CONCURRENT-DELIVERY'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
+                Integer.class));
+    }
+
     /** Verifies supplier contract and catalog snapshots, rating formula and bounded pagination. */
     @Test
     void supplierConfigurationCatalogRatingsAndSearch() {

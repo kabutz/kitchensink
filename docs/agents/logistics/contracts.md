@@ -40,7 +40,7 @@ rounded to cents; final depletion takes the exact remaining value. EUR example:
 lots or inactive bins are pickable), and `inTransit` is dispatched quantity assigned
 to the destination bin but not yet on hand. Allocation excludes expired lots at the
 command date. Consumers must call reserve rather than rely on a prior read to
-prevent oversell. Inspect inactive-bin allocation policy before promising readiness.
+prevent oversell. New allocation excludes inactive bins and warehouses.
 
 Stable event identity is `(entityId, InventoryMovement.id)` with lineNumber for
 line references; IDs are opaque database IDs, not generated again on retry.
@@ -65,9 +65,39 @@ searchMovements is currently the public history read.
 - Procurement receipts/returns currently record purchasing quantities only, with
   no inventory or journal effect (see docs/financial-postings.md). Integration must
   link receipt line snapshots to stock movement and AP matching IDs atomically.
-- Transfers/release/consume need terminal retry review; issue retry validation
-  currently compares SKU totals without full lot/serial/date request identity.
+- Transfers/release/consume need terminal retry review. Issue retry identity is
+  tightened in this branch; see the additional contracts below.
 
 Migration reservations: Inventory V06001–V06999, Procurement V07001–V07999,
 Fulfillment V10001–V10999. Existing module registration is present; this checkpoint
 requires no root wiring or migration. No cross-owner shared files were changed.
+
+## Additional verified contracts and limitations
+
+Issue retry selection now normalizes repeated SKU lines and compares lot, serial,
+bin, base quantity, date, description and memo. Input units may differ when Catalog
+conversion gives the same base quantity. Input issue cost/expiry do not control
+FIFO selection or cost. New allocation excludes inactive bins and warehouses;
+existing reservations remain held until released or consumed.
+
+Procurement API: `org.kitchensink.erp.procurement.api.ProcurementService`:
+`recordReceipt(Actor, long entityId, long purchaseOrderId, String sourceKey,
+String reference, LocalDate receivedOn, List<PurchaseReceiptLineRequest>) -> long`.
+Receipt reads return `PurchaseReceipt` with stable id, PO id, sourceKey and lines
+(orderLineNumber, SKU snapshot, quantity/unit, lot and supplier serial).
+`purchaseOrder(Actor, long entityId, long purchaseOrderId)` returns historical
+supplier/currency/price and ordered/received/returned/cancelled line snapshots.
+A sourceKey retry must match normalized payload, PO, date and reference. Receipt
+quantities update under the entity lock; failed validation rolls the document and
+line updates back. No AP invoice or physical receipt is implied by RECORDED.
+
+Fulfillment already validates Sales reservation membership in the selected order,
+SKU, quantity and Inventory ACTIVE state. Review the existing SalesReservation
+and immutable order/line references with Core rather than introducing a competing
+ownership implementation. Its existing partial shipment operates by selecting a
+subset of whole reservations; splitting one reservation is still unavailable.
+`org.kitchensink.erp.fulfillment.api.FulfillmentService` provides `shipment`,
+`returnDocument`, `searchShipments`, `searchReturns` snapshots and stock-affecting
+confirmation/disposition commands. Shipment/return pages now explicitly label
+physical effects with pending accounting. Finance must agree cost/event read
+requirements before these snapshots are described as accounting-ready.

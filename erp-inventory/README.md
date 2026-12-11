@@ -55,3 +55,65 @@ The module migration is `V06001__inventory_stock_control.sql`. See
 `docs/user-guide.md` for operator steps. Physical movements do not create
 accounting entries. Receipt/accrual, shipment/COGS, procurement, sales and
 other cross-module effects are deferred to Workflow in prompt 23.
+
+## Retry and allocation checkpoint
+
+See [contract handoff](../docs/agents/logistics/contracts.md) for owner review.
+
+## Receipt and reservation workflow
+
+1. Select the intended legal entity and administrator persona. Open Inventory.
+2. Create an active warehouse and bin. Choose an active Catalog SKU and supported
+   unit. Receive stock through a draft receipt; review its date, quantity, lot or
+   serial identifiers and base-unit cost before posting.
+3. Post the receipt. Physical stock, FIFO layers, history and audit commit together.
+   Repeating post for the same receipt returns the original movement identifier;
+   a cancelled receipt remains forbidden. A posting failure rolls back the effect.
+4. Reserve a quantity with a unique reference. New allocations use active storage,
+   exclude lots expired at the reservation date, and cannot exceed unreserved stock.
+   Dated lots use FEFO and undated stock FIFO. A read before reserving does not
+   guarantee availability; the reservation command performs the synchronized check.
+5. Release an ACTIVE reservation if demand is cancelled, or fulfill it to consume
+   its exact allocations. Current consumption is whole-reservation only. Neither
+   action posts COGS. Terminal release/fulfill retries currently raise an error.
+
+Inactive bins and warehouses retain visible physical stock and valuation. Their
+stock cannot satisfy new reservations. Disabling storage does not cancel existing
+reservations. Transfers proceed DRAFT → DISPATCHED → RECEIVED; dispatched units
+are reported in transit at the destination and are unavailable until receipt.
+Counts and adjustments have irreversible physical effects; use documented
+compensating operations rather than editing posted movement rows.
+
+## Quantities and cost
+
+On-hand is physical quantity in a bin. Reserved is the part held by ACTIVE
+reservations. The dashboard's available balance is on-hand minus reserved;
+allocation applies additional expiration and storage-activity eligibility checks.
+In-transit is separate from on-hand. Never sum available and reserved as separate
+physical assets. All persisted quantities are base units with six decimals.
+
+FIFO partial value = remaining layer value × issued quantity / remaining layer
+quantity, HALF_UP to cents; final depletion takes the exact remaining layer value.
+For EUR 400.00 over 10 units, consuming 3 costs EUR 120.00 and leaves 7 / EUR 280.00.
+A two-cent layer over three units consumes one cent, then one cent, then zero,
+conserving the original two cents. Costs are entity-functional-currency amounts.
+
+Issue references are entity scoped. Retrying an issue must match date,
+description, source bin, SKU/base quantities, lot/serial and line memo. Repeated
+identical SKU selections may be regrouped: 2 + 3 base units is equivalent to 5.
+Changed selections under the same key fail without creating another movement.
+
+## Rule and test trace
+
+| Rule | Observable regression |
+|---|---|
+| INV-IDEM-01 | InventoryServiceTest.concurrentReceiptPostingReturnsOriginalMovement: concurrent/sequential retry, one movement/layer, ten units, 400.00, viewer denied |
+| INV-IDEM-02 | InventoryServiceTest.issueRetryChecksSelectionsAndAggregatesRepeatedSkuLines: grouped quantity retry, changed date/bin/lot/serial rejected |
+| INV-ALLOC-01 | InventoryServiceTest.inactiveStorageCannotSatisfyReservationsAndFailureLeavesNoAllocation: disabled bin/warehouse, no failed reservation, recovery |
+| INV-ALLOC-02 | InventoryServiceTest.concurrentReservationsRejectOversell: synchronized competing requests, one succeeds, exact reserved/available balances |
+
+Existing tests also cover FIFO partial depletion, conversion, lot expiry, serial
+uniqueness, transfers, counts, adjustments, returns, permission/entity checks and
+concurrent issues. This is not a claim that the full specification or coverage
+target is satisfied. See [status](../docs/agents/logistics/status.md) for actual
+commands, measured coverage and unresolved work.
