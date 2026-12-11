@@ -4,7 +4,8 @@ AI-generated educational example. Not production software.
 
 The application is a single-process Spring Boot application and a single H2
 database, with named JPMS modules and ordinary jar files on the module path.
-`app` is the composition root. `foundation` defines the actor value contract;
+`app` is the composition root. `foundation` defines the actor, entity
+identifier, exact money and quantity, bounded paging, and audit contracts;
 `platform` owns organization and audit operations, local configuration jobs,
 notifications and attachments, and their Flyway migrations. The CRM module
 owns entity-scoped accounts, contacts, addresses, leads, opportunities,

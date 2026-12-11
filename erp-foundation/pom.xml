@@ -5,4 +5,10 @@
   <modelVersion>4.0.0</modelVersion>
   <parent><groupId>org.kitchensink.erp</groupId><artifactId>erp-parent</artifactId><version>0.1.0</version></parent>
   <artifactId>erp-foundation</artifactId>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
 </project>
