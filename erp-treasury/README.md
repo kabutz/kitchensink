@@ -59,6 +59,8 @@ window, read from public Receivables/Payables APIs.
 ## Operator screens
 
 `/treasury` — bank accounts and CSV import  
+`/treasury/charges` — bank charge list + create; `/treasury/charges/{id}` detail  
+`/treasury/batches` — payment batch list + create; `/treasury/batches/{id}` detail  
 `/treasury/statements/{id}` — lines and match  
 `/treasury/transfers` — same-currency and FX transfers  
 `/treasury/forecast` — illustrative cash forecast  

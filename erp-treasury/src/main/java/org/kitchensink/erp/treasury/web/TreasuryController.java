@@ -6,8 +6,14 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.payables.api.PayablePayment;
+import org.kitchensink.erp.payables.api.PayablePaymentStatus;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
@@ -26,12 +32,15 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class TreasuryController {
     private final TreasuryService treasury;
+    private final PayablesService payables;
     private final PlatformService platform;
     private final Clock clock;
 
     /** Creates treasury routes using public module APIs only. */
-    public TreasuryController(TreasuryService treasury, PlatformService platform) {
+    public TreasuryController(TreasuryService treasury, PayablesService payables,
+                              PlatformService platform) {
         this.treasury = treasury;
+        this.payables = payables;
         this.platform = platform;
         this.clock = Clock.systemUTC();
     }
@@ -179,6 +188,110 @@ public class TreasuryController {
         });
     }
 
+    /** Bank charges list and create form. */
+    @GetMapping("/treasury/charges")
+    public String charges(@RequestParam(defaultValue = "") String text,
+                          @RequestParam(defaultValue = "0") int page,
+                          HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            int size = platform.entityPageSize(actor, entityId);
+            model.addAttribute("actor", actor);
+            model.addAttribute("text", text);
+            model.addAttribute("page", page);
+            model.addAttribute("charges", treasury.searchBankCharges(actor, entityId, text, page, size));
+            model.addAttribute("accounts", treasury.searchBankAccounts(actor, entityId, "", true, 0, 50));
+            model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+            return "treasury/charges";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Records a manual bank charge. */
+    @PostMapping("/treasury/charges")
+    public String createCharge(@RequestParam long bankAccountId, @RequestParam String reference,
+                               @RequestParam String sourceKey, @RequestParam BigDecimal amount,
+                               @RequestParam LocalDate chargeDate, HttpSession session,
+                               RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            long id = treasury.recordBankCharge(actor, entityId(session), bankAccountId, reference,
+                    sourceKey, amount, chargeDate);
+            redirect.addFlashAttribute("message", "Bank charge recorded.");
+            return "redirect:/treasury/charges/" + id;
+        });
+    }
+
+    /** Bank charge detail. */
+    @GetMapping("/treasury/charges/{id}")
+    public String chargeDetail(@PathVariable long id, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            model.addAttribute("actor", actor);
+            model.addAttribute("charge", treasury.bankCharge(actor, entityId(session), id));
+            return "treasury/charge";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Payment batches list and create form. */
+    @GetMapping("/treasury/batches")
+    public String batches(@RequestParam(defaultValue = "") String text,
+                          @RequestParam(defaultValue = "0") int page,
+                          HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            int size = platform.entityPageSize(actor, entityId);
+            model.addAttribute("actor", actor);
+            model.addAttribute("text", text);
+            model.addAttribute("page", page);
+            model.addAttribute("batches",
+                    treasury.searchPaymentBatches(actor, entityId, text, page, size));
+            model.addAttribute("candidatePayments", candidatePayments(actor, entityId));
+            return "treasury/batches";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Creates a settlement reference batch for AP payments. */
+    @PostMapping("/treasury/batches")
+    public String createBatch(@RequestParam String reference, @RequestParam String sourceKey,
+                              @RequestParam(required = false) List<Long> payablePaymentId,
+                              @RequestParam(required = false) String payablePaymentIds,
+                              HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            List<Long> ids = resolvePaymentIds(payablePaymentId, payablePaymentIds);
+            long id = treasury.createPaymentBatch(actor, entityId(session), reference, sourceKey, ids);
+            redirect.addFlashAttribute("message", "Payment batch created.");
+            return "redirect:/treasury/batches/" + id;
+        });
+    }
+
+    /** Payment batch detail. */
+    @GetMapping("/treasury/batches/{id}")
+    public String batchDetail(@PathVariable long id, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            model.addAttribute("actor", actor);
+            model.addAttribute("batch", treasury.paymentBatch(actor, entityId(session), id));
+            return "treasury/batch";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Transfer form and recent context. */
     @GetMapping("/treasury/transfers")
     public String transfers(HttpSession session, Model model) {
@@ -282,6 +395,41 @@ public class TreasuryController {
             redirect.addFlashAttribute("error", ex.getMessage());
             return "redirect:/treasury";
         }
+    }
+
+    private List<PayablePayment> candidatePayments(Actor actor, long entityId) {
+        List<PayablePayment> candidates = new ArrayList<>();
+        candidates.addAll(payables.searchPayments(actor, entityId, "",
+                PayablePaymentStatus.UNALLOCATED, 0, 25).entries());
+        candidates.addAll(payables.searchPayments(actor, entityId, "",
+                PayablePaymentStatus.PARTIALLY_ALLOCATED, 0, 25).entries());
+        return candidates;
+    }
+
+    private static List<Long> resolvePaymentIds(List<Long> checkboxIds, String commaSeparated) {
+        Set<Long> ids = new LinkedHashSet<>();
+        if (checkboxIds != null) {
+            for (Long id : checkboxIds) {
+                if (id != null) {
+                    ids.add(id);
+                }
+            }
+        }
+        if (commaSeparated != null && !commaSeparated.isBlank()) {
+            for (String part : commaSeparated.split(",")) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                try {
+                    ids.add(Long.parseLong(trimmed));
+                } catch (NumberFormatException ex) {
+                    throw new IllegalArgumentException(
+                            "payablePaymentIds must be comma-separated numeric IDs.");
+                }
+            }
+        }
+        return List.copyOf(ids);
     }
 
     private Actor actor(HttpSession session) {

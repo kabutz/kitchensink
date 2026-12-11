@@ -13,8 +13,13 @@
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <nav class="mb-3">
+    <a th:href="@{/treasury/charges}">Charges</a> ·
+    <a th:href="@{/treasury/batches}">Batches</a> ·
     <a th:href="@{/treasury/transfers}">Transfers</a> ·
     <a th:href="@{/treasury/forecast}">Forecast</a> ·
+    <a th:each="account,iter : ${accounts.entries()}" th:if="${iter.first}"
+       th:href="@{/treasury/reconcile(bankAccountId=${account.id()})}">Reconcile</a>
+    <span th:if="${#lists.isEmpty(accounts.entries())}">Reconcile</span> ·
     <a th:href="@{/receivables}">Receivables</a> ·
     <a th:href="@{/payables}">Payables</a> ·
     <a th:href="@{/accounting}">General ledger</a> ·

@@ -53,12 +53,14 @@ AI-generated educational example. Not production software.
 | Migration | `V13001__treasury.sql` (range V13001–V13999) |
 | SHA | `199e5e3e15910d708ec8c047ed0631d81b93dfc3` |
 | Wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
+| Operator UI polish | charges/batches screens + `searchBankCharges` / `searchPaymentBatches` (pending`) |
 | Tests | `./mvnw -pl erp-treasury -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **6 passed** |
 | Bank policy | Simulated accounts and CSV paste/upload only; **never** connects to a real bank |
 | Matching | Exact amount+currency, ±3 day value date, reference contains; one-to-many and many-to-one; unmatch with audit |
 | FX policy | Same-currency: book only, no GL. Unequal functional amounts: loss Dr EXPENSE/Cr CASH or gain Dr CASH/Cr REVENUE |
 | Forecast | Illustrative opening + open AR/AP due from public APIs |
 | Payment batch | Settlement references to existing AP payment IDs; no GL re-post |
+| Screens | `/treasury`, `/treasury/charges`, `/treasury/batches`, transfers, forecast, reconcile |
 
 ### Risk public contract — AVAILABLE
 
@@ -69,10 +71,12 @@ AI-generated educational example. Not production software.
 | Migration | `V22001__risk.sql` (range V22001–V22999) |
 | SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
 | Wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
+| Operator UI polish | `/risk/fx` + `/risk/obsolete` screens (pending`) |
 | Tests | `./mvnw -pl erp-risk -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **8 passed** |
 | Exposure | `openAR + uninvoicedOrderNet`; never double-count order+invoice; FX via Pricing; missing rates → `missingFx` |
 | Scoring | Weighted components 0–100; bands LOW/MEDIUM/HIGH/CRITICAL; illustrative only |
 | Stress | Persisted scenario snapshots with haircuts |
+| Screens | `/risk`, `/risk/fx`, `/risk/obsolete`, exposure, concentration, overdue, incidents, scenarios |
 
 ### Root / app wiring — AVAILABLE for Core review
 

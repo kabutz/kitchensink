@@ -582,6 +582,35 @@ public final class JdbcTreasuryService implements TreasuryService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public TreasuryPage<BankCharge> searchBankCharges(Actor actor, long entityId, String text,
+                                                      int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = boundSize(size);
+        int offset = boundPage(page) * pageSize;
+        String needle = like(text);
+        StringBuilder sql = new StringBuilder(
+                "SELECT * FROM treasury_bank_charge WHERE entity_id = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(entityId);
+        if (!needle.isEmpty()) {
+            sql.append("AND (LOWER(reference) LIKE ? OR LOWER(source_key) LIKE ?) ");
+            args.add(needle);
+            args.add(needle);
+        }
+        sql.append("ORDER BY charge_date DESC, id DESC LIMIT ? OFFSET ?");
+        args.add(pageSize + 1);
+        args.add(offset);
+        List<BankCharge> rows = jdbc.query(sql.toString(), (rs, row) -> mapCharge(rs),
+                args.toArray());
+        boolean hasNext = rows.size() > pageSize;
+        if (hasNext) {
+            rows = rows.subList(0, pageSize);
+        }
+        return new TreasuryPage<>(rows, page, pageSize, hasNext);
+    }
+
+    @Override
     @Transactional
     public long createTransfer(Actor actor, long entityId, String reference, String sourceKey,
                                long fromBankAccountId, long toBankAccountId,
@@ -806,6 +835,46 @@ public final class JdbcTreasuryService implements TreasuryService {
     @Transactional(readOnly = true)
     public PaymentBatch paymentBatch(Actor actor, long entityId, long batchId) {
         authorizeRead(actor, entityId);
+        return loadPaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TreasuryPage<PaymentBatch> searchPaymentBatches(Actor actor, long entityId, String text,
+                                                           int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = boundSize(size);
+        int offset = boundPage(page) * pageSize;
+        String needle = like(text);
+        StringBuilder sql = new StringBuilder(
+                "SELECT * FROM treasury_payment_batch WHERE entity_id = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(entityId);
+        if (!needle.isEmpty()) {
+            sql.append("AND (LOWER(reference) LIKE ? OR LOWER(source_key) LIKE ?) ");
+            args.add(needle);
+            args.add(needle);
+        }
+        sql.append("ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?");
+        args.add(pageSize + 1);
+        args.add(offset);
+        List<PaymentBatch> headers = jdbc.query(sql.toString(),
+                (rs, row) -> new PaymentBatch(rs.getLong("id"), entityId, rs.getString("reference"),
+                        rs.getString("source_key"), rs.getString("status"),
+                        rs.getTimestamp("created_at").toInstant(), List.of()),
+                args.toArray());
+        boolean hasNext = headers.size() > pageSize;
+        if (hasNext) {
+            headers = headers.subList(0, pageSize);
+        }
+        List<PaymentBatch> batches = new ArrayList<>();
+        for (PaymentBatch header : headers) {
+            batches.add(loadPaymentBatch(entityId, header.id()));
+        }
+        return new TreasuryPage<>(batches, page, pageSize, hasNext);
+    }
+
+    private PaymentBatch loadPaymentBatch(long entityId, long batchId) {
         List<PaymentBatch> batches = jdbc.query(
                 "SELECT * FROM treasury_payment_batch WHERE entity_id = ? AND id = ?",
                 (rs, row) -> new PaymentBatch(rs.getLong("id"), entityId, rs.getString("reference"),

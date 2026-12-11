@@ -75,6 +75,10 @@ public interface TreasuryService {
     /** Reads one bank charge. */
     BankCharge bankCharge(Actor actor, long entityId, long chargeId);
 
+    /** Searches bank charges by reference or source key. */
+    TreasuryPage<BankCharge> searchBankCharges(Actor actor, long entityId, String text,
+                                               int page, int size);
+
     /**
      * Transfers cash between simulated bank accounts.
      * <p>Educational FX policy: {@code fromAmount}/{@code toAmount} are in each account's
@@ -115,4 +119,8 @@ public interface TreasuryService {
 
     /** Reads one payment batch with linked AP payment IDs. */
     PaymentBatch paymentBatch(Actor actor, long entityId, long batchId);
+
+    /** Searches payment batches by reference or source key. */
+    TreasuryPage<PaymentBatch> searchPaymentBatches(Actor actor, long entityId, String text,
+                                                    int page, int size);
 }
