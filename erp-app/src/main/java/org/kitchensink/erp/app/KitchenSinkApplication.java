@@ -29,6 +29,8 @@ import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.payables.config.PayablesConfiguration;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
+import org.kitchensink.erp.risk.api.RiskService;
+import org.kitchensink.erp.risk.config.RiskConfiguration;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.ApplicationRunner;
@@ -43,7 +45,7 @@ import org.springframework.core.env.Environment;
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
         FulfillmentConfiguration.class, ReceivablesConfiguration.class, PayablesConfiguration.class,
-        TreasuryConfiguration.class})
+        TreasuryConfiguration.class, RiskConfiguration.class})
 public class KitchenSinkApplication {
     /**
      * Constructs the application configuration.
@@ -72,7 +74,7 @@ public class KitchenSinkApplication {
                     PlatformService.class, CrmService.class, CatalogService.class,
                     PricingService.class, AccountingService.class, InventoryService.class, ProcurementService.class,
                     QuotationService.class, SalesService.class, FulfillmentService.class, ReceivablesService.class,
-                    PayablesService.class, TreasuryService.class}) {
+                    PayablesService.class, TreasuryService.class, RiskService.class}) {
                 if (!type.getModule().isNamed()) {
                     throw new IllegalStateException("Expected a named module for " + type.getName());
                 }
@@ -89,6 +91,7 @@ public class KitchenSinkApplication {
                 Module receivables = ReceivablesService.class.getModule();
                 Module payables = PayablesService.class.getModule();
                 Module treasury = TreasuryService.class.getModule();
+                Module risk = RiskService.class.getModule();
                 if (!platform.canRead(Actor.class.getModule()) || platform.canRead(KitchenSinkApplication.class.getModule())
                         || !crm.canRead(PlatformService.class.getModule())
                         || !crm.canRead(Actor.class.getModule()) || crm.canRead(KitchenSinkApplication.class.getModule())
@@ -184,7 +187,22 @@ public class KitchenSinkApplication {
                         || treasury.canRead(InventoryService.class.getModule())
                         || treasury.canRead(ProcurementService.class.getModule())
                         || treasury.canRead(SalesService.class.getModule())
-                        || treasury.canRead(KitchenSinkApplication.class.getModule())) {
+                        || treasury.canRead(KitchenSinkApplication.class.getModule())
+                        || !risk.canRead(PlatformService.class.getModule())
+                        || !risk.canRead(CrmService.class.getModule())
+                        || !risk.canRead(AccountingService.class.getModule())
+                        || !risk.canRead(InventoryService.class.getModule())
+                        || !risk.canRead(ProcurementService.class.getModule())
+                        || !risk.canRead(SalesService.class.getModule())
+                        || !risk.canRead(ReceivablesService.class.getModule())
+                        || !risk.canRead(PayablesService.class.getModule())
+                        || !risk.canRead(TreasuryService.class.getModule())
+                        || !risk.canRead(PricingService.class.getModule())
+                        || !risk.canRead(Actor.class.getModule())
+                        || risk.canRead(CatalogService.class.getModule())
+                        || risk.canRead(QuotationService.class.getModule())
+                        || risk.canRead(FulfillmentService.class.getModule())
+                        || risk.canRead(KitchenSinkApplication.class.getModule())) {
                     throw new IllegalStateException("Platform module dependency boundaries are invalid");
                 }
                 System.getLogger(KitchenSinkApplication.class.getName()).log(System.Logger.Level.INFO,
