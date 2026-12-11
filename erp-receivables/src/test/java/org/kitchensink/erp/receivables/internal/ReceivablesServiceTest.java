@@ -2,6 +2,7 @@
 package org.kitchensink.erp.receivables.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +31,7 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.DunningLevel;
+import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
 import org.kitchensink.erp.receivables.api.ReceivableDebitLineRequest;
@@ -353,6 +355,33 @@ class ReceivablesServiceTest {
         assertTrue(overdue.amount().compareTo(BigDecimal.ZERO) > 0);
         assertTrue(overdue.invoiceCount() >= 1);
         assertTrue(receivables.collectionsQueue(VIEWER, 1, "AR-AGE-" + suffix, 0, 10).total() >= 1);
+    }
+
+    /** Pro forma cannot post until converted; GL posts after convert. */
+    @Test
+    void proFormaRejectsPostUntilConvertedThenPosts() {
+        var lines = List.of(new ManualInvoiceLineRequest(null, "Pro forma consulting", BigDecimal.ONE,
+                new BigDecimal("100.00"), "VAT20-" + suffix));
+        long invoiceId = receivables.createProFormaInvoice(ADMIN, 1, "AR-PF-" + suffix,
+                "AR-PF-KEY-" + suffix, accountId, "EUR", DATE, "DE", lines);
+        assertEquals(invoiceId, receivables.createProFormaInvoice(ADMIN, 1, "AR-PF-" + suffix,
+                "AR-PF-KEY-" + suffix, accountId, "EUR", DATE, "DE", lines));
+        var draft = receivables.invoice(VIEWER, 1, invoiceId);
+        assertTrue(draft.proForma());
+        assertEquals(ReceivableInvoiceStatus.DRAFT, draft.status());
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
+                () -> receivables.postInvoice(ADMIN, 1, invoiceId));
+        assertTrue(rejected.getMessage().toLowerCase().contains("pro forma"));
+        assertTrue(receivables.invoice(VIEWER, 1, invoiceId).proForma());
+        receivables.convertProForma(ADMIN, 1, invoiceId);
+        assertFalse(receivables.invoice(VIEWER, 1, invoiceId).proForma());
+        assertTrue(receivables.invoiceHistory(VIEWER, 1, invoiceId).stream()
+                .anyMatch(event -> event.note().toLowerCase().contains("pro forma converted")));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        var posted = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(ReceivableInvoiceStatus.POSTED, posted.status());
+        assertTrue(posted.journalId() != null && posted.journalId() > 0);
+        assertEquals(new BigDecimal("120.00"), posted.openBalance());
     }
 
     /** Posting failure (missing role mapping) rolls back invoice status. */

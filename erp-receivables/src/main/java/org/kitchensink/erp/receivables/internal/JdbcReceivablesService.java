@@ -202,7 +202,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
                 ReceivableInvoiceSourceType.SALES, salesOrderId, order.currency(), date,
-                orderDateCountry(order), built);
+                orderDateCountry(order), built, false);
     }
 
     @Override
@@ -210,6 +210,23 @@ public final class JdbcReceivablesService implements ReceivablesService {
     public long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                     long crmAccountId, String currency, LocalDate invoiceDate,
                                     String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
+        return createManualOrProForma(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, false);
+    }
+
+    @Override
+    @Transactional
+    public long createProFormaInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                      long crmAccountId, String currency, LocalDate invoiceDate,
+                                      String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
+        return createManualOrProForma(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, true);
+    }
+
+    private long createManualOrProForma(Actor actor, long entityId, String reference, String sourceKey,
+                                        long crmAccountId, String currency, LocalDate invoiceDate,
+                                        String countryCode, List<ManualInvoiceLineRequest> requestedLines,
+                                        boolean proForma) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         String ref = code(reference, 40, "invoice reference");
@@ -218,7 +235,8 @@ public final class JdbcReceivablesService implements ReceivablesService {
         String currencyCode = currency(currency);
         String country = country(countryCode);
         List<ManualInvoiceLineRequest> lines = manualLines(requestedLines);
-        String hash = payloadHash("MANUAL|" + crmAccountId + "|" + currencyCode + "|" + date + "|"
+        String kind = proForma ? "PROFORMA" : "MANUAL";
+        String hash = payloadHash(kind + "|" + crmAccountId + "|" + currencyCode + "|" + date + "|"
                 + country + "|" + lines.stream().map(line -> nullSafe(line.skuId()) + ":"
                 + value(line.description()) + ":" + decimal(line.quantity()) + ":"
                 + decimal(line.unitPrice()) + ":" + value(line.taxCategoryCode())).toList());
@@ -263,7 +281,32 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     unitPrice, taxCategory, tax.ratePercent(), tax.inclusive(), amounts));
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
-                ReceivableInvoiceSourceType.MANUAL, null, currencyCode, date, country, built);
+                ReceivableInvoiceSourceType.MANUAL, null, currencyCode, date, country, built, proForma);
+    }
+
+    @Override
+    @Transactional
+    public void convertProForma(Actor actor, long entityId, long invoiceId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != ReceivableInvoiceStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft pro forma invoice can be converted.");
+        }
+        if (!invoice.proForma()) {
+            throw new IllegalArgumentException("Invoice is not a pro forma draft.");
+        }
+        int updated = jdbc.update(
+                "UPDATE receivables_invoice SET pro_forma = FALSE, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'DRAFT' AND pro_forma = TRUE",
+                entityId, invoiceId);
+        if (updated != 1) {
+            throw new IllegalArgumentException("Pro forma invoice could not be converted.");
+        }
+        appendInvoiceHistory(actor, entityId, invoiceId, ReceivableInvoiceStatus.DRAFT.name(),
+                ReceivableInvoiceStatus.DRAFT.name(), "Pro forma converted to normal draft");
+        audit(actor, "Receivables pro forma converted: " + invoice.reference());
     }
 
     @Override
@@ -322,6 +365,10 @@ public final class JdbcReceivablesService implements ReceivablesService {
         ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
         if (invoice.status() != ReceivableInvoiceStatus.DRAFT) {
             throw new IllegalArgumentException("Only a draft invoice can be posted.");
+        }
+        if (invoice.proForma()) {
+            throw new IllegalArgumentException(
+                    "Cannot post a pro forma invoice; convert it to a normal draft first.");
         }
         if (invoice.sourceType() == ReceivableInvoiceSourceType.SALES) {
             SalesOrder order = sales.order(actor, entityId, invoice.salesOrderId());
@@ -1279,7 +1326,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
     private long insertInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                String hash, CrmAccount account, ReceivableInvoiceSourceType sourceType,
                                Long salesOrderId, String currency, LocalDate invoiceDate,
-                               String countryCode, List<BuiltLine> lines) {
+                               String countryCode, List<BuiltLine> lines, boolean proForma) {
         if (lines.isEmpty() || lines.size() > 40) {
             throw new IllegalArgumentException("An invoice must contain 1–40 lines.");
         }
@@ -1294,11 +1341,11 @@ public final class JdbcReceivablesService implements ReceivablesService {
         long invoiceId = insertId("INSERT INTO receivables_invoice (entity_id, reference, source_key, "
                         + "payload_hash, account_id, account_reference, account_name, status, source_type, "
                         + "sales_order_id, currency, invoice_date, country_code, net_amount, tax_amount, "
-                        + "gross_amount, open_balance, created_by) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                        + "gross_amount, open_balance, pro_forma, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
                 entityId, reference, sourceKey, hash, account.id(), account.reference(), account.name(),
                 sourceType.name(), salesOrderId, currency, invoiceDate, countryCode, money(net),
-                money(tax), money(gross), actor.id());
+                money(tax), money(gross), proForma, actor.id());
         for (BuiltLine line : lines) {
             jdbc.update("INSERT INTO receivables_invoice_line (entity_id, invoice_id, line_number, "
                             + "sales_order_line_number, shipment_id, sku_id, sku_code, description, quantity, "
@@ -1311,7 +1358,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     line.amounts().tax(), line.amounts().gross());
         }
         appendInvoiceHistory(actor, entityId, invoiceId, null, ReceivableInvoiceStatus.DRAFT.name(),
-                "Invoice draft created");
+                proForma ? "Pro forma invoice draft created" : "Invoice draft created");
         audit(actor, "Receivables invoice draft: " + reference);
         return invoiceId;
     }
@@ -1347,7 +1394,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 header.status(), header.sourceType(), header.salesOrderId(), header.currency(),
                 header.invoiceDate(), header.dueDate(), header.countryCode(), header.netAmount(),
                 header.taxAmount(), header.grossAmount(), header.openBalance(), header.journalId(),
-                header.cancelReason(), header.createdAt(), lines);
+                header.cancelReason(), header.proForma(), header.createdAt(), lines);
     }
 
     private ReceivableInvoice mapInvoiceHeader(ResultSet rs, List<ReceivableInvoiceLine> lines)
@@ -1365,7 +1412,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 rs.getBigDecimal("gross_amount").setScale(2, RoundingMode.HALF_UP),
                 rs.getBigDecimal("open_balance").setScale(2, RoundingMode.HALF_UP),
                 (Long) rs.getObject("journal_id"), rs.getString("cancel_reason"),
-                rs.getTimestamp("created_at").toInstant(), lines);
+                rs.getBoolean("pro_forma"), rs.getTimestamp("created_at").toInstant(), lines);
     }
 
     private ReceivableCreditNote loadCredit(long entityId, long creditId) {

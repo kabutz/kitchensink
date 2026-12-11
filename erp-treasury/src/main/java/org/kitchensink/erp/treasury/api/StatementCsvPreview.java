@@ -1,0 +1,19 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.treasury.api;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/**
+ * Non-persisting CSV statement preview: balance check, parse issues and duplicate
+ * {@code externalId} warnings against already-imported lines.
+ */
+public record StatementCsvPreview(boolean balanced, BigDecimal opening, BigDecimal computedClosing,
+                                  BigDecimal declaredClosing, BigDecimal lineSum, int lineCount,
+                                  List<StatementCsvPreviewLine> lines, List<String> problems) {
+    /** Defensively copies line and problem snapshots. */
+    public StatementCsvPreview {
+        lines = List.copyOf(lines);
+        problems = List.copyOf(problems);
+    }
+}

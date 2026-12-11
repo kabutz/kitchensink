@@ -12,7 +12,11 @@
   <p>Same-currency transfers update book balances only. FX differences post to EXPENSE or REVENUE.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-  <nav class="mb-3"><a th:href="@{/treasury}">Treasury</a> · <a th:href="@{/}">Home</a></nav>
+  <nav class="mb-3">
+    <a th:href="@{/treasury}">Treasury</a> ·
+    <a th:href="@{/treasury/fx-differences}">FX differences</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
   <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/treasury/transfers}" class="row g-2">
     <input type="hidden" name="_csrf" th:value="${_csrf.token}">
     <div class="col-md-3"><label class="form-label" for="reference">Reference</label>

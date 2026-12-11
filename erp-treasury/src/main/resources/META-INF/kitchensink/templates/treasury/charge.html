@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Bank charge - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1 th:text="${'Bank charge ' + charge.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3">
+    <a th:href="@{/treasury/charges}">Charges</a> ·
+    <a th:href="@{/treasury}">Treasury</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+  <dl class="row">
+    <dt class="col-sm-3">Bank account</dt><dd class="col-sm-9" th:text="${charge.bankAccountId()}"></dd>
+    <dt class="col-sm-3">Source key</dt><dd class="col-sm-9" th:text="${charge.sourceKey()}"></dd>
+    <dt class="col-sm-3">Amount</dt>
+    <dd class="col-sm-9" th:text="${charge.amount() + ' ' + charge.currency()}"></dd>
+    <dt class="col-sm-3">Charge date</dt><dd class="col-sm-9" th:text="${charge.chargeDate()}"></dd>
+    <dt class="col-sm-3">Journal</dt><dd class="col-sm-9" th:text="${charge.journalId()}"></dd>
+    <dt class="col-sm-3">Matched</dt><dd class="col-sm-9" th:text="${charge.matchedAmount()}"></dd>
+    <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${charge.status()}"></dd>
+    <dt class="col-sm-3">Created</dt><dd class="col-sm-9" th:text="${charge.createdAt()}"></dd>
+  </dl>
+</main>
+</body>
+</html>

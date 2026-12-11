@@ -14,7 +14,7 @@ public record ReceivableInvoice(long id, long entityId, String reference, String
                                 LocalDate dueDate, String countryCode,
                                 BigDecimal netAmount, BigDecimal taxAmount, BigDecimal grossAmount,
                                 BigDecimal openBalance, Long journalId, String cancelReason,
-                                Instant createdAt, List<ReceivableInvoiceLine> lines) {
+                                boolean proForma, Instant createdAt, List<ReceivableInvoiceLine> lines) {
     /** Defensively copies line snapshots. */
     public ReceivableInvoice {
         lines = List.copyOf(lines);
