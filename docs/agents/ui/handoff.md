@@ -21,8 +21,8 @@ and the owning modules; do not add placeholder production values or routes.
 
 ## Checkpoint
 
-- Verified UI fix: `acae8ceac8b921b4fc9e000bab4990b00a607634`.
-- Standalone-page styling and fragment adoption are in the current `feature/ui` worktree; not yet committed.
+- Earlier verified UI shell fix: `acae8ceac8b921b4fc9e000bab4990b00a607634`.
+- Standalone-page styling and fragment adoption were committed as `3a033f2`; the current `feature/ui` branch integration point is `7eeb962`.
 - `JAVA_HOME` set to Amazon Corretto 25.0.4.1 for `./mvnw -B clean verify`: 205 Surefire and 12 Failsafe tests passed, with no failures, errors or skips.
 - Browser visual checks and screenshots remain pending; see `docs/agents/ui/status.md`.
 - Worktree: `/Users/heinz/git/kitchensink-ui`, branch `feature/ui`.
@@ -30,6 +30,6 @@ and the owning modules; do not add placeholder production values or routes.
 - The standalone styling changes do not alter domain logic, module routes,
   authorization or feature forms. The full entity/persona shell remains
   unavailable to those controllers because they do not publish its context.
-- Review/merge order: preserve the UI implementation commit, then review and
-  commit this verified styling slice and its status/handoff update. Dashboard
-  reporting values remain blocked on published contracts.
+- Dashboard reporting values remain blocked on published contracts. Browser
+  acceptance remains the next UI verification step; see `docs/ui-testing.md`
+  for its checklist and the tooling limitation recorded in `status.md`.
