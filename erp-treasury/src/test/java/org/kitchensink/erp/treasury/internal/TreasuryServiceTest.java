@@ -2,6 +2,7 @@
 package org.kitchensink.erp.treasury.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,6 +36,7 @@ import org.kitchensink.erp.treasury.api.BankTransfer;
 import org.kitchensink.erp.treasury.api.CashForecast;
 import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
+import org.kitchensink.erp.treasury.api.StatementCsvPreview;
 import org.kitchensink.erp.treasury.api.StatementLineStatus;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -218,6 +220,51 @@ class TreasuryServiceTest {
         assertEquals(transferId, treasury.createTransfer(ADMIN, 1, "TR-FX-" + suffix, "TR-FX-KEY-" + suffix,
                 bankId, usdBank, new BigDecimal("100.00"), new BigDecimal("110.00"),
                 new BigDecimal("100.00"), new BigDecimal("95.00"), DATE));
+        assertTrue(treasury.fxDifferenceTransfers(VIEWER, 1).stream()
+                .anyMatch(row -> row.id() == transferId && row.fxDifference().signum() != 0));
+        long sameCurrencyId = treasury.createTransfer(ADMIN, 1, "TR-SAME-" + suffix,
+                "TR-SAME-KEY-" + suffix, bankId, treasury.createBankAccount(ADMIN, 1,
+                        "TR-EUR2-" + suffix, "Treasury EUR2 " + suffix, "EUR",
+                        "SIM00EUR2" + suffix + "0000000001"),
+                new BigDecimal("10.00"), new BigDecimal("10.00"),
+                new BigDecimal("10.00"), new BigDecimal("10.00"), DATE);
+        assertFalse(treasury.fxDifferenceTransfers(VIEWER, 1).stream()
+                .anyMatch(row -> row.id() == sameCurrencyId));
+    }
+
+    /** CSV preview is non-persisting; flags imbalance and duplicate externalIds. */
+    @Test
+    void previewStatementCsvBalancedUnbalancedAndDuplicateExternalId() {
+        String balancedCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,100.00,EUR,Customer,PAY-1,EXT-PREV-A-%s
+                2030-06-14,2030-06-15,-40.00,EUR,Bank,FEE-1,EXT-PREV-B-%s
+                """.formatted(suffix, suffix);
+        StatementCsvPreview balanced = treasury.previewStatementCsv(VIEWER, 1, bankId,
+                new BigDecimal("1000.00"), new BigDecimal("1060.00"), balancedCsv);
+        assertTrue(balanced.balanced());
+        assertEquals(2, balanced.lineCount());
+        assertEquals(new BigDecimal("1060.00"), balanced.computedClosing());
+        assertTrue(balanced.problems().isEmpty());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM treasury_statement WHERE entity_id = 1 AND statement_reference = ?",
+                Integer.class, "SHOULD-NOT-EXIST-" + suffix).intValue());
+
+        StatementCsvPreview unbalanced = treasury.previewStatementCsv(VIEWER, 1, bankId,
+                new BigDecimal("100.00"), new BigDecimal("999.00"), """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,10.00,EUR,Customer,PAY-3,EXT-PREV-U-%s
+                """.formatted(suffix));
+        assertFalse(unbalanced.balanced());
+        assertTrue(unbalanced.problems().stream().anyMatch(p -> p.contains("imbalance")));
+
+        treasury.importStatement(ADMIN, 1, bankId, "STMT-PREV-" + suffix, DATE,
+                new BigDecimal("1000.00"), new BigDecimal("1060.00"), balancedCsv,
+                "STMT-PREV-KEY-" + suffix);
+        StatementCsvPreview duplicate = treasury.previewStatementCsv(VIEWER, 1, bankId,
+                new BigDecimal("1000.00"), new BigDecimal("1060.00"), balancedCsv);
+        assertTrue(duplicate.problems().stream()
+                .anyMatch(p -> p.contains("Duplicate statement externalId")));
     }
 
     /** Forecast includes real open AR and AP due amounts from public APIs. */

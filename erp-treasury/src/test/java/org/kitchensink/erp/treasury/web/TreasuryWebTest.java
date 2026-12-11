@@ -58,7 +58,9 @@ class TreasuryWebTest {
                 .andExpect(content().string(containsString("Treasury")))
                 .andExpect(content().string(containsString("Never connects to a real bank")))
                 .andExpect(content().string(containsString("Charges")))
-                .andExpect(content().string(containsString("Batches")));
+                .andExpect(content().string(containsString("Batches")))
+                .andExpect(content().string(containsString("FX differences")))
+                .andExpect(content().string(containsString("Preview")));
         mvc.perform(get("/treasury/forecast").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("ILLUSTRATIVE")));
@@ -68,6 +70,9 @@ class TreasuryWebTest {
         mvc.perform(get("/treasury/batches").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Payment batches")));
+        mvc.perform(get("/treasury/fx-differences").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("FX / exchange differences")));
         String accountLocation = mvc.perform(post("/treasury/accounts").sessionAttr("persona", "admin")
                         .param("code", "WEB-EUR")
                         .param("name", "Web Euro Account")
@@ -91,5 +96,20 @@ class TreasuryWebTest {
         mvc.perform(get("/treasury/charges").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("WEB-CHG-1")));
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2024-06-01,2024-06-01,10.00,EUR,Customer,WEB-PAY,EXT-WEB-1
+                """;
+        mvc.perform(post("/treasury/statements/preview").sessionAttr("persona", "viewer")
+                        .param("bankAccountId", accountId)
+                        .param("statementReference", "WEB-STMT-1")
+                        .param("statementDate", "2024-06-01")
+                        .param("openingBalance", "0.00")
+                        .param("closingBalance", "10.00")
+                        .param("csvContent", csv)
+                        .param("sourceKey", "web-stmt-1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Statement CSV preview")))
+                .andExpect(content().string(containsString("Yes")));
     }
 }

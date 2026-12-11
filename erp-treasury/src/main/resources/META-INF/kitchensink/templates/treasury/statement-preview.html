@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Statement CSV preview - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Statement CSV preview</h1>
+  <p>Non-persisting validation of a simulated bank statement. Nothing is imported until you confirm.</p>
+  <nav class="mb-3">
+    <a th:href="@{/treasury}">Treasury</a> ·
+    <a th:href="@{/treasury/fx-differences}">FX differences</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+
+  <section class="card card-body mb-4">
+    <h2>Balance check</h2>
+    <dl class="row mb-0">
+      <dt class="col-sm-3">Bank</dt>
+      <dd class="col-sm-9" th:text="${bankAccount.code() + ' (' + bankAccount.currency() + ')'}"></dd>
+      <dt class="col-sm-3">Opening</dt>
+      <dd class="col-sm-9" th:text="${preview.opening()}"></dd>
+      <dt class="col-sm-3">Line sum</dt>
+      <dd class="col-sm-9" th:text="${preview.lineSum()}"></dd>
+      <dt class="col-sm-3">Computed closing</dt>
+      <dd class="col-sm-9" th:text="${preview.computedClosing()}"></dd>
+      <dt class="col-sm-3">Declared closing</dt>
+      <dd class="col-sm-9" th:text="${preview.declaredClosing()}"></dd>
+      <dt class="col-sm-3">Balanced</dt>
+      <dd class="col-sm-9">
+        <span class="badge text-bg-success" th:if="${preview.balanced()}">Yes</span>
+        <span class="badge text-bg-danger" th:if="${!preview.balanced()}">No</span>
+      </dd>
+      <dt class="col-sm-3">Lines</dt>
+      <dd class="col-sm-9" th:text="${preview.lineCount()}"></dd>
+    </dl>
+  </section>
+
+  <section class="card card-body mb-4" th:if="${!#lists.isEmpty(preview.problems())}">
+    <h2>Problems</h2>
+    <ul class="mb-0">
+      <li th:each="problem : ${preview.problems()}" th:text="${problem}"></li>
+    </ul>
+  </section>
+
+  <section class="card card-body mb-4">
+    <h2>Parsed lines</h2>
+    <p th:if="${#lists.isEmpty(preview.lines())}" class="text-muted mb-0">No rows parsed.</p>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(preview.lines())}">
+      <table class="table table-sm table-striped">
+        <thead>
+        <tr>
+          <th>#</th><th>Booking</th><th>Value</th><th>Amount</th><th>Currency</th>
+          <th>Counterparty</th><th>Reference</th><th>External id</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="line : ${preview.lines()}">
+          <td th:text="${line.lineNumber()}"></td>
+          <td th:text="${line.bookingDate()}"></td>
+          <td th:text="${line.valueDate()}"></td>
+          <td th:text="${line.amount()}"></td>
+          <td th:text="${line.currency()}"></td>
+          <td th:text="${line.counterparty()}"></td>
+          <td th:text="${line.reference()}"></td>
+          <td th:text="${line.externalId()}"></td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <form th:if="${actor.role().name() == 'ADMIN' and preview.balanced() and #lists.isEmpty(preview.problems())}"
+        method="post" th:action="@{/treasury/statements}" class="mb-3">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="bankAccountId" th:value="${bankAccountId}">
+    <input type="hidden" name="statementReference" th:value="${statementReference}">
+    <input type="hidden" name="statementDate" th:value="${statementDate}">
+    <input type="hidden" name="openingBalance" th:value="${openingBalance}">
+    <input type="hidden" name="closingBalance" th:value="${closingBalance}">
+    <input type="hidden" name="csvContent" th:value="${csvContent}">
+    <input type="hidden" name="sourceKey" th:value="${sourceKey}">
+    <button class="btn btn-primary" type="submit">Confirm import</button>
+    <a class="btn btn-outline-secondary" th:href="@{/treasury}">Cancel</a>
+  </form>
+  <p th:if="${actor.role().name() != 'ADMIN' or !preview.balanced() or !#lists.isEmpty(preview.problems())}">
+    <a class="btn btn-outline-secondary" th:href="@{/treasury}">Back to treasury</a>
+  </p>
+</main>
+</body>
+</html>

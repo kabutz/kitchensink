@@ -113,6 +113,39 @@ public class TreasuryController {
         });
     }
 
+    /** Non-persisting CSV statement preview (ADMIN or VIEWER). */
+    @PostMapping("/treasury/statements/preview")
+    public String previewStatement(@RequestParam long bankAccountId,
+                                   @RequestParam String statementReference,
+                                   @RequestParam LocalDate statementDate,
+                                   @RequestParam BigDecimal openingBalance,
+                                   @RequestParam BigDecimal closingBalance,
+                                   @RequestParam String csvContent,
+                                   @RequestParam String sourceKey,
+                                   HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            var preview = treasury.previewStatementCsv(actor, entityId, bankAccountId,
+                    openingBalance, closingBalance, csvContent);
+            model.addAttribute("actor", actor);
+            model.addAttribute("preview", preview);
+            model.addAttribute("bankAccount", treasury.bankAccount(actor, entityId, bankAccountId));
+            model.addAttribute("bankAccountId", bankAccountId);
+            model.addAttribute("statementReference", statementReference);
+            model.addAttribute("statementDate", statementDate);
+            model.addAttribute("openingBalance", openingBalance);
+            model.addAttribute("closingBalance", closingBalance);
+            model.addAttribute("csvContent", csvContent);
+            model.addAttribute("sourceKey", sourceKey);
+            return "treasury/statement-preview";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Imports a simulated CSV statement. */
     @PostMapping("/treasury/statements")
     public String importStatement(@RequestParam long bankAccountId,
@@ -302,6 +335,22 @@ public class TreasuryController {
             model.addAttribute("accounts", treasury.searchBankAccounts(actor, entityId, "", true, 0, 50));
             model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
             return "treasury/transfers";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** FX / exchange differences report for transfers with non-zero fxDifference. */
+    @GetMapping("/treasury/fx-differences")
+    public String fxDifferences(HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("actor", actor);
+            model.addAttribute("transfers", treasury.fxDifferenceTransfers(actor, entityId));
+            return "treasury/fx-differences";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {

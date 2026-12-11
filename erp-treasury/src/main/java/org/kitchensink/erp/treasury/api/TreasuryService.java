@@ -40,6 +40,15 @@ public interface TreasuryService {
                          LocalDate statementDate, BigDecimal openingBalance, BigDecimal closingBalance,
                          String csvContent, String sourceKey);
 
+    /**
+     * Non-persisting CSV preview for a simulated statement. Validates header/rows, currency,
+     * duplicate {@code externalId} against existing DB lines, and
+     * {@code opening + sum(amounts) == closing}. VIEWER may call; nothing is written.
+     */
+    StatementCsvPreview previewStatementCsv(Actor actor, long entityId, long bankAccountId,
+                                            BigDecimal openingBalance, BigDecimal closingBalance,
+                                            String csvContent);
+
     /** Reads one imported statement with lines. */
     BankStatement statement(Actor actor, long entityId, long statementId);
 
@@ -96,6 +105,12 @@ public interface TreasuryService {
 
     /** Reads one transfer. */
     BankTransfer transfer(Actor actor, long entityId, long transferId);
+
+    /**
+     * Transfers whose educational FX difference is non-zero ({@code fxDifference.signum() != 0}).
+     * Same-currency transfers with a zero difference are excluded.
+     */
+    List<BankTransfer> fxDifferenceTransfers(Actor actor, long entityId);
 
     /**
      * Illustrative cash forecast: opening from latest statement closing for active accounts
