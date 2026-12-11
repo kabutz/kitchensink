@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${'Print ' + invoice.reference()}">Invoice print</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; }
+    }
+    .print-box { border: 1px solid #dee2e6; padding: 1.5rem; }
+  </style>
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3 no-print">
+    <a th:href="@{/receivables/invoices/{id}(id=${invoice.id()})}">Back to invoice</a> ·
+    <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+  </nav>
+  <div class="print-box">
+    <h1 class="h3" th:text="${'Invoice ' + invoice.reference()}">Invoice</h1>
+    <p class="mb-1">Status: <strong th:text="${invoice.status()}"></strong></p>
+    <p class="mb-1">Customer: <span th:text="${invoice.accountName()}"></span>
+      (<span th:text="${invoice.accountReference()}"></span>)</p>
+    <p class="mb-1">Invoice date: <span th:text="${invoice.invoiceDate()}"></span>
+      · Due: <span th:text="${invoice.dueDate()}"></span>
+      · Currency: <span th:text="${invoice.currency()}"></span></p>
+    <table class="table table-sm mt-4">
+      <thead>
+        <tr><th>#</th><th>SKU</th><th>Description</th><th class="text-end">Qty</th>
+          <th class="text-end">Unit</th><th class="text-end">Net</th>
+          <th class="text-end">Tax</th><th class="text-end">Gross</th></tr>
+      </thead>
+      <tbody>
+        <tr th:each="line : ${invoice.lines()}">
+          <td th:text="${line.lineNumber()}"></td>
+          <td th:text="${line.skuCode()}"></td>
+          <td th:text="${line.description()}"></td>
+          <td class="text-end" th:text="${line.quantity()}"></td>
+          <td class="text-end" th:text="${line.unitPrice()}"></td>
+          <td class="text-end" th:text="${line.netAmount()}"></td>
+          <td class="text-end" th:text="${line.taxAmount()}"></td>
+          <td class="text-end" th:text="${line.grossAmount()}"></td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr><th colspan="5" class="text-end">Totals</th>
+          <th class="text-end" th:text="${invoice.netAmount()}"></th>
+          <th class="text-end" th:text="${invoice.taxAmount()}"></th>
+          <th class="text-end" th:text="${invoice.grossAmount()}"></th></tr>
+        <tr th:if="${invoice.status().name() == 'POSTED'}">
+          <th colspan="7" class="text-end">Open balance</th>
+          <th class="text-end" th:text="${invoice.openBalance()}"></th>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</main>
+<footer class="no-print">AI-generated educational example. Not production software.</footer>
+</body>
+</html>

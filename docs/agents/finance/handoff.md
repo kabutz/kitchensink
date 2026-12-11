@@ -18,14 +18,15 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-receivables` / `org.kitchensink.erp.receivables` |
 | Depends (module-info) | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
-| Migration | `V11001__receivables_ar.sql` (range V11001–V11999) |
-| SHA | `19b52286675f05e287a3005f150cd5065e50bf7a` |
+| Migration | `V11001__receivables_ar.sql` + `V11002__receivables_writeoff_dunning_debit.sql` (range V11001–V11999) |
+| SHA | `c604e73c802019461c7e79bcc948a4c93e640086` |
 | Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
-| Tests | `./mvnw -pl erp-receivables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
-| Posting | On invoice/credit/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
+| Tests | `./mvnw -pl erp-receivables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **13 passed** |
+| Posting | On invoice/credit/debit/write-off/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
 | Sales | Bills `billingCandidates` quantities; on post `recordInvoicedQuantity` with `INV-{invoiceId}-{lineNumber}`. |
 | Fulfillment | Optional shipment reference check; does not invent shipped qty. |
-| States | Invoice DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post. |
+| Gap-fill | Write-offs (`CUSTOMER-WRITEOFF`), debit notes (`CUSTOMER-DEBIT`), dunning L1/L2/L3 simulation + persisted run, statement UI, invoice print, draft posting preview. |
+| States | Invoice DRAFT → POSTED / CANCELLED; debit/credit DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post; write-off leaves invoice POSTED. |
 
 ### Payables public contract — AVAILABLE
 
@@ -96,6 +97,8 @@ Finance-owned modules are **READY_FOR_REVIEW**. Workflow still owns cross-module
 | Customer invoice | `CUSTOMER-INVOICE` | invoice business reference | Dr AR / Cr REVENUE / Cr OUTPUT_VAT |
 | Customer payment | `CUSTOMER-PAYMENT` | payment business reference | Dr CASH / Cr AR |
 | Credit note | `CUSTOMER-CREDIT` | credit note reference | Dr REVENUE / Dr OUTPUT_VAT / Cr AR |
+| Debit note | `CUSTOMER-DEBIT` | debit note reference | Dr AR / Cr REVENUE / Cr OUTPUT_VAT |
+| Write-off | `CUSTOMER-WRITEOFF` | write-off business reference | Dr EXPENSE / Cr AR |
 | Customer refund | `CUSTOMER-REFUND` | payment business reference | Dr AR / Cr CASH |
 | Supplier invoice | `SUPPLIER-INVOICE` | AP invoice reference | Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / Cr AP (+ variance EXPENSE) |
 | Supplier credit | `SUPPLIER-CREDIT` | AP credit reference | Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT (+ variance) |

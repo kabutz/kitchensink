@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Dunning simulation - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3">
+    <a th:href="@{/receivables}">Receivables</a> ·
+    <a th:href="@{/receivables/collections}">Collections</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+  <h1>Dunning simulation</h1>
+  <p class="text-muted">Non-posting, local only. No outbound email.
+    Levels: L1 from 1 day overdue, L2 from 30, L3 from 60.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <form class="row g-2 mb-3" method="get" th:action="@{/receivables/dunning}">
+    <div class="col-md-3">
+      <label class="form-label" for="asOf">As of</label>
+      <input class="form-control" id="asOf" name="asOf" type="date" th:value="${asOf}">
+    </div>
+    <div class="col-md-2 align-self-end">
+      <button class="btn btn-primary" type="submit">Preview</button>
+    </div>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN'}" class="row g-2 mb-4" method="post"
+        th:action="@{/receivables/dunning}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="asOf" th:value="${asOf}">
+    <div class="col-md-4">
+      <label class="form-label" for="sourceKey">Source key (persist run)</label>
+      <input class="form-control" id="sourceKey" name="sourceKey" maxlength="60" required>
+    </div>
+    <div class="col-md-2 align-self-end">
+      <button class="btn btn-outline-primary" type="submit">Save simulation run</button>
+    </div>
+  </form>
+  <div th:if="${run != null}" class="alert alert-info">
+    Saved run #<span th:text="${run.id()}"></span> as of <span th:text="${run.asOf()}"></span>
+    with <span th:text="${run.noticeCount()}"></span> notices.
+  </div>
+  <table class="table table-sm table-striped">
+    <thead>
+      <tr><th>Level</th><th>Days overdue</th><th>Invoice</th><th>Customer</th>
+        <th>Due</th><th class="text-end">Open</th></tr>
+    </thead>
+    <tbody>
+      <tr th:each="notice : ${notices}">
+        <td th:text="${notice.level()}"></td>
+        <td th:text="${notice.daysOverdue()}"></td>
+        <td>
+          <a th:href="@{/receivables/invoices/{id}(id=${notice.invoiceId()})}"
+             th:text="${notice.invoiceReference()}"></a>
+        </td>
+        <td th:text="${notice.accountName()}"></td>
+        <td th:text="${notice.dueDate()}"></td>
+        <td class="text-end" th:text="${notice.openBalance()}"></td>
+      </tr>
+      <tr th:if="${#lists.isEmpty(notices)}">
+        <td colspan="6" class="text-muted">No overdue open invoices as of this date.</td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

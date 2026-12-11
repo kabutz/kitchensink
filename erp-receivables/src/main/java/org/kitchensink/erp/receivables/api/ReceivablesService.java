@@ -43,6 +43,12 @@ public interface ReceivablesService {
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
+    /**
+     * Proposed GL lines for a draft invoice using AccountRole mappings. Calls
+     * {@code requireMappedAccount}; does not post.
+     */
+    List<ReceivablePostingPreviewLine> previewInvoicePosting(Actor actor, long entityId, long invoiceId);
+
     /** Cancels a draft invoice with an auditable reason. */
     void cancelDraft(Actor actor, long entityId, long invoiceId, String reason);
 
@@ -78,6 +84,38 @@ public interface ReceivablesService {
     List<ReceivableHistory> creditHistory(Actor actor, long entityId, long creditId);
 
     /**
+     * Creates a draft debit note against a posted invoice (additional charge). Idempotent on
+     * entity + sourceKey for an identical payload.
+     */
+    long createDebitNote(Actor actor, long entityId, String reference, String sourceKey,
+                         long invoiceId, LocalDate debitDate,
+                         List<ReceivableDebitLineRequest> lines);
+
+    /** Reads one debit note with lines. */
+    ReceivableDebitNote debitNote(Actor actor, long entityId, long debitId);
+
+    /**
+     * Posts a draft debit note (Dr AR / Cr REVENUE / Cr OUTPUT_VAT), increases invoice open balance.
+     */
+    void postDebitNote(Actor actor, long entityId, long debitId);
+
+    /** Cancels a draft debit note. */
+    void cancelDebitDraft(Actor actor, long entityId, long debitId, String reason);
+
+    /** Reads append-only debit-note lifecycle events. */
+    List<ReceivableHistory> debitHistory(Actor actor, long entityId, long debitId);
+
+    /**
+     * Writes off part or all of a posted invoice open balance (Dr EXPENSE / Cr AR).
+     * Idempotent on entity + sourceKey for an identical payload. Status stays POSTED.
+     */
+    long writeOffInvoice(Actor actor, long entityId, long invoiceId, String reference,
+                         String sourceKey, BigDecimal amount, LocalDate writeOffDate, String reason);
+
+    /** Reads one write-off. */
+    ReceivableWriteOff writeOff(Actor actor, long entityId, long writeOffId);
+
+    /**
      * Creates and posts a customer payment receipt atomically (Dr CASH / Cr AR).
      * Status starts UNALLOCATED with remaining equal to amount. Idempotent on sourceKey.
      */
@@ -111,6 +149,21 @@ public interface ReceivablesService {
     /** Posted invoices with open balance &gt; 0, overdue first. */
     ReceivablesPage<ReceivableInvoice> collectionsQueue(Actor actor, long entityId, String text,
                                                         int page, int size);
+
+    /**
+     * Non-posting dunning simulation: L1 from 1 day overdue, L2 from 30, L3 from 60.
+     * Does not persist; use {@link #runDunningSimulation} for an auditable snapshot.
+     */
+    List<DunningNotice> simulateDunning(Actor actor, long entityId, LocalDate asOf);
+
+    /**
+     * Persists a dunning simulation run snapshot (non-posting, no outbound email).
+     * Idempotent on entity + sourceKey for the same as-of date.
+     */
+    long runDunningSimulation(Actor actor, long entityId, LocalDate asOf, String sourceKey);
+
+    /** Reads one persisted dunning simulation run with notices. */
+    DunningRun dunningRun(Actor actor, long entityId, long runId);
 
     /** Customer statement for an inclusive date range. */
     CustomerStatement customerStatement(Actor actor, long entityId, long crmAccountId,

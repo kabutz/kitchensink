@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${'Debit ' + debit.reference()}">Debit note</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3">
+    <a th:href="@{/receivables}">Receivables</a> ·
+    <a th:href="@{/receivables/invoices/{id}(id=${debit.invoiceId()})}">Invoice</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h1 th:text="${'Debit note ' + debit.reference()}"></h1>
+  <p>Status <strong th:text="${debit.status()}"></strong> · Gross <span th:text="${debit.grossAmount()}"></span>
+    · Invoice #<span th:text="${debit.invoiceId()}"></span></p>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped">
+      <thead><tr><th>#</th><th>Invoice line</th><th>Description</th><th>Qty</th><th>Net</th><th>Tax</th><th>Gross</th></tr></thead>
+      <tbody>
+        <tr th:each="line : ${debit.lines()}">
+          <td th:text="${line.lineNumber()}"></td>
+          <td th:text="${line.invoiceLineNumber()}"></td>
+          <td th:text="${line.description()}"></td>
+          <td th:text="${line.quantity()}"></td>
+          <td th:text="${line.netAmount()}"></td>
+          <td th:text="${line.taxAmount()}"></td>
+          <td th:text="${line.grossAmount()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <form th:if="${debit.status().name() == 'DRAFT' and actor.role().name() == 'ADMIN'}" method="post"
+        th:action="@{/receivables/debits/{id}/post(id=${debit.id()})}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <button class="btn btn-primary" type="submit">Post debit note</button>
+  </form>
+  <section class="mt-4">
+    <h2>History</h2>
+    <ul><li th:each="event : ${history}" th:text="${event.changedAt() + ' — ' + event.toStatus() + ': ' + event.note()}"></li></ul>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

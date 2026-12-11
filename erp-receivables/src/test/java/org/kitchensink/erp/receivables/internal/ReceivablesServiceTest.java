@@ -29,8 +29,11 @@ import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
+import org.kitchensink.erp.receivables.api.DunningLevel;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
+import org.kitchensink.erp.receivables.api.ReceivableDebitLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableDebitStatus;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
@@ -220,8 +223,102 @@ class ReceivablesServiceTest {
         long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-ISO-" + suffix,
                 "AR-ISO-KEY-" + suffix, orderId, DATE,
                 List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertThrows(SecurityException.class, () -> receivables.writeOffInvoice(VIEWER, 1, invoiceId,
+                "AR-WO-V-" + suffix, "AR-WO-V-KEY-" + suffix, new BigDecimal("1.00"), DATE, "nope"));
+        assertThrows(SecurityException.class, () -> receivables.createDebitNote(VIEWER, 1,
+                "AR-DN-V-" + suffix, "AR-DN-V-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE))));
+        assertThrows(SecurityException.class, () -> receivables.runDunningSimulation(VIEWER, 1, DATE,
+                "AR-DUN-V-" + suffix));
         assertThrows(IllegalArgumentException.class, () -> receivables.invoice(VIEWER, 99999, invoiceId));
         assertEquals(30, receivables.paymentTermsDays(VIEWER, 1));
+        var statement = receivables.customerStatement(VIEWER, 1, accountId, DATE.minusDays(1), DATE);
+        assertEquals(accountId, statement.accountId());
+    }
+
+    /** Partial then full write-off posts EXPENSE/AR and is idempotent on source key. */
+    @Test
+    void writeOffPartialThenRemainderAndIdempotent() {
+        long orderId = shipOrder(new BigDecimal("3"));
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-WO-INV-" + suffix,
+                "AR-WO-INV-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long first = receivables.writeOffInvoice(ADMIN, 1, invoiceId, "AR-WO-1-" + suffix,
+                "AR-WO-KEY-1-" + suffix, new BigDecimal("100.00"), DATE, "Partial bad debt");
+        assertEquals(first, receivables.writeOffInvoice(ADMIN, 1, invoiceId, "AR-WO-1-" + suffix,
+                "AR-WO-KEY-1-" + suffix, new BigDecimal("100.00"), DATE, "Partial bad debt"));
+        assertEquals(new BigDecimal("152.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals(ReceivableInvoiceStatus.POSTED, receivables.invoice(VIEWER, 1, invoiceId).status());
+        receivables.writeOffInvoice(ADMIN, 1, invoiceId, "AR-WO-2-" + suffix,
+                "AR-WO-KEY-2-" + suffix, new BigDecimal("152.00"), DATE, "Remainder");
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals(ReceivableInvoiceStatus.POSTED, receivables.invoice(VIEWER, 1, invoiceId).status());
+        TrialBalanceRow expense = accounting.trialBalance(VIEWER, 1, DATE).stream()
+                .filter(row -> row.accountCode().equals("6000")).findFirst().orElseThrow();
+        assertTrue(expense.debitBalance().compareTo(new BigDecimal("252.00")) >= 0);
+        assertTrue(receivables.invoiceHistory(VIEWER, 1, invoiceId).stream()
+                .anyMatch(event -> event.note().contains("Write-off")));
+    }
+
+    /** Debit note increases open balance and posts a balanced CUSTOMER-DEBIT journal. */
+    @Test
+    void debitNoteIncreasesOpenBalanceAndPostsJournal() {
+        long orderId = shipOrder(new BigDecimal("3"));
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-DN-INV-" + suffix,
+                "AR-DN-INV-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long debitId = receivables.createDebitNote(ADMIN, 1, "AR-DN-" + suffix,
+                "AR-DN-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE)));
+        assertEquals(debitId, receivables.createDebitNote(ADMIN, 1, "AR-DN-" + suffix,
+                "AR-DN-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE))));
+        assertEquals(new BigDecimal("84.00"), receivables.debitNote(VIEWER, 1, debitId).grossAmount());
+        receivables.postDebitNote(ADMIN, 1, debitId);
+        assertEquals(ReceivableDebitStatus.POSTED, receivables.debitNote(VIEWER, 1, debitId).status());
+        assertEquals(new BigDecimal("336.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+        TrialBalanceRow ar = accounting.trialBalance(VIEWER, 1, DATE).stream()
+                .filter(row -> row.accountCode().equals("1100")).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("336.00"), ar.debitBalance());
+    }
+
+    /** Dunning simulation assigns L1/L2/L3 from days overdue thresholds. */
+    @Test
+    void dunningSimulationAssignsLevels() {
+        receivables.configurePaymentTerms(ADMIN, 1, 0);
+        long orderL1 = shipOrder(new BigDecimal("1"));
+        long invL1 = receivables.createSalesInvoice(ADMIN, 1, "AR-DUN-L1-" + suffix,
+                "AR-DUN-L1-KEY-" + suffix, orderL1, DATE.minusDays(5),
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, invL1);
+        long orderL2 = shipOrder(new BigDecimal("2"));
+        long invL2 = receivables.createSalesInvoice(ADMIN, 1, "AR-DUN-L2-" + suffix,
+                "AR-DUN-L2-KEY-" + suffix, orderL2, DATE.minusDays(35),
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("2"), null)));
+        receivables.postInvoice(ADMIN, 1, invL2);
+        long orderL3 = shipOrder(new BigDecimal("3"));
+        long invL3 = receivables.createSalesInvoice(ADMIN, 1, "AR-DUN-L3-" + suffix,
+                "AR-DUN-L3-KEY-" + suffix, orderL3, DATE.minusDays(70),
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), null)));
+        receivables.postInvoice(ADMIN, 1, invL3);
+        var notices = receivables.simulateDunning(VIEWER, 1, DATE);
+        assertEquals(DunningLevel.L1, notices.stream().filter(n -> n.invoiceId() == invL1).findFirst()
+                .orElseThrow().level());
+        assertEquals(DunningLevel.L2, notices.stream().filter(n -> n.invoiceId() == invL2).findFirst()
+                .orElseThrow().level());
+        assertEquals(DunningLevel.L3, notices.stream().filter(n -> n.invoiceId() == invL3).findFirst()
+                .orElseThrow().level());
+        long runId = receivables.runDunningSimulation(ADMIN, 1, DATE, "AR-DUN-RUN-" + suffix);
+        assertEquals(runId, receivables.runDunningSimulation(ADMIN, 1, DATE, "AR-DUN-RUN-" + suffix));
+        assertTrue(receivables.dunningRun(VIEWER, 1, runId).noticeCount() >= 3);
+        long draftId = receivables.createSalesInvoice(ADMIN, 1, "AR-PREV-" + suffix,
+                "AR-PREV-KEY-" + suffix, shipOrder(new BigDecimal("4")), DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        var preview = receivables.previewInvoicePosting(VIEWER, 1, draftId);
+        assertTrue(preview.stream().anyMatch(line -> line.role().equals("ACCOUNTS_RECEIVABLE")));
     }
 
     /** Draft cancel works; posted invoices cannot be cancelled. */
@@ -273,28 +370,27 @@ class ReceivablesServiceTest {
     }
 
     private long shipOrder(BigDecimal quantity) {
-        long bin = stockBin();
-        receive(bin, quantity.add(new BigDecimal("1")).toPlainString());
-        long orderId = sales.createOrder(ADMIN, 1, "AR-SO-" + suffix + "-" + quantity.toPlainString(),
+        String token = suffix + "-" + quantity.toPlainString() + "-" + RUN.incrementAndGet();
+        long bin = stockBin(token);
+        receive(bin, quantity.add(new BigDecimal("1")).toPlainString(), token);
+        long orderId = sales.createOrder(ADMIN, 1, "AR-SO-" + token,
                 accountId, priceBookId, DATE, "DE",
                 List.of(new SalesOrderLineRequest(skuId, quantity, null, null)));
         sales.submitOrder(ADMIN, 1, orderId);
-        long reservation = sales.reserveLine(ADMIN, 1, orderId, 1, "AR-RSV-" + suffix + "-"
-                        + quantity.toPlainString(),
+        long reservation = sales.reserveLine(ADMIN, 1, orderId, 1, "AR-RSV-" + token,
                 quantity, DATE, null, null);
-        sales.fulfillReservation(ADMIN, 1, reservation, "AR-FUL-" + suffix + "-"
-                + quantity.toPlainString());
+        sales.fulfillReservation(ADMIN, 1, reservation, "AR-FUL-" + token);
         return orderId;
     }
 
-    private long stockBin() {
-        long warehouse = inventory.createWarehouse(ADMIN, 1, "AR-WH-" + suffix,
-                "AR warehouse " + suffix, null);
+    private long stockBin(String token) {
+        long warehouse = inventory.createWarehouse(ADMIN, 1, "AR-WH-" + token,
+                "AR warehouse " + token, null);
         return inventory.createBin(ADMIN, 1, warehouse, "MAIN", "Main bin");
     }
 
-    private void receive(long binId, String quantity) {
-        long receipt = inventory.createReceipt(ADMIN, 1, "AR-RCV-" + suffix + "-" + quantity, binId, DATE,
+    private void receive(long binId, String quantity, String token) {
+        long receipt = inventory.createReceipt(ADMIN, 1, "AR-RCV-" + token, binId, DATE,
                 "AR test stock", List.of(new StockItemRequest(skuId, new BigDecimal(quantity),
                         "EA", new BigDecimal("20.00"), null, null, List.of(), "AR test stock")));
         inventory.postReceipt(ADMIN, 1, receipt);

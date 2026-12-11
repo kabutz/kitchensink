@@ -45,7 +45,9 @@ class ReceivablesWebTest {
         mvc.perform(get("/receivables").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Receivables")))
-                .andExpect(content().string(containsString("Payment terms")));
+                .andExpect(content().string(containsString("Payment terms")))
+                .andExpect(content().string(containsString("Statements")))
+                .andExpect(content().string(containsString("Dunning")));
         mvc.perform(get("/receivables/aging").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("AR aging")));
@@ -56,5 +58,18 @@ class ReceivablesWebTest {
         mvc.perform(get("/receivables").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("45")));
+    }
+
+    /** Renders statement and dunning screens for VIEWER. */
+    @Test
+    void rendersStatementAndDunningPages() throws Exception {
+        mvc.perform(get("/receivables/statements").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Customer statement")));
+        mvc.perform(get("/receivables/dunning").sessionAttr("persona", "viewer")
+                        .param("asOf", "2030-06-15"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Dunning simulation")))
+                .andExpect(content().string(containsString("L1")));
     }
 }
