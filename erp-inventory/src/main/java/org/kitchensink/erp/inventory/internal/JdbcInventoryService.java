@@ -724,6 +724,66 @@ public class JdbcInventoryService implements InventoryService {
 
     @Override
     @Transactional
+    public long reverseDispatchedTransfer(Actor actor, long entityId, long transferId,
+                                           LocalDate returnedOn, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryTransfer transfer = transfer(actor, entityId, transferId);
+        LocalDate date = requiredDate(returnedOn, "physical return date");
+        String note = required(reason, 240, "reversal reason");
+        InventoryMovement prior = findMovement(entityId, "TRANSFER_REVERSAL", Long.toString(transferId));
+        if (prior != null) {
+            if (!prior.movementDate().equals(date) || !prior.description().equals(note)) {
+                throw new IllegalArgumentException("Transfer reversal already belongs to a different request.");
+            }
+            return prior.id();
+        }
+        if (!"DISPATCHED".equals(transfer.status())) {
+            throw new IllegalArgumentException("Only a dispatched transfer can be returned to its source.");
+        }
+        if (date.isBefore(transfer.transferDate())) {
+            throw new IllegalArgumentException("Physical return date cannot precede dispatch.");
+        }
+        bin(actor, entityId, transfer.sourceBinId(), true);
+        List<TransferAllocation> allocations = jdbc.query("SELECT line_number, sku_id, batch_id, "
+                        + "quantity, unit_cost, extended_cost FROM inventory_transfer_allocation "
+                        + "WHERE entity_id = ? AND transfer_id = ? ORDER BY line_number, allocation_number",
+                (rs, row) -> new TransferAllocation(rs.getInt("line_number"), rs.getLong("sku_id"),
+                        rs.getLong("batch_id"), rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_cost"),
+                        rs.getBigDecimal("extended_cost")), entityId, transferId);
+        if (allocations.isEmpty()) {
+            throw new IllegalStateException("Dispatched transfer has no captured allocations.");
+        }
+        long movementId;
+        try {
+            movementId = createMovement(actor, entityId, transfer.reference() + "-REV", "TRANSFER_REVERSAL",
+                    Long.toString(transferId), date, note);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Transfer reversal movement reference already exists.", ex);
+        }
+        int lineNumber = 0;
+        for (TransferAllocation allocation : allocations) {
+            CatalogSku sku = catalog.sku(actor, entityId, allocation.skuId());
+            BatchHeader batch = batch(entityId, sku.id(), allocation.batchId());
+            addBalance(entityId, transfer.sourceBinId(), sku.id(), batch.id(),
+                    allocation.quantity(), BigDecimal.ZERO);
+            createLayerWithValue(entityId, transfer.sourceBinId(), sku.id(), batch.id(), movementId,
+                    ++lineNumber, allocation.quantity(), allocation.unitCost(), allocation.value());
+            insertMovementLine(entityId, movementId, lineNumber, sku, sku.unitCode(), null,
+                    transfer.sourceBinId(), batch.id(), batch.code(), batch.serialCode(),
+                    allocation.quantity(), allocation.unitCost(), allocation.value(), note, null, null);
+            setSerialState(entityId, sku.id(), batch.id(), batch.serialCode(), "AVAILABLE",
+                    transfer.sourceBinId(), date, transfer.reference());
+        }
+        jdbc.update("UPDATE inventory_transfer SET status = 'CANCELLED' WHERE entity_id = ? AND id = ?",
+                entityId, transferId);
+        documentHistory(entityId, "TRANSFER", transferId, "DISPATCHED", "CANCELLED", actor, note);
+        audit(actor, "Inventory dispatched transfer returned to source: " + transfer.reference());
+        return movementId;
+    }
+
+    @Override
+    @Transactional
     public void cancelTransfer(Actor actor, long entityId, long transferId, String reason) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);

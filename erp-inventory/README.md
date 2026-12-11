@@ -143,3 +143,31 @@ mixed pages, filters, depletion and transit/receipt without duplicates. The MVC
 regression checks that 21 reorder-only bins yield 20 rows plus a reachable final
 one-row page in the real dashboard. Setting a threshold captures the Catalog SKU
 snapshot even if the SKU has never been received.
+
+## Return a dispatched transfer to source
+
+Open a DISPATCHED transfer. Only after all dispatched goods are physically back in
+the original source bin, enter a return date on/after dispatch and a reason, then
+confirm. The source bin and warehouse must be active. This restores exact captured
+quantities and extended costs, preserves batch/lot expiry and serial identities,
+clears transit and changes the transfer to CANCELLED in one transaction. Existing
+reservations are unchanged. The dispatch event remains immutable and a new
+TRANSFER_REVERSAL event references the transfer ID. This is physical-only: no
+journal or accounting reversal is posted.
+
+The public command is `InventoryService.reverseDispatchedTransfer(actor, entityId,
+transferId, returnedOn, reason)`. Exact date/reason retries return the same movement
+ID without a second effect; changed retries fail. Drafts still use Cancel draft.
+Received transfers cannot use this action: transfer their stock separately if
+necessary. A reversal event reference collision fails visibly and changes no stock;
+use the normal receive/new-transfer workflow rather than editing posted history.
+New source FIFO layers retain captured extended values, including residual cents;
+they are not reconstructed by multiplying rounded per-unit cost.
+
+| Rule | Reversal regression |
+|---|---|
+| INV-TRANSFER-01 | FIFO cent/lot/serial conservation, reservations, immutable dispatch, retry payload, invalid state/date/storage, actor and entity checks |
+| INV-TRANSFER-02 | a late DECIMAL source-balance overflow rolls back event, layers and status; freeing capacity permits retry |
+| INV-TRANSFER-03 | synchronized destination receipt versus reversal: one winner, unchanged total quantity and cost, no transit left |
+| INV-TRANSFER-04 | real form, viewer denial, date error, POST/redirect and hidden form after cancellation |
+| INV-TRANSFER-05 | unrelated existing movement reference prevents reversal without changing transit or FIFO layers |
