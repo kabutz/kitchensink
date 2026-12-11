@@ -45,14 +45,29 @@ class UiWebTest {
     }
 
     @Test
+    void featurePagesUseTheSharedBrandAndLocalTheme() throws Exception {
+        Response response = get("/crm/accounts");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("KitchenSink <strong>ERP</strong>"));
+        assertTrue(response.body().contains("/kitchensink/css/ks-module-pages.css"));
+        assertTrue(response.body().contains("aria-label=\"Main navigation\""));
+        assertTrue(response.body().contains("/crm/accounts"));
+    }
+
+    @Test
     void localThemeAndBrandAssetsAreServed() throws Exception {
         Response css = get("/kitchensink/css/ks-theme.css");
+        Response moduleCss = get("/kitchensink/css/ks-module-pages.css");
         Response logo = get("/kitchensink/img/kitchensink-mark.svg");
 
         assertEquals(200, css.statusCode());
         assertTrue(css.contentType().contains("text/css"));
         assertTrue(css.body().contains("--ks-bg: #0b1220"));
         assertFalse(css.body().contains("https://"));
+        assertEquals(200, moduleCss.statusCode());
+        assertTrue(moduleCss.contentType().contains("text/css"));
+        assertTrue(moduleCss.body().contains(".ks-module-header"));
         assertEquals(200, logo.statusCode());
         assertTrue(logo.contentType().contains("image/svg+xml"));
         assertTrue(logo.body().contains("<svg"));
