@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>AP payments - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>AP payments</h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3"><a th:href="@{/payables}">Payables</a> · <a th:href="@{/}">Home</a></nav>
+
+  <form class="row g-2 mb-3" method="get" th:action="@{/payables/payments}">
+    <div class="col-md-4"><label class="form-label" for="text">Search</label>
+      <input class="form-control" id="text" name="text" th:value="${text}"></div>
+    <div class="col-md-3"><label class="form-label" for="status">Status</label>
+      <select class="form-select" id="status" name="status">
+        <option value="">All</option>
+        <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == status}"
+                th:text="${option}"></option>
+      </select></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
+  </form>
+
+  <div class="table-responsive mb-4">
+    <table class="table table-sm table-striped">
+      <thead><tr><th>Reference</th><th>Supplier</th><th>Status</th><th>Date</th><th>Amount</th><th>Remaining</th></tr></thead>
+      <tbody>
+        <tr th:each="payment : ${payments.entries()}">
+          <td><a th:href="@{/payables/payments/{id}(id=${payment.id()})}" th:text="${payment.reference()}"></a></td>
+          <td th:text="${payment.supplierName()}"></td>
+          <td th:text="${payment.status()}"></td>
+          <td th:text="${payment.paymentDate()}"></td>
+          <td th:text="${payment.amount()}"></td>
+          <td th:text="${payment.remainingAmount()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <section class="card card-body" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Record payment</h2>
+    <form method="post" th:action="@{/payables/payments}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="reference">Reference</label>
+        <input class="form-control" id="reference" name="reference" maxlength="40" required></div>
+      <div class="col-md-3"><label class="form-label" for="sourceKey">Source key</label>
+        <input class="form-control" id="sourceKey" name="sourceKey" maxlength="60" required></div>
+      <div class="col-md-3"><label class="form-label" for="supplierId">Supplier</label>
+        <select class="form-select" id="supplierId" name="supplierId" required>
+          <option th:each="supplier : ${suppliers}" th:value="${supplier.id()}"
+                  th:text="${supplier.reference() + ' — ' + supplier.name()}"></option>
+        </select></div>
+      <div class="col-md-2"><label class="form-label" for="amount">Amount</label>
+        <input class="form-control" id="amount" name="amount" type="number" min="0.01" step="0.01" required></div>
+      <div class="col-md-1"><label class="form-label" for="currency">CCY</label>
+        <input class="form-control" id="currency" name="currency" maxlength="3" value="EUR" required></div>
+      <div class="col-md-2"><label class="form-label" for="paymentDate">Date</label>
+        <input class="form-control" id="paymentDate" name="paymentDate" type="date" th:value="${businessDate}" required></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Record payment</button></div>
+    </form>
+  </section>
+</main>
+</body>
+</html>

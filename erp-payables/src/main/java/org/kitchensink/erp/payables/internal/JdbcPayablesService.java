@@ -1,0 +1,1443 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.payables.internal;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountingAccount;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.crm.api.CrmAccount;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.pricing.api.PricingTaxRule;
+import org.kitchensink.erp.payables.api.AgingBucket;
+import org.kitchensink.erp.payables.api.AgingBucketCode;
+import org.kitchensink.erp.payables.api.PayableCreditLine;
+import org.kitchensink.erp.payables.api.PayableCreditLineRequest;
+import org.kitchensink.erp.payables.api.PayableCreditNote;
+import org.kitchensink.erp.payables.api.PayableCreditStatus;
+import org.kitchensink.erp.payables.api.PayableHistory;
+import org.kitchensink.erp.payables.api.PayableInvoice;
+import org.kitchensink.erp.payables.api.PayableInvoiceLine;
+import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
+import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
+import org.kitchensink.erp.payables.api.PayableMatchStatus;
+import org.kitchensink.erp.payables.api.PayablePayment;
+import org.kitchensink.erp.payables.api.PayablePaymentAllocation;
+import org.kitchensink.erp.payables.api.PayablePaymentScheduleEntry;
+import org.kitchensink.erp.payables.api.PayablePaymentStatus;
+import org.kitchensink.erp.payables.api.PayablesPage;
+import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.payables.api.PayablesSettings;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.procurement.api.PurchaseOrder;
+import org.kitchensink.erp.procurement.api.PurchaseOrderLine;
+import org.kitchensink.erp.procurement.api.PurchaseReceipt;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * JDBC implementation for entity-scoped AP invoices, three-way match, credits, payments and aging.
+ * Invoice and payment posts resolve ledger accounts through Accounting AccountRole mappings.
+ */
+public final class JdbcPayablesService implements PayablesService {
+    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+    private static final BigDecimal DEFAULT_QTY_TOL = BigDecimal.ZERO.setScale(4);
+    private static final BigDecimal DEFAULT_PRICE_TOL = BigDecimal.ZERO.setScale(4);
+    private static final BigDecimal DEFAULT_APPROVAL = new BigDecimal("10000.00");
+    private static final int DEFAULT_NET_DAYS = 30;
+    private static final int MAX_SIZE = 100;
+    private static final Set<String> INVOICEABLE_PO = Set.of(
+            "ACKNOWLEDGED", "PARTIALLY_RECEIVED", "RECEIVED");
+
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final CrmService crm;
+    private final PricingService pricing;
+    private final AccountingService accounting;
+    private final ProcurementService procurement;
+
+    /**
+     * Creates the JDBC service with public contracts for all cross-module operations.
+     * @param jdbc transaction-aware SQL access
+     * @param platform entity authorization and shared audit
+     * @param crm supplier identity
+     * @param pricing tax rule resolution
+     * @param accounting role-mapped GL posting
+     * @param procurement PO and receipt quantities
+     */
+    public JdbcPayablesService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
+                               PricingService pricing, AccountingService accounting,
+                               ProcurementService procurement) {
+        this.jdbc = jdbc;
+        this.platform = platform;
+        this.crm = crm;
+        this.pricing = pricing;
+        this.accounting = accounting;
+        this.procurement = procurement;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayablesSettings settings(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return loadSettings(entityId);
+    }
+
+    @Override
+    @Transactional
+    public void configure(Actor actor, long entityId, BigDecimal quantityTolerancePercent,
+                          BigDecimal priceTolerancePercent, BigDecimal approvalLimit) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        BigDecimal qtyTol = percent(quantityTolerancePercent, "quantity tolerance percent");
+        BigDecimal priceTol = percent(priceTolerancePercent, "price tolerance percent");
+        BigDecimal limit = nonnegativeMoney(approvalLimit, "approval limit");
+        jdbc.update("MERGE INTO payables_settings (entity_id, quantity_tolerance_percent, "
+                        + "price_tolerance_percent, approval_limit, changed_by, changed_at) "
+                        + "KEY (entity_id) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                entityId, qtyTol, priceTol, limit, actor.id());
+        audit(actor, "Payables settings updated for entity " + entityId);
+    }
+
+    @Override
+    @Transactional
+    public long createSupplierInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                      long supplierAccountId, long purchaseOrderId, LocalDate invoiceDate,
+                                      String supplierInvoiceNumber, List<PayableInvoiceLineRequest> requested) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, 40, "invoice reference");
+        String key = code(sourceKey, 60, "invoice source key");
+        String supplierNumber = required(supplierInvoiceNumber, 60, "supplier invoice number");
+        LocalDate date = requiredDate(invoiceDate, "invoice date");
+        List<PayableInvoiceLineRequest> lines = invoiceLines(requested);
+        String hash = payloadHash(supplierAccountId + "|" + purchaseOrderId + "|" + date + "|"
+                + supplierNumber + "|" + lines.stream().map(line -> line.purchaseOrderLineNumber() + ":"
+                + decimal(line.quantity()) + ":" + decimal(line.unitPrice()) + ":"
+                + value(line.taxCategoryCode()) + ":" + nullSafe(line.receiptId()) + ":"
+                + nullSafe(line.receiptLineNumber())).toList());
+        Long existing = existingInvoiceBySourceKey(entityId, key);
+        if (existing != null) {
+            return requireIdenticalInvoicePayload(entityId, existing, hash);
+        }
+        CrmAccount supplier = supplierAccount(actor, entityId, supplierAccountId);
+        if (procurement.supplierBlocked(actor, entityId, supplierAccountId)) {
+            throw new IllegalArgumentException("Blocked suppliers cannot be invoiced.");
+        }
+        Long duplicateNumber = jdbc.query(
+                "SELECT id FROM payables_invoice WHERE entity_id = ? AND supplier_id = ? "
+                        + "AND supplier_invoice_number = ? AND status <> 'CANCELLED'",
+                (rs, row) -> rs.getLong(1), entityId, supplierAccountId, supplierNumber)
+                .stream().findFirst().orElse(null);
+        if (duplicateNumber != null) {
+            throw new IllegalArgumentException(
+                    "Supplier invoice number already exists for this supplier.");
+        }
+        PurchaseOrder order = procurement.purchaseOrder(actor, entityId, purchaseOrderId);
+        if (order.supplierId() != supplierAccountId) {
+            throw new IllegalArgumentException("Purchase order supplier does not match the invoice supplier.");
+        }
+        if (!INVOICEABLE_PO.contains(order.status())) {
+            throw new IllegalArgumentException(
+                    "Purchase order must be acknowledged or received before invoicing.");
+        }
+        List<BuiltLine> built = new ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        int lineNumber = 0;
+        for (PayableInvoiceLineRequest request : lines) {
+            if (!seen.add(request.purchaseOrderLineNumber())) {
+                throw new IllegalArgumentException("Duplicate purchase order line number on invoice.");
+            }
+            PurchaseOrderLine orderLine = order.lines().stream()
+                    .filter(line -> line.lineNumber() == request.purchaseOrderLineNumber())
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Purchase order line " + request.purchaseOrderLineNumber() + " was not found."));
+            BigDecimal quantity = positiveQuantity(request.quantity(), "invoice quantity");
+            BigDecimal unitPrice = moneyPrice(request.unitPrice(), "invoice unit price");
+            if (request.receiptId() != null) {
+                PurchaseReceipt receipt = procurement.receipt(actor, entityId, request.receiptId());
+                if (receipt.purchaseOrderId() != purchaseOrderId) {
+                    throw new IllegalArgumentException("Receipt does not belong to the invoice purchase order.");
+                }
+                if (request.receiptLineNumber() != null) {
+                    boolean found = receipt.lines().stream()
+                            .anyMatch(line -> line.lineNumber() == request.receiptLineNumber()
+                                    && line.orderLineNumber() == request.purchaseOrderLineNumber());
+                    if (!found) {
+                        throw new IllegalArgumentException(
+                                "Receipt line does not match the purchase order line.");
+                    }
+                }
+            }
+            String taxCategory = code(request.taxCategoryCode(), 30, "tax category code");
+            PricingTaxRule taxRule = pricing.taxRule(actor, entityId, taxCategory, date);
+            LineAmounts amounts = taxAmounts(quantity, unitPrice, taxRule.ratePercent(), taxRule.inclusive());
+            built.add(new BuiltLine(++lineNumber, request.purchaseOrderLineNumber(), request.receiptId(),
+                    request.receiptLineNumber(), orderLine.skuId(), orderLine.skuCode(),
+                    orderLine.description(), orderLine.unitCode(), quantity, unitPrice,
+                    orderLine.unitPrice(), taxCategory, taxRule.ratePercent(), taxRule.inclusive(), amounts));
+        }
+        return insertInvoice(actor, entityId, ref, key, hash, supplier, order, supplierNumber, date, built);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayableInvoice invoice(Actor actor, long entityId, long invoiceId) {
+        authorizeRead(actor, entityId);
+        return loadInvoice(entityId, invoiceId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayablesPage<PayableInvoice> searchInvoices(Actor actor, long entityId, String text,
+                                                       PayableInvoiceStatus status, int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = pageSize(size);
+        int offset = offset(page, pageSize);
+        String needle = literal(text).toLowerCase(Locale.ROOT);
+        String state = status == null ? null : status.name();
+        String from = " FROM payables_invoice i WHERE i.entity_id = ? AND (? IS NULL OR i.status = ?) "
+                + "AND (? = '' OR LOCATE(?, LOWER(i.reference)) > 0 OR LOCATE(?, LOWER(i.supplier_name)) > 0 "
+                + "OR LOCATE(?, LOWER(i.supplier_invoice_number)) > 0 "
+                + "OR EXISTS (SELECT 1 FROM payables_invoice_line l WHERE l.entity_id = i.entity_id "
+                + "AND l.invoice_id = i.id AND LOCATE(?, LOWER(l.sku_code)) > 0))";
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class,
+                entityId, state, state, needle, needle, needle, needle, needle);
+        List<Long> ids = jdbc.query("SELECT i.id" + from + " ORDER BY i.invoice_date DESC, i.id DESC "
+                        + "LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, state, state, needle, needle, needle, needle, needle,
+                pageSize, offset);
+        List<PayableInvoice> entries = ids.stream().map(id -> loadInvoice(entityId, id)).toList();
+        long count = total == null ? 0 : total;
+        return new PayablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional
+    public void matchInvoice(Actor actor, long entityId, long invoiceId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != PayableInvoiceStatus.DRAFT
+                && invoice.status() != PayableInvoiceStatus.EXCEPTION
+                && invoice.status() != PayableInvoiceStatus.MATCHED) {
+            throw new IllegalArgumentException("Only draft, matched or exception invoices can be re-matched.");
+        }
+        if (invoice.matchStatus() != PayableMatchStatus.UNMATCHED
+                && invoice.status() != PayableInvoiceStatus.EXCEPTION
+                && invoice.status() != PayableInvoiceStatus.MATCHED
+                && invoice.status() != PayableInvoiceStatus.DRAFT) {
+            throw new IllegalArgumentException("Invoice cannot be matched in its current state.");
+        }
+        PayablesSettings settings = loadSettings(entityId);
+        PurchaseOrder order = procurement.purchaseOrder(actor, entityId, invoice.purchaseOrderId());
+        boolean anyException = false;
+        for (PayableInvoiceLine line : invoice.lines()) {
+            PurchaseOrderLine orderLine = order.lines().stream()
+                    .filter(candidate -> candidate.lineNumber() == line.purchaseOrderLineNumber())
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Purchase order line missing for invoice line " + line.lineNumber()));
+            BigDecimal alreadyMatched = matchedQuantityForPoLine(entityId, invoice.purchaseOrderId(),
+                    line.purchaseOrderLineNumber(), invoiceId);
+            BigDecimal remainingReceived = orderLine.receivedQuantity().subtract(alreadyMatched)
+                    .max(BigDecimal.ZERO).setScale(6, RoundingMode.HALF_UP);
+            BigDecimal overageAllowance = orderLine.orderedQuantity()
+                    .multiply(settings.quantityTolerancePercent())
+                    .divide(new BigDecimal("100"), MathContext.DECIMAL128)
+                    .setScale(6, RoundingMode.HALF_UP);
+            BigDecimal maxAllowed = remainingReceived.add(overageAllowance);
+            List<String> reasons = new ArrayList<>();
+            BigDecimal qtyVariance = line.quantity().subtract(remainingReceived)
+                    .setScale(6, RoundingMode.HALF_UP);
+            if (line.quantity().compareTo(maxAllowed) > 0) {
+                reasons.add("Quantity exceeds unmatched received qty plus tolerance.");
+            }
+            BigDecimal priceVariancePct = BigDecimal.ZERO;
+            BigDecimal priceVarianceAmt = money(line.quantity().multiply(
+                    line.invoiceUnitPrice().subtract(line.poUnitPrice())));
+            if (line.poUnitPrice().signum() == 0) {
+                if (line.invoiceUnitPrice().signum() > 0) {
+                    reasons.add("Price variance: PO unit price is zero.");
+                }
+            } else {
+                priceVariancePct = line.invoiceUnitPrice().subtract(line.poUnitPrice()).abs()
+                        .multiply(new BigDecimal("100"))
+                        .divide(line.poUnitPrice(), MathContext.DECIMAL128);
+                if (priceVariancePct.compareTo(settings.priceTolerancePercent()) > 0) {
+                    reasons.add("Price variance exceeds tolerance ("
+                            + priceVariancePct.setScale(4, RoundingMode.HALF_UP) + "%).");
+                }
+            }
+            PayableMatchStatus lineStatus = reasons.isEmpty()
+                    ? PayableMatchStatus.MATCHED : PayableMatchStatus.EXCEPTION;
+            if (lineStatus == PayableMatchStatus.EXCEPTION) {
+                anyException = true;
+            }
+            String reason = reasons.isEmpty() ? null : String.join(" ", reasons);
+            BigDecimal matchedQty = lineStatus == PayableMatchStatus.MATCHED
+                    ? line.quantity() : BigDecimal.ZERO.setScale(6);
+            jdbc.update("UPDATE payables_invoice_line SET match_status = ?, match_reason = ?, "
+                            + "quantity_variance = ?, price_variance_amount = ?, matched_quantity = ? "
+                            + "WHERE entity_id = ? AND invoice_id = ? AND line_number = ?",
+                    lineStatus.name(), reason, qtyVariance, priceVarianceAmt, matchedQty,
+                    entityId, invoiceId, line.lineNumber());
+        }
+        PayableMatchStatus headerMatch = anyException
+                ? PayableMatchStatus.EXCEPTION : PayableMatchStatus.MATCHED;
+        PayableInvoiceStatus nextStatus;
+        String note;
+        if (anyException) {
+            nextStatus = PayableInvoiceStatus.EXCEPTION;
+            note = "Three-way match completed with exceptions.";
+        } else if (invoice.grossAmount().compareTo(settings.approvalLimit()) <= 0) {
+            nextStatus = PayableInvoiceStatus.APPROVED;
+            note = "Matched and auto-approved within approval limit.";
+        } else {
+            nextStatus = PayableInvoiceStatus.MATCHED;
+            note = "Matched; requires approval above limit.";
+        }
+        String from = invoice.status().name();
+        jdbc.update("UPDATE payables_invoice SET status = ?, match_status = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                nextStatus.name(), headerMatch.name(), entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, from, nextStatus.name(), note);
+        audit(actor, "Payables invoice matched: " + invoice.reference() + " -> " + nextStatus);
+    }
+
+    @Override
+    @Transactional
+    public void submitForApproval(Actor actor, long entityId, long invoiceId,
+                                  String exceptionOverrideReason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() == PayableInvoiceStatus.EXCEPTION) {
+            String override = required(exceptionOverrideReason, 240, "exception override reason");
+            jdbc.update("UPDATE payables_invoice SET status = 'PENDING_APPROVAL', version = version + 1 "
+                            + "WHERE entity_id = ? AND id = ?",
+                    entityId, invoiceId);
+            appendInvoiceHistory(actor, entityId, invoiceId, PayableInvoiceStatus.EXCEPTION.name(),
+                    PayableInvoiceStatus.PENDING_APPROVAL.name(), "Override: " + override);
+            audit(actor, "Payables invoice submitted with exception override: " + invoice.reference());
+            return;
+        }
+        if (invoice.status() != PayableInvoiceStatus.DRAFT
+                && invoice.status() != PayableInvoiceStatus.MATCHED) {
+            throw new IllegalArgumentException(
+                    "Only draft or matched invoices can be submitted for approval.");
+        }
+        if (invoice.status() == PayableInvoiceStatus.DRAFT
+                && invoice.matchStatus() != PayableMatchStatus.MATCHED) {
+            throw new IllegalArgumentException("Draft invoices must be matched before approval.");
+        }
+        jdbc.update("UPDATE payables_invoice SET status = 'PENDING_APPROVAL', version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, invoice.status().name(),
+                PayableInvoiceStatus.PENDING_APPROVAL.name(), "Submitted for approval");
+        audit(actor, "Payables invoice submitted: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional
+    public void approve(Actor actor, long entityId, long invoiceId, String note) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != PayableInvoiceStatus.PENDING_APPROVAL) {
+            throw new IllegalArgumentException("Only pending-approval invoices can be approved.");
+        }
+        String decision = required(note, 240, "approval note");
+        jdbc.update("UPDATE payables_invoice SET status = 'APPROVED', version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, PayableInvoiceStatus.PENDING_APPROVAL.name(),
+                PayableInvoiceStatus.APPROVED.name(), decision);
+        audit(actor, "Payables invoice approved: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional
+    public void reject(Actor actor, long entityId, long invoiceId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != PayableInvoiceStatus.PENDING_APPROVAL) {
+            throw new IllegalArgumentException("Only pending-approval invoices can be rejected.");
+        }
+        String note = required(reason, 240, "rejection reason");
+        jdbc.update("UPDATE payables_invoice SET status = 'DRAFT', match_status = 'UNMATCHED', "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ?",
+                entityId, invoiceId);
+        jdbc.update("UPDATE payables_invoice_line SET match_status = 'UNMATCHED', match_reason = NULL, "
+                        + "matched_quantity = 0, quantity_variance = 0, price_variance_amount = 0 "
+                        + "WHERE entity_id = ? AND invoice_id = ?",
+                entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, PayableInvoiceStatus.PENDING_APPROVAL.name(),
+                PayableInvoiceStatus.DRAFT.name(), note);
+        audit(actor, "Payables invoice rejected: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional
+    public void postInvoice(Actor actor, long entityId, long invoiceId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != PayableInvoiceStatus.APPROVED) {
+            throw new IllegalArgumentException("Only an approved invoice can be posted.");
+        }
+        if (invoice.matchStatus() != PayableMatchStatus.MATCHED) {
+            throw new IllegalArgumentException("Only matched invoices can be posted.");
+        }
+        AccountingAccount accrual = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.RECEIPT_ACCRUAL);
+        AccountingAccount inputVat = accounting.requireMappedAccount(actor, entityId, AccountRole.INPUT_VAT);
+        AccountingAccount expense = accounting.requireMappedAccount(actor, entityId, AccountRole.EXPENSE);
+        AccountingAccount ap = accounting.requireMappedAccount(actor, entityId, AccountRole.ACCOUNTS_PAYABLE);
+        BigDecimal accrualClear = ZERO;
+        for (PayableInvoiceLine line : invoice.lines()) {
+            accrualClear = money(accrualClear.add(line.quantity().multiply(line.poUnitPrice())));
+        }
+        BigDecimal invoiceNet = invoice.netAmount();
+        BigDecimal variance = money(invoiceNet.subtract(accrualClear));
+        List<JournalLineRequest> journalLines = new ArrayList<>();
+        if (accrualClear.signum() > 0) {
+            journalLines.add(new JournalLineRequest(accrual.id(), accrualClear, ZERO, null,
+                    "Clear receipt accrual " + invoice.reference()));
+        }
+        if (invoice.taxAmount().signum() > 0) {
+            journalLines.add(new JournalLineRequest(inputVat.id(), invoice.taxAmount(), ZERO, null,
+                    "Input VAT " + invoice.reference()));
+        }
+        if (variance.signum() > 0) {
+            journalLines.add(new JournalLineRequest(expense.id(), variance, ZERO, null,
+                    "Unfavorable price variance " + invoice.reference()));
+        } else if (variance.signum() < 0) {
+            journalLines.add(new JournalLineRequest(expense.id(), ZERO, variance.abs(), null,
+                    "Favorable price variance " + invoice.reference()));
+        }
+        journalLines.add(new JournalLineRequest(ap.id(), ZERO, invoice.grossAmount(), null,
+                "Supplier invoice " + invoice.reference()));
+        long journalId = accounting.postBalanced(actor, entityId, journalCode("API", invoice.id()),
+                "SUPPLIER-INVOICE", invoice.reference(), invoice.invoiceDate(),
+                "Supplier invoice " + invoice.reference(), journalLines);
+        LocalDate dueDate = invoice.invoiceDate().plusDays(DEFAULT_NET_DAYS);
+        jdbc.update("UPDATE payables_invoice SET status = 'POSTED', due_date = ?, open_balance = ?, "
+                        + "journal_id = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'APPROVED'",
+                dueDate, invoice.grossAmount(), journalId, entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, PayableInvoiceStatus.APPROVED.name(),
+                PayableInvoiceStatus.POSTED.name(), "Invoice posted to GL journal " + journalId);
+        audit(actor, "Payables invoice posted: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional
+    public void cancelDraft(Actor actor, long entityId, long invoiceId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() == PayableInvoiceStatus.POSTED
+                || invoice.status() == PayableInvoiceStatus.CANCELLED
+                || invoice.status() == PayableInvoiceStatus.PENDING_APPROVAL) {
+            throw new IllegalArgumentException(
+                    "Posted, cancelled or pending-approval invoices cannot be cancelled here.");
+        }
+        String note = required(reason, 240, "cancellation reason");
+        String from = invoice.status().name();
+        jdbc.update("UPDATE payables_invoice SET status = 'CANCELLED', cancel_reason = ?, "
+                        + "match_status = 'UNMATCHED', version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                note, entityId, invoiceId);
+        jdbc.update("UPDATE payables_invoice_line SET match_status = 'UNMATCHED', matched_quantity = 0 "
+                        + "WHERE entity_id = ? AND invoice_id = ?",
+                entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, from, PayableInvoiceStatus.CANCELLED.name(), note);
+        audit(actor, "Payables invoice cancelled: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PayableHistory> invoiceHistory(Actor actor, long entityId, long invoiceId) {
+        authorizeRead(actor, entityId);
+        loadInvoice(entityId, invoiceId);
+        return jdbc.query("SELECT * FROM payables_invoice_history WHERE entity_id = ? AND invoice_id = ? "
+                        + "ORDER BY id",
+                (rs, row) -> history(rs), entityId, invoiceId);
+    }
+
+    @Override
+    @Transactional
+    public long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
+                                 long invoiceId, LocalDate creditDate,
+                                 List<PayableCreditLineRequest> requestedLines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        String ref = code(reference, 40, "credit note reference");
+        String key = code(sourceKey, 60, "credit note source key");
+        LocalDate date = requiredDate(creditDate, "credit date");
+        List<PayableCreditLineRequest> lines = creditLines(requestedLines);
+        String hash = payloadHash(invoiceId + "|" + date + "|"
+                + lines.stream().map(line -> line.invoiceLineNumber() + ":"
+                + decimal(line.quantity())).toList());
+        Long existing = jdbc.query("SELECT id FROM payables_credit_note WHERE entity_id = ? "
+                        + "AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM payables_credit_note WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (hash.equals(existingHash)) {
+                return existing;
+            }
+            throw new IllegalArgumentException(
+                    "Credit note source key already used with a different payload.");
+        }
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != PayableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Credit notes require a posted supplier invoice.");
+        }
+        List<BuiltCreditLine> built = new ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        int lineNumber = 0;
+        BigDecimal net = ZERO;
+        BigDecimal tax = ZERO;
+        BigDecimal gross = ZERO;
+        for (PayableCreditLineRequest request : lines) {
+            if (!seen.add(request.invoiceLineNumber())) {
+                throw new IllegalArgumentException("Duplicate invoice line number on credit note.");
+            }
+            PayableInvoiceLine invoiceLine = invoice.lines().stream()
+                    .filter(line -> line.lineNumber() == request.invoiceLineNumber())
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Invoice line " + request.invoiceLineNumber() + " was not found."));
+            BigDecimal quantity = positiveQuantity(request.quantity(), "credit quantity");
+            BigDecimal remaining = invoiceLine.quantity().subtract(invoiceLine.creditedQuantity())
+                    .subtract(draftCreditReserved(entityId, invoiceId, request.invoiceLineNumber()));
+            if (quantity.compareTo(remaining) > 0) {
+                throw new IllegalArgumentException(
+                        "Credit quantity exceeds remaining uncredited invoice line capacity.");
+            }
+            LineAmounts amounts = taxAmounts(quantity, invoiceLine.invoiceUnitPrice(),
+                    invoiceLine.taxRate(), invoiceLine.taxInclusive());
+            built.add(new BuiltCreditLine(++lineNumber, request.invoiceLineNumber(), invoiceLine.skuId(),
+                    invoiceLine.skuCode(), invoiceLine.description(), quantity,
+                    invoiceLine.invoiceUnitPrice(), invoiceLine.taxCategory(), invoiceLine.taxRate(),
+                    invoiceLine.taxInclusive(), amounts));
+            net = money(net.add(amounts.net()));
+            tax = money(tax.add(amounts.tax()));
+            gross = money(gross.add(amounts.gross()));
+        }
+        long creditId = insertId("INSERT INTO payables_credit_note (entity_id, reference, source_key, "
+                        + "payload_hash, invoice_id, supplier_id, supplier_reference, supplier_name, "
+                        + "status, currency, credit_date, net_amount, tax_amount, gross_amount, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)",
+                entityId, ref, key, hash, invoiceId, invoice.supplierId(), invoice.supplierReference(),
+                invoice.supplierName(), invoice.currency(), date, net, tax, gross, actor.id());
+        for (BuiltCreditLine line : built) {
+            jdbc.update("INSERT INTO payables_credit_line (entity_id, credit_id, line_number, "
+                            + "invoice_line_number, sku_id, sku_code, description, quantity, unit_price, "
+                            + "tax_category, tax_rate, tax_inclusive, net_amount, tax_amount, gross_amount) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, creditId, line.lineNumber(), line.invoiceLineNumber(), line.skuId(),
+                    line.skuCode(), line.description(), line.quantity(), line.unitPrice(),
+                    line.taxCategory(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
+                    line.amounts().tax(), line.amounts().gross());
+        }
+        appendCreditHistory(actor, entityId, creditId, null, PayableCreditStatus.DRAFT.name(),
+                "Credit note draft created");
+        audit(actor, "Payables credit note drafted: " + ref);
+        return creditId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayableCreditNote creditNote(Actor actor, long entityId, long creditId) {
+        authorizeRead(actor, entityId);
+        return loadCredit(entityId, creditId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayablesPage<PayableCreditNote> searchCreditNotes(Actor actor, long entityId, String text,
+                                                             PayableCreditStatus status, int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = pageSize(size);
+        int offset = offset(page, pageSize);
+        String needle = literal(text).toLowerCase(Locale.ROOT);
+        String state = status == null ? null : status.name();
+        String from = " FROM payables_credit_note c WHERE c.entity_id = ? AND (? IS NULL OR c.status = ?) "
+                + "AND (? = '' OR LOCATE(?, LOWER(c.reference)) > 0 OR EXISTS ("
+                + "SELECT 1 FROM payables_invoice i WHERE i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "AND LOCATE(?, LOWER(i.reference)) > 0))";
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class,
+                entityId, state, state, needle, needle, needle);
+        List<Long> ids = jdbc.query("SELECT c.id" + from + " ORDER BY c.credit_date DESC, c.id DESC "
+                        + "LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, state, state, needle, needle, needle, pageSize, offset);
+        List<PayableCreditNote> entries = ids.stream().map(id -> loadCredit(entityId, id)).toList();
+        long count = total == null ? 0 : total;
+        return new PayablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional
+    public void postCreditNote(Actor actor, long entityId, long creditId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockCredit(entityId, creditId);
+        PayableCreditNote credit = loadCredit(entityId, creditId);
+        if (credit.status() != PayableCreditStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft credit note can be posted.");
+        }
+        lockInvoice(entityId, credit.invoiceId());
+        PayableInvoice invoice = loadInvoice(entityId, credit.invoiceId());
+        if (invoice.status() != PayableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Credit notes require a posted supplier invoice.");
+        }
+        if (credit.grossAmount().compareTo(invoice.openBalance()) > 0) {
+            throw new IllegalArgumentException("Credit gross exceeds invoice open balance.");
+        }
+        for (PayableCreditLine line : credit.lines()) {
+            PayableInvoiceLine invoiceLine = invoice.lines().stream()
+                    .filter(candidate -> candidate.lineNumber() == line.invoiceLineNumber())
+                    .findFirst().orElseThrow();
+            BigDecimal remaining = invoiceLine.quantity().subtract(invoiceLine.creditedQuantity());
+            if (line.quantity().compareTo(remaining) > 0) {
+                throw new IllegalArgumentException(
+                        "Credit quantity exceeds remaining capacity at post time.");
+            }
+        }
+        AccountingAccount accrual = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.RECEIPT_ACCRUAL);
+        AccountingAccount inputVat = accounting.requireMappedAccount(actor, entityId, AccountRole.INPUT_VAT);
+        AccountingAccount expense = accounting.requireMappedAccount(actor, entityId, AccountRole.EXPENSE);
+        AccountingAccount ap = accounting.requireMappedAccount(actor, entityId, AccountRole.ACCOUNTS_PAYABLE);
+        BigDecimal accrualClear = ZERO;
+        for (PayableCreditLine line : credit.lines()) {
+            PayableInvoiceLine invoiceLine = invoice.lines().stream()
+                    .filter(candidate -> candidate.lineNumber() == line.invoiceLineNumber())
+                    .findFirst().orElseThrow();
+            accrualClear = money(accrualClear.add(line.quantity().multiply(invoiceLine.poUnitPrice())));
+        }
+        BigDecimal variance = money(credit.netAmount().subtract(accrualClear));
+        List<JournalLineRequest> journalLines = new ArrayList<>();
+        journalLines.add(new JournalLineRequest(ap.id(), credit.grossAmount(), ZERO, null,
+                "Supplier credit " + credit.reference()));
+        if (accrualClear.signum() > 0) {
+            journalLines.add(new JournalLineRequest(accrual.id(), ZERO, accrualClear, null,
+                    "Restore receipt accrual " + credit.reference()));
+        }
+        if (credit.taxAmount().signum() > 0) {
+            journalLines.add(new JournalLineRequest(inputVat.id(), ZERO, credit.taxAmount(), null,
+                    "Input VAT credit " + credit.reference()));
+        }
+        if (variance.signum() > 0) {
+            journalLines.add(new JournalLineRequest(expense.id(), ZERO, variance, null,
+                    "Credit variance " + credit.reference()));
+        } else if (variance.signum() < 0) {
+            journalLines.add(new JournalLineRequest(expense.id(), variance.abs(), ZERO, null,
+                    "Credit variance " + credit.reference()));
+        }
+        long journalId = accounting.postBalanced(actor, entityId, journalCode("APC", credit.id()),
+                "SUPPLIER-CREDIT", credit.reference(), credit.creditDate(),
+                "Supplier credit " + credit.reference(), journalLines);
+        jdbc.update("UPDATE payables_credit_note SET status = 'POSTED', journal_id = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                journalId, entityId, creditId);
+        for (PayableCreditLine line : credit.lines()) {
+            jdbc.update("UPDATE payables_invoice_line SET credited_quantity = credited_quantity + ? "
+                            + "WHERE entity_id = ? AND invoice_id = ? AND line_number = ?",
+                    line.quantity(), entityId, credit.invoiceId(), line.invoiceLineNumber());
+        }
+        jdbc.update("UPDATE payables_invoice SET open_balance = open_balance - ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                credit.grossAmount(), entityId, credit.invoiceId());
+        appendCreditHistory(actor, entityId, creditId, PayableCreditStatus.DRAFT.name(),
+                PayableCreditStatus.POSTED.name(), "Credit posted to GL journal " + journalId);
+        audit(actor, "Payables credit note posted: " + credit.reference());
+    }
+
+    @Override
+    @Transactional
+    public void cancelCreditDraft(Actor actor, long entityId, long creditId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockCredit(entityId, creditId);
+        PayableCreditNote credit = loadCredit(entityId, creditId);
+        if (credit.status() != PayableCreditStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft credit note can be cancelled.");
+        }
+        String note = required(reason, 240, "cancellation reason");
+        jdbc.update("UPDATE payables_credit_note SET status = 'CANCELLED', cancel_reason = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                note, entityId, creditId);
+        appendCreditHistory(actor, entityId, creditId, PayableCreditStatus.DRAFT.name(),
+                PayableCreditStatus.CANCELLED.name(), note);
+        audit(actor, "Payables credit note cancelled: " + credit.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PayableHistory> creditHistory(Actor actor, long entityId, long creditId) {
+        authorizeRead(actor, entityId);
+        loadCredit(entityId, creditId);
+        return jdbc.query("SELECT * FROM payables_credit_history WHERE entity_id = ? AND credit_id = ? "
+                        + "ORDER BY id",
+                (rs, row) -> history(rs), entityId, creditId);
+    }
+
+    @Override
+    @Transactional
+    public long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
+                              long supplierAccountId, BigDecimal amount, String currency,
+                              LocalDate paymentDate) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, 40, "payment reference");
+        String key = code(sourceKey, 60, "payment source key");
+        LocalDate date = requiredDate(paymentDate, "payment date");
+        String curr = currency(currency);
+        BigDecimal paymentAmount = positiveMoney(amount, "payment amount");
+        String hash = payloadHash(supplierAccountId + "|" + decimal(paymentAmount) + "|" + curr + "|" + date);
+        Long existing = jdbc.query("SELECT id FROM payables_payment WHERE entity_id = ? AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM payables_payment WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (hash.equals(existingHash)) {
+                return existing;
+            }
+            throw new IllegalArgumentException(
+                    "Payment source key already used with a different payload.");
+        }
+        CrmAccount supplier = supplierAccount(actor, entityId, supplierAccountId);
+        AccountingAccount ap = accounting.requireMappedAccount(actor, entityId, AccountRole.ACCOUNTS_PAYABLE);
+        AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
+        List<JournalLineRequest> journalLines = List.of(
+                new JournalLineRequest(ap.id(), paymentAmount, ZERO, null, "Supplier payment " + ref),
+                new JournalLineRequest(cash.id(), ZERO, paymentAmount, null, "Cash " + ref));
+        long journalId = accounting.postBalanced(actor, entityId, journalCode("APP", key),
+                "SUPPLIER-PAYMENT", ref, date, "Supplier payment " + ref, journalLines);
+        long paymentId = insertId("INSERT INTO payables_payment (entity_id, reference, source_key, "
+                        + "payload_hash, supplier_id, supplier_reference, supplier_name, status, currency, "
+                        + "payment_date, amount, allocated_amount, remaining_amount, journal_id, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'UNALLOCATED', ?, ?, ?, 0, ?, ?, ?)",
+                entityId, ref, key, hash, supplier.id(), supplier.reference(), supplier.name(), curr, date,
+                paymentAmount, paymentAmount, journalId, actor.id());
+        appendPaymentHistory(actor, entityId, paymentId, null, PayablePaymentStatus.UNALLOCATED.name(),
+                "Payment recorded journal " + journalId);
+        audit(actor, "Payables payment recorded: " + ref);
+        return paymentId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayablePayment payment(Actor actor, long entityId, long paymentId) {
+        authorizeRead(actor, entityId);
+        return loadPayment(entityId, paymentId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayablesPage<PayablePayment> searchPayments(Actor actor, long entityId, String text,
+                                                       PayablePaymentStatus status, int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = pageSize(size);
+        int offset = offset(page, pageSize);
+        String needle = literal(text).toLowerCase(Locale.ROOT);
+        String state = status == null ? null : status.name();
+        String from = " FROM payables_payment p WHERE p.entity_id = ? AND (? IS NULL OR p.status = ?) "
+                + "AND (? = '' OR LOCATE(?, LOWER(p.reference)) > 0 OR LOCATE(?, LOWER(p.supplier_name)) > 0)";
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class,
+                entityId, state, state, needle, needle, needle);
+        List<Long> ids = jdbc.query("SELECT p.id" + from + " ORDER BY p.payment_date DESC, p.id DESC "
+                        + "LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, state, state, needle, needle, needle, pageSize, offset);
+        List<PayablePayment> entries = ids.stream().map(id -> loadPayment(entityId, id)).toList();
+        long count = total == null ? 0 : total;
+        return new PayablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional
+    public void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId,
+                                BigDecimal amount) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockPayment(entityId, paymentId);
+        lockInvoice(entityId, invoiceId);
+        PayablePayment payment = loadPayment(entityId, paymentId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != PayableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Payments can only be allocated to posted invoices.");
+        }
+        if (payment.supplierId() != invoice.supplierId()) {
+            throw new IllegalArgumentException("Payment and invoice suppliers must match.");
+        }
+        if (!payment.currency().equals(invoice.currency())) {
+            throw new IllegalArgumentException("Payment and invoice currencies must match.");
+        }
+        BigDecimal allocate = positiveMoney(amount, "allocation amount");
+        if (allocate.compareTo(payment.remainingAmount()) > 0) {
+            throw new IllegalArgumentException("Allocation exceeds payment remaining amount.");
+        }
+        if (allocate.compareTo(invoice.openBalance()) > 0) {
+            throw new IllegalArgumentException("Allocation exceeds invoice open balance.");
+        }
+        Long existingAlloc = jdbc.query(
+                "SELECT id FROM payables_payment_allocation WHERE entity_id = ? AND payment_id = ? "
+                        + "AND invoice_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, paymentId, invoiceId).stream().findFirst().orElse(null);
+        if (existingAlloc != null) {
+            throw new IllegalArgumentException(
+                    "Payment already has an allocation to this invoice; create a separate payment.");
+        }
+        jdbc.update("INSERT INTO payables_payment_allocation (entity_id, payment_id, invoice_id, amount, "
+                        + "allocated_by) VALUES (?, ?, ?, ?, ?)",
+                entityId, paymentId, invoiceId, allocate, actor.id());
+        BigDecimal newAllocated = money(payment.allocatedAmount().add(allocate));
+        BigDecimal newRemaining = money(payment.remainingAmount().subtract(allocate));
+        PayablePaymentStatus next = paymentStatus(newAllocated, newRemaining, payment.amount());
+        jdbc.update("UPDATE payables_payment SET allocated_amount = ?, remaining_amount = ?, status = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ?",
+                newAllocated, newRemaining, next.name(), entityId, paymentId);
+        jdbc.update("UPDATE payables_invoice SET open_balance = open_balance - ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                allocate, entityId, invoiceId);
+        appendPaymentHistory(actor, entityId, paymentId, payment.status().name(), next.name(),
+                "Allocated " + allocate + " to invoice " + invoice.reference());
+        audit(actor, "Payables payment allocated: " + payment.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PayableHistory> paymentHistory(Actor actor, long entityId, long paymentId) {
+        authorizeRead(actor, entityId);
+        loadPayment(entityId, paymentId);
+        return jdbc.query("SELECT * FROM payables_payment_history WHERE entity_id = ? AND payment_id = ? "
+                        + "ORDER BY id",
+                (rs, row) -> history(rs), entityId, paymentId);
+    }
+
+    @Override
+    @Transactional
+    public void createPaymentSchedule(Actor actor, long entityId, long invoiceId, int installments,
+                                      LocalDate firstDueDate, int daysBetween) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        PayableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != PayableInvoiceStatus.APPROVED
+                && invoice.status() != PayableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException(
+                    "Payment schedules require an approved or posted invoice.");
+        }
+        if (installments < 1 || installments > 24) {
+            throw new IllegalArgumentException("Installments must be 1–24.");
+        }
+        LocalDate first = requiredDate(firstDueDate, "first due date");
+        if (daysBetween < 0 || daysBetween > 365) {
+            throw new IllegalArgumentException("Days between installments must be 0–365.");
+        }
+        jdbc.update("DELETE FROM payables_payment_schedule WHERE entity_id = ? AND invoice_id = ?",
+                entityId, invoiceId);
+        BigDecimal base = invoice.grossAmount().divide(BigDecimal.valueOf(installments), 2,
+                RoundingMode.HALF_UP);
+        BigDecimal allocated = ZERO;
+        for (int i = 1; i <= installments; i++) {
+            BigDecimal amount = (i == installments)
+                    ? money(invoice.grossAmount().subtract(allocated))
+                    : base;
+            allocated = money(allocated.add(amount));
+            LocalDate due = first.plusDays((long) (i - 1) * daysBetween);
+            jdbc.update("INSERT INTO payables_payment_schedule (entity_id, invoice_id, installment_number, "
+                            + "due_date, amount, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, invoiceId, i, due, amount, actor.id());
+        }
+        audit(actor, "Payables payment schedule created for " + invoice.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PayablePaymentScheduleEntry> paymentSchedule(Actor actor, long entityId, long invoiceId) {
+        authorizeRead(actor, entityId);
+        loadInvoice(entityId, invoiceId);
+        return jdbc.query("SELECT installment_number, due_date, amount FROM payables_payment_schedule "
+                        + "WHERE entity_id = ? AND invoice_id = ? ORDER BY installment_number",
+                (rs, row) -> new PayablePaymentScheduleEntry(rs.getInt("installment_number"),
+                        rs.getDate("due_date").toLocalDate(), rs.getBigDecimal("amount")),
+                entityId, invoiceId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AgingBucket> aging(Actor actor, long entityId, LocalDate asOf) {
+        authorizeRead(actor, entityId);
+        LocalDate date = requiredDate(asOf, "as-of date");
+        EnumMap<AgingBucketCode, BigDecimal> amounts = new EnumMap<>(AgingBucketCode.class);
+        EnumMap<AgingBucketCode, Integer> counts = new EnumMap<>(AgingBucketCode.class);
+        for (AgingBucketCode code : AgingBucketCode.values()) {
+            amounts.put(code, ZERO);
+            counts.put(code, 0);
+        }
+        jdbc.query("SELECT due_date, open_balance FROM payables_invoice WHERE entity_id = ? "
+                        + "AND status = 'POSTED' AND open_balance > 0",
+                rs -> {
+                    AgingBucketCode code = bucketFor(rs.getDate("due_date").toLocalDate(), date);
+                    amounts.put(code, money(amounts.get(code).add(rs.getBigDecimal("open_balance"))));
+                    counts.put(code, counts.get(code) + 1);
+                }, entityId);
+        List<AgingBucket> result = new ArrayList<>();
+        for (AgingBucketCode code : AgingBucketCode.values()) {
+            result.add(new AgingBucket(code, amounts.get(code), counts.get(code)));
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal supplierOpenBalance(Actor actor, long entityId, long supplierAccountId) {
+        authorizeRead(actor, entityId);
+        supplierAccount(actor, entityId, supplierAccountId);
+        BigDecimal open = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(open_balance), 0) FROM payables_invoice "
+                        + "WHERE entity_id = ? AND supplier_id = ? AND status = 'POSTED'",
+                BigDecimal.class, entityId, supplierAccountId);
+        return money(open == null ? ZERO : open);
+    }
+
+    private long insertInvoice(Actor actor, long entityId, String ref, String key, String hash,
+                               CrmAccount supplier, PurchaseOrder order, String supplierNumber,
+                               LocalDate date, List<BuiltLine> built) {
+        BigDecimal net = ZERO;
+        BigDecimal tax = ZERO;
+        BigDecimal gross = ZERO;
+        for (BuiltLine line : built) {
+            net = money(net.add(line.amounts().net()));
+            tax = money(tax.add(line.amounts().tax()));
+            gross = money(gross.add(line.amounts().gross()));
+        }
+        long invoiceId = insertId("INSERT INTO payables_invoice (entity_id, reference, source_key, "
+                        + "payload_hash, supplier_id, supplier_reference, supplier_name, "
+                        + "supplier_invoice_number, purchase_order_id, purchase_order_reference, status, "
+                        + "match_status, currency, invoice_date, net_amount, tax_amount, gross_amount, "
+                        + "open_balance, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', "
+                        + "'UNMATCHED', ?, ?, ?, ?, ?, 0, ?)",
+                entityId, ref, key, hash, supplier.id(), supplier.reference(), supplier.name(),
+                supplierNumber, order.id(), order.reference(), order.currency(), date, net, tax, gross,
+                actor.id());
+        for (BuiltLine line : built) {
+            jdbc.update("INSERT INTO payables_invoice_line (entity_id, invoice_id, line_number, "
+                            + "purchase_order_line_number, receipt_id, receipt_line_number, sku_id, sku_code, "
+                            + "description, unit_code, quantity, invoice_unit_price, po_unit_price, "
+                            + "tax_category, tax_rate, tax_inclusive, net_amount, tax_amount, gross_amount, "
+                            + "match_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                            + "'UNMATCHED')",
+                    entityId, invoiceId, line.lineNumber(), line.purchaseOrderLineNumber(), line.receiptId(),
+                    line.receiptLineNumber(), line.skuId(), line.skuCode(), line.description(),
+                    line.unitCode(), line.quantity(), line.invoiceUnitPrice(), line.poUnitPrice(),
+                    line.taxCategory(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
+                    line.amounts().tax(), line.amounts().gross());
+        }
+        appendInvoiceHistory(actor, entityId, invoiceId, null, PayableInvoiceStatus.DRAFT.name(),
+                "Supplier invoice draft created");
+        audit(actor, "Payables invoice drafted: " + ref);
+        return invoiceId;
+    }
+
+    private PayableInvoice loadInvoice(long entityId, long invoiceId) {
+        List<PayableInvoice> headers = jdbc.query("SELECT * FROM payables_invoice WHERE entity_id = ? AND id = ?",
+                (rs, row) -> mapInvoiceHeader(rs), entityId, invoiceId);
+        if (headers.isEmpty()) {
+            throw new IllegalArgumentException("Payable invoice not found.");
+        }
+        PayableInvoice header = headers.getFirst();
+        List<PayableInvoiceLine> lines = jdbc.query(
+                "SELECT * FROM payables_invoice_line WHERE entity_id = ? AND invoice_id = ? "
+                        + "ORDER BY line_number",
+                (rs, row) -> new PayableInvoiceLine(rs.getInt("line_number"),
+                        rs.getInt("purchase_order_line_number"),
+                        (Long) rs.getObject("receipt_id"),
+                        (Integer) rs.getObject("receipt_line_number"),
+                        rs.getLong("sku_id"), rs.getString("sku_code"), rs.getString("description"),
+                        rs.getString("unit_code"), rs.getBigDecimal("quantity"),
+                        rs.getBigDecimal("invoice_unit_price"), rs.getBigDecimal("po_unit_price"),
+                        rs.getString("tax_category"), rs.getBigDecimal("tax_rate"),
+                        rs.getBoolean("tax_inclusive"), rs.getBigDecimal("net_amount"),
+                        rs.getBigDecimal("tax_amount"), rs.getBigDecimal("gross_amount"),
+                        PayableMatchStatus.valueOf(rs.getString("match_status")),
+                        rs.getString("match_reason"), rs.getBigDecimal("quantity_variance"),
+                        rs.getBigDecimal("price_variance_amount"), rs.getBigDecimal("matched_quantity"),
+                        rs.getBigDecimal("credited_quantity")),
+                entityId, invoiceId);
+        return new PayableInvoice(header.id(), header.entityId(), header.reference(), header.sourceKey(),
+                header.supplierId(), header.supplierReference(), header.supplierName(),
+                header.supplierInvoiceNumber(), header.purchaseOrderId(), header.purchaseOrderReference(),
+                header.status(), header.matchStatus(), header.currency(), header.invoiceDate(),
+                header.dueDate(), header.netAmount(), header.taxAmount(), header.grossAmount(),
+                header.openBalance(), header.journalId(), header.cancelReason(), header.createdAt(), lines);
+    }
+
+    private PayableInvoice mapInvoiceHeader(ResultSet rs) throws SQLException {
+        return new PayableInvoice(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("reference"),
+                rs.getString("source_key"), rs.getLong("supplier_id"), rs.getString("supplier_reference"),
+                rs.getString("supplier_name"), rs.getString("supplier_invoice_number"),
+                rs.getLong("purchase_order_id"), rs.getString("purchase_order_reference"),
+                PayableInvoiceStatus.valueOf(rs.getString("status")),
+                PayableMatchStatus.valueOf(rs.getString("match_status")), rs.getString("currency"),
+                rs.getDate("invoice_date").toLocalDate(),
+                rs.getDate("due_date") == null ? null : rs.getDate("due_date").toLocalDate(),
+                rs.getBigDecimal("net_amount"), rs.getBigDecimal("tax_amount"),
+                rs.getBigDecimal("gross_amount"), rs.getBigDecimal("open_balance"),
+                (Long) rs.getObject("journal_id"), rs.getString("cancel_reason"),
+                rs.getTimestamp("created_at").toInstant(), List.of());
+    }
+
+    private PayableCreditNote loadCredit(long entityId, long creditId) {
+        List<PayableCreditNote> headers = jdbc.query(
+                "SELECT * FROM payables_credit_note WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new PayableCreditNote(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getString("source_key"), rs.getLong("invoice_id"),
+                        rs.getLong("supplier_id"), rs.getString("supplier_reference"),
+                        rs.getString("supplier_name"), PayableCreditStatus.valueOf(rs.getString("status")),
+                        rs.getString("currency"), rs.getDate("credit_date").toLocalDate(),
+                        rs.getBigDecimal("net_amount"), rs.getBigDecimal("tax_amount"),
+                        rs.getBigDecimal("gross_amount"), (Long) rs.getObject("journal_id"),
+                        rs.getString("cancel_reason"), rs.getTimestamp("created_at").toInstant(), List.of()),
+                entityId, creditId);
+        if (headers.isEmpty()) {
+            throw new IllegalArgumentException("Payable credit note not found.");
+        }
+        PayableCreditNote header = headers.getFirst();
+        List<PayableCreditLine> lines = jdbc.query(
+                "SELECT * FROM payables_credit_line WHERE entity_id = ? AND credit_id = ? "
+                        + "ORDER BY line_number",
+                (rs, row) -> new PayableCreditLine(rs.getInt("line_number"),
+                        rs.getInt("invoice_line_number"), (Long) rs.getObject("sku_id"),
+                        rs.getString("sku_code"), rs.getString("description"),
+                        rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_price"),
+                        rs.getString("tax_category"), rs.getBigDecimal("tax_rate"),
+                        rs.getBoolean("tax_inclusive"), rs.getBigDecimal("net_amount"),
+                        rs.getBigDecimal("tax_amount"), rs.getBigDecimal("gross_amount")),
+                entityId, creditId);
+        return new PayableCreditNote(header.id(), header.entityId(), header.reference(), header.sourceKey(),
+                header.invoiceId(), header.supplierId(), header.supplierReference(), header.supplierName(),
+                header.status(), header.currency(), header.creditDate(), header.netAmount(),
+                header.taxAmount(), header.grossAmount(), header.journalId(), header.cancelReason(),
+                header.createdAt(), lines);
+    }
+
+    private PayablePayment loadPayment(long entityId, long paymentId) {
+        List<PayablePayment> headers = jdbc.query(
+                "SELECT * FROM payables_payment WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new PayablePayment(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getString("source_key"), rs.getLong("supplier_id"),
+                        rs.getString("supplier_reference"), rs.getString("supplier_name"),
+                        PayablePaymentStatus.valueOf(rs.getString("status")), rs.getString("currency"),
+                        rs.getDate("payment_date").toLocalDate(), rs.getBigDecimal("amount"),
+                        rs.getBigDecimal("allocated_amount"), rs.getBigDecimal("remaining_amount"),
+                        rs.getLong("journal_id"), rs.getTimestamp("created_at").toInstant(), List.of()),
+                entityId, paymentId);
+        if (headers.isEmpty()) {
+            throw new IllegalArgumentException("Payable payment not found.");
+        }
+        PayablePayment header = headers.getFirst();
+        List<PayablePaymentAllocation> allocations = jdbc.query(
+                "SELECT * FROM payables_payment_allocation WHERE entity_id = ? AND payment_id = ? "
+                        + "ORDER BY id",
+                (rs, row) -> new PayablePaymentAllocation(rs.getLong("id"), rs.getLong("invoice_id"),
+                        rs.getBigDecimal("amount"), rs.getString("allocated_by"),
+                        rs.getTimestamp("allocated_at").toInstant()),
+                entityId, paymentId);
+        return new PayablePayment(header.id(), header.entityId(), header.reference(), header.sourceKey(),
+                header.supplierId(), header.supplierReference(), header.supplierName(), header.status(),
+                header.currency(), header.paymentDate(), header.amount(), header.allocatedAmount(),
+                header.remainingAmount(), header.journalId(), header.createdAt(), allocations);
+    }
+
+    private PayablesSettings loadSettings(long entityId) {
+        return jdbc.query("SELECT quantity_tolerance_percent, price_tolerance_percent, approval_limit "
+                        + "FROM payables_settings WHERE entity_id = ?",
+                (rs, row) -> new PayablesSettings(rs.getBigDecimal("quantity_tolerance_percent"),
+                        rs.getBigDecimal("price_tolerance_percent"),
+                        rs.getBigDecimal("approval_limit")), entityId)
+                .stream().findFirst()
+                .orElse(new PayablesSettings(DEFAULT_QTY_TOL, DEFAULT_PRICE_TOL, DEFAULT_APPROVAL));
+    }
+
+    private BigDecimal matchedQuantityForPoLine(long entityId, long purchaseOrderId, int poLineNumber,
+                                                long excludeInvoiceId) {
+        BigDecimal value = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(l.matched_quantity), 0) FROM payables_invoice_line l "
+                        + "JOIN payables_invoice i ON i.entity_id = l.entity_id AND i.id = l.invoice_id "
+                        + "WHERE l.entity_id = ? AND i.purchase_order_id = ? "
+                        + "AND l.purchase_order_line_number = ? AND i.id <> ? "
+                        + "AND i.status NOT IN ('CANCELLED') AND l.match_status = 'MATCHED'",
+                BigDecimal.class, entityId, purchaseOrderId, poLineNumber, excludeInvoiceId);
+        return value == null ? BigDecimal.ZERO.setScale(6) : value.setScale(6, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal draftCreditReserved(long entityId, long invoiceId, int invoiceLineNumber) {
+        BigDecimal reserved = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(l.quantity), 0) FROM payables_credit_line l "
+                        + "JOIN payables_credit_note c ON c.entity_id = l.entity_id AND c.id = l.credit_id "
+                        + "WHERE l.entity_id = ? AND c.invoice_id = ? AND c.status = 'DRAFT' "
+                        + "AND l.invoice_line_number = ?",
+                BigDecimal.class, entityId, invoiceId, invoiceLineNumber);
+        return reserved == null ? BigDecimal.ZERO.setScale(6) : reserved.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private AgingBucketCode bucketFor(LocalDate dueDate, LocalDate asOf) {
+        if (!dueDate.isBefore(asOf)) {
+            return AgingBucketCode.CURRENT;
+        }
+        long days = java.time.temporal.ChronoUnit.DAYS.between(dueDate, asOf);
+        if (days <= 30) {
+            return AgingBucketCode.DAYS_1_30;
+        }
+        if (days <= 60) {
+            return AgingBucketCode.DAYS_31_60;
+        }
+        if (days <= 90) {
+            return AgingBucketCode.DAYS_61_90;
+        }
+        return AgingBucketCode.DAYS_90_PLUS;
+    }
+
+    private PayablePaymentStatus paymentStatus(BigDecimal allocated, BigDecimal remaining,
+                                               BigDecimal amount) {
+        if (remaining.signum() == 0 && allocated.compareTo(amount) == 0) {
+            return PayablePaymentStatus.ALLOCATED;
+        }
+        if (allocated.signum() == 0) {
+            return PayablePaymentStatus.UNALLOCATED;
+        }
+        return PayablePaymentStatus.PARTIALLY_ALLOCATED;
+    }
+
+    private LineAmounts taxAmounts(BigDecimal quantity, BigDecimal unitPrice, BigDecimal taxRate,
+                                   boolean inclusive) {
+        BigDecimal extended = money(quantity.multiply(unitPrice));
+        BigDecimal fraction = taxRate.divide(new BigDecimal("100"), MathContext.DECIMAL128);
+        if (inclusive) {
+            BigDecimal net = money(extended.divide(BigDecimal.ONE.add(fraction), MathContext.DECIMAL128));
+            BigDecimal tax = extended.subtract(net).setScale(2, RoundingMode.HALF_UP);
+            return new LineAmounts(net, tax, extended);
+        }
+        BigDecimal tax = money(extended.multiply(fraction));
+        return new LineAmounts(extended, tax, extended.add(tax).setScale(2, RoundingMode.HALF_UP));
+    }
+
+    private Long existingInvoiceBySourceKey(long entityId, String sourceKey) {
+        return jdbc.query("SELECT id FROM payables_invoice WHERE entity_id = ? AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, sourceKey).stream().findFirst().orElse(null);
+    }
+
+    private long requireIdenticalInvoicePayload(long entityId, long existingId, String hash) {
+        String existingHash = jdbc.queryForObject(
+                "SELECT payload_hash FROM payables_invoice WHERE entity_id = ? AND id = ?",
+                String.class, entityId, existingId);
+        if (hash.equals(existingHash)) {
+            return existingId;
+        }
+        throw new IllegalArgumentException(
+                "Invoice source key already used with a different payload.");
+    }
+
+    private CrmAccount supplierAccount(Actor actor, long entityId, long accountId) {
+        CrmAccount account = crm.account(actor, entityId, accountId);
+        if (account.supplierIdentifier() == null || account.supplierIdentifier().isBlank()) {
+            throw new IllegalArgumentException("CRM account must have a supplier identifier.");
+        }
+        if (account.mergedIntoAccountId() != null) {
+            throw new IllegalArgumentException("Merged CRM accounts cannot be invoiced.");
+        }
+        return account;
+    }
+
+    private void appendInvoiceHistory(Actor actor, long entityId, long invoiceId, String from,
+                                      String to, String note) {
+        jdbc.update("INSERT INTO payables_invoice_history (entity_id, invoice_id, from_status, "
+                        + "to_status, note, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, invoiceId, from, to, note, actor.id());
+    }
+
+    private void appendCreditHistory(Actor actor, long entityId, long creditId, String from,
+                                     String to, String note) {
+        jdbc.update("INSERT INTO payables_credit_history (entity_id, credit_id, from_status, "
+                        + "to_status, note, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, creditId, from, to, note, actor.id());
+    }
+
+    private void appendPaymentHistory(Actor actor, long entityId, long paymentId, String from,
+                                      String to, String note) {
+        jdbc.update("INSERT INTO payables_payment_history (entity_id, payment_id, from_status, "
+                        + "to_status, note, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, paymentId, from, to, note, actor.id());
+    }
+
+    private PayableHistory history(ResultSet rs) throws SQLException {
+        return new PayableHistory(rs.getLong("id"), rs.getString("from_status"),
+                rs.getString("to_status"), rs.getString("note"), rs.getString("changed_by"),
+                rs.getTimestamp("changed_at").toInstant());
+    }
+
+    private List<PayableInvoiceLineRequest> invoiceLines(List<PayableInvoiceLineRequest> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("An invoice must contain 1–40 lines.");
+        }
+        return List.copyOf(lines);
+    }
+
+    private List<PayableCreditLineRequest> creditLines(List<PayableCreditLineRequest> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("A credit note must contain 1–40 lines.");
+        }
+        return List.copyOf(lines);
+    }
+
+    private void authorizeRead(Actor actor, long entityId) {
+        if (actor == null || entityId < 1) {
+            throw new IllegalArgumentException("Actor and legal entity are required.");
+        }
+        platform.legalEntity(actor, entityId);
+    }
+
+    private void authorizeWrite(Actor actor, long entityId) {
+        if (actor == null) {
+            throw new IllegalArgumentException("Actor is required.");
+        }
+        if (actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may change payables records.");
+        }
+        authorizeRead(actor, entityId);
+    }
+
+    private void lockEntity(long entityId) {
+        List<Long> ids = jdbc.query("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Legal entity not found.");
+        }
+    }
+
+    private void lockInvoice(long entityId, long invoiceId) {
+        List<Long> ids = jdbc.query(
+                "SELECT id FROM payables_invoice WHERE entity_id = ? AND id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, invoiceId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Payable invoice not found.");
+        }
+    }
+
+    private void lockCredit(long entityId, long creditId) {
+        List<Long> ids = jdbc.query(
+                "SELECT id FROM payables_credit_note WHERE entity_id = ? AND id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, creditId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Payable credit note not found.");
+        }
+    }
+
+    private void lockPayment(long entityId, long paymentId) {
+        List<Long> ids = jdbc.query(
+                "SELECT id FROM payables_payment WHERE entity_id = ? AND id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, paymentId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Payable payment not found.");
+        }
+    }
+
+    private void audit(Actor actor, String description) {
+        platform.recordAuditEvent(actor, description);
+    }
+
+    private long insertId(String sql, Object... values) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(sql, new String[]{"id"});
+            for (int index = 0; index < values.length; index++) {
+                statement.setObject(index + 1, values[index]);
+            }
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("Insert did not return a generated identifier.");
+        }
+        return key.longValue();
+    }
+
+    private BigDecimal money(BigDecimal value) {
+        return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal positiveMoney(BigDecimal value, String label) {
+        if (value == null || value.signum() <= 0 || value.scale() > 2) {
+            throw new IllegalArgumentException(label + " must be a positive amount with at most 2 decimals.");
+        }
+        return value.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal nonnegativeMoney(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0 || value.scale() > 2) {
+            throw new IllegalArgumentException(label + " must be non-negative with at most 2 decimals.");
+        }
+        return value.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal percent(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0 || value.compareTo(new BigDecimal("100")) > 0
+                || value.scale() > 4) {
+            throw new IllegalArgumentException(label + " must be 0–100 with at most 4 decimals.");
+        }
+        return value.setScale(4, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal moneyPrice(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0 || value.scale() > 6) {
+            throw new IllegalArgumentException(label + " must be non-negative with at most six decimals.");
+        }
+        return value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal positiveQuantity(BigDecimal value, String label) {
+        if (value == null || value.signum() <= 0 || value.scale() > 6) {
+            throw new IllegalArgumentException(label + " must be a positive quantity with at most six decimals.");
+        }
+        return value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private LocalDate requiredDate(LocalDate value, String label) {
+        if (value == null) {
+            throw new IllegalArgumentException(label + " is required.");
+        }
+        return value;
+    }
+
+    private String code(String value, int max, String label) {
+        String normalized = required(value, max, label).toUpperCase(Locale.ROOT);
+        if (!normalized.matches("[A-Z0-9][A-Z0-9_-]*")) {
+            throw new IllegalArgumentException(label + " must be alphanumeric with hyphens or underscores.");
+        }
+        return normalized;
+    }
+
+    private String currency(String value) {
+        String normalized = required(value, 3, "currency").toUpperCase(Locale.ROOT);
+        if (!normalized.matches("[A-Z]{3}")) {
+            throw new IllegalArgumentException("Currency must be a 3-letter ISO code.");
+        }
+        return normalized;
+    }
+
+    private String required(String value, int max, String label) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(label + " is required.");
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > max) {
+            throw new IllegalArgumentException(label + " must be at most " + max + " characters.");
+        }
+        return trimmed;
+    }
+
+    private String literal(String text) {
+        if (text == null) {
+            return "";
+        }
+        String trimmed = text.trim();
+        if (trimmed.contains("%") || trimmed.contains("_")) {
+            return trimmed;
+        }
+        return trimmed;
+    }
+
+    private int pageSize(int size) {
+        if (size < 1 || size > MAX_SIZE) {
+            throw new IllegalArgumentException("Page size must be 1–" + MAX_SIZE + ".");
+        }
+        return size;
+    }
+
+    private int offset(int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page index must be zero or greater.");
+        }
+        return page * size;
+    }
+
+    private String decimal(BigDecimal value) {
+        return value == null ? "" : value.stripTrailingZeros().toPlainString();
+    }
+
+    private String nullSafe(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private String value(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private String journalCode(String prefix, Object seed) {
+        String hex = payloadHash(String.valueOf(seed));
+        String code = prefix + hex.substring(0, Math.max(0, 20 - prefix.length()));
+        return code.toUpperCase(Locale.ROOT);
+    }
+
+    private String payloadHash(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is required by the Java runtime.", ex);
+        }
+    }
+
+    private record LineAmounts(BigDecimal net, BigDecimal tax, BigDecimal gross) {}
+
+    private record BuiltLine(int lineNumber, int purchaseOrderLineNumber, Long receiptId,
+                             Integer receiptLineNumber, long skuId, String skuCode, String description,
+                             String unitCode, BigDecimal quantity, BigDecimal invoiceUnitPrice,
+                             BigDecimal poUnitPrice, String taxCategory, BigDecimal taxRate,
+                             boolean taxInclusive, LineAmounts amounts) {}
+
+    private record BuiltCreditLine(int lineNumber, int invoiceLineNumber, Long skuId, String skuCode,
+                                   String description, BigDecimal quantity, BigDecimal unitPrice,
+                                   String taxCategory, BigDecimal taxRate, boolean taxInclusive,
+                                   LineAmounts amounts) {}
+}

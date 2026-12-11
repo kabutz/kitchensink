@@ -27,20 +27,24 @@ AI-generated educational example. Not production software.
 | Fulfillment | Optional shipment reference check; does not invent shipped qty. |
 | States | Invoice DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post. |
 
-### Payables contract — PROPOSED (not started coding)
+### Payables public contract — AVAILABLE
 
 | Item | Detail |
 | --- | --- |
 | Module | `erp-payables` / `org.kitchensink.erp.payables` |
-| Depends | foundation, platform, crm, pricing, accounting, procurement |
-| Migration | V12001–V12999 |
-| Three-way match | PO line + receipt quantity + supplier invoice quantity/price; tolerances from entity settings |
-| Posting | On approve/post: clear RECEIPT_ACCRUAL, Dr INPUT_VAT, Cr AP; variance to EXPENSE for educational simplicity |
+| Depends (module-info) | foundation, platform, crm, pricing, accounting, procurement |
+| Migration | `V12001__payables_ap.sql` (range V12001–V12999) |
+| SHA | *(filled after module commit)* |
+| Wiring SHA | *(filled after wiring commit; Core review)* |
+| Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
+| Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit |
+| Posting | On post: Dr RECEIPT_ACCRUAL (qty×PO price), Dr INPUT_VAT, variance to EXPENSE, Cr AP. Paired receipt accrual creation remains Workflow's job; AP posts its clearing side. |
 | Ownership | Procurement owns receipt quantities; Payables owns AP subledger and GL via Accounting |
+| States | DRAFT → MATCHED / EXCEPTION / APPROVED → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED |
 
 ### Root / app wiring — REQUESTED from Core
 
-Register `erp-receivables` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Prepared as a **separate commit** with only those wiring edits.
+Register `erp-payables` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Prepared as a **separate commit** with only those wiring edits.
 
 ### Global docs
 
@@ -54,12 +58,15 @@ Register `erp-receivables` in parent POM modules, `erp-app` dependency, `module-
 | Customer payment | `CUSTOMER-PAYMENT` | payment business reference | Dr CASH / Cr AR |
 | Credit note | `CUSTOMER-CREDIT` | credit note reference | Dr REVENUE / Dr OUTPUT_VAT / Cr AR |
 | Customer refund | `CUSTOMER-REFUND` | payment business reference | Dr AR / Cr CASH |
-| Supplier invoice | `SUPPLIER-INVOICE` | AP invoice reference | Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / Cr AP (+ variance) |
+| Supplier invoice | `SUPPLIER-INVOICE` | AP invoice reference | Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / Cr AP (+ variance EXPENSE) |
+| Supplier credit | `SUPPLIER-CREDIT` | AP credit reference | Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT (+ variance) |
 | Supplier payment | `SUPPLIER-PAYMENT` | AP payment reference | Dr AP / Cr CASH |
 
 ## Review / merge order
 
 1. Accounting V05002 mappings (finance-owned) — **committed** `6d36376`.
 2. `erp-receivables` module (finance-owned) — **AVAILABLE** `19b5228`.
-3. Root/app wiring commit (Core) — `ecb2fcc` (ready for review).
-4. `erp-payables` → treasury → risk.
+3. Root/app wiring for receivables (Core) — `ecb2fcc`.
+4. `erp-payables` module (finance-owned) — **AVAILABLE** (this slice).
+5. Root/app wiring for payables (Core) — separate commit.
+6. `erp-treasury` → risk.

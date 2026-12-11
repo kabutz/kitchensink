@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>AP aging - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>AP aging</h1>
+  <nav class="mb-3"><a th:href="@{/payables}">Payables</a> · <a th:href="@{/}">Home</a></nav>
+  <form class="row g-2 mb-3" method="get" th:action="@{/payables/aging}">
+    <div class="col-md-3"><label class="form-label" for="asOf">As of</label>
+      <input class="form-control" id="asOf" name="asOf" type="date" th:value="${asOf}"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Refresh</button></div>
+  </form>
+  <table class="table table-sm table-striped">
+    <thead><tr><th>Bucket</th><th>Amount</th><th>Invoices</th></tr></thead>
+    <tbody>
+      <tr th:each="bucket : ${buckets}">
+        <td th:text="${bucket.code()}"></td>
+        <td th:text="${bucket.amount()}"></td>
+        <td th:text="${bucket.invoiceCount()}"></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>
