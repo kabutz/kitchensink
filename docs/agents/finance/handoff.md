@@ -65,8 +65,8 @@ AI-generated educational example. Not production software.
 | Module | `erp-risk` / `org.kitchensink.erp.risk` |
 | Depends (module-info) | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
 | Migration | `V22001__risk.sql` (range V22001–V22999) |
-| SHA | *(pending commit)* |
-| Wiring SHA | *(pending commit)* |
+| SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
+| Wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Tests | `./mvnw -pl erp-risk -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **8 passed** |
 | Exposure | `openAR + uninvoicedOrderNet`; never double-count order+invoice; FX via Pricing; missing rates → `missingFx` |
 | Scoring | Weighted components 0–100; bands LOW/MEDIUM/HIGH/CRITICAL; illustrative only |
@@ -74,7 +74,16 @@ AI-generated educational example. Not production software.
 
 ### Root / app wiring — AVAILABLE for Core review
 
-Registered `erp-treasury` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Wiring SHA `9071e95f7596574848e8262be9a93ead96698a23`. Risk wiring pending.
+Registered finance modules in parent POM / `erp-app` (dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway, home nav):
+
+| Module | Wiring SHA |
+| --- | --- |
+| receivables | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
+| payables | `47258fc873c9a6956d734e50462c44324dc95706` |
+| treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
+| risk | `7109676964b1296d041fefececa06f43a5346aa6` |
+
+Finance-owned modules are **READY_FOR_REVIEW**. Workflow still owns cross-module receipt accrual+stock coupling. Integration owns e2e orchestration acceptance.
 
 ### Global docs
 
@@ -103,6 +112,6 @@ Registered `erp-treasury` in parent POM modules, `erp-app` dependency, `module-i
 5. Root/app wiring for payables (Core) — `47258fc`.
 6. `erp-treasury` module (finance-owned) — **AVAILABLE** `199e5e3`.
 7. Root/app wiring for treasury (Core) — `9071e95`.
-8. `erp-risk` module (finance-owned) — **AVAILABLE** (pending SHA).
-9. Root/app wiring for risk (Core) — pending.
-10. Finance queue complete except Integration orchestration / e2e acceptance. Workflow owns receipt accrual+stock coupling.
+8. `erp-risk` module (finance-owned) — **AVAILABLE** `493cfc5`.
+9. Root/app wiring for risk (Core) — `7109676`.
+10. Finance queue **READY_FOR_REVIEW** except Integration orchestration / e2e acceptance ownership. Workflow owns receipt accrual+stock coupling.

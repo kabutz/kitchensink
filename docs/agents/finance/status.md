@@ -15,8 +15,9 @@ AI-generated educational example. Not production software.
 | Payables wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
 | Treasury module SHA | `199e5e3e15910d708ec8c047ed0631d81b93dfc3` |
 | Treasury wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
-| Risk module SHA | *(pending commit)* |
-| Risk wiring SHA | *(pending commit)* |
+| Risk module SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
+| Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
+| Overall finance | **READY_FOR_REVIEW** |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
 
@@ -48,8 +49,9 @@ AI-generated educational example. Not production software.
 5. ~~Root/app wiring for payables~~ DONE (`47258fc`).
 6. ~~Implement `erp-treasury`~~ DONE.
 7. ~~Root/app wiring for treasury~~ DONE (`9071e95`).
-8. ~~Implement `erp-risk`~~ DONE (module + focused tests).
-9. Next: root/app wiring for risk, then READY_FOR_REVIEW.
+8. ~~Implement `erp-risk`~~ DONE (`493cfc5`).
+9. ~~Root/app wiring for risk~~ DONE (`7109676`).
+10. Finance-owned modules **READY_FOR_REVIEW**. Remaining outside finance: Integration orchestration / e2e acceptance; Workflow owns receipt accrual+stock coupling.
 
 ## Commands run
 
@@ -57,4 +59,4 @@ AI-generated educational example. Not production software.
 
 ## Next action
 
-Wire `erp-risk` into parent/app; then mark finance-owned modules READY_FOR_REVIEW. Workflow still owns cross-module receipt accrual+stock coupling; Integration owns e2e orchestration acceptance.
+None for finance-owned modules. Core reviews wiring commits. Integration owns e2e; Workflow owns cross-module receipt accrual+stock coupling.
