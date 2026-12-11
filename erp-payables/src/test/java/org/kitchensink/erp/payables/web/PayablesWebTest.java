@@ -46,6 +46,12 @@ class PayablesWebTest {
         mvc.perform(get("/payables/aging").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("AP aging")));
+        mvc.perform(get("/payables/proposals").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Payment proposals")));
+        mvc.perform(get("/payables/statements").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Supplier statement")));
         mvc.perform(post("/payables/settings").sessionAttr("persona", "admin")
                         .param("quantityTolerancePercent", "2.5")
                         .param("priceTolerancePercent", "1.0")

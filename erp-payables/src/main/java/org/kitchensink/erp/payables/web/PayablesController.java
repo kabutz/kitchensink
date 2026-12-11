@@ -11,10 +11,12 @@ import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.payables.api.ExpenseLineRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayablePaymentStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.payables.api.PaymentProposalStatus;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -125,6 +127,7 @@ public class PayablesController {
             model.addAttribute("invoice", payables.invoice(actor, entityId, id));
             model.addAttribute("history", payables.invoiceHistory(actor, entityId, id));
             model.addAttribute("schedule", payables.paymentSchedule(actor, entityId, id));
+            model.addAttribute("disputes", payables.searchDisputes(actor, entityId, id, null, 0, 50));
             model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
             return "payables/invoice";
         } catch (IllegalArgumentException ex) {
@@ -132,6 +135,50 @@ public class PayablesController {
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         }
+    }
+
+    /** Opens a dispute on the invoice. */
+    @PostMapping("/payables/invoices/{id}/disputes")
+    public String openDispute(@PathVariable long id, @RequestParam String reason,
+                              HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            payables.openDispute(actor, entityId(session), id, reason);
+            redirect.addFlashAttribute("message", "Dispute opened.");
+            return "redirect:/payables/invoices/" + id;
+        });
+    }
+
+    /** Resolves a dispute. */
+    @PostMapping("/payables/disputes/{disputeId}/resolve")
+    public String resolveDispute(@PathVariable long disputeId, @RequestParam String resolutionNote,
+                                 @RequestParam(defaultValue = "false") boolean clearExceptionToMatched,
+                                 @RequestParam long invoiceId, HttpSession session,
+                                 RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            payables.resolveDispute(actor, entityId(session), disputeId, resolutionNote,
+                    clearExceptionToMatched);
+            redirect.addFlashAttribute("message", "Dispute resolved.");
+            return "redirect:/payables/invoices/" + invoiceId;
+        });
+    }
+
+    /** Creates a non-PO expense invoice draft. */
+    @PostMapping("/payables/expenses")
+    public String createExpense(@RequestParam String reference, @RequestParam String sourceKey,
+                                @RequestParam long supplierId, @RequestParam LocalDate invoiceDate,
+                                @RequestParam String supplierInvoiceNumber,
+                                @RequestParam String currency,
+                                @RequestParam(required = false) String expenseAccountMemo,
+                                @RequestParam String description, @RequestParam BigDecimal netAmount,
+                                @RequestParam String taxCategoryCode,
+                                HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            long id = payables.createExpenseInvoice(actor, entityId(session), reference, sourceKey,
+                    supplierId, invoiceDate, supplierInvoiceNumber, currency, expenseAccountMemo,
+                    List.of(new ExpenseLineRequest(description, netAmount, taxCategoryCode)));
+            redirect.addFlashAttribute("message", "Expense invoice draft created.");
+            return "redirect:/payables/invoices/" + id;
+        });
     }
 
     /** Runs three-way match. */
@@ -302,6 +349,124 @@ public class PayablesController {
             model.addAttribute("asOf", date);
             model.addAttribute("buckets", payables.aging(actor, entityId, date));
             return "payables/aging";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Payment proposal list and create form. */
+    @GetMapping("/payables/proposals")
+    public String proposals(@RequestParam(defaultValue = "") String text,
+                            @RequestParam(required = false) PaymentProposalStatus status,
+                            @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            int size = platform.entityPageSize(actor, entityId);
+            model.addAttribute("actor", actor);
+            model.addAttribute("text", text);
+            model.addAttribute("status", status);
+            model.addAttribute("page", page);
+            model.addAttribute("statuses", PaymentProposalStatus.values());
+            model.addAttribute("proposals",
+                    payables.searchPaymentProposals(actor, entityId, text, status, page, size));
+            model.addAttribute("suppliers", crm.searchAccounts(actor, entityId, "", 0, 100).entries().stream()
+                    .filter(account -> account.supplierIdentifier() != null
+                            && account.mergedIntoAccountId() == null).toList());
+            model.addAttribute("openInvoices", payables.searchInvoices(actor, entityId, "",
+                    PayableInvoiceStatus.POSTED, 0, 50).entries().stream()
+                    .filter(invoice -> invoice.openBalance().signum() > 0 && !invoice.disputed()).toList());
+            model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+            return "payables/proposals";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Creates a draft payment proposal from selected open invoices. */
+    @PostMapping("/payables/proposals")
+    public String createProposal(@RequestParam String reference, @RequestParam String sourceKey,
+                                 @RequestParam LocalDate asOf,
+                                 @RequestParam(required = false) Long supplierId,
+                                 @RequestParam List<Long> invoiceIds,
+                                 HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            long id = payables.createPaymentProposal(actor, entityId(session), reference, sourceKey, asOf,
+                    supplierId, invoiceIds);
+            redirect.addFlashAttribute("message", "Payment proposal drafted.");
+            return "redirect:/payables/proposals/" + id;
+        });
+    }
+
+    /** Payment proposal detail with execute/cancel. */
+    @GetMapping("/payables/proposals/{id}")
+    public String proposalDetail(@PathVariable long id, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("actor", actor);
+            model.addAttribute("proposal", payables.paymentProposal(actor, entityId, id));
+            model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+            return "payables/proposal";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Cancels a draft proposal. */
+    @PostMapping("/payables/proposals/{id}/cancel")
+    public String cancelProposal(@PathVariable long id, HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            payables.cancelPaymentProposal(actor, entityId(session), id);
+            redirect.addFlashAttribute("message", "Payment proposal cancelled.");
+            return "redirect:/payables/proposals/" + id;
+        });
+    }
+
+    /** Executes a draft proposal as payment + allocations. */
+    @PostMapping("/payables/proposals/{id}/execute")
+    public String executeProposal(@PathVariable long id, @RequestParam String paymentReference,
+                                  @RequestParam String paymentSourceKey,
+                                  @RequestParam LocalDate paymentDate,
+                                  HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            long paymentId = payables.executePaymentProposal(actor, entityId(session), id,
+                    paymentReference, paymentSourceKey, paymentDate);
+            redirect.addFlashAttribute("message", "Payment proposal executed as payment " + paymentId + ".");
+            return "redirect:/payables/payments/" + paymentId;
+        });
+    }
+
+    /** Supplier statement for an inclusive date range. */
+    @GetMapping("/payables/statements")
+    public String statements(@RequestParam(required = false) Long supplierId,
+                             @RequestParam(required = false) LocalDate from,
+                             @RequestParam(required = false) LocalDate to,
+                             HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            LocalDate businessDate = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+            LocalDate start = from == null ? businessDate.withDayOfYear(1) : from;
+            LocalDate end = to == null ? businessDate : to;
+            model.addAttribute("actor", actor);
+            model.addAttribute("supplierId", supplierId);
+            model.addAttribute("from", start);
+            model.addAttribute("to", end);
+            model.addAttribute("suppliers", crm.searchAccounts(actor, entityId, "", 0, 100).entries().stream()
+                    .filter(account -> account.supplierIdentifier() != null
+                            && account.mergedIntoAccountId() == null).toList());
+            if (supplierId != null) {
+                model.addAttribute("statement",
+                        payables.supplierStatement(actor, entityId, supplierId, start, end));
+            }
+            return "payables/statement";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {

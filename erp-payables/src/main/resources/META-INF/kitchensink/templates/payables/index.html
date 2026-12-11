@@ -14,7 +14,9 @@
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <nav class="mb-3">
     <a th:href="@{/payables/payments}">Payments</a> ·
+    <a th:href="@{/payables/proposals}">Payment proposals</a> ·
     <a th:href="@{/payables/aging}">Aging</a> ·
+    <a th:href="@{/payables/statements}">Supplier statements</a> ·
     <a th:href="@{/procurement}">Procurement</a> ·
     <a th:href="@{/accounting}">General ledger</a> ·
     <a th:href="@{/}">Home</a>
@@ -109,6 +111,42 @@
           <option th:each="tax : ${taxCategories}" th:value="${tax.code()}" th:text="${tax.code()}"></option>
         </select></div>
       <div class="col-12"><button class="btn btn-primary" type="submit">Create draft</button></div>
+    </form>
+  </section>
+
+  <section class="card card-body mb-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Capture expense invoice (non-PO)</h2>
+    <form method="post" th:action="@{/payables/expenses}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="expReference">Reference</label>
+        <input class="form-control" id="expReference" name="reference" maxlength="40" required></div>
+      <div class="col-md-3"><label class="form-label" for="expSourceKey">Source key</label>
+        <input class="form-control" id="expSourceKey" name="sourceKey" maxlength="60" required></div>
+      <div class="col-md-3"><label class="form-label" for="expSupplierId">Supplier</label>
+        <select class="form-select" id="expSupplierId" name="supplierId" required>
+          <option th:each="supplier : ${suppliers}" th:value="${supplier.id()}"
+                  th:text="${supplier.reference() + ' — ' + supplier.name()}"></option>
+        </select></div>
+      <div class="col-md-2"><label class="form-label" for="expInvoiceDate">Invoice date</label>
+        <input class="form-control" id="expInvoiceDate" name="invoiceDate" type="date"
+               th:value="${businessDate}" required></div>
+      <div class="col-md-2"><label class="form-label" for="expSupplierInvoiceNumber">Supplier inv #</label>
+        <input class="form-control" id="expSupplierInvoiceNumber" name="supplierInvoiceNumber"
+               maxlength="60" required></div>
+      <div class="col-md-2"><label class="form-label" for="expCurrency">Currency</label>
+        <input class="form-control" id="expCurrency" name="currency" maxlength="3" value="EUR" required></div>
+      <div class="col-md-4"><label class="form-label" for="expenseAccountMemo">Expense memo</label>
+        <input class="form-control" id="expenseAccountMemo" name="expenseAccountMemo" maxlength="160"></div>
+      <div class="col-md-4"><label class="form-label" for="expDescription">Description</label>
+        <input class="form-control" id="expDescription" name="description" maxlength="160" required></div>
+      <div class="col-md-2"><label class="form-label" for="netAmount">Net amount</label>
+        <input class="form-control" id="netAmount" name="netAmount" type="number" min="0.01" step="0.01"
+               required></div>
+      <div class="col-md-2"><label class="form-label" for="expTaxCategoryCode">Tax category</label>
+        <select class="form-select" id="expTaxCategoryCode" name="taxCategoryCode" required>
+          <option th:each="tax : ${taxCategories}" th:value="${tax.code()}" th:text="${tax.code()}"></option>
+        </select></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Create expense draft</button></div>
     </form>
   </section>
 </main>

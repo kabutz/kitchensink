@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Payment proposal - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1 th:text="${'Proposal ' + proposal.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3">
+    <a th:href="@{/payables/proposals}">Proposals</a> ·
+    <a th:href="@{/payables}">Payables</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+
+  <dl class="row">
+    <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${proposal.status()}"></dd>
+    <dt class="col-sm-3">As of</dt><dd class="col-sm-9" th:text="${proposal.asOf()}"></dd>
+    <dt class="col-sm-3">Currency</dt><dd class="col-sm-9" th:text="${proposal.currency()}"></dd>
+    <dt class="col-sm-3">Total</dt><dd class="col-sm-9" th:text="${proposal.totalAmount()}"></dd>
+    <dt class="col-sm-3">Payment id</dt>
+    <dd class="col-sm-9">
+      <a th:if="${proposal.paymentId() != null}"
+         th:href="@{/payables/payments/{id}(id=${proposal.paymentId()})}"
+         th:text="${proposal.paymentId()}"></a>
+      <span th:if="${proposal.paymentId() == null}">—</span>
+    </dd>
+  </dl>
+
+  <div class="table-responsive mb-4">
+    <table class="table table-sm table-striped">
+      <thead><tr><th>Invoice</th><th>Supplier</th><th>Amount</th></tr></thead>
+      <tbody>
+        <tr th:each="line : ${proposal.lines()}">
+          <td><a th:href="@{/payables/invoices/{id}(id=${line.invoiceId()})}"
+                 th:text="${line.invoiceReference()}"></a></td>
+          <td th:text="${line.supplierName()}"></td>
+          <td th:text="${line.amount()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="d-flex flex-wrap gap-3 mb-4" th:if="${actor.role().name() == 'ADMIN' and proposal.status().name() == 'DRAFT'}">
+    <form method="post" th:action="@{/payables/proposals/{id}/execute(id=${proposal.id()})}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-auto"><label class="form-label" for="paymentReference">Payment reference</label>
+        <input class="form-control" id="paymentReference" name="paymentReference" maxlength="40" required></div>
+      <div class="col-auto"><label class="form-label" for="paymentSourceKey">Payment source key</label>
+        <input class="form-control" id="paymentSourceKey" name="paymentSourceKey" maxlength="60" required></div>
+      <div class="col-auto"><label class="form-label" for="paymentDate">Payment date</label>
+        <input class="form-control" id="paymentDate" name="paymentDate" type="date"
+               th:value="${businessDate}" required></div>
+      <div class="col-auto align-self-end"><button class="btn btn-success" type="submit">Execute</button></div>
+    </form>
+    <form method="post" th:action="@{/payables/proposals/{id}/cancel(id=${proposal.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <button class="btn btn-outline-secondary" type="submit">Cancel draft</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>
