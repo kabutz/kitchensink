@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Verified source revision: `8572eddd2fa817fe92b97e9b37c47d1fdfb7be35` on `feature/finance`; worktree was clean before these handoff updates.
+- Verified source revision: `3da0aa868738ce79c277a22fc58042896c70fd42` on `feature/finance`; accounting coverage tests are committed.
 - The local tracking ref reports this branch 4 commits behind `origin/master` (the four commits are Inventory/Logistics changes). No fetch or merge was performed; owner authorization is required before syncing.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: focused Java 25 verification passed (148 tests / 33 reports) and packaged acceptance passed (220 tests / 42 reports, including 12 `DistributionIT` tests), but assigned JaCoCo floors are not met and the real cross-module numerical flow is absent. See `status.md` for exact module coverage.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting now meets its JaCoCo floors; other finance modules remain below one or both thresholds, and the real cross-module numerical flow is absent. Previous focused Java 25 verification passed (148 tests / 33 reports) and packaged acceptance passed (220 tests / 42 reports, including 12 `DistributionIT` tests). See `status.md` for current coverage.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
@@ -30,7 +30,7 @@ AI-generated educational example. Not production software.
 | Queries | `journal`, `searchJournals`, `journalHistory`, `trialBalance`, `profitAndLoss`, `balanceSheet`, `periodCloses`, `accountMappings`, `requireMappedAccount` |
 | Mapping | Resolve `AccountRole` values (`CASH`, `ACCOUNTS_RECEIVABLE`, `ACCOUNTS_PAYABLE`, `INVENTORY`, `RECEIPT_ACCRUAL`, `INPUT_VAT`, `OUTPUT_VAT`, `REVENUE`, `COGS`, `EXPENSE`) to active same-entity accounts; consumers must not hard-code IDs/codes. |
 | Period and data ownership | Accounting owns journal/ledger tables. `postDraft` calls the platform fiscal-period guard in the caller's transaction; entity access and write authorization are enforced. |
-| Migration / tests | Mapping migration `V05002`; 12 accounting tests pass in the focused Java 25 reactor. Accounting internal coverage is `93.2%` line / `70.1%` branch; module total is `82.4%` / `67.2%`, below required branch/overall floors. |
+| Migration / tests | Mapping migration `V05002`; 15 accounting tests pass in the focused Java 25 reactor. Accounting internal coverage is `96.8%` line / `90.4%` branch; module total is `85.1%` / `86.3%`, meeting required floors. |
 
 ### Receivables public contract — AVAILABLE
 
@@ -112,7 +112,7 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices are implemented but **PARTIAL / NOT READY_FOR_REVIEW** until coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting coverage passes; Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
 
 ### Global docs
 
@@ -149,4 +149,4 @@ Finance-owned feature slices are implemented but **PARTIAL / NOT READY_FOR_REVIE
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
-12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: raise coverage to required floors; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting coverage floors pass; continue coverage work on receivables, payables, treasury and risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
