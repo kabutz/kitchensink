@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Inventory | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Inventory and stock</h1>
+  <p>Physical stock is entity-scoped. Receipts, issues, transfers and count differences are local stock events;
+    cross-module accounting entries are reserved for Workflow.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav aria-label="Inventory screens" class="mb-3">
+    <a th:href="@{/}">Home</a> · <a th:href="@{/inventory/movements}">Movement history</a> ·
+    <a th:href="@{/inventory/valuation}">FIFO valuation</a> ·
+    <a th:href="@{/inventory/lots}">Lot traceability</a> ·
+    <a th:href="@{/inventory/serials}">Serial traceability</a>
+  </nav>
+
+  <section class="mb-4">
+    <h2>Stock dashboard</h2>
+    <form method="get" th:action="@{/inventory}" class="row g-2">
+      <label class="col-md-4" for="stockText">Search SKU, product or bin</label>
+      <input class="form-control col" id="stockText" name="text" th:value="${text}" maxlength="100">
+      <label class="col-md-2" for="warehouseFilter">Warehouse</label>
+      <select class="form-select col" id="warehouseFilter" name="warehouseId">
+        <option value="">All warehouses</option>
+        <option th:each="warehouse : ${warehouses}" th:value="${warehouse.id()}"
+                th:selected="${warehouseId == warehouse.id()}" th:text="${warehouse.code() + ' - ' + warehouse.name()}"></option>
+      </select>
+      <label class="col-md-2" for="binFilter">Bin</label>
+      <select class="form-select col" id="binFilter" name="binId">
+        <option value="">All bins</option>
+        <option th:each="bin : ${bins}" th:value="${bin.id()}"
+                th:selected="${binId == bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <button class="btn btn-primary" type="submit">Search stock</button>
+    </form>
+    <p th:if="${#lists.isEmpty(stock.entries())}">No stock or reorder thresholds match this search.</p>
+    <div class="table-responsive">
+      <table class="table table-striped">
+        <caption>On-hand, reserved, available and in-transit quantities in SKU base units</caption>
+        <thead><tr><th>SKU</th><th>Warehouse/bin</th><th>Batch/serial</th><th>On hand</th>
+          <th>Reserved</th><th>Available</th><th>In transit</th><th>Reorder point</th></tr></thead>
+        <tbody>
+        <tr th:each="row : ${stock.entries()}">
+          <td th:text="${row.sku() + ' - ' + row.productName() + ' (' + row.unitCode() + ')'}"></td>
+          <td th:text="${row.warehouseCode() + '/' + row.binCode()}"></td>
+          <td th:text="${row.serialCode() == null ? row.batchCode() : row.serialCode()}"></td>
+          <td th:text="${row.onHand()}"></td><td th:text="${row.reserved()}"></td>
+          <td th:text="${row.available()}"></td><td th:text="${row.inTransit()}"></td>
+          <td>
+            <span th:text="${row.reorderPoint() == null ? '—' : row.reorderPoint()}"></span>
+            <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/reorder-points}">
+              <input type="hidden" name="binId" th:value="${row.binId()}">
+              <input type="hidden" name="skuId" th:value="${row.skuId()}">
+              <label th:for="${'reorder' + row.skuId() + row.binId()}">Set threshold</label>
+              <input class="form-control" type="number" step="0.000001" min="0"
+                     th:id="${'reorder' + row.skuId() + row.binId()}" name="threshold">
+              <button class="btn btn-sm btn-secondary" type="submit">Save</button>
+            </form>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+    <nav aria-label="Stock pages">
+      <a th:if="${page > 0}" th:href="@{/inventory(text=${text},warehouseId=${warehouseId},binId=${binId},page=${page - 1})}">Previous</a>
+      <span th:text="${'Page ' + (page + 1)}"></span>
+      <a th:if="${stock.hasNext()}" th:href="@{/inventory(text=${text},warehouseId=${warehouseId},binId=${binId},page=${page + 1})}">Next</a>
+    </nav>
+  </section>
+
+  <section class="mb-4">
+    <h2>Warehouses and bins</h2>
+    <ul>
+      <li th:each="warehouse : ${warehouses}">
+        <span th:text="${warehouse.code() + ' - ' + warehouse.name() + (warehouse.active() ? ' ACTIVE' : ' INACTIVE')}"></span>
+        <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/warehouses/{id}/active(id=${warehouse.id()})}">
+          <input type="hidden" name="active" th:value="${!warehouse.active()}">
+          <button class="btn btn-sm btn-secondary" type="submit"
+                  th:text="${warehouse.active() ? 'Deactivate' : 'Activate'}"></button>
+        </form>
+      </li>
+    </ul>
+    <ul>
+      <li th:each="bin : ${bins}">
+        <span th:text="${bin.warehouseCode() + '/' + bin.code() + ' - ' + bin.name() + (bin.active() ? ' ACTIVE' : ' INACTIVE')}"></span>
+        <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/bins/{id}/active(id=${bin.id()})}">
+          <input type="hidden" name="active" th:value="${!bin.active()}">
+          <button class="btn btn-sm btn-secondary" type="submit"
+                  th:text="${bin.active() ? 'Deactivate' : 'Activate'}"></button>
+        </form>
+      </li>
+    </ul>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/warehouses}">
+      <h3>Create warehouse</h3>
+      <label for="warehouseCode">Code</label><input class="form-control" id="warehouseCode" name="code" maxlength="20" required>
+      <label for="warehouseName">Name</label><input class="form-control" id="warehouseName" name="name" maxlength="120" required>
+      <label for="locationId">Platform location (optional)</label>
+      <select class="form-select" id="locationId" name="platformLocationId"><option value="">None</option>
+        <option th:each="location : ${locations}" th:if="${location.active()}" th:value="${location.id()}"
+                th:text="${location.code() + ' - ' + location.name()}"></option>
+      </select>
+      <button class="btn btn-primary mt-2" type="submit">Create warehouse</button>
+    </form>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/bins}">
+      <h3>Create bin</h3>
+      <label for="newBinWarehouse">Warehouse</label>
+      <select class="form-select" id="newBinWarehouse" name="warehouseId" required>
+        <option th:each="warehouse : ${warehouses}" th:if="${warehouse.active()}"
+                th:value="${warehouse.id()}" th:text="${warehouse.code() + ' - ' + warehouse.name()}"></option>
+      </select>
+      <label for="binCode">Code</label><input class="form-control" id="binCode" name="code" maxlength="20" required>
+      <label for="binName">Name</label><input class="form-control" id="binName" name="name" maxlength="120" required>
+      <button class="btn btn-primary mt-2" type="submit">Create bin</button>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Receive stock</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/receipts}">
+      <label for="receiptReference">Receipt reference</label><input class="form-control" id="receiptReference" name="reference" maxlength="20" required>
+      <label for="receiptBin">Destination bin</label>
+      <select class="form-select" id="receiptBin" name="binId" required>
+        <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}"
+                th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <label for="receiptDate">Receipt date</label><input class="form-control" id="receiptDate" name="date" type="date" required>
+      <label for="receiptDescription">Description</label><input class="form-control" id="receiptDescription" name="description" maxlength="240" required>
+      <label for="receiptSku">SKU</label>
+      <select class="form-select" id="receiptSku" name="skuId" required>
+        <option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' - ' + sku.name() + ' (' + sku.unitCode() + ', ' + sku.trackingPolicy() + ')'}"></option>
+      </select>
+      <label for="receiptQuantity">Quantity in unit</label><input class="form-control" id="receiptQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <label for="receiptUnit">Unit code</label><input class="form-control" id="receiptUnit" name="unitCode" maxlength="12" required>
+      <label for="receiptCost">Cost per SKU base unit</label><input class="form-control" id="receiptCost" name="unitCost" type="number" min="0" step="0.000001" required>
+      <label for="receiptLot">Lot code (LOT SKUs)</label><input class="form-control" id="receiptLot" name="lotCode" maxlength="60">
+      <label for="receiptExpiry">Lot expiry (optional)</label><input class="form-control" id="receiptExpiry" name="expiresOn" type="date">
+      <label for="receiptSerials">Serial numbers (comma separated for SERIAL SKUs)</label>
+      <input class="form-control" id="receiptSerials" name="serialNumbers">
+      <label for="receiptMemo">Line memo</label><input class="form-control" id="receiptMemo" name="memo" maxlength="240">
+      <button class="btn btn-primary mt-2" type="submit">Create receipt draft</button>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Issue stock</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/issues}">
+      <label for="issueReference">Issue reference</label><input class="form-control" id="issueReference" name="reference" maxlength="20" required>
+      <label for="issueBin">Source bin</label><select class="form-select" id="issueBin" name="binId" required>
+        <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <label for="issueDate">Issue date</label><input class="form-control" id="issueDate" name="date" type="date" required>
+      <label for="issueDescription">Description</label><input class="form-control" id="issueDescription" name="description" maxlength="240" required>
+      <label for="issueSku">SKU</label><select class="form-select" id="issueSku" name="skuId" required>
+        <option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' - ' + sku.name() + ' (' + sku.unitCode() + ')'}"></option>
+      </select>
+      <label for="issueQuantity">Quantity</label><input class="form-control" id="issueQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <label for="issueUnit">Unit code</label><input class="form-control" id="issueUnit" name="unitCode" maxlength="12" required>
+      <label for="issueLot">Lot code (optional FIFO restriction)</label><input class="form-control" id="issueLot" name="lotCode">
+      <label for="issueSerials">Serial numbers (comma separated for SERIAL SKUs)</label><input class="form-control" id="issueSerials" name="serialNumbers">
+      <label for="issueMemo">Line memo</label><input class="form-control" id="issueMemo" name="memo">
+      <button class="btn btn-primary mt-2" type="submit">Post issue</button>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Reservations</h2>
+    <ul><li th:each="reservation : ${reservations}">
+      <a th:href="@{/inventory/reservations/{id}(id=${reservation.id()})}"
+         th:text="${reservation.reference() + ' - ' + reservation.sku() + ' ' + reservation.quantity() + ' ' + reservation.unitCode()}"></a>
+    </li></ul>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/reservations}">
+      <label for="reservationReference">Reservation reference</label><input class="form-control" id="reservationReference" name="reference" maxlength="20" required>
+      <label for="reservationSku">SKU</label><select class="form-select" id="reservationSku" name="skuId" required>
+        <option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' - ' + sku.name()}"></option>
+      </select>
+      <label for="reservationQuantity">Quantity</label><input class="form-control" id="reservationQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <label for="reservationUnit">Unit code</label><input class="form-control" id="reservationUnit" name="unitCode" required>
+      <label for="reservationDate">Reservation date</label><input class="form-control" id="reservationDate" name="date" type="date" required>
+      <label for="reservationLot">Lot code (optional)</label><input class="form-control" id="reservationLot" name="lotCode">
+      <label for="reservationSerial">Serial code (SERIAL SKUs)</label><input class="form-control" id="reservationSerial" name="serialCode">
+      <button class="btn btn-primary mt-2" type="submit">Reserve available stock</button>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Document search</h2>
+    <form method="get" th:action="@{/inventory}" class="row g-2">
+      <label for="documentText">Reference, description, SKU or bin</label>
+      <input class="form-control" id="documentText" name="documentText" maxlength="100"
+             th:value="${documentText}">
+      <button class="btn btn-secondary" type="submit">Search documents</button>
+    </form>
+    <div class="row mt-3">
+      <div class="col-md-4">
+        <h3>Receipts</h3>
+        <form method="get" th:action="@{/inventory}">
+          <input type="hidden" name="documentText" th:value="${documentText}">
+          <label for="receiptStatus">Receipt status</label>
+          <select class="form-select" id="receiptStatus" name="receiptStatus">
+            <option value="">All</option>
+            <option value="DRAFT" th:selected="${receiptStatus == 'DRAFT'}">Draft</option>
+            <option value="POSTED" th:selected="${receiptStatus == 'POSTED'}">Posted</option>
+            <option value="CANCELLED" th:selected="${receiptStatus == 'CANCELLED'}">Cancelled</option>
+          </select>
+          <button class="btn btn-sm btn-secondary mt-1" type="submit">Filter</button>
+        </form>
+        <ul><li th:each="receipt : ${receipts.entries()}">
+          <a th:href="@{/inventory/receipts/{id}(id=${receipt.id()})}"
+             th:text="${receipt.reference() + ' - ' + receipt.status()}"></a>
+        </li></ul>
+        <nav aria-label="Receipt pages">
+          <a th:if="${receiptPage > 0}" th:href="@{/inventory(documentText=${documentText},receiptStatus=${receiptStatus},receiptPage=${receiptPage - 1})}">Previous</a>
+          <span th:text="${'Page ' + (receiptPage + 1)}"></span>
+          <a th:if="${receipts.hasNext()}" th:href="@{/inventory(documentText=${documentText},receiptStatus=${receiptStatus},receiptPage=${receiptPage + 1})}">Next</a>
+        </nav>
+      </div>
+      <div class="col-md-4">
+        <h3>Transfers</h3>
+        <form method="get" th:action="@{/inventory}">
+          <input type="hidden" name="documentText" th:value="${documentText}">
+          <label for="transferStatus">Transfer status</label>
+          <select class="form-select" id="transferStatus" name="transferStatus">
+            <option value="">All</option>
+            <option value="DRAFT" th:selected="${transferStatus == 'DRAFT'}">Draft</option>
+            <option value="DISPATCHED" th:selected="${transferStatus == 'DISPATCHED'}">Dispatched</option>
+            <option value="RECEIVED" th:selected="${transferStatus == 'RECEIVED'}">Received</option>
+            <option value="CANCELLED" th:selected="${transferStatus == 'CANCELLED'}">Cancelled</option>
+          </select>
+          <button class="btn btn-sm btn-secondary mt-1" type="submit">Filter</button>
+        </form>
+        <ul><li th:each="transfer : ${transfers.entries()}">
+          <a th:href="@{/inventory/transfers/{id}(id=${transfer.id()})}"
+             th:text="${transfer.reference() + ' - ' + transfer.status()}"></a>
+        </li></ul>
+        <nav aria-label="Transfer pages">
+          <a th:if="${transferPage > 0}" th:href="@{/inventory(documentText=${documentText},transferStatus=${transferStatus},transferPage=${transferPage - 1})}">Previous</a>
+          <span th:text="${'Page ' + (transferPage + 1)}"></span>
+          <a th:if="${transfers.hasNext()}" th:href="@{/inventory(documentText=${documentText},transferStatus=${transferStatus},transferPage=${transferPage + 1})}">Next</a>
+        </nav>
+      </div>
+      <div class="col-md-4">
+        <h3>Count sheets</h3>
+        <form method="get" th:action="@{/inventory}">
+          <input type="hidden" name="documentText" th:value="${documentText}">
+          <label for="countStatus">Count status</label>
+          <select class="form-select" id="countStatus" name="countStatus">
+            <option value="">All</option>
+            <option value="DRAFT" th:selected="${countStatus == 'DRAFT'}">Draft</option>
+            <option value="POSTED" th:selected="${countStatus == 'POSTED'}">Posted</option>
+            <option value="CANCELLED" th:selected="${countStatus == 'CANCELLED'}">Cancelled</option>
+          </select>
+          <button class="btn btn-sm btn-secondary mt-1" type="submit">Filter</button>
+        </form>
+        <ul><li th:each="count : ${counts.entries()}">
+          <a th:href="@{/inventory/counts/{id}(id=${count.id()})}"
+             th:text="${count.reference() + ' - ' + count.status()}"></a>
+        </li></ul>
+        <nav aria-label="Count pages">
+          <a th:if="${countPage > 0}" th:href="@{/inventory(documentText=${documentText},countStatus=${countStatus},countPage=${countPage - 1})}">Previous</a>
+          <span th:text="${'Page ' + (countPage + 1)}"></span>
+          <a th:if="${counts.hasNext()}" th:href="@{/inventory(documentText=${documentText},countStatus=${countStatus},countPage=${countPage + 1})}">Next</a>
+        </nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="mb-4">
+    <h2>Transfer stock</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/transfers}">
+      <label for="transferReference">Transfer reference</label><input class="form-control" id="transferReference" name="reference" maxlength="20" required>
+      <label for="transferSource">Source bin</label><select class="form-select" id="transferSource" name="sourceBinId" required>
+        <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <label for="transferDestination">Destination bin</label><select class="form-select" id="transferDestination" name="destinationBinId" required>
+        <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <label for="transferDate">Transfer date</label><input class="form-control" id="transferDate" name="date" type="date" required>
+      <label for="transferDescription">Description</label><input class="form-control" id="transferDescription" name="description" required>
+      <label for="transferSku">SKU</label><select class="form-select" id="transferSku" name="skuId" required>
+        <option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' - ' + sku.name()}"></option>
+      </select>
+      <label for="transferQuantity">Quantity</label><input class="form-control" id="transferQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <label for="transferUnit">Unit code</label><input class="form-control" id="transferUnit" name="unitCode" required>
+      <label for="transferLot">Lot code</label><input class="form-control" id="transferLot" name="lotCode">
+      <label for="transferSerials">Serial numbers (comma separated)</label><input class="form-control" id="transferSerials" name="serialNumbers">
+      <button class="btn btn-primary mt-2" type="submit">Create transfer draft</button>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Cycle count</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/counts}">
+      <label for="countReference">Count reference</label><input class="form-control" id="countReference" name="reference" maxlength="20" required>
+      <label for="countBin">Bin</label><select class="form-select" id="countBin" name="binId" required>
+        <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <label for="countDate">Count date</label><input class="form-control" id="countDate" name="date" type="date" required>
+      <button class="btn btn-primary mt-2" type="submit">Open count sheet</button>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Stock adjustment</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/adjustments}">
+      <label for="adjustmentReference">Adjustment reference</label><input class="form-control" id="adjustmentReference" name="reference" maxlength="20" required>
+      <label for="adjustmentBin">Bin</label><select class="form-select" id="adjustmentBin" name="binId" required>
+        <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <label for="adjustmentSku">SKU</label><select class="form-select" id="adjustmentSku" name="skuId" required>
+        <option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' - ' + sku.name()}"></option>
+      </select>
+      <label for="adjustmentQuantity">Signed quantity (positive adds, negative removes)</label>
+      <input class="form-control" id="adjustmentQuantity" name="signedQuantity" type="number" step="0.000001" required>
+      <label for="adjustmentUnit">Unit code</label><input class="form-control" id="adjustmentUnit" name="unitCode" required>
+      <label for="adjustmentCost">Cost per base unit for positive adjustments</label><input class="form-control" id="adjustmentCost" name="unitCost" type="number" min="0" step="0.000001">
+      <label for="adjustmentDate">Date</label><input class="form-control" id="adjustmentDate" name="date" type="date" required>
+      <label for="adjustmentLot">Lot code</label><input class="form-control" id="adjustmentLot" name="lotCode">
+      <label for="adjustmentExpiry">Lot expiration date</label><input class="form-control" id="adjustmentExpiry" name="expiresOn" type="date">
+      <label for="adjustmentSerials">Serial numbers (comma separated)</label><input class="form-control" id="adjustmentSerials" name="serialNumbers">
+      <label for="adjustmentReason">Reason</label><input class="form-control" id="adjustmentReason" name="reason" maxlength="240" required>
+      <button class="btn btn-primary mt-2" type="submit">Post stock adjustment</button>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Customer return</h2>
+    <p>Returns reference a posted issue movement and its line number. Restockable returns restore the captured FIFO cost.</p>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/returns}">
+      <label for="returnReference">Return reference</label><input class="form-control" id="returnReference" name="reference" maxlength="20" required>
+      <label for="returnMovement">Issue movement ID</label><input class="form-control" id="returnMovement" name="issueMovementId" type="number" min="1" required>
+      <label for="returnLine">Issue line number</label><input class="form-control" id="returnLine" name="issueLineNumber" type="number" min="1" required>
+      <label for="returnBin">Destination bin</label><select class="form-select" id="returnBin" name="destinationBinId" required>
+        <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
+      </select>
+      <label for="returnQuantity">Quantity</label><input class="form-control" id="returnQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <label for="returnDate">Return date</label><input class="form-control" id="returnDate" name="date" type="date" required>
+      <label for="returnRestockable">Disposition</label>
+      <select class="form-select" id="returnRestockable" name="restockable">
+        <option value="true">Restockable</option><option value="false">Scrap</option>
+      </select>
+      <label for="returnReason">Reason</label><input class="form-control" id="returnReason" name="reason" maxlength="240" required>
+      <button class="btn btn-primary mt-2" type="submit">Record return</button>
+    </form>
+  </section>
+
+  <section><h2>Reorder watch</h2>
+    <p th:if="${#lists.isEmpty(stock.entries())}">No matching stock lines.</p>
+    <p>Set a zero or positive threshold on a stock row above; low-stock rows remain visible even at zero on-hand.</p>
+  </section>
+</main>
+</body>
+</html>

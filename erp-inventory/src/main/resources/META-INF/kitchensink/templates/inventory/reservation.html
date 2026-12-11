@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Reservation | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/inventory}">Inventory dashboard</a></p>
+  <h1 th:text="${'Reservation ' + reservation.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:text="${reservation.status() + ' · ' + reservation.sku() + ' · ' + reservation.quantity() + ' ' + reservation.unitCode()}"></p>
+  <table class="table"><thead><tr><th>Bin</th><th>Batch</th><th>Serial</th><th>Reserved</th></tr></thead>
+    <tbody><tr th:each="allocation : ${reservation.allocations()}">
+      <td th:text="${allocation.binCode()}"></td><td th:text="${allocation.batchCode()}"></td>
+      <td th:text="${allocation.serialCode() == null ? '—' : allocation.serialCode()}"></td>
+      <td th:text="${allocation.quantity()}"></td>
+    </tr></tbody></table>
+  <form th:if="${reservation.status() == 'ACTIVE'}" method="post"
+        th:action="@{/inventory/reservations/{id}/fulfill(id=${reservation.id()})}">
+    <button class="btn btn-primary" type="submit">Fulfil as issue</button>
+  </form>
+  <form th:if="${reservation.status() == 'ACTIVE'}" method="post"
+        th:action="@{/inventory/reservations/{id}/release(id=${reservation.id()})}">
+    <label for="releaseReason">Release reason</label><input class="form-control" id="releaseReason" name="reason" maxlength="240" required>
+    <button class="btn btn-secondary mt-2" type="submit">Release reservation</button>
+  </form>
+</main></body></html>

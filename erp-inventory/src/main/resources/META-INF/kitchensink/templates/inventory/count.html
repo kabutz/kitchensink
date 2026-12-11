@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Cycle count | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/inventory}">Inventory dashboard</a></p>
+  <h1 th:text="${'Count sheet ' + count.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:text="${count.status() + ' · ' + count.binCode() + ' · ' + count.countDate()}"></p>
+  <p>Expected values are snapshots from when the sheet opened. Posting applies each variance to current stock,
+    preserving movements recorded while counting.</p>
+  <table class="table"><thead><tr><th>SKU</th><th>Batch/serial</th><th>Expected</th><th>Counted</th><th>Record</th></tr></thead>
+    <tbody><tr th:each="line : ${count.lines()}">
+      <td th:text="${line.sku() + ' - ' + line.productName() + ' (' + line.unitCode() + ')'}"></td>
+      <td th:text="${line.serialCode() == null ? line.batchCode() : line.serialCode()}"></td>
+      <td th:text="${line.expectedQuantity()}"></td><td th:text="${line.countedQuantity()}"></td>
+      <td th:if="${count.status() == 'DRAFT'}">
+        <form method="post" th:action="@{/inventory/counts/{id}/lines(id=${count.id()})}">
+          <input type="hidden" name="skuId" th:value="${line.skuId()}">
+          <input type="hidden" name="batchCode" th:value="${line.batchCode()}">
+          <label th:for="${'counted' + line.lineNumber()}">Counted quantity</label>
+          <input class="form-control" type="number" min="0" step="0.000001"
+                 th:id="${'counted' + line.lineNumber()}" name="countedQuantity"
+                 th:value="${line.countedQuantity()}">
+          <button class="btn btn-sm btn-secondary" type="submit">Save count</button>
+        </form>
+      </td>
+    </tr></tbody></table>
+  <form th:if="${count.status() == 'DRAFT'}" method="post"
+        th:action="@{/inventory/counts/{id}/post(id=${count.id()})}">
+    <button class="btn btn-primary" type="submit">Post count variances</button>
+  </form>
+  <form th:if="${count.status() == 'DRAFT'}" method="post"
+        th:action="@{/inventory/counts/{id}/cancel(id=${count.id()})}">
+    <label for="cancelReason">Cancellation reason</label><input class="form-control" id="cancelReason" name="reason" maxlength="240" required>
+    <button class="btn btn-secondary mt-2" type="submit">Cancel count</button>
+  </form>
+</main></body></html>

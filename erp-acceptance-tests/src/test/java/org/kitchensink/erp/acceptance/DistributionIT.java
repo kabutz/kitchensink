@@ -1451,6 +1451,103 @@ class DistributionIT {
     }
 
     /**
+     * Exercises a Catalog-to-Inventory receipt through the packaged module path and restart.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void inventoryReceiptPersistsAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("inventory-server.log");
+        Process server = start(port, log);
+        String receiptId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Inventory and stock"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=INV-ACCEPT&name=Inventory+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=INV-ACCEPT&name=Inventory+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=INV-ACCEPT-1&name=Inventory+Part&familyCode=INV-ACCEPT"
+                            + "&categoryCode=INV-ACCEPT&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=INV-ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            String skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> inventoryPage = get(client, base.resolve("/inventory"));
+            assertEquals(200, inventoryPage.statusCode());
+            assertEquals(302, post(client, base.resolve("/inventory/warehouses"),
+                    "code=INV-WH&name=Inventory+Warehouse&_csrf=" + csrf(inventoryPage.body())).statusCode());
+            inventoryPage = get(client, base.resolve("/inventory"));
+            String warehouseId = optionId(inventoryPage.body(), "newBinWarehouse");
+            assertEquals(302, post(client, base.resolve("/inventory/bins"),
+                    "warehouseId=" + warehouseId + "&code=MAIN&name=Main+Bin&_csrf="
+                            + csrf(inventoryPage.body())).statusCode());
+            inventoryPage = get(client, base.resolve("/inventory"));
+            String binId = optionId(inventoryPage.body(), "receiptBin");
+            HttpResponse<String> created = post(client, base.resolve("/inventory/receipts"),
+                    "reference=INV-RCV&binId=" + binId + "&date=2030-06-15&description=Opening+stock"
+                            + "&skuId=" + skuId + "&quantity=2&unitCode=EA&unitCost=4&_csrf="
+                            + csrf(inventoryPage.body()));
+            assertEquals(302, created.statusCode());
+            URI receiptUri = base.resolve(created.headers().firstValue("location").orElseThrow());
+            receiptId = receiptUri.getPath().substring(receiptUri.getPath().lastIndexOf('/') + 1);
+            HttpResponse<String> receiptPage = get(client, receiptUri);
+            assertTrue(receiptPage.body().contains("DRAFT"));
+            assertEquals(302, post(client, base.resolve("/inventory/receipts/" + receiptId + "/post"),
+                    "_csrf=" + csrf(receiptPage.body())).statusCode());
+            inventoryPage = get(client, base.resolve("/inventory?documentText=INV-RCV"));
+            assertTrue(inventoryPage.body().contains("INV-ACCEPT-1"));
+            assertTrue(inventoryPage.body().contains("2.000000"));
+            assertTrue(inventoryPage.body().contains("INV-RCV"));
+
+            String inventoryCsrf = csrf(inventoryPage.body());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            assertEquals(302, post(client, base.resolve("/inventory/warehouses"),
+                    "code=VIEW-DENY&name=Denied&_csrf=" + inventoryCsrf).statusCode());
+            assertTrue(get(client, base.resolve("/inventory")).body()
+                    .contains("Only the local administrator may change inventory."));
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> inventoryPage = get(client, base.resolve("/inventory?documentText=INV-RCV"));
+            assertTrue(inventoryPage.body().contains("INV-ACCEPT-1"));
+            assertTrue(inventoryPage.body().contains("2.000000"));
+            assertTrue(inventoryPage.body().contains("INV-RCV"));
+            assertTrue(get(client, base.resolve("/inventory/receipts/" + receiptId)).body().contains("POSTED"));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Exercises administrator draft review, viewer denial, posting, reports and persistence through
      * the packaged named-module application.
      * @throws Exception if the module-path process or HTTP exchange fails
@@ -1663,5 +1760,14 @@ class DistributionIT {
         Matcher matcher = CSRF.matcher(html);
         assertTrue(matcher.find(), "CSRF token missing");
         return URLEncoder.encode(matcher.group(1), StandardCharsets.UTF_8);
+    }
+
+    private static String optionId(String html, String selectId) {
+        Matcher select = Pattern.compile("(?s)<select[^>]*id=\"" + Pattern.quote(selectId)
+                + "\"[^>]*>(.*?)</select>").matcher(html);
+        assertTrue(select.find(), "Select not found: " + selectId);
+        Matcher option = Pattern.compile("value=\"(\\d+)\"").matcher(select.group(1));
+        assertTrue(option.find(), "No option found in " + selectId);
+        return option.group(1);
     }
 }

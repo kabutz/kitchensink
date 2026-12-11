@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Lot traceability | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/inventory}">Inventory dashboard</a></p><h1>Lot traceability</h1>
+  <form method="get" th:action="@{/inventory/lots}">
+    <label for="lotText">Search lot, SKU or product</label><input class="form-control" id="lotText" name="text" th:value="${text}">
+    <button class="btn btn-primary mt-2" type="submit">Search lots</button>
+  </form>
+  <table class="table"><thead><tr><th>Lot</th><th>SKU</th><th>Bin</th><th>Expires</th><th>On hand</th></tr></thead>
+    <tbody><tr th:each="lot : ${lots.entries()}">
+      <td th:text="${lot.lotCode()}"></td><td th:text="${lot.sku() + ' - ' + lot.productName()}"></td>
+      <td th:text="${lot.binCode()}"></td><td th:text="${lot.expiresOn()}"></td><td th:text="${lot.quantity()}"></td>
+    </tr></tbody></table>
+  <nav aria-label="Lot pages"><a th:if="${page > 0}" th:href="@{/inventory/lots(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${lots.hasNext()}" th:href="@{/inventory/lots(text=${text},page=${page + 1})}">Next</a></nav>
+</main></body></html>

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Stock movement history | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/inventory}">Inventory dashboard</a></p><h1>Stock movement history</h1>
+  <form method="get" th:action="@{/inventory/movements}">
+    <label for="movementText">Search reference, source, description or SKU</label>
+    <input class="form-control" id="movementText" name="text" maxlength="100" th:value="${text}">
+    <button class="btn btn-primary mt-2" type="submit">Search movements</button>
+  </form>
+  <p th:if="${#lists.isEmpty(movements.entries())}">No matching movements.</p>
+  <section class="card my-3" th:each="movement : ${movements.entries()}">
+    <div class="card-body">
+      <h2 th:text="${movement.reference() + ' · ' + movement.sourceType() + ' · ' + movement.movementDate()}"></h2>
+      <p th:text="${movement.description()}"></p>
+      <table class="table"><thead><tr><th>SKU</th><th>From</th><th>To</th><th>Batch/serial</th><th>Qty</th><th>FIFO cost</th></tr></thead>
+        <tbody><tr th:each="line : ${movement.lines()}">
+          <td th:text="${line.sku() + ' - ' + line.productName()}"></td>
+          <td th:text="${line.fromBinCode() == null ? '—' : line.fromBinCode()}"></td>
+          <td th:text="${line.toBinCode() == null ? '—' : line.toBinCode()}"></td>
+          <td th:text="${line.serialCode() == null ? line.batchCode() : line.serialCode()}"></td>
+          <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td>
+          <td th:text="${line.extendedCost()}"></td>
+        </tr></tbody>
+      </table>
+    </div>
+  </section>
+  <nav aria-label="Movement pages"><a th:if="${page > 0}" th:href="@{/inventory/movements(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${movements.hasNext()}" th:href="@{/inventory/movements(text=${text},page=${page + 1})}">Next</a></nav>
+</main></body></html>

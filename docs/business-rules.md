@@ -248,3 +248,27 @@ accounting overlay on a platform fiscal period after its checklist; reopen
 changes only that overlay. Generated accrual drafts may be posted or
 cancelled; cancellation does not roll back an already committed schedule
 advance.
+
+## Inventory rules
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| IN-001 | Reads require access to the selected entity; all inventory mutations require ADMIN. Inventory-owned rows and the Platform audit event commit or roll back together. No Inventory command writes another module's tables. | `InventoryServiceTest.authorizationSearchAndConcurrentIssue`, `InventoryWebTest.viewerWriteShowsError` |
+| IN-002 | Warehouses and bins are entity-scoped and uniquely coded within their owner. Inactive locations remain visible but cannot receive new stock or be used for new operations. | `InventoryServiceTest.conversionReservationFulfillmentAndDocumentCancellation` |
+| IN-003 | Receipt drafts snapshot Catalog SKU identity and quantity/cost inputs. DRAFT receipts may be posted once or cancelled; posting creates balances, FIFO layers and immutable movement lines in one transaction. Duplicate serials are rejected before any movement is committed. | `InventoryServiceTest.receiptDraftFifoPartialConsumptionAndValuation`, `InventoryServiceTest.lotExpiryPickingAndSerialUniqueness`, `InventoryServiceTest.conversionReservationFulfillmentAndDocumentCancellation` |
+| IN-004 | Quantities are converted with Catalog's unit contract into SKU base units and stored at six decimal places; conversion rounds once HALF_UP. Unit cost is per base unit and each layer/extended movement value rounds to cents HALF_UP. | `InventoryServiceTest.conversionReservationFulfillmentAndDocumentCancellation` |
+| IN-005 | Issue allocation consumes non-expired available FIFO layers. Partial consumption apportions each layer's remaining value and retains the exact balance. Insufficient stock and stale/expired lot picks fail without partial effects. | `InventoryServiceTest.receiptDraftFifoPartialConsumptionAndValuation`, `InventoryServiceTest.lotExpiryPickingAndSerialUniqueness` |
+| IN-006 | Available quantity is on-hand minus reserved; in-transit is reported separately. Entity-row locking serializes mutations so concurrent issues cannot oversell. | `InventoryServiceTest.receiptDraftFifoPartialConsumptionAndValuation`, `InventoryServiceTest.authorizationSearchAndConcurrentIssue` |
+| IN-007 | LOT reservations allocate FEFO by expiry, then receipt FIFO; expired lots are not eligible at the requested date. Reservation states are ACTIVE→RELEASED or ACTIVE→FULFILLED; fulfillment consumes the exact reserved allocations. | `InventoryServiceTest.lotExpiryPickingAndSerialUniqueness`, `InventoryServiceTest.conversionReservationFulfillmentAndDocumentCancellation` |
+| IN-008 | SERIAL receipts create one base-unit batch per serial. A serial already posted for that SKU cannot be received again; serial state follows its stock movement and remains searchable after issue. | `InventoryServiceTest.lotExpiryPickingAndSerialUniqueness` |
+| IN-009 | Transfers move FIFO allocations from source to in-transit atomically at dispatch, then create destination balances/layers atomically at receipt. Only DRAFT transfers may be cancelled; a dispatched transfer cannot be edited or cancelled. | `InventoryServiceTest.transferLifecycleAndCostPreservation`, `InventoryServiceTest.conversionReservationFulfillmentAndDocumentCancellation` |
+| IN-010 | A count snapshots bin/SKU/batch on-hand when opened. Posting requires recorded quantities, applies each variance as an audited movement and is atomic; only an unposted DRAFT can be cancelled. | `InventoryServiceTest.countAdjustmentReturnAndHistory`, `InventoryServiceTest.conversionReservationFulfillmentAndDocumentCancellation` |
+| IN-011 | Positive adjustments require a nonnegative unit cost; negative adjustments consume eligible FIFO stock. Returns reference an ISSUE line, cannot exceed its remaining unreturned quantity, and restockable returns restore the original issue cost. Posted movement history is immutable; corrections use a return or compensating movement. | `InventoryServiceTest.countAdjustmentReturnAndHistory` |
+| IN-012 | Stock, reservation, movement, lot, serial and valuation reads are entity-scoped and paged where list-shaped. Search text is a literal case-insensitive substring; invalid page/size values and unavailable entities fail explicitly. | `InventoryServiceTest.authorizationSearchAndConcurrentIssue`, `InventoryServiceTest.receiptDraftFifoPartialConsumptionAndValuation`, `InventoryServiceTest.lotExpiryPickingAndSerialUniqueness` |
+
+Inventory documents use these transitions: receipt DRAFT→POSTED or CANCELLED;
+transfer DRAFT→DISPATCHED→RECEIVED or DRAFT→CANCELLED; reservation
+ACTIVE→RELEASED or FULFILLED; count DRAFT→POSTED or CANCELLED. Posted
+movements are immutable. There is no direct financial posting: accounting
+effects for receipt accrual, shipment/COGS, procurement or sales belong to
+Workflow in prompt 23.

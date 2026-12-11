@@ -1,10 +1,10 @@
-# Platform, CRM, Catalog, Pricing and Accounting data dictionary
+# Platform, CRM, Catalog, Pricing, Accounting and Inventory data dictionary
 
 AI-generated educational example. Not production software.
 
 This describes the schema after platform migrations V01001–V01025, CRM
-migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001
-and Accounting migration V05001. Each module owns and writes its listed tables;
+migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
+Accounting migration V05001 and Inventory migration V06001. Each module owns and writes its listed tables;
 other modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
@@ -143,3 +143,32 @@ chart and a GENERAL cost center. No other module writes accounting records
 until public source contracts are integrated by workflow in prompt 23.
 Journal input rejects overprecision instead of rounding; report translation
 is the sole operation that rounds per-line results, to cents HALF_UP.
+
+Inventory tables are created by V06001 and owned by `erp-inventory`:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `inventory_warehouse` | `id`, `entity_id`, `code VARCHAR(20)`, `name VARCHAR(120)`, nullable `platform_location_id`, `active`, `created_by`, `created_at` | Code is unique per entity; active defaults true. Optional Platform location is validated through the public API. |
+| `inventory_bin` | `id`, `entity_id`, `warehouse_id`, `code VARCHAR(20)`, `name VARCHAR(120)`, `active`, creator and timestamp | Code is unique within its entity/warehouse; composite FK confines warehouse to its entity. |
+| `inventory_sku_snapshot` | `entity_id`, `sku_id`, `sku_code`, `product_name`, `unit_code`, `tracking_policy`, `lifecycle`, `updated_at` | Composite key `(entity_id, sku_id)`; stores the Catalog identity used by inventory history. Policies are BULK, LOT or SERIAL. |
+| `inventory_batch` | `id`, `entity_id`, `sku_id`, `batch_code`, `tracking_policy`, nullable `expires_on`/`serial_code`, `last_unit_cost`, `created_at` | Batch code and serial are unique per entity/SKU. Serial batches use serial as batch code; BULK uses `@BULK`. |
+| `inventory_serial_state` | `entity_id`, `sku_id`, `batch_id`, `serial_code`, `status`, nullable `current_bin_id`, `last_movement_date`, `last_reference` | Composite batch and bin FKs enforce entity scope; states are AVAILABLE, RESERVED, IN_TRANSIT, ISSUED, SCRAPPED or MISSING. |
+| `inventory_balance` | `entity_id`, `bin_id`, `sku_id`, `batch_id`, `on_hand DECIMAL(19,6)`, `reserved DECIMAL(19,6)` | Composite primary key per entity/bin/SKU/batch; checks require nonnegative quantities and reserved ≤ on-hand. Available is derived as on-hand minus reserved. |
+| `inventory_fifo_layer` | `id`, entity/bin/SKU/batch, nullable source movement/line, `received_at`, `quantity_received`, `quantity_remaining DECIMAL(19,6)`, `value_remaining DECIMAL(19,2)`, `unit_cost DECIMAL(19,6)` | FK requires a matching balance; FIFO index orders by entity/bin/SKU/received time/ID. Remaining value is tracked separately to preserve partial-layer rounding. |
+| `inventory_movement` | `id`, `entity_id`, `reference`, `source_type`, `source_reference`, `movement_date`, `status`, `description`, `created_by`, `created_at` | Entity/reference and entity/source/type are unique. Status is always POSTED; movement history is immutable through the service. |
+| `inventory_movement_line` | entity/movement/line, SKU and name snapshots, `unit_code`, nullable from/to bins, batch/serial snapshots, `quantity DECIMAL(19,6)`, `unit_cost DECIMAL(19,6)`, `extended_cost DECIMAL(19,2)`, memo and optional source issue line | Composite FKs constrain movement, batch and bins to the entity. At least one movement direction is required. |
+| `inventory_receipt`, `inventory_receipt_line`, `inventory_receipt_serial` | Receipt header, line-level Catalog snapshots, entered/base quantities, unit cost, optional lot/expiry and serial numbers | Receipt reference is unique per entity. Header states are DRAFT, POSTED or CANCELLED; composite keys keep lines/serials with their receipt. |
+| `inventory_reservation`, `inventory_reservation_allocation` | Reservation identity/status and SKU snapshot; per-line exact bin/batch allocation and quantity | Reference is unique per entity; allocations point to the entity-owned reservation and balance. States are ACTIVE, RELEASED or FULFILLED. |
+| `inventory_transfer`, `inventory_transfer_line`, `inventory_transfer_allocation` | Transfer header, SKU/quantity snapshots and dispatched FIFO batch, quantity and cost allocations | Reference is unique per entity; source and destination bins must differ. States are DRAFT, DISPATCHED, RECEIVED or CANCELLED. |
+| `inventory_count`, `inventory_count_line` | Count header and per-SKU/batch expected and nullable counted quantities | Reference is unique per entity; one line per SKU/batch. States are DRAFT, POSTED or CANCELLED. |
+| `inventory_reorder_point` | `entity_id`, `bin_id`, `sku_id`, `threshold DECIMAL(19,6)`, actor and change time | Composite primary key per bin/SKU; threshold is nonnegative. |
+| `inventory_return` | `id`, `entity_id`, `reference`, issue movement/line, `quantity DECIMAL(19,6)`, `restockable`, creator and timestamp | Reference is unique per entity; composite FK requires an existing movement line. Returned totals are capped by the source issue in the service. |
+| `inventory_document_history` | entity/document type/document ID/revision, nullable prior status, new status, actor, time and reason | Composite key per document/revision; types are RECEIPT, TRANSFER, COUNT or RESERVATION. |
+
+Inventory owns only these tables and calls public Platform and Catalog
+contracts for authorization, audit, location and SKU/unit data. It does not
+write Catalog, Accounting or Platform tables. Physical quantity and FIFO
+valuation are independent from general-ledger posting; workflow prompt 23 is
+the future boundary for accounting and commercial source-document effects.
+All quantities are stored in the Catalog SKU base unit with six decimal
+places; per-layer value is rounded to cents HALF_UP.

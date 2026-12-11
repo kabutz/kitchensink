@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Serial traceability | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/inventory}">Inventory dashboard</a></p><h1>Serial traceability</h1>
+  <form method="get" th:action="@{/inventory/serials}">
+    <label for="serialText">Search serial, SKU or product</label><input class="form-control" id="serialText" name="text" th:value="${text}">
+    <button class="btn btn-primary mt-2" type="submit">Search serials</button>
+  </form>
+  <table class="table"><thead><tr><th>Serial</th><th>SKU</th><th>Status</th><th>Bin</th><th>Last movement</th><th>Reference</th></tr></thead>
+    <tbody><tr th:each="serial : ${serials.entries()}">
+      <td th:text="${serial.serialCode()}"></td><td th:text="${serial.sku() + ' - ' + serial.productName()}"></td>
+      <td th:text="${serial.status()}"></td><td th:text="${serial.binCode()}"></td>
+      <td th:text="${serial.lastMovementDate()}"></td><td th:text="${serial.reference()}"></td>
+    </tr></tbody></table>
+  <nav aria-label="Serial pages"><a th:if="${page > 0}" th:href="@{/inventory/serials(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${serials.hasNext()}" th:href="@{/inventory/serials(text=${text},page=${page + 1})}">Next</a></nav>
+</main></body></html>

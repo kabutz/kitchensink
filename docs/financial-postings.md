@@ -2,10 +2,12 @@
 
 AI-generated educational example. Not production software.
 
-No financial posting, ledger, tax or inventory logic is implemented. The
+Accounting and tax effects are not inferred from inventory movements.
+`erp-inventory` maintains physical quantities, FIFO cost layers and valuation,
+but does not post receipt accrual, COGS, tax or other ledger entries. The
 required integration contract and mandatory numerical reference case are in
-`specs/00-architecture.md`; they must be implemented and reconciled before
-financial workflows are presented as functional.
+`specs/00-architecture.md`; cross-module source effects remain deferred to
+Workflow prompt 23.
 
 Platform exposes `PlatformService.requireOpenFiscalPeriodForPosting`, an
 administrator-only guard that must run inside the same transaction as the
@@ -13,3 +15,10 @@ posting effects. It locks the matching inclusive period until commit or
 rollback and rejects missing or closed periods. Future accounting and
 workflow orchestration must integrate the guard rather than rely on the
 informational date lookup. No posting path currently invokes it.
+
+Inventory receipt, issue, transfer, count, adjustment and return transactions
+are local physical-stock events only. The inventory dashboard displays
+non-posting valuation from remaining FIFO-layer quantities and values. Any
+future posting must coordinate inventory and Accounting inside one local
+transaction, invoke the fiscal-period guard, and avoid duplicate journal
+effects on retries.

@@ -1,0 +1,107 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.inventory.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Entity-scoped inventory operations; all quantities are persisted in the SKU's base unit. */
+public interface InventoryService {
+    /** Creates a warehouse, optionally linked to an active Platform location. */
+    long createWarehouse(Actor actor, long entityId, String code, String name, Long platformLocationId);
+    /** Lists warehouses in stable reference order. */
+    List<InventoryWarehouse> warehouses(Actor actor, long entityId);
+    /** Changes warehouse availability without changing historic movements. */
+    void setWarehouseActive(Actor actor, long entityId, long warehouseId, boolean active);
+    /** Creates a bin in a warehouse. */
+    long createBin(Actor actor, long entityId, long warehouseId, String code, String name);
+    /** Lists bins in stable warehouse/reference order. */
+    List<InventoryBin> bins(Actor actor, long entityId);
+    /** Changes bin availability; stock remains visible in inactive bins. */
+    void setBinActive(Actor actor, long entityId, long binId, boolean active);
+
+    /** Creates a receipt draft; inventory changes only when it is posted. */
+    long createReceipt(Actor actor, long entityId, String reference, long binId, LocalDate date,
+                       String description, List<StockItemRequest> lines);
+    /** Reads one receipt with immutable SKU, quantity and cost snapshots. */
+    InventoryReceipt receipt(Actor actor, long entityId, long receiptId);
+    /** Searches receipt documents by reference, description or SKU, with an optional lifecycle filter. */
+    InventoryPage<InventoryReceipt> searchReceipts(Actor actor, long entityId, String text, String status,
+                                                    int page, int size);
+    /** Posts a receipt exactly once, creating batch balances, FIFO layers and movement history. */
+    long postReceipt(Actor actor, long entityId, long receiptId);
+    /** Cancels an unposted receipt draft. */
+    void cancelReceipt(Actor actor, long entityId, long receiptId, String reason);
+
+    /** Issues stock immediately using FIFO and rejects insufficient available quantity. */
+    InventoryMovement issue(Actor actor, long entityId, String reference, long binId, LocalDate date,
+                            String description, List<StockItemRequest> lines);
+    /** Reserves eligible stock by FEFO for dated lots and FIFO otherwise. */
+    long reserve(Actor actor, long entityId, String reference, long skuId, BigDecimal quantity,
+                 String unitCode, LocalDate date, String lotCode, String serialCode);
+    /** Reads one reservation and its batch allocations. */
+    InventoryReservation reservation(Actor actor, long entityId, long reservationId);
+    /** Lists reservations by entity and status. */
+    InventoryPage<InventoryReservation> searchReservations(Actor actor, long entityId, String text,
+                                                              String status, int page, int size);
+    /** Releases a reservation and restores available quantity. */
+    void releaseReservation(Actor actor, long entityId, long reservationId, String reason);
+    /** Fulfills a reservation as a posted issue using its exact reserved batch allocations. */
+    long fulfillReservation(Actor actor, long entityId, long reservationId);
+
+    /** Creates a draft transfer between distinct active bins. */
+    long createTransfer(Actor actor, long entityId, String reference, long sourceBinId,
+                        long destinationBinId, LocalDate date, String description,
+                        List<StockItemRequest> lines);
+    /** Reads transfer lines and current lifecycle state. */
+    InventoryTransfer transfer(Actor actor, long entityId, long transferId);
+    /** Searches transfer documents by reference, description or SKU, with an optional lifecycle filter. */
+    InventoryPage<InventoryTransfer> searchTransfers(Actor actor, long entityId, String text, String status,
+                                                      int page, int size);
+    /** Dispatches FIFO allocations from source and records in-transit stock atomically. */
+    long dispatchTransfer(Actor actor, long entityId, long transferId);
+    /** Receives all dispatched stock at the destination and creates new FIFO layers. */
+    long receiveTransfer(Actor actor, long entityId, long transferId);
+    /** Cancels an undispatched transfer draft. */
+    void cancelTransfer(Actor actor, long entityId, long transferId, String reason);
+
+    /** Opens a bin count sheet with on-hand quantities snapshotted at creation. */
+    long createCount(Actor actor, long entityId, String reference, long binId, LocalDate date);
+    /** Reads count sheet lines and snapshot state. */
+    InventoryCount count(Actor actor, long entityId, long countId);
+    /** Searches count sheets by reference or bin, with an optional lifecycle filter. */
+    InventoryPage<InventoryCount> searchCounts(Actor actor, long entityId, String text, String status,
+                                                int page, int size);
+    /** Records counted base quantity for a captured SKU/batch line. */
+    void recordCount(Actor actor, long entityId, long countId, long skuId, String batchCode,
+                     BigDecimal countedQuantity);
+    /** Posts count variances as audited stock adjustments against the current balances. */
+    long postCount(Actor actor, long entityId, long countId);
+    /** Cancels an unposted count sheet. */
+    void cancelCount(Actor actor, long entityId, long countId, String reason);
+
+    /** Applies a signed stock adjustment; positive additions require a cost, negative changes consume FIFO. */
+    long adjust(Actor actor, long entityId, String reference, long binId, long skuId,
+                BigDecimal signedQuantity, String unitCode, BigDecimal unitCost, LocalDate date,
+                String lotCode, LocalDate expiresOn, List<String> serialNumbers, String reason);
+    /** Receives a return against an earlier issue line, within its unreturned quantity. */
+    long receiveReturn(Actor actor, long entityId, String reference, long issueMovementId, int issueLineNumber,
+                       long destinationBinId, BigDecimal quantity, LocalDate date, boolean restockable,
+                       String reason);
+
+    /** Sets or clears the bin/SKU low-stock threshold. */
+    void setReorderPoint(Actor actor, long entityId, long binId, long skuId, BigDecimal threshold);
+    /** Searches current stock with available, reserved, transit and reorder quantities. */
+    InventoryPage<InventoryBalance> searchStock(Actor actor, long entityId, String text, Long warehouseId,
+                                                 Long binId, int page, int size);
+    /** Reads FIFO valuation as of current posted movements. */
+    InventoryValuation valuation(Actor actor, long entityId, Long warehouseId);
+    /** Searches immutable movement history by literal reference, SKU or description. */
+    InventoryPage<InventoryMovement> searchMovements(Actor actor, long entityId, String text,
+                                                       int page, int size);
+    /** Searches current lot balances, excluding expired lots from the available quantity. */
+    InventoryPage<InventoryLot> searchLots(Actor actor, long entityId, String text, int page, int size);
+    /** Searches serial history including issued, scrapped and in-transit identities. */
+    InventoryPage<InventorySerial> searchSerials(Actor actor, long entityId, String text, int page, int size);
+}

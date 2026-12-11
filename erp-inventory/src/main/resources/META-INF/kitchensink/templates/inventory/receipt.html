@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Receipt | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/inventory}">Inventory dashboard</a></p>
+  <h1 th:text="${'Receipt ' + receipt.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:text="${receipt.status() + ' · ' + receipt.receiptDate() + ' · ' + receipt.binCode()}"></p>
+  <p th:text="${receipt.description()}"></p>
+  <table class="table"><thead><tr><th>SKU</th><th>Entered quantity</th><th>Base quantity</th><th>Unit cost</th><th>Batch</th><th>Serials</th></tr></thead>
+    <tbody><tr th:each="line : ${receipt.lines()}">
+      <td th:text="${line.sku() + ' - ' + line.productName()}"></td>
+      <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td><td th:text="${line.baseQuantity()}"></td>
+      <td th:text="${line.unitCost()}"></td><td th:text="${line.lotCode() == null ? '—' : line.lotCode()}"></td>
+      <td th:text="${#strings.listJoin(line.serialNumbers(), ', ')}"></td>
+    </tr></tbody>
+  </table>
+  <div th:if="${receipt.status() == 'DRAFT'}">
+    <form method="post" th:action="@{/inventory/receipts/{id}/post(id=${receipt.id()})}">
+      <button class="btn btn-primary" type="submit">Post receipt and add FIFO stock</button>
+    </form>
+    <form method="post" th:action="@{/inventory/receipts/{id}/cancel(id=${receipt.id()})}">
+      <label for="cancelReason">Cancellation reason</label><input class="form-control" id="cancelReason" name="reason" maxlength="240" required>
+      <button class="btn btn-secondary mt-2" type="submit">Cancel draft</button>
+    </form>
+  </div>
+</main></body></html>

@@ -1,0 +1,1858 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.inventory.internal;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import org.kitchensink.erp.catalog.api.CatalogLifecycle;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.CatalogSku;
+import org.kitchensink.erp.catalog.api.TrackingPolicy;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryBalance;
+import org.kitchensink.erp.inventory.api.InventoryBin;
+import org.kitchensink.erp.inventory.api.InventoryCount;
+import org.kitchensink.erp.inventory.api.InventoryCountLine;
+import org.kitchensink.erp.inventory.api.InventoryLot;
+import org.kitchensink.erp.inventory.api.InventoryMovement;
+import org.kitchensink.erp.inventory.api.InventoryMovementLine;
+import org.kitchensink.erp.inventory.api.InventoryPage;
+import org.kitchensink.erp.inventory.api.InventoryReceipt;
+import org.kitchensink.erp.inventory.api.InventoryReceiptLine;
+import org.kitchensink.erp.inventory.api.InventoryReservation;
+import org.kitchensink.erp.inventory.api.InventoryReservationAllocation;
+import org.kitchensink.erp.inventory.api.InventorySerial;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryTransfer;
+import org.kitchensink.erp.inventory.api.InventoryTransferLine;
+import org.kitchensink.erp.inventory.api.InventoryValuation;
+import org.kitchensink.erp.inventory.api.InventoryValuationRow;
+import org.kitchensink.erp.inventory.api.InventoryWarehouse;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
+import org.kitchensink.erp.platform.api.Location;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Entity-serialized SQL inventory service. Posted movements and their FIFO
+ * layer changes commit together; the entity row is the coarse-grained lock.
+ */
+public class JdbcInventoryService implements InventoryService {
+    private static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,19}");
+    private static final Pattern LOT = Pattern.compile("[A-Z0-9][A-Z0-9._-]{0,59}");
+    private static final Pattern SERIAL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,59}");
+    private static final String BULK_BATCH = "@BULK";
+    private static final RowMapper<InventoryWarehouse> WAREHOUSE_ROW = (rs, row) ->
+            new InventoryWarehouse(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("code"),
+                    rs.getString("name"), rs.getObject("platform_location_id", Long.class),
+                    rs.getBoolean("active"));
+    private static final RowMapper<InventoryBin> BIN_ROW = (rs, row) ->
+            new InventoryBin(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("warehouse_id"),
+                    rs.getString("warehouse_code"), rs.getString("code"), rs.getString("name"),
+                    rs.getBoolean("active"));
+
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final CatalogService catalog;
+
+    /** Creates the inventory service with its public Platform and Catalog collaborators. */
+    public JdbcInventoryService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog) {
+        this.jdbc = jdbc;
+        this.platform = platform;
+        this.catalog = catalog;
+    }
+
+    @Override
+    @Transactional
+    public long createWarehouse(Actor actor, long entityId, String code, String name, Long platformLocationId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String normalizedCode = code(code, "warehouse code");
+        String normalizedName = required(name, 120, "warehouse name");
+        if (platformLocationId != null) {
+            Location location = platform.locations(actor, entityId).stream()
+                    .filter(item -> item.id() == platformLocationId).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Platform location not found in this entity."));
+            if (!location.active()) {
+                throw new IllegalArgumentException("An inactive Platform location cannot host a warehouse.");
+            }
+        }
+        try {
+            long id = insertId("INSERT INTO inventory_warehouse "
+                            + "(entity_id, code, name, platform_location_id, created_by) VALUES (?, ?, ?, ?, ?)",
+                    entityId, normalizedCode, normalizedName, platformLocationId, actor.id());
+            audit(actor, "Inventory warehouse created: " + normalizedCode);
+            return id;
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Warehouse code already exists in this entity.", ex);
+        }
+    }
+
+    @Override
+    public List<InventoryWarehouse> warehouses(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return List.copyOf(jdbc.query("SELECT * FROM inventory_warehouse WHERE entity_id = ? ORDER BY code",
+                WAREHOUSE_ROW, entityId));
+    }
+
+    @Override
+    @Transactional
+    public void setWarehouseActive(Actor actor, long entityId, long warehouseId, boolean active) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryWarehouse warehouse = warehouse(actor, entityId, warehouseId, false);
+        if (warehouse.active() != active) {
+            jdbc.update("UPDATE inventory_warehouse SET active = ? WHERE entity_id = ? AND id = ?",
+                    active, entityId, warehouseId);
+            audit(actor, "Inventory warehouse " + warehouse.code() + " active set to " + active);
+        }
+    }
+
+    @Override
+    @Transactional
+    public long createBin(Actor actor, long entityId, long warehouseId, String code, String name) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryWarehouse warehouse = warehouse(actor, entityId, warehouseId, true);
+        String normalizedCode = code(code, "bin code");
+        String normalizedName = required(name, 120, "bin name");
+        try {
+            long id = insertId("INSERT INTO inventory_bin "
+                            + "(entity_id, warehouse_id, code, name, created_by) VALUES (?, ?, ?, ?, ?)",
+                    entityId, warehouseId, normalizedCode, normalizedName, actor.id());
+            audit(actor, "Inventory bin created: " + warehouse.code() + "/" + normalizedCode);
+            return id;
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Bin code already exists in this warehouse.", ex);
+        }
+    }
+
+    @Override
+    public List<InventoryBin> bins(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return List.copyOf(jdbc.query("SELECT b.*, w.code AS warehouse_code FROM inventory_bin b "
+                        + "JOIN inventory_warehouse w ON w.entity_id = b.entity_id AND w.id = b.warehouse_id "
+                        + "WHERE b.entity_id = ? ORDER BY w.code, b.code",
+                BIN_ROW, entityId));
+    }
+
+    @Override
+    @Transactional
+    public void setBinActive(Actor actor, long entityId, long binId, boolean active) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryBin bin = bin(actor, entityId, binId, false);
+        if (bin.active() != active) {
+            jdbc.update("UPDATE inventory_bin SET active = ? WHERE entity_id = ? AND id = ?",
+                    active, entityId, binId);
+            audit(actor, "Inventory bin " + bin.code() + " active set to " + active);
+        }
+    }
+
+    @Override
+    @Transactional
+    public long createReceipt(Actor actor, long entityId, String reference, long binId, LocalDate date,
+                              String description, List<StockItemRequest> lines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryBin bin = bin(actor, entityId, binId, true);
+        String ref = code(reference, "receipt reference");
+        LocalDate receiptDate = requiredDate(date, "receipt date");
+        String note = required(description, 240, "receipt description");
+        List<ReceiptItem> items = receiptItems(actor, entityId, lines);
+        try {
+            long receiptId = insertId("INSERT INTO inventory_receipt "
+                            + "(entity_id, reference, bin_id, receipt_date, description, created_by) "
+                            + "VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, ref, binId, receiptDate, note, actor.id());
+            int lineNumber = 0;
+            for (ReceiptItem item : items) {
+                int line = ++lineNumber;
+                CatalogSku sku = item.sku();
+                jdbc.update("INSERT INTO inventory_receipt_line (entity_id, receipt_id, line_number, sku_id, "
+                                + "sku_code, product_name, unit_code, quantity, base_quantity, unit_cost, "
+                                + "lot_code, expires_on, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        entityId, receiptId, line, sku.id(), sku.sku(), sku.name(), item.unitCode(),
+                        item.quantity(), item.baseQuantity(), item.unitCost(), item.lotCode(), item.expiresOn(),
+                        item.memo());
+                for (String serial : item.serials()) {
+                    jdbc.update("INSERT INTO inventory_receipt_serial "
+                                    + "(entity_id, receipt_id, line_number, serial_code) VALUES (?, ?, ?, ?)",
+                            entityId, receiptId, line, serial);
+                }
+                ensureSkuSnapshot(entityId, sku);
+            }
+            documentHistory(entityId, "RECEIPT", receiptId, null, "DRAFT", actor, "Receipt created");
+            audit(actor, "Inventory receipt draft created: " + ref + " in " + bin.code());
+            return receiptId;
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Receipt reference or serial number already exists.", ex);
+        }
+    }
+
+    @Override
+    public InventoryReceipt receipt(Actor actor, long entityId, long receiptId) {
+        authorizeRead(actor, entityId);
+        ReceiptHeader header = jdbc.query("SELECT r.*, b.code AS bin_code FROM inventory_receipt r "
+                        + "JOIN inventory_bin b ON b.entity_id = r.entity_id AND b.id = r.bin_id "
+                        + "WHERE r.entity_id = ? AND r.id = ?",
+                (rs, row) -> new ReceiptHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getLong("bin_id"), rs.getString("bin_code"),
+                        rs.getDate("receipt_date").toLocalDate(), rs.getString("description"),
+                        rs.getString("status")), entityId, receiptId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory receipt not found."));
+        List<InventoryReceiptLine> lines = jdbc.query("SELECT * FROM inventory_receipt_line "
+                        + "WHERE entity_id = ? AND receipt_id = ? ORDER BY line_number",
+                (rs, row) -> {
+                    int number = rs.getInt("line_number");
+                    List<String> serials = jdbc.queryForList("SELECT serial_code FROM inventory_receipt_serial "
+                                    + "WHERE entity_id = ? AND receipt_id = ? AND line_number = ? ORDER BY serial_code",
+                            String.class, entityId, receiptId, number);
+                    return new InventoryReceiptLine(number, rs.getLong("sku_id"), rs.getString("sku_code"),
+                            rs.getString("product_name"), rs.getString("unit_code"),
+                            rs.getBigDecimal("quantity"), rs.getBigDecimal("base_quantity"),
+                            rs.getBigDecimal("unit_cost"), rs.getString("lot_code"),
+                            rs.getDate("expires_on") == null ? null : rs.getDate("expires_on").toLocalDate(),
+                            serials, rs.getString("memo"));
+                }, entityId, receiptId);
+        return new InventoryReceipt(header.id(), header.entityId(), header.reference(), header.binId(),
+                header.binCode(), header.date(), header.description(), header.status(), lines);
+    }
+
+    @Override
+    public InventoryPage<InventoryReceipt> searchReceipts(Actor actor, long entityId, String text, String status,
+                                                           int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String filterStatus = optionalStatus(status, Set.of("DRAFT", "POSTED", "CANCELLED"));
+        List<Long> ids = jdbc.queryForList("SELECT r.id FROM inventory_receipt r "
+                        + "WHERE r.entity_id = ? AND (? IS NULL OR r.status = ?) "
+                        + "AND (LOCATE(LOWER(?), LOWER(r.reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(r.description)) > 0 "
+                        + "OR EXISTS (SELECT 1 FROM inventory_receipt_line l "
+                        + "WHERE l.entity_id = r.entity_id AND l.receipt_id = r.id "
+                        + "AND LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)) "
+                        + "ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+                Long.class, entityId, filterStatus, filterStatus, text, text, text,
+                size + 1, (long) page * size);
+        return documentPage(ids, size, page, id -> receipt(actor, entityId, id));
+    }
+
+    @Override
+    @Transactional
+    public long postReceipt(Actor actor, long entityId, long receiptId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryReceipt receipt = receipt(actor, entityId, receiptId);
+        if (!"DRAFT".equals(receipt.status())) {
+            throw new IllegalArgumentException("Only a draft receipt can be posted.");
+        }
+        for (InventoryReceiptLine line : receipt.lines()) {
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            if (sku.trackingPolicy() == TrackingPolicy.SERIAL) {
+                for (String serial : line.serialNumbers()) {
+                    if (jdbc.queryForObject("SELECT COUNT(*) FROM inventory_batch "
+                                    + "WHERE entity_id = ? AND sku_id = ? AND serial_code = ?",
+                            Integer.class, entityId, sku.id(), serial) > 0) {
+                        throw new IllegalArgumentException("Serial number already exists for this SKU: " + serial);
+                    }
+                }
+            }
+        }
+        long movementId = createMovement(actor, entityId, receipt.reference(), "RECEIPT",
+                Long.toString(receiptId), receipt.receiptDate(), receipt.description());
+        int movementLine = 0;
+        for (InventoryReceiptLine line : receipt.lines()) {
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            List<String> batches = sku.trackingPolicy() == TrackingPolicy.SERIAL
+                    ? line.serialNumbers() : List.of(batchCode(sku.trackingPolicy(), line.lotCode()));
+            BigDecimal quantityPerBatch = sku.trackingPolicy() == TrackingPolicy.SERIAL
+                    ? BigDecimal.ONE : line.baseQuantity();
+            for (String batchCode : batches) {
+                String serialCode = sku.trackingPolicy() == TrackingPolicy.SERIAL ? batchCode : null;
+                long batchId = ensureBatch(entityId, sku, batchCode, line.expiresOn(), serialCode,
+                        line.unitCost());
+                addBalance(entityId, receipt.binId(), sku.id(), batchId, quantityPerBatch, BigDecimal.ZERO);
+                long layerId = createLayer(entityId, receipt.binId(), sku.id(), batchId,
+                        null, null, quantityPerBatch, line.unitCost());
+                BigDecimal value = money(quantityPerBatch.multiply(line.unitCost()));
+                insertMovementLine(entityId, movementId, ++movementLine, sku, sku.unitCode(),
+                        null, receipt.binId(), batchId, batchCode, serialCode, quantityPerBatch,
+                        line.unitCost(), value, line.memo(), null, null);
+                setSerialState(entityId, sku.id(), batchId, serialCode, "AVAILABLE", receipt.binId(),
+                        receipt.receiptDate(), receipt.reference());
+                if (layerId < 1) {
+                    throw new IllegalStateException("Inventory FIFO layer was not persisted.");
+                }
+            }
+        }
+        jdbc.update("UPDATE inventory_receipt SET status = 'POSTED' WHERE entity_id = ? AND id = ?",
+                entityId, receiptId);
+        documentHistory(entityId, "RECEIPT", receiptId, "DRAFT", "POSTED", actor, "Receipt posted");
+        audit(actor, "Inventory receipt posted: " + receipt.reference());
+        return movementId;
+    }
+
+    @Override
+    @Transactional
+    public void cancelReceipt(Actor actor, long entityId, long receiptId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryReceipt receipt = receipt(actor, entityId, receiptId);
+        if (!"DRAFT".equals(receipt.status())) {
+            throw new IllegalArgumentException("Only a draft receipt can be cancelled.");
+        }
+        String note = required(reason, 240, "cancellation reason");
+        jdbc.update("UPDATE inventory_receipt SET status = 'CANCELLED' WHERE entity_id = ? AND id = ?",
+                entityId, receiptId);
+        documentHistory(entityId, "RECEIPT", receiptId, "DRAFT", "CANCELLED", actor, note);
+        audit(actor, "Inventory receipt cancelled: " + receipt.reference() + " (" + note + ")");
+    }
+
+    private record ReceiptHeader(long id, long entityId, String reference, long binId, String binCode,
+                                 LocalDate date, String description, String status) {}
+
+    private record ReceiptItem(CatalogSku sku, String unitCode, BigDecimal quantity,
+                               BigDecimal baseQuantity, BigDecimal unitCost, String lotCode,
+                               LocalDate expiresOn, List<String> serials, String memo) {}
+
+    @Override
+    @Transactional
+    public InventoryMovement issue(Actor actor, long entityId, String reference, long binId, LocalDate date,
+                                   String description, List<StockItemRequest> lines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        bin(actor, entityId, binId, true);
+        String ref = code(reference, "issue reference");
+        LocalDate movementDate = requiredDate(date, "issue date");
+        String note = required(description, 240, "issue description");
+        List<ReceiptItem> items = stockItems(actor, entityId, lines, false);
+        InventoryMovement prior = findMovement(entityId, "ISSUE", ref);
+        if (prior != null) {
+            verifyIssueRetry(prior, binId, items);
+            return prior;
+        }
+        long movementId = createMovement(actor, entityId, ref, "ISSUE", ref, movementDate, note);
+        int movementLine = 0;
+        for (ReceiptItem item : items) {
+            List<BatchAllocation> allocations = allocateAvailable(actor, entityId, item.sku(), binId,
+                    item.baseQuantity(), item.lotCode(), item.serials(), movementDate);
+            for (BatchAllocation allocation : allocations) {
+                CostResult cost = consumeBatch(entityId, allocation.binId(), item.sku().id(),
+                        allocation.batchId(), allocation.quantity(), false);
+                BatchHeader batch = batch(entityId, item.sku().id(), allocation.batchId());
+                insertMovementLine(entityId, movementId, ++movementLine, item.sku(), item.sku().unitCode(),
+                        allocation.binId(), null, allocation.batchId(), batch.code(), batch.serialCode(),
+                        allocation.quantity(), cost.unitCost(), cost.value(), item.memo(), null, null);
+                setSerialState(entityId, item.sku().id(), allocation.batchId(), batch.serialCode(),
+                        "ISSUED", null, movementDate, ref);
+            }
+        }
+        audit(actor, "Inventory issue posted: " + ref);
+        return movement(actor, entityId, movementId);
+    }
+
+    @Override
+    @Transactional
+    public long reserve(Actor actor, long entityId, String reference, long skuId, BigDecimal quantity,
+                        String unitCode, LocalDate date, String lotCode, String serialCode) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, "reservation reference");
+        LocalDate reservedOn = requiredDate(date, "reservation date");
+        CatalogSku sku = requireSku(actor, entityId, skuId, false);
+        BigDecimal baseQuantity = convertQuantity(actor, entityId, sku, quantity, unitCode);
+        String normalizedLot = optionalCode(lotCode, "lot code");
+        List<String> serials = sku.trackingPolicy() == TrackingPolicy.SERIAL
+                ? List.of(serial(serialCode)) : List.of();
+        if (sku.trackingPolicy() != TrackingPolicy.SERIAL && serialCode != null && !serialCode.isBlank()) {
+            throw new IllegalArgumentException("Only a serial-tracked SKU accepts a serial number.");
+        }
+        Long existingId = jdbc.query("SELECT id FROM inventory_reservation WHERE entity_id = ? AND reference = ?",
+                (rs, row) -> rs.getLong(1), entityId, ref).stream().findFirst().orElse(null);
+        if (existingId != null) {
+            InventoryReservation existing = reservation(actor, entityId, existingId);
+            if (existing.skuId() == skuId && existing.quantity().compareTo(baseQuantity) == 0
+                    && existing.reservedOn().equals(reservedOn) && "ACTIVE".equals(existing.status())
+                    && (normalizedLot == null || existing.allocations().stream()
+                    .allMatch(allocation -> normalizedLot.equals(allocation.batchCode())))
+                    && (serials.isEmpty() || existing.allocations().stream()
+                    .anyMatch(allocation -> serials.contains(allocation.serialCode())))) {
+                return existingId;
+            }
+            throw new IllegalArgumentException("Reservation reference already belongs to another request.");
+        }
+        List<BatchAllocation> allocations = allocateAvailable(actor, entityId, sku, null,
+                baseQuantity, normalizedLot, serials, reservedOn);
+        long reservationId = insertId("INSERT INTO inventory_reservation (entity_id, reference, sku_id, "
+                        + "sku_code, product_name, quantity, unit_code, reserved_on, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, ref, sku.id(), sku.sku(), sku.name(), baseQuantity, sku.unitCode(), reservedOn, actor.id());
+        int lineNumber = 0;
+        for (BatchAllocation allocation : allocations) {
+            jdbc.update("UPDATE inventory_balance SET reserved = reserved + ? WHERE entity_id = ? "
+                            + "AND bin_id = ? AND sku_id = ? AND batch_id = ?",
+                    allocation.quantity(), entityId, allocation.binId(), skuId, allocation.batchId());
+            jdbc.update("INSERT INTO inventory_reservation_allocation (entity_id, reservation_id, line_number, "
+                            + "bin_id, sku_id, batch_id, quantity) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    entityId, reservationId, ++lineNumber, allocation.binId(), skuId,
+                    allocation.batchId(), allocation.quantity());
+            BatchHeader batch = batch(entityId, skuId, allocation.batchId());
+            setSerialState(entityId, skuId, allocation.batchId(), batch.serialCode(),
+                    "RESERVED", allocation.binId(), reservedOn, ref);
+        }
+        ensureSkuSnapshot(entityId, sku);
+        documentHistory(entityId, "RESERVATION", reservationId, null, "ACTIVE", actor, "Stock reserved");
+        audit(actor, "Inventory stock reserved: " + ref);
+        return reservationId;
+    }
+
+    @Override
+    public InventoryReservation reservation(Actor actor, long entityId, long reservationId) {
+        authorizeRead(actor, entityId);
+        ReservationHeader header = jdbc.query("SELECT * FROM inventory_reservation WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new ReservationHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getBigDecimal("quantity"), rs.getString("unit_code"),
+                        rs.getDate("reserved_on").toLocalDate(), rs.getString("status")),
+                entityId, reservationId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory reservation not found."));
+        List<InventoryReservationAllocation> allocations = jdbc.query("SELECT a.bin_id, b.code AS bin_code, "
+                        + "bt.batch_code, bt.serial_code, a.quantity FROM inventory_reservation_allocation a "
+                        + "JOIN inventory_bin b ON b.entity_id = a.entity_id AND b.id = a.bin_id "
+                        + "JOIN inventory_batch bt ON bt.entity_id = a.entity_id AND bt.sku_id = a.sku_id "
+                        + "AND bt.id = a.batch_id WHERE a.entity_id = ? AND a.reservation_id = ? "
+                        + "ORDER BY a.line_number",
+                (rs, row) -> new InventoryReservationAllocation(rs.getLong("bin_id"), rs.getString("bin_code"),
+                        rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity")),
+                entityId, reservationId);
+        return new InventoryReservation(header.id(), header.entityId(), header.reference(), header.skuId(),
+                header.skuCode(), header.productName(), header.quantity(), header.unitCode(), header.date(),
+                header.status(), allocations);
+    }
+
+    @Override
+    public InventoryPage<InventoryReservation> searchReservations(Actor actor, long entityId, String text,
+                                                                   String status, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String normalizedStatus = status == null || status.isBlank() ? null : status.toUpperCase(Locale.ROOT);
+        if (normalizedStatus != null && !Set.of("ACTIVE", "RELEASED", "FULFILLED").contains(normalizedStatus)) {
+            throw new IllegalArgumentException("Invalid reservation status filter.");
+        }
+        List<Long> ids = jdbc.queryForList("SELECT id FROM inventory_reservation WHERE entity_id = ? "
+                        + "AND (? IS NULL OR status = ?) AND (LOCATE(LOWER(?), LOWER(reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(sku_code)) > 0 OR LOCATE(LOWER(?), LOWER(product_name)) > 0) "
+                        + "ORDER BY reserved_on DESC, id DESC LIMIT ? OFFSET ?",
+                Long.class, entityId, normalizedStatus, normalizedStatus, text, text, text, size + 1,
+                (long) page * size);
+        boolean hasNext = ids.size() > size && page < 1000;
+        List<InventoryReservation> results = ids.subList(0, Math.min(size, ids.size())).stream()
+                .map(id -> reservation(actor, entityId, id)).toList();
+        return new InventoryPage<>(results, hasNext);
+    }
+
+    @Override
+    @Transactional
+    public void releaseReservation(Actor actor, long entityId, long reservationId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryReservation reservation = reservation(actor, entityId, reservationId);
+        if (!"ACTIVE".equals(reservation.status())) {
+            throw new IllegalArgumentException("Only an active reservation can be released.");
+        }
+        String note = required(reason, 240, "release reason");
+        for (InventoryReservationAllocation allocation : reservation.allocations()) {
+            long batchId = batchId(entityId, reservation.skuId(), allocation.batchCode());
+            jdbc.update("UPDATE inventory_balance SET reserved = reserved - ? WHERE entity_id = ? "
+                            + "AND bin_id = ? AND sku_id = ? AND batch_id = ? AND reserved >= ?",
+                    allocation.quantity(), entityId, allocation.binId(), reservation.skuId(), batchId,
+                    allocation.quantity());
+            if (allocation.serialCode() != null) {
+                setSerialState(entityId, reservation.skuId(), batchId, allocation.serialCode(),
+                        "AVAILABLE", allocation.binId(), reservation.reservedOn(), reservation.reference());
+            }
+        }
+        jdbc.update("UPDATE inventory_reservation SET status = 'RELEASED' WHERE entity_id = ? AND id = ?",
+                entityId, reservationId);
+        documentHistory(entityId, "RESERVATION", reservationId, "ACTIVE", "RELEASED", actor, note);
+        audit(actor, "Inventory reservation released: " + reservation.reference());
+    }
+
+    @Override
+    @Transactional
+    public long fulfillReservation(Actor actor, long entityId, long reservationId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryReservation reservation = reservation(actor, entityId, reservationId);
+        if (!"ACTIVE".equals(reservation.status())) {
+            throw new IllegalArgumentException("Only an active reservation can be fulfilled.");
+        }
+        String movementReference = "RSV-" + reservation.reference();
+        long movementId = createMovement(actor, entityId, movementReference, "RESERVATION",
+                Long.toString(reservationId), reservation.reservedOn(), "Fulfil reservation " + reservation.reference());
+        CatalogSku sku = catalog.sku(actor, entityId, reservation.skuId());
+        int lineNumber = 0;
+        for (InventoryReservationAllocation allocation : reservation.allocations()) {
+            long batchId = batchId(entityId, sku.id(), allocation.batchCode());
+            CostResult cost = consumeBatch(entityId, allocation.binId(), sku.id(), batchId,
+                    allocation.quantity(), true);
+            insertMovementLine(entityId, movementId, ++lineNumber, sku, sku.unitCode(),
+                    allocation.binId(), null, batchId, allocation.batchCode(), allocation.serialCode(),
+                    allocation.quantity(), cost.unitCost(), cost.value(), "Reservation fulfilled", null, null);
+            setSerialState(entityId, sku.id(), batchId, allocation.serialCode(),
+                    "ISSUED", null, reservation.reservedOn(), movementReference);
+        }
+        jdbc.update("UPDATE inventory_reservation SET status = 'FULFILLED' WHERE entity_id = ? AND id = ?",
+                entityId, reservationId);
+        documentHistory(entityId, "RESERVATION", reservationId, "ACTIVE", "FULFILLED", actor, "Reservation issued");
+        audit(actor, "Inventory reservation fulfilled: " + reservation.reference());
+        return movementId;
+    }
+
+    private record ReservationHeader(long id, long entityId, String reference, long skuId, String skuCode,
+                                     String productName, BigDecimal quantity, String unitCode,
+                                     LocalDate date, String status) {}
+
+    private record BatchAllocation(long binId, long batchId, BigDecimal quantity) {}
+
+    private record BatchStock(long binId, long batchId, String batchCode, String serialCode,
+                              BigDecimal available, LocalDate expiresOn) {}
+
+    private record BatchHeader(long id, String code, String serialCode, LocalDate expiresOn,
+                               BigDecimal lastUnitCost) {}
+
+    private record CostResult(BigDecimal quantity, BigDecimal value, BigDecimal unitCost) {}
+
+    @Override
+    @Transactional
+    public long createTransfer(Actor actor, long entityId, String reference, long sourceBinId,
+                               long destinationBinId, LocalDate date, String description,
+                               List<StockItemRequest> lines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        bin(actor, entityId, sourceBinId, true);
+        bin(actor, entityId, destinationBinId, true);
+        if (sourceBinId == destinationBinId) {
+            throw new IllegalArgumentException("A transfer must use two different bins.");
+        }
+        String ref = code(reference, "transfer reference");
+        LocalDate transferDate = requiredDate(date, "transfer date");
+        String note = required(description, 240, "transfer description");
+        List<ReceiptItem> items = stockItems(actor, entityId, lines, false);
+        long transferId;
+        try {
+            transferId = insertId("INSERT INTO inventory_transfer (entity_id, reference, source_bin_id, "
+                            + "destination_bin_id, transfer_date, description, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    entityId, ref, sourceBinId, destinationBinId, transferDate, note, actor.id());
+            int lineNumber = 0;
+            for (ReceiptItem item : items) {
+                if (item.sku().trackingPolicy() == TrackingPolicy.SERIAL) {
+                    for (String serial : item.serials()) {
+                        insertTransferLine(entityId, transferId, ++lineNumber, item, BigDecimal.ONE, serial);
+                    }
+                } else {
+                    insertTransferLine(entityId, transferId, ++lineNumber, item, item.baseQuantity(), null);
+                }
+                ensureSkuSnapshot(entityId, item.sku());
+            }
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Transfer reference already exists.", ex);
+        }
+        documentHistory(entityId, "TRANSFER", transferId, null, "DRAFT", actor, "Transfer created");
+        audit(actor, "Inventory transfer draft created: " + ref);
+        return transferId;
+    }
+
+    private void insertTransferLine(long entityId, long transferId, int lineNumber,
+                                    ReceiptItem item, BigDecimal baseQuantity, String serialCode) {
+        jdbc.update("INSERT INTO inventory_transfer_line (entity_id, transfer_id, line_number, sku_id, "
+                        + "sku_code, product_name, unit_code, quantity, base_quantity, lot_code, serial_code) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, transferId, lineNumber, item.sku().id(), item.sku().sku(), item.sku().name(),
+                item.sku().unitCode(), baseQuantity, baseQuantity, item.lotCode(), serialCode);
+    }
+
+    @Override
+    public InventoryTransfer transfer(Actor actor, long entityId, long transferId) {
+        authorizeRead(actor, entityId);
+        TransferHeader header = jdbc.query("SELECT t.*, sb.code AS source_code, db.code AS destination_code "
+                        + "FROM inventory_transfer t JOIN inventory_bin sb ON sb.entity_id = t.entity_id "
+                        + "AND sb.id = t.source_bin_id JOIN inventory_bin db ON db.entity_id = t.entity_id "
+                        + "AND db.id = t.destination_bin_id WHERE t.entity_id = ? AND t.id = ?",
+                (rs, row) -> new TransferHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getLong("source_bin_id"), rs.getString("source_code"),
+                        rs.getLong("destination_bin_id"), rs.getString("destination_code"),
+                        rs.getDate("transfer_date").toLocalDate(), rs.getString("description"),
+                        rs.getString("status")), entityId, transferId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory transfer not found."));
+        List<InventoryTransferLine> lines = jdbc.query("SELECT * FROM inventory_transfer_line "
+                        + "WHERE entity_id = ? AND transfer_id = ? ORDER BY line_number",
+                (rs, row) -> new InventoryTransferLine(rs.getInt("line_number"), rs.getLong("sku_id"),
+                        rs.getString("sku_code"), rs.getString("product_name"), rs.getString("unit_code"),
+                        rs.getBigDecimal("quantity"), rs.getBigDecimal("base_quantity"),
+                        rs.getString("lot_code"), rs.getString("serial_code")), entityId, transferId);
+        return new InventoryTransfer(header.id(), header.entityId(), header.reference(), header.sourceBinId(),
+                header.sourceBinCode(), header.destinationBinId(), header.destinationBinCode(), header.date(),
+                header.description(), header.status(), lines);
+    }
+
+    @Override
+    public InventoryPage<InventoryTransfer> searchTransfers(Actor actor, long entityId, String text, String status,
+                                                             int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String filterStatus = optionalStatus(status, Set.of("DRAFT", "DISPATCHED", "RECEIVED", "CANCELLED"));
+        List<Long> ids = jdbc.queryForList("SELECT t.id FROM inventory_transfer t "
+                        + "WHERE t.entity_id = ? AND (? IS NULL OR t.status = ?) "
+                        + "AND (LOCATE(LOWER(?), LOWER(t.reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(t.description)) > 0 "
+                        + "OR EXISTS (SELECT 1 FROM inventory_transfer_line l "
+                        + "WHERE l.entity_id = t.entity_id AND l.transfer_id = t.id "
+                        + "AND LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)) "
+                        + "ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?",
+                Long.class, entityId, filterStatus, filterStatus, text, text, text,
+                size + 1, (long) page * size);
+        return documentPage(ids, size, page, id -> transfer(actor, entityId, id));
+    }
+
+    @Override
+    @Transactional
+    public long dispatchTransfer(Actor actor, long entityId, long transferId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryTransfer transfer = transfer(actor, entityId, transferId);
+        if (!"DRAFT".equals(transfer.status())) {
+            throw new IllegalArgumentException("Only a draft transfer can be dispatched.");
+        }
+        long movementId = createMovement(actor, entityId, transfer.reference() + "-OUT", "TRANSFER_OUT",
+                Long.toString(transferId), transfer.transferDate(), transfer.description());
+        int movementLine = 0;
+        for (InventoryTransferLine line : transfer.lines()) {
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            List<String> serials = line.serialCode() == null ? List.of() : List.of(line.serialCode());
+            List<BatchAllocation> allocations = allocateAvailable(actor, entityId, sku,
+                    transfer.sourceBinId(), line.baseQuantity(), line.lotCode(), serials, transfer.transferDate());
+            int allocationNumber = 0;
+            for (BatchAllocation allocation : allocations) {
+                CostResult cost = consumeBatch(entityId, allocation.binId(), sku.id(),
+                        allocation.batchId(), allocation.quantity(), false);
+                BatchHeader batch = batch(entityId, sku.id(), allocation.batchId());
+                jdbc.update("INSERT INTO inventory_transfer_allocation (entity_id, transfer_id, line_number, "
+                                + "allocation_number, sku_id, batch_id, quantity, unit_cost, extended_cost) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        entityId, transferId, line.lineNumber(), ++allocationNumber, sku.id(),
+                        allocation.batchId(), allocation.quantity(), cost.unitCost(), cost.value());
+                addBalance(entityId, transfer.destinationBinId(), sku.id(), allocation.batchId(),
+                        BigDecimal.ZERO, BigDecimal.ZERO);
+                insertMovementLine(entityId, movementId, ++movementLine, sku, sku.unitCode(),
+                        transfer.sourceBinId(), null, allocation.batchId(), batch.code(), batch.serialCode(),
+                        allocation.quantity(), cost.unitCost(), cost.value(), "Transfer dispatched", null, null);
+                setSerialState(entityId, sku.id(), allocation.batchId(), batch.serialCode(),
+                        "IN_TRANSIT", null, transfer.transferDate(), transfer.reference());
+            }
+        }
+        jdbc.update("UPDATE inventory_transfer SET status = 'DISPATCHED' WHERE entity_id = ? AND id = ?",
+                entityId, transferId);
+        documentHistory(entityId, "TRANSFER", transferId, "DRAFT", "DISPATCHED", actor, "Transfer dispatched");
+        audit(actor, "Inventory transfer dispatched: " + transfer.reference());
+        return movementId;
+    }
+
+    @Override
+    @Transactional
+    public long receiveTransfer(Actor actor, long entityId, long transferId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryTransfer transfer = transfer(actor, entityId, transferId);
+        if (!"DISPATCHED".equals(transfer.status())) {
+            throw new IllegalArgumentException("Only a dispatched transfer can be received.");
+        }
+        long movementId = createMovement(actor, entityId, transfer.reference() + "-IN", "TRANSFER_IN",
+                Long.toString(transferId), transfer.transferDate(), transfer.description());
+        List<TransferAllocation> allocations = jdbc.query("SELECT a.line_number, a.sku_id, a.batch_id, "
+                        + "a.quantity, a.unit_cost, a.extended_cost FROM inventory_transfer_allocation a "
+                        + "WHERE a.entity_id = ? AND a.transfer_id = ? ORDER BY a.line_number, a.allocation_number",
+                (rs, row) -> new TransferAllocation(rs.getInt("line_number"), rs.getLong("sku_id"),
+                        rs.getLong("batch_id"), rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_cost"),
+                        rs.getBigDecimal("extended_cost")), entityId, transferId);
+        int movementLine = 0;
+        for (TransferAllocation allocation : allocations) {
+            CatalogSku sku = catalog.sku(actor, entityId, allocation.skuId());
+            BatchHeader batch = batch(entityId, sku.id(), allocation.batchId());
+            addBalance(entityId, transfer.destinationBinId(), sku.id(), batch.id(),
+                    allocation.quantity(), BigDecimal.ZERO);
+            createLayerWithValue(entityId, transfer.destinationBinId(), sku.id(), batch.id(),
+                    movementId, ++movementLine, allocation.quantity(), allocation.unitCost(),
+                    allocation.value());
+            insertMovementLine(entityId, movementId, movementLine, sku, sku.unitCode(), null,
+                    transfer.destinationBinId(), batch.id(), batch.code(), batch.serialCode(),
+                    allocation.quantity(), allocation.unitCost(), allocation.value(),
+                    "Transfer received", null, null);
+            setSerialState(entityId, sku.id(), batch.id(), batch.serialCode(),
+                    "AVAILABLE", transfer.destinationBinId(), transfer.transferDate(), transfer.reference());
+        }
+        jdbc.update("UPDATE inventory_transfer SET status = 'RECEIVED' WHERE entity_id = ? AND id = ?",
+                entityId, transferId);
+        documentHistory(entityId, "TRANSFER", transferId, "DISPATCHED", "RECEIVED", actor, "Transfer received");
+        audit(actor, "Inventory transfer received: " + transfer.reference());
+        return movementId;
+    }
+
+    @Override
+    @Transactional
+    public void cancelTransfer(Actor actor, long entityId, long transferId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryTransfer transfer = transfer(actor, entityId, transferId);
+        if (!"DRAFT".equals(transfer.status())) {
+            throw new IllegalArgumentException("Only an undispatched transfer can be cancelled.");
+        }
+        String note = required(reason, 240, "cancellation reason");
+        jdbc.update("UPDATE inventory_transfer SET status = 'CANCELLED' WHERE entity_id = ? AND id = ?",
+                entityId, transferId);
+        documentHistory(entityId, "TRANSFER", transferId, "DRAFT", "CANCELLED", actor, note);
+        audit(actor, "Inventory transfer cancelled: " + transfer.reference());
+    }
+
+    private record TransferHeader(long id, long entityId, String reference, long sourceBinId, String sourceBinCode,
+                                  long destinationBinId, String destinationBinCode, LocalDate date,
+                                  String description, String status) {}
+
+    private record TransferAllocation(int lineNumber, long skuId, long batchId, BigDecimal quantity,
+                                      BigDecimal unitCost, BigDecimal value) {}
+
+    @Override
+    @Transactional
+    public long createCount(Actor actor, long entityId, String reference, long binId, LocalDate date) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryBin bin = bin(actor, entityId, binId, true);
+        String ref = code(reference, "count reference");
+        LocalDate countDate = requiredDate(date, "count date");
+        long countId;
+        try {
+            countId = insertId("INSERT INTO inventory_count (entity_id, reference, bin_id, count_date, created_by) "
+                            + "VALUES (?, ?, ?, ?, ?)",
+                    entityId, ref, binId, countDate, actor.id());
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Count reference already exists in this entity.", ex);
+        }
+        List<CountSnapshot> snapshots = jdbc.query("SELECT b.sku_id, b.batch_id, b.on_hand, s.sku_code, "
+                        + "s.product_name, s.unit_code FROM inventory_balance b JOIN inventory_sku_snapshot s "
+                        + "ON s.entity_id = b.entity_id AND s.sku_id = b.sku_id "
+                        + "WHERE b.entity_id = ? AND b.bin_id = ? AND b.on_hand > 0 "
+                        + "ORDER BY s.sku_code, b.batch_id",
+                (rs, row) -> new CountSnapshot(rs.getLong("sku_id"), rs.getLong("batch_id"),
+                        rs.getBigDecimal("on_hand"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("unit_code")), entityId, binId);
+        int lineNumber = 0;
+        for (CountSnapshot snapshot : snapshots) {
+            jdbc.update("INSERT INTO inventory_count_line (entity_id, count_id, line_number, sku_id, sku_code, "
+                            + "product_name, unit_code, batch_id, expected_quantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, countId, ++lineNumber, snapshot.skuId(), snapshot.skuCode(),
+                    snapshot.productName(), snapshot.unitCode(), snapshot.batchId(), snapshot.quantity());
+        }
+        documentHistory(entityId, "COUNT", countId, null, "DRAFT", actor, "Count opened");
+        audit(actor, "Inventory count sheet opened: " + ref + " in " + bin.code());
+        return countId;
+    }
+
+    @Override
+    public InventoryCount count(Actor actor, long entityId, long countId) {
+        authorizeRead(actor, entityId);
+        CountHeader header = jdbc.query("SELECT c.*, b.code AS bin_code FROM inventory_count c "
+                        + "JOIN inventory_bin b ON b.entity_id = c.entity_id AND b.id = c.bin_id "
+                        + "WHERE c.entity_id = ? AND c.id = ?",
+                (rs, row) -> new CountHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getLong("bin_id"), rs.getString("bin_code"),
+                        rs.getDate("count_date").toLocalDate(), rs.getString("status")),
+                entityId, countId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory count not found."));
+        List<InventoryCountLine> lines = jdbc.query("SELECT l.*, b.batch_code, b.serial_code "
+                        + "FROM inventory_count_line l JOIN inventory_batch b ON b.entity_id = l.entity_id "
+                        + "AND b.sku_id = l.sku_id AND b.id = l.batch_id WHERE l.entity_id = ? "
+                        + "AND l.count_id = ? ORDER BY l.line_number",
+                (rs, row) -> new InventoryCountLine(rs.getInt("line_number"), rs.getLong("sku_id"),
+                        rs.getString("sku_code"), rs.getString("product_name"), rs.getString("unit_code"),
+                        rs.getString("batch_code"), rs.getString("serial_code"),
+                        rs.getBigDecimal("expected_quantity"), rs.getBigDecimal("counted_quantity")),
+                entityId, countId);
+        return new InventoryCount(header.id(), header.entityId(), header.reference(), header.binId(),
+                header.binCode(), header.date(), header.status(), lines);
+    }
+
+    @Override
+    public InventoryPage<InventoryCount> searchCounts(Actor actor, long entityId, String text, String status,
+                                                        int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String filterStatus = optionalStatus(status, Set.of("DRAFT", "POSTED", "CANCELLED"));
+        List<Long> ids = jdbc.queryForList("SELECT c.id FROM inventory_count c "
+                        + "JOIN inventory_bin b ON b.entity_id = c.entity_id AND b.id = c.bin_id "
+                        + "WHERE c.entity_id = ? AND (? IS NULL OR c.status = ?) "
+                        + "AND (LOCATE(LOWER(?), LOWER(c.reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(b.code)) > 0) "
+                        + "ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?",
+                Long.class, entityId, filterStatus, filterStatus, text, text,
+                size + 1, (long) page * size);
+        return documentPage(ids, size, page, id -> count(actor, entityId, id));
+    }
+
+    @Override
+    @Transactional
+    public void recordCount(Actor actor, long entityId, long countId, long skuId,
+                            String batchCode, BigDecimal countedQuantity) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryCount count = count(actor, entityId, countId);
+        if (!"DRAFT".equals(count.status())) {
+            throw new IllegalArgumentException("Only a draft count accepts quantities.");
+        }
+        BigDecimal counted = nonnegativeQuantity(countedQuantity, "counted quantity");
+        String batch = requiredBatchCode(batchCode);
+        int changed = jdbc.update("UPDATE inventory_count_line SET counted_quantity = ? WHERE entity_id = ? "
+                        + "AND count_id = ? AND sku_id = ? AND batch_id = (SELECT id FROM inventory_batch "
+                        + "WHERE entity_id = ? AND sku_id = ? AND batch_code = ?)",
+                counted, entityId, countId, skuId, entityId, skuId, batch);
+        if (changed != 1) {
+            throw new IllegalArgumentException("Count line does not belong to this count sheet.");
+        }
+    }
+
+    @Override
+    @Transactional
+    public long postCount(Actor actor, long entityId, long countId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryCount count = count(actor, entityId, countId);
+        if (!"DRAFT".equals(count.status())) {
+            throw new IllegalArgumentException("Only a draft count can be posted.");
+        }
+        if (count.lines().stream().anyMatch(line -> line.countedQuantity() == null)) {
+            throw new IllegalArgumentException("Enter a counted quantity for every count-sheet line.");
+        }
+        long movementId = createMovement(actor, entityId, count.reference() + "-VAR", "CYCLE_COUNT",
+                Long.toString(countId), count.countDate(), "Cycle count variance " + count.reference());
+        int movementLine = 0;
+        for (InventoryCountLine line : count.lines()) {
+            BigDecimal variance = line.countedQuantity().subtract(line.expectedQuantity());
+            if (variance.signum() == 0) {
+                continue;
+            }
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            if (sku.trackingPolicy() == TrackingPolicy.SERIAL
+                    && variance.abs().compareTo(BigDecimal.ONE) > 0) {
+                throw new IllegalArgumentException("A serial count variance cannot exceed one item per serial.");
+            }
+            long batchId = batchId(entityId, line.skuId(), line.batchCode());
+            BatchHeader batch = batch(entityId, line.skuId(), batchId);
+            if (variance.signum() > 0) {
+                addBalance(entityId, count.binId(), sku.id(), batchId, variance, BigDecimal.ZERO);
+                createLayer(entityId, count.binId(), sku.id(), batchId, movementId, movementLine + 1,
+                        variance, batch.lastUnitCost());
+                BigDecimal value = money(variance.multiply(batch.lastUnitCost()));
+                insertMovementLine(entityId, movementId, ++movementLine, sku, sku.unitCode(), null,
+                        count.binId(), batchId, batch.code(), batch.serialCode(), variance,
+                        batch.lastUnitCost(), value, "Positive cycle-count variance", null, null);
+                setSerialState(entityId, sku.id(), batchId, batch.serialCode(),
+                        "AVAILABLE", count.binId(), count.countDate(), count.reference());
+            } else {
+                CostResult cost = consumeBatch(entityId, count.binId(), sku.id(), batchId,
+                        variance.negate(), false);
+                insertMovementLine(entityId, movementId, ++movementLine, sku, sku.unitCode(),
+                        count.binId(), null, batchId, batch.code(), batch.serialCode(),
+                        variance.negate(), cost.unitCost(), cost.value(),
+                        "Negative cycle-count variance", null, null);
+            }
+            if (sku.trackingPolicy() == TrackingPolicy.SERIAL && variance.signum() < 0) {
+                setSerialState(entityId, sku.id(), batchId, batch.serialCode(),
+                        "MISSING", null, count.countDate(), count.reference());
+            }
+        }
+        jdbc.update("UPDATE inventory_count SET status = 'POSTED' WHERE entity_id = ? AND id = ?",
+                entityId, countId);
+        documentHistory(entityId, "COUNT", countId, "DRAFT", "POSTED", actor, "Count posted");
+        audit(actor, "Inventory count posted: " + count.reference());
+        return movementId;
+    }
+
+    @Override
+    @Transactional
+    public void cancelCount(Actor actor, long entityId, long countId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryCount count = count(actor, entityId, countId);
+        if (!"DRAFT".equals(count.status())) {
+            throw new IllegalArgumentException("Only a draft count can be cancelled.");
+        }
+        String note = required(reason, 240, "cancellation reason");
+        jdbc.update("UPDATE inventory_count SET status = 'CANCELLED' WHERE entity_id = ? AND id = ?",
+                entityId, countId);
+        documentHistory(entityId, "COUNT", countId, "DRAFT", "CANCELLED", actor, note);
+        audit(actor, "Inventory count cancelled: " + count.reference());
+    }
+
+    private record CountHeader(long id, long entityId, String reference, long binId, String binCode,
+                               LocalDate date, String status) {}
+
+    private record CountSnapshot(long skuId, long batchId, BigDecimal quantity,
+                                 String skuCode, String productName, String unitCode) {}
+
+    @Override
+    @Transactional
+    public long adjust(Actor actor, long entityId, String reference, long binId, long skuId,
+                       BigDecimal signedQuantity, String unitCode, BigDecimal unitCost, LocalDate date,
+                       String lotCode, LocalDate expiresOn, List<String> serialNumbers, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        bin(actor, entityId, binId, true);
+        String ref = code(reference, "adjustment reference");
+        LocalDate movementDate = requiredDate(date, "adjustment date");
+        String note = required(reason, 240, "adjustment reason");
+        CatalogSku sku = requireSku(actor, entityId, skuId, signedQuantity != null
+                && signedQuantity.signum() > 0);
+        if (signedQuantity == null || signedQuantity.signum() == 0) {
+            throw new IllegalArgumentException("Adjustment quantity must be nonzero.");
+        }
+        BigDecimal absolute = convertQuantity(actor, entityId, sku, signedQuantity.abs(), unitCode);
+        List<String> serials = normalizeSerials(serialNumbers);
+        validateTracking(sku, lotCode, expiresOn, serials, signedQuantity.signum() > 0);
+        if (sku.trackingPolicy() == TrackingPolicy.SERIAL
+                && serials.size() != absolute.intValueExact()) {
+            throw new IllegalArgumentException("Serialized adjustment quantity must match the supplied serial count.");
+        }
+        BigDecimal unitValue = signedQuantity.signum() > 0 ? nonnegativeCost(unitCost) : BigDecimal.ZERO;
+        InventoryMovement prior = findMovement(entityId, "ADJUSTMENT", ref);
+        if (prior != null) {
+            verifyAdjustmentRetry(prior, binId, skuId, absolute, signedQuantity.signum());
+            return prior.id();
+        }
+        ensureSkuSnapshot(entityId, sku);
+        long movementId = createMovement(actor, entityId, ref, "ADJUSTMENT", ref, movementDate,
+                "Stock adjustment: " + note);
+        int lineNumber = 0;
+        if (signedQuantity.signum() > 0) {
+            List<String> batches = sku.trackingPolicy() == TrackingPolicy.SERIAL
+                    ? serials : List.of(batchCode(sku.trackingPolicy(), lotCode));
+            BigDecimal qtyPerBatch = sku.trackingPolicy() == TrackingPolicy.SERIAL
+                    ? BigDecimal.ONE : absolute;
+            for (String code : batches) {
+                String serialCode = sku.trackingPolicy() == TrackingPolicy.SERIAL ? code : null;
+                long batchId = ensureBatch(entityId, sku, code, expiresOn, serialCode, unitValue);
+                addBalance(entityId, binId, sku.id(), batchId, qtyPerBatch, BigDecimal.ZERO);
+                createLayer(entityId, binId, sku.id(), batchId, movementId, lineNumber + 1,
+                        qtyPerBatch, unitValue);
+                insertMovementLine(entityId, movementId, ++lineNumber, sku, sku.unitCode(), null, binId,
+                        batchId, code, serialCode, qtyPerBatch, unitValue,
+                        money(qtyPerBatch.multiply(unitValue)), note, null, null);
+                setSerialState(entityId, sku.id(), batchId, serialCode,
+                        "AVAILABLE", binId, movementDate, ref);
+            }
+        } else {
+            List<BatchAllocation> allocations = allocateAvailable(actor, entityId, sku, binId,
+                    absolute, optionalCode(lotCode, "lot code"), serials, movementDate);
+            for (BatchAllocation allocation : allocations) {
+                CostResult cost = consumeBatch(entityId, binId, sku.id(), allocation.batchId(),
+                        allocation.quantity(), false);
+                BatchHeader batch = batch(entityId, sku.id(), allocation.batchId());
+                insertMovementLine(entityId, movementId, ++lineNumber, sku, sku.unitCode(), binId, null,
+                        batch.id(), batch.code(), batch.serialCode(), allocation.quantity(),
+                        cost.unitCost(), cost.value(), note, null, null);
+                setSerialState(entityId, sku.id(), batch.id(), batch.serialCode(),
+                        "ISSUED", null, movementDate, ref);
+            }
+        }
+        audit(actor, "Inventory stock adjusted: " + ref);
+        return movementId;
+    }
+
+    @Override
+    @Transactional
+    public long receiveReturn(Actor actor, long entityId, String reference, long issueMovementId,
+                              int issueLineNumber, long destinationBinId, BigDecimal quantity,
+                              LocalDate date, boolean restockable, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        bin(actor, entityId, destinationBinId, true);
+        String ref = code(reference, "return reference");
+        LocalDate returnDate = requiredDate(date, "return date");
+        String note = required(reason, 240, "return reason");
+        BigDecimal qty = positiveQuantity(quantity, "return quantity");
+        ReturnSource source = jdbc.query("SELECT l.*, m.source_type, m.movement_date, s.tracking_policy, "
+                        + "b.expires_on FROM inventory_movement_line l JOIN inventory_movement m "
+                        + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                        + "JOIN inventory_batch b ON b.entity_id = l.entity_id AND b.sku_id = l.sku_id "
+                        + "AND b.id = l.batch_id JOIN inventory_sku_snapshot s "
+                        + "ON s.entity_id = l.entity_id AND s.sku_id = l.sku_id "
+                        + "WHERE l.entity_id = ? AND l.movement_id = ? AND l.line_number = ?",
+                (rs, row) -> new ReturnSource(rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("batch_id"),
+                        rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                        rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"),
+                        rs.getString("source_type"), rs.getDate("movement_date").toLocalDate(),
+                        rs.getString("tracking_policy"), rs.getDate("expires_on") == null
+                                ? null : rs.getDate("expires_on").toLocalDate()),
+                entityId, issueMovementId, issueLineNumber).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Issue line not found in this entity."));
+        if (!"ISSUE".equals(source.sourceType()) && !"RESERVATION".equals(source.sourceType())) {
+            throw new IllegalArgumentException("Returns must reference an earlier issued movement.");
+        }
+        BigDecimal returnedBefore = jdbc.queryForObject("SELECT COALESCE(SUM(quantity), 0) FROM inventory_return "
+                + "WHERE entity_id = ? AND issue_movement_id = ? AND issue_line_number = ?",
+                BigDecimal.class, entityId, issueMovementId, issueLineNumber);
+        if (qty.add(returnedBefore).compareTo(source.quantity()) > 0) {
+            throw new IllegalArgumentException("Return quantity exceeds the unreturned issue quantity.");
+        }
+        if (source.serialCode() != null && qty.compareTo(BigDecimal.ONE) != 0) {
+            throw new IllegalArgumentException("A serialized return must contain exactly one unit.");
+        }
+        long returnId;
+        try {
+            returnId = insertId("INSERT INTO inventory_return (entity_id, reference, issue_movement_id, "
+                            + "issue_line_number, quantity, restockable, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    entityId, ref, issueMovementId, issueLineNumber, qty, restockable, actor.id());
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Return reference already exists.", ex);
+        }
+        long movementId = createMovement(actor, entityId, ref, "RETURN", Long.toString(returnId),
+                returnDate, "Return against " + issueMovementId + ": " + note);
+        CatalogSku sku = catalog.sku(actor, entityId, source.skuId());
+        BigDecimal value = restockable ? money(qty.multiply(source.unitCost())) : BigDecimal.ZERO;
+        if (restockable) {
+            addBalance(entityId, destinationBinId, sku.id(), source.batchId(), qty, BigDecimal.ZERO);
+            createLayerWithValue(entityId, destinationBinId, sku.id(), source.batchId(),
+                    movementId, 1, qty, source.unitCost(), value);
+        }
+        insertMovementLine(entityId, movementId, 1, sku, source.unitCode(), null, destinationBinId,
+                source.batchId(), source.batchCode(), source.serialCode(), qty,
+                restockable ? source.unitCost() : BigDecimal.ZERO, value, note,
+                issueMovementId, issueLineNumber);
+        if (source.serialCode() != null) {
+            setSerialState(entityId, sku.id(), source.batchId(), source.serialCode(),
+                    restockable ? "AVAILABLE" : "SCRAPPED",
+                    restockable ? destinationBinId : null, returnDate, ref);
+        }
+        audit(actor, "Inventory return recorded: " + ref);
+        return movementId;
+    }
+
+    private record ReturnSource(long skuId, String skuCode, String productName, String unitCode, long batchId,
+                                String batchCode, String serialCode, BigDecimal quantity, BigDecimal unitCost,
+                                BigDecimal value, String sourceType, LocalDate issueDate, String trackingPolicy,
+                                LocalDate expiresOn) {}
+
+    @Override
+    @Transactional
+    public void setReorderPoint(Actor actor, long entityId, long binId, long skuId, BigDecimal threshold) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        bin(actor, entityId, binId, false);
+        CatalogSku sku = requireSku(actor, entityId, skuId, false);
+        if (threshold == null) {
+            jdbc.update("DELETE FROM inventory_reorder_point WHERE entity_id = ? AND bin_id = ? AND sku_id = ?",
+                    entityId, binId, skuId);
+            audit(actor, "Inventory reorder threshold cleared for " + sku.sku());
+            return;
+        }
+        BigDecimal value = nonnegativeQuantity(threshold, "reorder threshold");
+        jdbc.update("MERGE INTO inventory_reorder_point (entity_id, bin_id, sku_id, threshold, changed_by) "
+                        + "KEY (entity_id, bin_id, sku_id) VALUES (?, ?, ?, ?, ?)",
+                entityId, binId, skuId, value, actor.id());
+        audit(actor, "Inventory reorder threshold set for " + sku.sku() + ": " + value);
+    }
+
+    @Override
+    public InventoryPage<InventoryBalance> searchStock(Actor actor, long entityId, String text,
+                                                        Long warehouseId, Long binId, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        List<Object> args = new ArrayList<>(List.of(entityId, text, text, text));
+        String filters = " AND (? IS NULL OR w.id = ?) AND (? IS NULL OR b.bin_id = ?)";
+        args.add(warehouseId);
+        args.add(warehouseId);
+        args.add(binId);
+        args.add(binId);
+        args.add(size + 1);
+        args.add((long) page * size);
+        List<InventoryBalance> rows = jdbc.query("SELECT s.sku_id, s.sku_code, s.product_name, s.unit_code, "
+                        + "w.id AS warehouse_id, w.code AS warehouse_code, b.bin_id, bn.code AS bin_code, "
+                        + "bt.batch_code, bt.serial_code, b.on_hand, b.reserved, "
+                        + "b.on_hand - b.reserved AS available, COALESCE(t.in_transit, 0) AS in_transit, "
+                        + "rp.threshold FROM inventory_balance b JOIN inventory_bin bn "
+                        + "ON bn.entity_id = b.entity_id AND bn.id = b.bin_id "
+                        + "JOIN inventory_warehouse w ON w.entity_id = bn.entity_id AND w.id = bn.warehouse_id "
+                        + "JOIN inventory_sku_snapshot s ON s.entity_id = b.entity_id AND s.sku_id = b.sku_id "
+                        + "JOIN inventory_batch bt ON bt.entity_id = b.entity_id AND bt.sku_id = b.sku_id "
+                        + "AND bt.id = b.batch_id LEFT JOIN inventory_reorder_point rp "
+                        + "ON rp.entity_id = b.entity_id AND rp.bin_id = b.bin_id AND rp.sku_id = b.sku_id "
+                        + "LEFT JOIN (SELECT a.entity_id, tr.destination_bin_id, a.sku_id, a.batch_id, "
+                        + "SUM(a.quantity) AS in_transit FROM inventory_transfer_allocation a "
+                        + "JOIN inventory_transfer tr ON tr.entity_id = a.entity_id AND tr.id = a.transfer_id "
+                        + "WHERE tr.status = 'DISPATCHED' GROUP BY a.entity_id, tr.destination_bin_id, "
+                        + "a.sku_id, a.batch_id) t ON t.entity_id = b.entity_id AND t.destination_bin_id = b.bin_id "
+                        + "AND t.sku_id = b.sku_id AND t.batch_id = b.batch_id "
+                        + "WHERE b.entity_id = ? AND (b.on_hand > 0 OR b.reserved > 0 OR t.in_transit > 0) "
+                        + "AND (LOCATE(LOWER(?), LOWER(s.sku_code)) > 0 OR LOCATE(LOWER(?), "
+                        + "LOWER(s.product_name)) > 0 OR LOCATE(LOWER(?), LOWER(bn.code)) > 0) "
+                        + filters + " ORDER BY s.sku_code, w.code, bn.code, bt.batch_code LIMIT ? OFFSET ?",
+                (rs, row) -> new InventoryBalance(rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("warehouse_id"),
+                        rs.getString("warehouse_code"), rs.getLong("bin_id"), rs.getString("bin_code"),
+                        rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("on_hand"),
+                        rs.getBigDecimal("reserved"), rs.getBigDecimal("available"),
+                        rs.getBigDecimal("in_transit"), rs.getBigDecimal("threshold")),
+                args.toArray());
+        boolean hasNext = rows.size() > size && page < 1000;
+        List<InventoryBalance> results = new ArrayList<>(rows.subList(0, Math.min(size, rows.size())));
+        if (page == 0) {
+            appendEmptyReorderRows(entityId, text, warehouseId, binId, results, size);
+        }
+        return new InventoryPage<>(results, hasNext);
+    }
+
+    private void appendEmptyReorderRows(long entityId, String text, Long warehouseId, Long binId,
+                                        List<InventoryBalance> results, int limit) {
+        if (results.size() >= limit) {
+            return;
+        }
+        List<InventoryBalance> zeroRows = jdbc.query("SELECT r.sku_id, s.sku_code, s.product_name, s.unit_code, "
+                        + "w.id AS warehouse_id, w.code AS warehouse_code, r.bin_id, b.code AS bin_code, "
+                        + "r.threshold FROM inventory_reorder_point r JOIN inventory_sku_snapshot s "
+                        + "ON s.entity_id = r.entity_id AND s.sku_id = r.sku_id "
+                        + "JOIN inventory_bin b ON b.entity_id = r.entity_id AND b.id = r.bin_id "
+                        + "JOIN inventory_warehouse w ON w.entity_id = b.entity_id AND w.id = b.warehouse_id "
+                        + "WHERE r.entity_id = ? AND NOT EXISTS (SELECT 1 FROM inventory_balance x "
+                        + "WHERE x.entity_id = r.entity_id AND x.bin_id = r.bin_id AND x.sku_id = r.sku_id "
+                        + "AND x.on_hand > 0) AND (LOCATE(LOWER(?), LOWER(s.sku_code)) > 0 OR "
+                        + "LOCATE(LOWER(?), LOWER(s.product_name)) > 0 OR LOCATE(LOWER(?), LOWER(b.code)) > 0) "
+                        + "AND (? IS NULL OR w.id = ?) AND (? IS NULL OR r.bin_id = ?) "
+                        + "ORDER BY s.sku_code, w.code, b.code",
+                (rs, row) -> new InventoryBalance(rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("warehouse_id"),
+                        rs.getString("warehouse_code"), rs.getLong("bin_id"), rs.getString("bin_code"),
+                        "", null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                        rs.getBigDecimal("threshold")),
+                entityId, text, text, text, warehouseId, warehouseId, binId, binId);
+        Set<String> existing = new HashSet<>();
+        for (InventoryBalance row : results) {
+            existing.add(row.skuId() + ":" + row.binId());
+        }
+        for (InventoryBalance row : zeroRows) {
+            if (results.size() >= limit) {
+                break;
+            }
+            if (existing.add(row.skuId() + ":" + row.binId())) {
+                results.add(row);
+            }
+        }
+    }
+
+    @Override
+    public InventoryValuation valuation(Actor actor, long entityId, Long warehouseId) {
+        authorizeRead(actor, entityId);
+        List<Object> args = new ArrayList<>(List.of(entityId));
+        String filter = "";
+        if (warehouseId != null) {
+            warehouse(actor, entityId, warehouseId, false);
+            filter = " AND w.id = ?";
+            args.add(warehouseId);
+        }
+        List<InventoryValuationRow> rows = jdbc.query("SELECT s.sku_id, s.sku_code, s.product_name, "
+                        + "w.code AS warehouse_code, b.code AS bin_code, "
+                        + "COALESCE(SUM(l.quantity_remaining), 0) AS quantity, "
+                        + "COALESCE(SUM(l.value_remaining), 0) AS total_value "
+                        + "FROM inventory_fifo_layer l JOIN inventory_sku_snapshot s "
+                        + "ON s.entity_id = l.entity_id AND s.sku_id = l.sku_id "
+                        + "JOIN inventory_bin b ON b.entity_id = l.entity_id AND b.id = l.bin_id "
+                        + "JOIN inventory_warehouse w ON w.entity_id = b.entity_id AND w.id = b.warehouse_id "
+                        + "WHERE l.entity_id = ? AND l.quantity_remaining > 0" + filter
+                        + " GROUP BY s.sku_id, s.sku_code, s.product_name, w.code, b.code "
+                        + "ORDER BY s.sku_code, w.code, b.code",
+                (rs, row) -> new InventoryValuationRow(rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("warehouse_code"), rs.getString("bin_code"),
+                        rs.getBigDecimal("quantity"), rs.getBigDecimal("total_value")), args.toArray());
+        BigDecimal total = rows.stream().map(InventoryValuationRow::value)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        return new InventoryValuation(total, rows);
+    }
+
+    @Override
+    public InventoryPage<InventoryMovement> searchMovements(Actor actor, long entityId, String text,
+                                                             int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        List<Long> ids = jdbc.queryForList("SELECT m.id FROM inventory_movement m "
+                        + "WHERE m.entity_id = ? AND (LOCATE(LOWER(?), LOWER(m.reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(m.source_reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(m.description)) > 0 "
+                        + "OR EXISTS (SELECT 1 FROM inventory_movement_line l "
+                        + "WHERE l.entity_id = m.entity_id AND l.movement_id = m.id "
+                        + "AND LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)) "
+                        + "ORDER BY m.movement_date DESC, m.id DESC LIMIT ? OFFSET ?",
+                Long.class, entityId, text, text, text, text, size + 1, (long) page * size);
+        boolean hasNext = ids.size() > size && page < 1000;
+        List<InventoryMovement> movements = ids.subList(0, Math.min(size, ids.size())).stream()
+                .map(id -> movement(actor, entityId, id)).toList();
+        return new InventoryPage<>(movements, hasNext);
+    }
+
+    private InventoryMovement movement(Actor actor, long entityId, long movementId) {
+        MovementHeader header = jdbc.query("SELECT * FROM inventory_movement WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new MovementHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getString("source_type"), rs.getString("source_reference"),
+                        rs.getDate("movement_date").toLocalDate(), rs.getString("status"),
+                        rs.getString("description")), entityId, movementId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory movement not found."));
+        List<InventoryMovementLine> lines = movementLines(entityId, movementId);
+        return new InventoryMovement(header.id(), header.entityId(), header.reference(), header.sourceType(),
+                header.sourceReference(), header.date(), header.status(), header.description(), lines);
+    }
+
+    private List<InventoryMovementLine> movementLines(long entityId, long movementId) {
+        return jdbc.query("SELECT l.*, fb.code AS from_code, tb.code AS to_code FROM inventory_movement_line l "
+                        + "LEFT JOIN inventory_bin fb ON fb.entity_id = l.entity_id AND fb.id = l.from_bin_id "
+                        + "LEFT JOIN inventory_bin tb ON tb.entity_id = l.entity_id AND tb.id = l.to_bin_id "
+                        + "WHERE l.entity_id = ? AND l.movement_id = ? ORDER BY l.line_number",
+                (rs, row) -> new InventoryMovementLine(rs.getInt("line_number"), rs.getLong("sku_id"),
+                        rs.getString("sku_code"), rs.getString("product_name"), rs.getString("unit_code"),
+                        rs.getObject("from_bin_id", Long.class), rs.getString("from_code"),
+                        rs.getObject("to_bin_id", Long.class), rs.getString("to_code"),
+                        rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                        rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"), rs.getString("memo")),
+                entityId, movementId);
+    }
+
+    @Override
+    public InventoryPage<InventoryLot> searchLots(Actor actor, long entityId, String text, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        List<InventoryLot> rows = jdbc.query("SELECT b.sku_id, s.sku_code, s.product_name, bt.batch_code, "
+                        + "bt.expires_on, b.on_hand, bn.code AS bin_code FROM inventory_balance b "
+                        + "JOIN inventory_batch bt ON bt.entity_id = b.entity_id AND bt.sku_id = b.sku_id "
+                        + "AND bt.id = b.batch_id JOIN inventory_sku_snapshot s ON s.entity_id = b.entity_id "
+                        + "AND s.sku_id = b.sku_id JOIN inventory_bin bn ON bn.entity_id = b.entity_id "
+                        + "AND bn.id = b.bin_id WHERE b.entity_id = ? AND bt.tracking_policy = 'LOT' "
+                        + "AND b.on_hand > 0 AND (LOCATE(LOWER(?), LOWER(bt.batch_code)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(s.sku_code)) > 0 OR LOCATE(LOWER(?), "
+                        + "LOWER(s.product_name)) > 0) ORDER BY bt.expires_on, bt.batch_code, s.sku_code, bn.code "
+                        + "LIMIT ? OFFSET ?",
+                (rs, row) -> new InventoryLot(rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("batch_code"),
+                        rs.getDate("expires_on") == null ? null : rs.getDate("expires_on").toLocalDate(),
+                        rs.getBigDecimal("on_hand"), rs.getString("bin_code")),
+                entityId, text, text, text, size + 1, (long) page * size);
+        return page(rows, page, size);
+    }
+
+    @Override
+    public InventoryPage<InventorySerial> searchSerials(Actor actor, long entityId, String text,
+                                                         int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        List<InventorySerial> rows = jdbc.query("SELECT st.sku_id, s.sku_code, s.product_name, "
+                        + "st.serial_code, st.status, b.code AS bin_code, st.last_movement_date, "
+                        + "st.last_reference FROM inventory_serial_state st JOIN inventory_sku_snapshot s "
+                        + "ON s.entity_id = st.entity_id AND s.sku_id = st.sku_id "
+                        + "LEFT JOIN inventory_bin b ON b.entity_id = st.entity_id AND b.id = st.current_bin_id "
+                        + "WHERE st.entity_id = ? AND (LOCATE(LOWER(?), LOWER(st.serial_code)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(s.sku_code)) > 0 OR LOCATE(LOWER(?), "
+                        + "LOWER(s.product_name)) > 0) ORDER BY st.serial_code LIMIT ? OFFSET ?",
+                (rs, row) -> new InventorySerial(rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("serial_code"), rs.getString("status"),
+                        rs.getString("bin_code"), rs.getDate("last_movement_date").toLocalDate(),
+                        rs.getString("last_reference")), entityId, text, text, text, size + 1,
+                (long) page * size);
+        return page(rows, page, size);
+    }
+
+    private record MovementHeader(long id, long entityId, String reference, String sourceType,
+                                  String sourceReference, LocalDate date, String status, String description) {}
+
+    private static <T> InventoryPage<T> page(List<T> rows, int page, int size) {
+        boolean hasNext = rows.size() > size && page < 1000;
+        return new InventoryPage<>(rows.subList(0, Math.min(size, rows.size())), hasNext);
+    }
+
+    private List<ReceiptItem> receiptItems(Actor actor, long entityId, List<StockItemRequest> requests) {
+        return stockItems(actor, entityId, requests, true);
+    }
+
+    private List<ReceiptItem> stockItems(Actor actor, long entityId, List<StockItemRequest> requests,
+                                         boolean positiveAddition) {
+        if (requests == null || requests.isEmpty() || requests.size() > 100) {
+            throw new IllegalArgumentException("Enter between one and one hundred inventory lines.");
+        }
+        List<ReceiptItem> items = new ArrayList<>();
+        for (StockItemRequest request : requests) {
+            if (request == null) {
+                throw new IllegalArgumentException("Inventory lines cannot be null.");
+            }
+            CatalogSku sku = requireSku(actor, entityId, request.skuId(), positiveAddition);
+            BigDecimal quantity = positiveQuantity(request.quantity(), "quantity");
+            BigDecimal baseQuantity = convertQuantity(actor, entityId, sku, quantity, request.unitCode());
+            List<String> serials = normalizeSerials(request.serialNumbers());
+            validateTracking(sku, request.lotCode(), request.expiresOn(), serials, positiveAddition);
+            if (sku.trackingPolicy() == TrackingPolicy.SERIAL
+                    && serials.size() != baseQuantity.intValueExact()) {
+                throw new IllegalArgumentException("Serialized quantity must match the supplied serial count.");
+            }
+            BigDecimal unitCost = positiveAddition ? nonnegativeCost(request.unitCost()) : BigDecimal.ZERO;
+            String lotCode = sku.trackingPolicy() == TrackingPolicy.LOT
+                    ? requiredLotCode(request.lotCode()) : null;
+            String memo = optionalText(request.memo(), 240, "Inventory movement");
+            items.add(new ReceiptItem(sku, requiredUnit(request.unitCode()), quantity, baseQuantity,
+                    unitCost, lotCode, request.expiresOn(), serials, memo));
+        }
+        return List.copyOf(items);
+    }
+
+    private void validateTracking(CatalogSku sku, String lotCode, LocalDate expiresOn,
+                                  List<String> serials, boolean positiveAddition) {
+        switch (sku.trackingPolicy()) {
+            case BULK -> {
+                if (lotCode != null && !lotCode.isBlank() || expiresOn != null || !serials.isEmpty()) {
+                    throw new IllegalArgumentException("Bulk stock does not accept lot or serial fields.");
+                }
+            }
+            case LOT -> {
+                requiredLotCode(lotCode);
+                if (!serials.isEmpty()) {
+                    throw new IllegalArgumentException("Lot-tracked stock does not accept serial numbers.");
+                }
+            }
+            case SERIAL -> {
+                if (lotCode != null && !lotCode.isBlank() || expiresOn != null) {
+                    throw new IllegalArgumentException("Serial-tracked stock does not accept lot fields.");
+                }
+                if (serials.isEmpty()) {
+                    throw new IllegalArgumentException("Provide one serial number per serialized unit.");
+                }
+            }
+        }
+    }
+
+    private CatalogSku requireSku(Actor actor, long entityId, long skuId, boolean addition) {
+        CatalogSku sku = catalog.sku(actor, entityId, skuId);
+        if (sku.entityId() != entityId) {
+            throw new IllegalArgumentException("SKU does not belong to this legal entity.");
+        }
+        if (addition && sku.lifecycle() != CatalogLifecycle.ACTIVE) {
+            throw new IllegalArgumentException("Only active catalog SKUs can receive new stock.");
+        }
+        if (sku.lifecycle() == CatalogLifecycle.DRAFT) {
+            throw new IllegalArgumentException("Draft catalog SKUs cannot be used in inventory.");
+        }
+        return sku;
+    }
+
+    private BigDecimal convertQuantity(Actor actor, long entityId, CatalogSku sku,
+                                       BigDecimal quantity, String unitCode) {
+        positiveQuantity(quantity, "quantity");
+        String from = requiredUnit(unitCode);
+        BigDecimal base = catalog.convertQuantity(actor, entityId, quantity, from, sku.unitCode());
+        BigDecimal normalized = positiveQuantity(base, "base quantity");
+        return normalized.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private void ensureSkuSnapshot(long entityId, CatalogSku sku) {
+        int changed = jdbc.update("UPDATE inventory_sku_snapshot SET sku_code = ?, product_name = ?, "
+                        + "unit_code = ?, tracking_policy = ?, lifecycle = ?, updated_at = CURRENT_TIMESTAMP "
+                        + "WHERE entity_id = ? AND sku_id = ?",
+                sku.sku(), sku.name(), sku.unitCode(), sku.trackingPolicy().name(),
+                sku.lifecycle().name(), entityId, sku.id());
+        if (changed == 0) {
+            jdbc.update("INSERT INTO inventory_sku_snapshot (entity_id, sku_id, sku_code, product_name, "
+                            + "unit_code, tracking_policy, lifecycle) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    entityId, sku.id(), sku.sku(), sku.name(), sku.unitCode(),
+                    sku.trackingPolicy().name(), sku.lifecycle().name());
+        }
+    }
+
+    private long ensureBatch(long entityId, CatalogSku sku, String batchCode, LocalDate expiresOn,
+                             String serialCode, BigDecimal unitCost) {
+        String code = requiredBatchCode(batchCode);
+        Long existingId = jdbc.query("SELECT id FROM inventory_batch WHERE entity_id = ? AND sku_id = ? "
+                        + "AND batch_code = ?",
+                (rs, row) -> rs.getLong(1), entityId, sku.id(), code).stream().findFirst().orElse(null);
+        if (existingId != null) {
+            BatchHeader existing = batch(entityId, sku.id(), existingId);
+            if (!Objects.equals(existing.expiresOn(), expiresOn)
+                    || !Objects.equals(existing.serialCode(), serialCode)) {
+                throw new IllegalArgumentException("Batch code is already registered with different tracking data.");
+            }
+            jdbc.update("UPDATE inventory_batch SET last_unit_cost = ? WHERE entity_id = ? AND sku_id = ? AND id = ?",
+                    unitCost, entityId, sku.id(), existingId);
+            return existingId;
+        }
+        try {
+            return insertId("INSERT INTO inventory_batch (entity_id, sku_id, batch_code, tracking_policy, "
+                            + "expires_on, serial_code, last_unit_cost) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    entityId, sku.id(), code, sku.trackingPolicy().name(), expiresOn, serialCode, unitCost);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Lot or serial number is already registered for this SKU.", ex);
+        }
+    }
+
+    private BatchHeader batch(long entityId, long skuId, long batchId) {
+        return jdbc.query("SELECT id, batch_code, serial_code, expires_on, last_unit_cost "
+                        + "FROM inventory_batch WHERE entity_id = ? AND sku_id = ? AND id = ?",
+                (rs, row) -> new BatchHeader(rs.getLong("id"), rs.getString("batch_code"),
+                        rs.getString("serial_code"), rs.getDate("expires_on") == null
+                                ? null : rs.getDate("expires_on").toLocalDate(),
+                        rs.getBigDecimal("last_unit_cost")), entityId, skuId, batchId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory batch not found."));
+    }
+
+    private long batchId(long entityId, long skuId, String batchCode) {
+        return jdbc.query("SELECT id FROM inventory_batch WHERE entity_id = ? AND sku_id = ? AND batch_code = ?",
+                (rs, row) -> rs.getLong(1), entityId, skuId, requiredBatchCode(batchCode)).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory batch not found."));
+    }
+
+    private String batchCode(TrackingPolicy policy, String lotCode) {
+        return switch (policy) {
+            case BULK -> BULK_BATCH;
+            case LOT -> requiredLotCode(lotCode);
+            case SERIAL -> throw new IllegalArgumentException("Serial stock requires individual serial batches.");
+        };
+    }
+
+    private void addBalance(long entityId, long binId, long skuId, long batchId,
+                            BigDecimal quantity, BigDecimal reserved) {
+        int changed = jdbc.update("UPDATE inventory_balance SET on_hand = on_hand + ?, reserved = reserved + ? "
+                        + "WHERE entity_id = ? AND bin_id = ? AND sku_id = ? AND batch_id = ?",
+                quantity, reserved, entityId, binId, skuId, batchId);
+        if (changed == 0) {
+            jdbc.update("INSERT INTO inventory_balance (entity_id, bin_id, sku_id, batch_id, on_hand, reserved) "
+                            + "VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, binId, skuId, batchId, quantity, reserved);
+        }
+    }
+
+    private long createLayer(long entityId, long binId, long skuId, long batchId,
+                             Long movementId, Integer lineNumber, BigDecimal quantity, BigDecimal unitCost) {
+        return createLayerWithValue(entityId, binId, skuId, batchId, movementId, lineNumber,
+                quantity, unitCost, money(quantity.multiply(unitCost)));
+    }
+
+    private long createLayerWithValue(long entityId, long binId, long skuId, long batchId,
+                                      Long movementId, Integer lineNumber, BigDecimal quantity,
+                                      BigDecimal unitCost, BigDecimal value) {
+        return insertId("INSERT INTO inventory_fifo_layer (entity_id, bin_id, sku_id, batch_id, "
+                        + "source_movement_id, source_line_number, quantity_received, quantity_remaining, "
+                        + "value_remaining, unit_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, binId, skuId, batchId, movementId, lineNumber, quantity, quantity, value, unitCost);
+    }
+
+    private long createMovement(Actor actor, long entityId, String reference, String sourceType,
+                                String sourceReference, LocalDate date, String description) {
+        return insertId("INSERT INTO inventory_movement (entity_id, reference, source_type, source_reference, "
+                        + "movement_date, description, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                entityId, code(reference, "movement reference"), required(sourceType, 24, "movement type"),
+                required(sourceReference, 80, "movement source reference"), requiredDate(date, "movement date"),
+                required(description, 240, "movement description"), actor.id());
+    }
+
+    private void insertMovementLine(long entityId, long movementId, int lineNumber, CatalogSku sku,
+                                    String unitCode, Long fromBinId, Long toBinId, long batchId,
+                                    String batchCode, String serialCode, BigDecimal quantity,
+                                    BigDecimal unitCost, BigDecimal extendedCost, String memo,
+                                    Long sourceIssueId, Integer sourceIssueLine) {
+        jdbc.update("INSERT INTO inventory_movement_line (entity_id, movement_id, line_number, sku_id, "
+                        + "sku_code, product_name, unit_code, from_bin_id, to_bin_id, batch_id, batch_code, "
+                        + "serial_code, quantity, unit_cost, extended_cost, memo, source_issue_movement_id, "
+                        + "source_issue_line_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, movementId, lineNumber, sku.id(), sku.sku(), sku.name(), requiredUnit(unitCode),
+                fromBinId, toBinId, batchId, requiredBatchCode(batchCode), serialCode,
+                positiveQuantity(quantity, "movement quantity"), nonnegativeCost(unitCost),
+                money(extendedCost), optionalText(memo, 240, "Inventory movement"),
+                sourceIssueId, sourceIssueLine);
+    }
+
+    private void setSerialState(long entityId, long skuId, long batchId, String serialCode,
+                                String status, Long binId, LocalDate date, String reference) {
+        if (serialCode == null) {
+            return;
+        }
+        int changed = jdbc.update("UPDATE inventory_serial_state SET status = ?, current_bin_id = ?, "
+                        + "last_movement_date = ?, last_reference = ? WHERE entity_id = ? AND sku_id = ? "
+                        + "AND batch_id = ?",
+                status, binId, date, reference, entityId, skuId, batchId);
+        if (changed == 0) {
+            jdbc.update("INSERT INTO inventory_serial_state (entity_id, sku_id, batch_id, serial_code, "
+                            + "status, current_bin_id, last_movement_date, last_reference) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, skuId, batchId, serialCode, status, binId, date, reference);
+        }
+    }
+
+    private List<BatchAllocation> allocateAvailable(Actor actor, long entityId, CatalogSku sku,
+                                                     Long binId, BigDecimal quantity, String lotCode,
+                                                     List<String> serials, LocalDate date) {
+        BigDecimal remaining = positiveQuantity(quantity, "allocation quantity");
+        List<BatchAllocation> result = new ArrayList<>();
+        if (sku.trackingPolicy() == TrackingPolicy.SERIAL) {
+            if (serials.size() != remaining.intValueExact()) {
+                throw new IllegalArgumentException("Serialized quantity must match the supplied serial count.");
+            }
+            for (String serial : serials) {
+                BatchHeader batch = serialBatch(entityId, sku.id(), serial);
+                List<BatchStock> stocks = availableBatches(entityId, sku.id(), binId, null, date);
+                BatchStock stock = stocks.stream().filter(item -> item.batchId() == batch.id())
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException(
+                                "Serial " + serial + " is not available in the selected bin."));
+                result.add(new BatchAllocation(stock.binId(), stock.batchId(), BigDecimal.ONE));
+            }
+            return result;
+        }
+        if (!serials.isEmpty()) {
+            throw new IllegalArgumentException("Only serial-tracked stock accepts serial identifiers.");
+        }
+        List<BatchStock> stocks = availableBatches(entityId, sku.id(), binId, lotCode, date);
+        for (BatchStock stock : stocks) {
+            if (remaining.signum() == 0) {
+                break;
+            }
+            BigDecimal take = remaining.min(stock.available());
+            result.add(new BatchAllocation(stock.binId(), stock.batchId(), take));
+            remaining = remaining.subtract(take);
+        }
+        if (remaining.signum() > 0) {
+            throw new IllegalArgumentException("Insufficient unreserved, unexpired stock for " + sku.sku()
+                    + "; short by " + remaining.toPlainString() + " " + sku.unitCode() + ".");
+        }
+        return result;
+    }
+
+    private List<BatchStock> availableBatches(long entityId, long skuId, Long binId,
+                                               String lotCode, LocalDate date) {
+        StringBuilder sql = new StringBuilder("SELECT b.bin_id, b.batch_id, bt.batch_code, bt.serial_code, "
+                + "b.on_hand - b.reserved AS available, bt.expires_on FROM inventory_balance b "
+                + "JOIN inventory_batch bt ON bt.entity_id = b.entity_id AND bt.sku_id = b.sku_id "
+                + "AND bt.id = b.batch_id WHERE b.entity_id = ? AND b.sku_id = ? "
+                + "AND b.on_hand > b.reserved AND (bt.expires_on IS NULL OR bt.expires_on >= ?)");
+        List<Object> args = new ArrayList<>(List.of(entityId, skuId, date));
+        if (binId != null) {
+            sql.append(" AND b.bin_id = ?");
+            args.add(binId);
+        }
+        if (lotCode != null) {
+            sql.append(" AND bt.batch_code = ?");
+            args.add(lotCode);
+        }
+        sql.append(" ORDER BY CASE WHEN bt.expires_on IS NULL THEN 1 ELSE 0 END, bt.expires_on, "
+                + "(SELECT MIN(l.received_at) FROM inventory_fifo_layer l WHERE l.entity_id = b.entity_id "
+                + "AND l.bin_id = b.bin_id AND l.sku_id = b.sku_id AND l.batch_id = b.batch_id "
+                + "AND l.quantity_remaining > 0), bt.id, b.bin_id");
+        return jdbc.query(sql.toString(), (rs, row) -> new BatchStock(rs.getLong("bin_id"),
+                rs.getLong("batch_id"), rs.getString("batch_code"), rs.getString("serial_code"),
+                rs.getBigDecimal("available"), rs.getDate("expires_on") == null
+                        ? null : rs.getDate("expires_on").toLocalDate()), args.toArray());
+    }
+
+    private BatchHeader serialBatch(long entityId, long skuId, String serialCode) {
+        String serial = serial(serialCode);
+        return jdbc.query("SELECT id, batch_code, serial_code, expires_on, last_unit_cost FROM inventory_batch "
+                        + "WHERE entity_id = ? AND sku_id = ? AND serial_code = ?",
+                (rs, row) -> new BatchHeader(rs.getLong("id"), rs.getString("batch_code"),
+                        rs.getString("serial_code"), rs.getDate("expires_on") == null
+                                ? null : rs.getDate("expires_on").toLocalDate(),
+                        rs.getBigDecimal("last_unit_cost")), entityId, skuId, serial).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Serial number is not registered for this SKU."));
+    }
+
+    private CostResult consumeBatch(long entityId, long binId, long skuId, long batchId,
+                                    BigDecimal quantity, boolean reserved) {
+        BigDecimal qty = positiveQuantity(quantity, "consumption quantity");
+        BalanceState balance = jdbc.query("SELECT on_hand, reserved FROM inventory_balance WHERE entity_id = ? "
+                        + "AND bin_id = ? AND sku_id = ? AND batch_id = ? FOR UPDATE",
+                (rs, row) -> new BalanceState(rs.getBigDecimal("on_hand"), rs.getBigDecimal("reserved")),
+                entityId, binId, skuId, batchId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No stock balance exists for this batch."));
+        BigDecimal available = reserved ? balance.reserved() : balance.onHand().subtract(balance.reserved());
+        if (available.compareTo(qty) < 0) {
+            throw new IllegalArgumentException("Insufficient available quantity in the selected stock batch.");
+        }
+        BigDecimal remaining = qty;
+        BigDecimal value = BigDecimal.ZERO.setScale(2);
+        List<LayerState> layers = jdbc.query("SELECT id, quantity_remaining, value_remaining, unit_cost "
+                        + "FROM inventory_fifo_layer WHERE entity_id = ? AND bin_id = ? AND sku_id = ? "
+                        + "AND batch_id = ? AND quantity_remaining > 0 ORDER BY received_at, id FOR UPDATE",
+                (rs, row) -> new LayerState(rs.getLong("id"), rs.getBigDecimal("quantity_remaining"),
+                        rs.getBigDecimal("value_remaining"), rs.getBigDecimal("unit_cost")),
+                entityId, binId, skuId, batchId);
+        for (LayerState layer : layers) {
+            if (remaining.signum() == 0) {
+                break;
+            }
+            BigDecimal take = remaining.min(layer.quantity());
+            BigDecimal layerValue = take.compareTo(layer.quantity()) == 0 ? layer.value()
+                    : money(layer.value().multiply(take).divide(layer.quantity(), 12, RoundingMode.HALF_UP));
+            BigDecimal nextQuantity = layer.quantity().subtract(take);
+            BigDecimal nextValue = layer.value().subtract(layerValue);
+            jdbc.update("UPDATE inventory_fifo_layer SET quantity_remaining = ?, value_remaining = ? WHERE id = ?",
+                    nextQuantity, nextValue, layer.id());
+            value = value.add(layerValue);
+            remaining = remaining.subtract(take);
+        }
+        if (remaining.signum() > 0) {
+            throw new IllegalStateException("Inventory quantity and FIFO layers are inconsistent.");
+        }
+        int changed = jdbc.update("UPDATE inventory_balance SET on_hand = on_hand - ?, "
+                        + "reserved = reserved - ? WHERE entity_id = ? AND bin_id = ? AND sku_id = ? "
+                        + "AND batch_id = ? AND on_hand >= ? AND reserved >= ?",
+                qty, reserved ? qty : BigDecimal.ZERO, entityId, binId, skuId, batchId,
+                qty, reserved ? qty : BigDecimal.ZERO);
+        if (changed != 1) {
+            throw new IllegalStateException("Inventory balance changed during a serialized stock operation.");
+        }
+        BigDecimal roundedValue = value.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal unitCost = roundedValue.divide(qty, 6, RoundingMode.HALF_UP);
+        return new CostResult(qty, roundedValue, unitCost);
+    }
+
+    private record BalanceState(BigDecimal onHand, BigDecimal reserved) {}
+    private record LayerState(long id, BigDecimal quantity, BigDecimal value, BigDecimal unitCost) {}
+
+    private void documentHistory(long entityId, String type, long id, String from, String to,
+                                 Actor actor, String reason) {
+        Integer revision = jdbc.queryForObject("SELECT COALESCE(MAX(revision), 0) + 1 "
+                        + "FROM inventory_document_history WHERE entity_id = ? AND document_type = ? AND document_id = ?",
+                Integer.class, entityId, type, id);
+        jdbc.update("INSERT INTO inventory_document_history (entity_id, document_type, document_id, revision, "
+                        + "from_status, to_status, changed_by, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, type, id, revision, from, to, actor.id(), reason);
+    }
+
+    private InventoryMovement findMovement(long entityId, String sourceType, String sourceReference) {
+        Long id = jdbc.query("SELECT id FROM inventory_movement WHERE entity_id = ? AND source_type = ? "
+                        + "AND source_reference = ?",
+                (rs, row) -> rs.getLong(1), entityId, sourceType, sourceReference).stream().findFirst().orElse(null);
+        return id == null ? null : movement(null, entityId, id);
+    }
+
+    private void verifyIssueRetry(InventoryMovement prior, long binId, List<ReceiptItem> items) {
+        for (ReceiptItem item : items) {
+            BigDecimal actual = prior.lines().stream()
+                    .filter(line -> line.skuId() == item.sku().id() && Objects.equals(line.fromBinId(), binId))
+                    .map(InventoryMovementLine::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal expected = item.baseQuantity();
+            if (actual.compareTo(expected) != 0) {
+                throw new IllegalArgumentException("Issue reference was already used for a different request.");
+            }
+        }
+        if (prior.lines().stream().map(InventoryMovementLine::skuId).distinct().count()
+                != items.stream().map(ReceiptItem::sku).map(CatalogSku::id).distinct().count()) {
+            throw new IllegalArgumentException("Issue reference was already used for a different request.");
+        }
+    }
+
+    private void verifyAdjustmentRetry(InventoryMovement prior, long binId, long skuId,
+                                       BigDecimal quantity, int sign) {
+        BigDecimal actual = prior.lines().stream().filter(line -> line.skuId() == skuId)
+                .filter(line -> sign > 0 ? Objects.equals(line.toBinId(), binId)
+                        : Objects.equals(line.fromBinId(), binId))
+                .map(InventoryMovementLine::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (actual.compareTo(quantity) != 0) {
+            throw new IllegalArgumentException("Adjustment reference was already used for a different request.");
+        }
+    }
+
+    private InventoryWarehouse warehouse(Actor actor, long entityId, long warehouseId, boolean activeRequired) {
+        InventoryWarehouse warehouse = jdbc.query("SELECT * FROM inventory_warehouse WHERE entity_id = ? AND id = ?",
+                WAREHOUSE_ROW, entityId, warehouseId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory warehouse not found."));
+        if (activeRequired && !warehouse.active()) {
+            throw new IllegalArgumentException("The selected inventory warehouse is inactive.");
+        }
+        return warehouse;
+    }
+
+    private InventoryBin bin(Actor actor, long entityId, long binId, boolean activeRequired) {
+        InventoryBin bin = jdbc.query("SELECT b.*, w.code AS warehouse_code FROM inventory_bin b "
+                        + "JOIN inventory_warehouse w ON w.entity_id = b.entity_id AND w.id = b.warehouse_id "
+                        + "WHERE b.entity_id = ? AND b.id = ?",
+                BIN_ROW, entityId, binId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Inventory bin not found."));
+        if (activeRequired && (!bin.active() || !warehouse(actor, entityId, bin.warehouseId(), true).active())) {
+            throw new IllegalArgumentException("The selected inventory bin or warehouse is inactive.");
+        }
+        return bin;
+    }
+
+    private void authorizeRead(Actor actor, long entityId) {
+        platform.legalEntity(actor, entityId);
+    }
+
+    private void authorizeWrite(Actor actor, long entityId) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only the local administrator may change inventory.");
+        }
+        platform.legalEntity(actor, entityId);
+    }
+
+    private void lockEntity(long entityId) {
+        jdbc.queryForObject("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE", Long.class, entityId);
+    }
+
+    private long insertId(String sql, Object... args) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < args.length; i++) {
+                statement.setObject(i + 1, args[i]);
+            }
+            return statement;
+        }, key);
+        Object value = key.getKeyList().stream().findFirst().map(values -> values.get("ID")).orElse(null);
+        if (!(value instanceof Number id)) {
+            throw new IllegalStateException("Database did not return an inventory identifier.");
+        }
+        return id.longValue();
+    }
+
+    private void audit(Actor actor, String message) {
+        platform.recordAuditEvent(actor, message);
+    }
+
+    private static BigDecimal positiveQuantity(BigDecimal value, String field) {
+        if (value == null || value.signum() <= 0 || value.scale() > 6) {
+            throw new IllegalArgumentException(field + " must be positive with at most six decimal places.");
+        }
+        return value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private static BigDecimal nonnegativeQuantity(BigDecimal value, String field) {
+        if (value == null || value.signum() < 0 || value.scale() > 6) {
+            throw new IllegalArgumentException(field + " must be nonnegative with at most six decimal places.");
+        }
+        return value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private static BigDecimal nonnegativeCost(BigDecimal value) {
+        if (value == null || value.signum() < 0 || value.scale() > 6) {
+            throw new IllegalArgumentException("Unit cost must be nonnegative with at most six decimal places.");
+        }
+        return value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private static BigDecimal money(BigDecimal value) {
+        return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static String code(String value, String field) {
+        String normalized = value == null ? "" : value.strip().toUpperCase(Locale.ROOT);
+        if (!CODE.matcher(normalized).matches()) {
+            throw new IllegalArgumentException(field + " must contain 1–20 uppercase letters, digits, '_' or '-'.");
+        }
+        return normalized;
+    }
+
+    private static String requiredLotCode(String value) {
+        String normalized = value == null ? "" : value.strip().toUpperCase(Locale.ROOT);
+        if (!LOT.matcher(normalized).matches()) {
+            throw new IllegalArgumentException("Lot code must contain 1–60 uppercase letters, digits, '.', '_' or '-'.");
+        }
+        return normalized;
+    }
+
+    private static String requiredBatchCode(String value) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Inventory batch code is required.");
+        }
+        return value;
+    }
+
+    private static String optionalCode(String value, String field) {
+        return value == null || value.isBlank() ? null : code(value, field);
+    }
+
+    private static String serial(String value) {
+        String normalized = value == null ? "" : value.strip();
+        if (!SERIAL.matcher(normalized).matches()) {
+            throw new IllegalArgumentException("Serial number must contain 1–60 letters, digits, '.', '_' or '-'.");
+        }
+        return normalized;
+    }
+
+    private static List<String> normalizeSerials(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        List<String> serials = values.stream().map(JdbcInventoryService::serial).toList();
+        if (new HashSet<>(serials).size() != serials.size()) {
+            throw new IllegalArgumentException("Serial numbers must be unique within a movement line.");
+        }
+        return serials;
+    }
+
+    private static String requiredUnit(String value) {
+        String unit = value == null ? "" : value.strip().toUpperCase(Locale.ROOT);
+        if (!unit.matches("[A-Z0-9][A-Z0-9_-]{0,11}")) {
+            throw new IllegalArgumentException("A valid Catalog unit code is required.");
+        }
+        return unit;
+    }
+
+    private static String required(String value, int maxLength, String field) {
+        String normalized = value == null ? "" : value.strip();
+        if (normalized.isEmpty() || normalized.length() > maxLength) {
+            throw new IllegalArgumentException(field + " is required and must be at most " + maxLength + " characters.");
+        }
+        return normalized;
+    }
+
+    private static String optionalText(String value, int maxLength, String fallback) {
+        String normalized = value == null ? "" : value.strip();
+        if (normalized.length() > maxLength) {
+            throw new IllegalArgumentException("Inventory memo must be at most " + maxLength + " characters.");
+        }
+        return normalized.isEmpty() ? fallback : normalized;
+    }
+
+    private static LocalDate requiredDate(LocalDate value, String field) {
+        if (value == null) {
+            throw new IllegalArgumentException(field + " is required.");
+        }
+        return value;
+    }
+
+    private static void validateSearch(String text, int page, int size) {
+        if (text == null || text.length() > 100 || page < 0 || page > 1000 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Invalid inventory search filters.");
+        }
+    }
+
+    private static String optionalStatus(String status, Set<String> allowed) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        String normalized = status.strip().toUpperCase(Locale.ROOT);
+        if (!allowed.contains(normalized)) {
+            throw new IllegalArgumentException("Invalid inventory document status.");
+        }
+        return normalized;
+    }
+
+    private <T> InventoryPage<T> documentPage(List<Long> ids, int size, int page, Function<Long, T> lookup) {
+        boolean hasNext = ids.size() > size && page < 1000;
+        List<T> documents = ids.subList(0, Math.min(size, ids.size())).stream().map(lookup).toList();
+        return new InventoryPage<>(documents, hasNext);
+    }
+}

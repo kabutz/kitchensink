@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>FIFO valuation | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/inventory}">Inventory dashboard</a></p><h1>FIFO stock valuation</h1>
+  <p>Carrying cost is the sum of remaining FIFO layer values; transfers preserve cost and expired stock remains valued.</p>
+  <p><strong>Total value:</strong> <span th:text="${valuation.totalValue()}"></span></p>
+  <table class="table"><thead><tr><th>SKU</th><th>Warehouse/bin</th><th>Quantity</th><th>Value</th></tr></thead>
+    <tbody><tr th:each="row : ${valuation.rows()}">
+      <td th:text="${row.sku() + ' - ' + row.productName()}"></td>
+      <td th:text="${row.warehouseCode() + '/' + row.binCode()}"></td>
+      <td th:text="${row.quantity()}"></td><td th:text="${row.value()}"></td>
+    </tr></tbody></table>
+</main></body></html>

@@ -25,10 +25,11 @@ is not a production security boundary or an ERP feature baseline.
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search, comparison and atomic CSV dry-run/import. Ten service/database and two MVC tests plus packaged module-path/restart coverage; service coverage is 96.0% lines and 85.2% branches. Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
 | accounting | Prompt 05 general ledger: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Includes database, MVC, concurrency, numerical reference-case and packaged restart tests; see completion section below for verification evidence and pending cross-module orchestration. |
+| inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
 | app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
-| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing and Accounting integration coverage |
+| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting and Inventory integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
-| inventory, procurement | Not started |
+| procurement | Not started |
 | quotations, sales, fulfillment, receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
@@ -38,8 +39,8 @@ is not a production security boundary or an ERP feature baseline.
 ### Latest verification
 
 With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc
-javadoc:aggregate` passed: 98 Surefire unit, database, MVC and contract tests
-and six packaged Failsafe acceptance tests; no
+javadoc:aggregate` passed: 106 Surefire unit, database, MVC and contract tests
+and seven packaged Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
@@ -61,6 +62,16 @@ allocation, tax and FX boundaries, shipping calculation, quote validation,
 explicit bundle pricing, overlapping concurrent contract ranges and audit
 rollback; a MVC test checks rendering and post/redirect/get feedback. The
 Pricing service gate is 693/710 lines (97.6%) and 278/322 branches (86.3%).
+The Inventory acceptance scenario creates and activates a Catalog SKU, receives
+stock through the packaged module-path UI, verifies viewer write denial and
+checks document and balance persistence across restart. Six Inventory
+service/database tests cover FIFO partial consumption and exact valuation,
+unit conversion, FEFO/expiry, serial uniqueness, reservation release and
+fulfillment, transfer in-transit costs, count variances, returns, cancellations,
+reorder and search paging, entity boundaries and concurrent issue attempts.
+Two MVC tests render the inventory screens and verify visible authorization
+feedback. The `JdbcInventoryService` report is 941/1088 lines (86.5%) and
+263/459 branches (57.3%); no Inventory coverage threshold is defined.
 The 15 CRM service/database/MVC tests
 cover account scoping and paging, hierarchy, credit/consent transitions,
 contact validation, address snapshots, duplicate review and transfer of
@@ -90,16 +101,17 @@ Windows scripts were not executed on this macOS host.
 
 The aggregate JaCoCo report at
 `erp-acceptance-tests/target/site/jacoco-aggregate/` includes the application
-test and instrumented subprocesses: 1386/1445 lines (95.9%) and 633/693 branches
-(91.3%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
+test and instrumented subprocesses for app, platform and foundation project
+classes: 1394/1453 lines (95.9%) and 640/707 branches (90.5%); platform
+875/876 lines (99.9%) and 570/603 branches (94.5%).
 The Catalog module reports 850/994 lines (85.5%) and 310/390 branches (79.5%)
 overall; its `JdbcCatalogService` reports 695/724 lines (96.0%) and 300/352
 branches (85.2%). The acceptance test gates Catalog's service at 90% line /
 85% branch coverage, alongside CRM's module gate and the existing overall and
-platform thresholds. The aggregate JaCoCo HTML report does not include Catalog;
-its standalone report is in `erp-catalog/target/site/jacoco/`. The current
-runtime modules contain 13,397 physical Java lines, 46 screens, 112 documented
-rules and 104 Surefire/Failsafe tests. These
+platform thresholds. The aggregate JaCoCo HTML report does not include Catalog; its standalone
+report is in `erp-catalog/target/site/jacoco/`. The current runtime modules
+contain 16,137 physical Java lines, 55 screens, 124 documented rules and 113
+Surefire/Failsafe tests. These
 figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
 

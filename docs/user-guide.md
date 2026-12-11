@@ -2,6 +2,46 @@
 
 AI-generated educational example. Not production software.
 
+## Inventory
+
+Select **Inventory and stock** to view on-hand, reserved, available and
+in-transit quantities by warehouse, bin, SKU and batch. Search the document
+directory by reference, description, SKU or bin; receipt, transfer and count
+lists have separate lifecycle filters and paging. Open a receipt, transfer,
+reservation or count to review captured lines and available lifecycle actions.
+Warehouses may optionally link to an active Platform location. Inactive
+warehouses and bins remain visible but cannot receive new stock.
+
+Receive stock as a draft and review its SKU, quantity, unit, cost and optional
+lot/expiry or serial details before posting. Posting creates stock and FIFO
+valuation; cancelling a draft has no stock effect. Issues consume FIFO lots
+and reject insufficient or expired stock. Enter a quantity in any unit
+configured for the SKU; it is converted to the base unit through Catalog.
+For example, 2 PACK at 6 base units per PACK creates 12 units. Unit cost is
+per base unit: at EUR 2.00 the layer value is EUR 24.00. Quantity conversion
+rounds once to six places HALF_UP, and layer values round to cents HALF_UP.
+
+Reservations reduce available quantity without changing on-hand. Dated lots
+are reserved FEFO and cannot be picked after expiration; fulfillment issues
+the exact reserved allocations, while release makes them available again.
+Transfers have separate draft, dispatch and receipt steps: dispatch removes
+source stock and makes it visible as in transit; receipt adds it to the
+destination. A cycle count snapshots expected bin quantities; enter counted
+quantities and post to create audited variance movements, or cancel the draft.
+Positive adjustments require a unit cost; negative adjustments consume stock.
+Returns must reference an issued movement line and are capped at its unreturned
+quantity. Restockable returns restore the original FIFO cost; non-restockable
+returns are recorded without adding available stock.
+
+Movement history, lot expiry, serial status and the FIFO valuation report are
+available from the dashboard. A worked FIFO case is in
+`erp-inventory/README.md`: receiving 10 units at EUR 4.00 and 5 at EUR 6.00,
+then issuing 12 costs EUR 52.00 and leaves 3 units valued at EUR 18.00.
+Physical inventory valuation does not post to the general ledger. Accounting
+and commercial source-document effects remain deferred to Workflow prompt 23.
+Only the local administrator can change stock; personas are educational
+selectors, not authentication.
+
 ## Product catalog
 
 Select **Product catalog** to browse the current entity's SKUs or use the
