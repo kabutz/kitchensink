@@ -18,7 +18,7 @@ AI-generated educational example. Not production software.
 | Risk module SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
-| QA-0001 fix SHA | pending commit (signed CASH book balance in reconcile/forecast) |
+| QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
 | Overall finance | **READY_FOR_REVIEW** |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
