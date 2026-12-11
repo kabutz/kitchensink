@@ -9,7 +9,7 @@ AI-generated educational example. Not production software.
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
 | Base SHA | `6d3637693501071b6a5d90844419b0bf2c6fea34` (account mappings) |
-| Receivables module SHA | `c604e73c802019461c7e79bcc948a4c93e640086` |
+| Receivables module SHA | `9be2babde05d37797f69366587c16b4146f9ddef` |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
 | Payables wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
