@@ -70,3 +70,13 @@ remaining traceability/negative/rollback coverage and full rule matrix. Review
 remaining procurement/fulfillment workflows independently of stale global module
 completion claims. Upgrade from a previous integration DB is unverified; no schema
 change was made here. Keep handoffs PROPOSED until accepted and merged.
+
+## Continuation from cedf54e
+
+INV-READ-02/03 correct stock query paging and never-stocked reorder visibility.
+Two tests reproduced omissions/false hasNext before correction. Focused Java 25
+verify passes, including real MVC Next-page coverage over 21 reorder-only bins.
+The query filters/orders/pages one stock/transit/reorder union and avoids empty
+rows beside a visible batch. No signature/migration/wiring change is needed.
+Next additive Inventory reversal proposal is in transfer-reversal-proposal.md;
+no dependent implementation or accounting acceptance is claimed.

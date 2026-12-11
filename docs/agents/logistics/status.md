@@ -96,3 +96,22 @@ expand negative/rollback/traceability tests and coverage. Complete per-module UI
 shell after UI handoff; inspect the full remaining procurement/fulfillment rule
 matrix rather than relying on stale global completion claims. No upgrade from a
 prior integration database was tested; this session adds no migration.
+
+## Continuation from synchronized baseline cedf54e
+
+Worktree/branch reverified clean at cedf54ec8eae023bfdac00e5e700e64524dfa15e.
+Previous logistics commits and QA's independently named rollback regression are
+present; no branch sync or merge was performed by this continuation.
+INV-READ-02/03 reproduced two failures on the existing implementation (2 tests,
+2 assertion failures, no errors): omitted never-stocked reorder SKU and false
+hasNext for reorder-only pages. Correction combines stock/transit and zero reorder
+rows before SQL filtering/order/paging, and captures SKU snapshot when setting a
+threshold. Focused `./mvnw -pl erp-inventory -am verify` with Java 25 PASS after
+correction. Additional real dashboard pagination regression added; verification
+pending. No migration, dependency or shared file changed.
+
+Pagination UI checkpoint: `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home
+./mvnw -pl erp-inventory -am verify` PASS including the 21-bin real dashboard
+second-page regression. No disabled tests or schema changes. Full reactor validation
+will run after the next owned transfer-reversal slice; per-slice full clean cadence
+is superseded by the parallel-development assignment.

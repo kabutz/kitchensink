@@ -133,3 +133,13 @@ entity access first; a movement from different books is treated as missing.
 The regression verifies exact snapshot equality, functional-currency cost 120.00,
 missing ID, cross-entity lookup and denied viewer access. Amounts are in entity
 functional currency, which consumers must snapshot separately.
+
+INV-READ-02/03: stock pagination includes never-stocked and depleted bin/SKU
+reorder points in the same filtered order as physical and in-transit rows. Empty
+reorder rows use zero quantities and no batch/serial; a visible batch in that
+bin/SKU suppresses the empty row. Page size and hasNext cover the entire result,
+including searches containing only reorder points. The database regressions check
+mixed pages, filters, depletion and transit/receipt without duplicates. The MVC
+regression checks that 21 reorder-only bins yield 20 rows plus a reachable final
+one-row page in the real dashboard. Setting a threshold captures the Catalog SKU
+snapshot even if the SKU has never been received.

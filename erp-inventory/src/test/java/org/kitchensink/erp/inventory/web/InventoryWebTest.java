@@ -3,6 +3,14 @@ package org.kitchensink.erp.inventory.web;
 
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryPage;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.CatalogLifecycle;
+import org.kitchensink.erp.catalog.api.TrackingPolicy;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import java.math.BigDecimal;
+import java.util.Map;
 import org.kitchensink.erp.inventory.internal.InventoryTestApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,6 +19,8 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -31,6 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class InventoryWebTest {
     @Autowired MockMvc mvc;
     @Autowired InventoryService inventory;
+    @Autowired CatalogService catalog;
+    @Autowired PlatformService platform;
 
     /** Every operator screen renders using persisted entity data. */
     @Test
@@ -55,6 +67,44 @@ class InventoryWebTest {
                 .andExpect(status().isOk()).andExpect(view().name("inventory/lots"));
         mvc.perform(get("/inventory/serials").session(session))
                 .andExpect(status().isOk()).andExpect(view().name("inventory/serials"));
+    }
+
+    /** INV-READ-02: the stock page links to later pages containing only reorder thresholds. */
+    @Test
+    void reorderOnlyDashboardHasReachableSecondPage() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "INV-WEB-PAGES", "Reorder page entity", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(row -> row.code().equals("INV-WEB-PAGES"))
+                .findFirst().orElseThrow().id();
+        catalog.createFamily(admin, entity, "PAGE-FAMILY", "Page fixtures");
+        catalog.createCategory(admin, entity, "PAGE-CATEGORY", "Page category", null);
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        long sku = catalog.createProduct(admin, entity, "PAGE-SKU", "Reorder page SKU", "PAGE-FAMILY",
+                "PAGE-CATEGORY", "EA", TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "PAGE-WH", "Page warehouse", null);
+        for (int i = 0; i < 21; i++) {
+            long bin = inventory.createBin(admin, entity, warehouse, "P%02d".formatted(i), "Reorder bin " + i);
+            inventory.setReorderPoint(admin, entity, bin, sku, BigDecimal.ONE);
+        }
+        MockHttpSession session = session("viewer");
+        session.setAttribute("entityId", entity);
+        mvc.perform(get("/inventory").session(session).param("warehouseId", Long.toString(warehouse)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("page=1")))
+                .andExpect(result -> {
+                    var page = (InventoryPage<?>) result.getModelAndView().getModel().get("stock");
+                    assertEquals(20, page.entries().size());
+                    assertTrue(page.hasNext());
+                });
+        mvc.perform(get("/inventory").session(session).param("warehouseId", Long.toString(warehouse))
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    var page = (InventoryPage<?>) result.getModelAndView().getModel().get("stock");
+                    assertEquals(1, page.entries().size());
+                    assertFalse(page.hasNext());
+                });
     }
 
     /** Viewer writes fail visibly and do not create a warehouse. */

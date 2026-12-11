@@ -328,6 +328,76 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
     }
 
+    /** INV-READ-02: depleted and never-stocked reorder rows share ordinary stock pagination. */
+    @Test
+    void reorderRowsParticipateInStablePaginationAndFilters() {
+        receive(bulkSku, "PAGE-BULK", "2", "4", null, null, List.of());
+        receive(lotSku, "PAGE-LOT-A", "1", "4", "PAGE-A", DATE.plusDays(20), List.of());
+        receive(lotSku, "PAGE-LOT-B", "1", "4", "PAGE-B", DATE.plusDays(20), List.of());
+        inventory.setReorderPoint(ADMIN, entityId, bin, bulkSku, new BigDecimal("5"));
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, bulkSku, new BigDecimal("7"));
+        inventory.setReorderPoint(ADMIN, entityId, bin, lotSku, new BigDecimal("9"));
+        inventory.setReorderPoint(ADMIN, entityId, bin, serialSku, BigDecimal.ONE);
+        var all = inventory.searchStock(VIEWER, entityId, "", null, null, 0, 100);
+        assertEquals(5, all.entries().size());
+        assertFalse(all.hasNext());
+        var first = inventory.searchStock(VIEWER, entityId, "", null, null, 0, 2);
+        var second = inventory.searchStock(VIEWER, entityId, "", null, null, 1, 2);
+        var third = inventory.searchStock(VIEWER, entityId, "", null, null, 2, 2);
+        assertTrue(first.hasNext());
+        assertTrue(second.hasNext());
+        assertFalse(third.hasNext());
+        var combined = new java.util.ArrayList<>(first.entries());
+        combined.addAll(second.entries());
+        combined.addAll(third.entries());
+        assertEquals(all.entries(), combined);
+        assertEquals(5, combined.stream().map(row -> row.skuId() + ":" + row.binId() + ":" + row.batchCode())
+                .distinct().count());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", null, null, 3, 2).entries().isEmpty());
+        assertEquals(1, inventory.searchStock(VIEWER, entityId, "PICK", warehouse, secondBin, 0, 2)
+                .entries().size());
+        var zero = inventory.searchStock(VIEWER, entityId, "INV-SERIAL", warehouse, bin, 0, 2)
+                .entries().getFirst();
+        assertEquals(0, zero.onHand().signum());
+        assertEquals(0, zero.reserved().signum());
+        assertEquals(0, zero.available().signum());
+        assertEquals(0, zero.inTransit().signum());
+        assertEquals(0, BigDecimal.ONE.compareTo(zero.reorderPoint()));
+        inventory.issue(ADMIN, entityId, "PAGE-DEPLETE", bin, DATE, "Deplete bulk stock",
+                List.of(item(bulkSku, "2", "EA", "0", null, null, List.of())));
+        assertEquals(5, inventory.searchStock(VIEWER, entityId, "", warehouse, null, 0, 100).entries().size());
+        assertEquals(0, inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 2)
+                .entries().getFirst().onHand().signum());
+    }
+
+    /** INV-READ-03: transit rows suppress empty reorder duplicates without hiding remaining pages. */
+    @Test
+    void inTransitReorderRowsAreNotDuplicatedAndZeroOnlyPagesRemainReachable() {
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, bulkSku, BigDecimal.ONE);
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, lotSku, BigDecimal.ONE);
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, serialSku, BigDecimal.ONE);
+        var emptyFirst = inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 0, 1);
+        assertTrue(emptyFirst.hasNext());
+        assertEquals(bulkSku, emptyFirst.entries().getFirst().skuId());
+        assertEquals(lotSku, inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 1, 1)
+                .entries().getFirst().skuId());
+        assertFalse(inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 2, 1).hasNext());
+        receive(bulkSku, "PAGE-TRANSIT-RCV", "2", "4", null, null, List.of());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "PAGE-TRANSIT", bin, secondBin, DATE,
+                "Transfer for reorder query", List.of(item(bulkSku, "2", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        var rows = inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 0, 100).entries();
+        assertEquals(3, rows.size());
+        assertEquals(1, rows.stream().filter(row -> row.skuId() == bulkSku).count());
+        assertEquals(new BigDecimal("2.000000"), rows.getFirst().inTransit());
+        assertEquals(0, rows.getFirst().onHand().signum());
+        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        var received = inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 0, 100).entries();
+        assertEquals(3, received.size());
+        assertEquals(new BigDecimal("2.000000"), received.getFirst().onHand());
+        assertEquals(0, received.getFirst().inTransit().signum());
+    }
+
     /** INV-READ-01: stable event lookup checks entity scope before exposing historical costs. */
     @Test
     void movementLookupReturnsExactSnapshotAndEnforcesEntityScope() {
