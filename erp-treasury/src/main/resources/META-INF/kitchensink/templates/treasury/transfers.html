@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Transfers - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Bank transfers</h1>
+  <p>Same-currency transfers update book balances only. FX differences post to EXPENSE or REVENUE.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3"><a th:href="@{/treasury}">Treasury</a> · <a th:href="@{/}">Home</a></nav>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/treasury/transfers}" class="row g-2">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="col-md-3"><label class="form-label" for="reference">Reference</label>
+      <input class="form-control" id="reference" name="reference" required maxlength="40"></div>
+    <div class="col-md-3"><label class="form-label" for="sourceKey">Source key</label>
+      <input class="form-control" id="sourceKey" name="sourceKey" required maxlength="60"></div>
+    <div class="col-md-3"><label class="form-label" for="fromBankAccountId">From account</label>
+      <select class="form-select" id="fromBankAccountId" name="fromBankAccountId" required>
+        <option th:each="account : ${accounts.entries()}" th:value="${account.id()}"
+                th:text="${account.code()}"></option>
+      </select></div>
+    <div class="col-md-3"><label class="form-label" for="toBankAccountId">To account</label>
+      <select class="form-select" id="toBankAccountId" name="toBankAccountId" required>
+        <option th:each="account : ${accounts.entries()}" th:value="${account.id()}"
+                th:text="${account.code()}"></option>
+      </select></div>
+    <div class="col-md-2"><label class="form-label" for="fromAmount">From amount</label>
+      <input class="form-control" id="fromAmount" name="fromAmount" type="number" step="0.01" required></div>
+    <div class="col-md-2"><label class="form-label" for="toAmount">To amount</label>
+      <input class="form-control" id="toAmount" name="toAmount" type="number" step="0.01" required></div>
+    <div class="col-md-2"><label class="form-label" for="functionalFrom">Functional from</label>
+      <input class="form-control" id="functionalFrom" name="functionalFrom" type="number" step="0.01" required></div>
+    <div class="col-md-2"><label class="form-label" for="functionalTo">Functional to</label>
+      <input class="form-control" id="functionalTo" name="functionalTo" type="number" step="0.01" required></div>
+    <div class="col-md-2"><label class="form-label" for="transferDate">Date</label>
+      <input class="form-control" id="transferDate" name="transferDate" type="date" required
+             th:value="${businessDate}"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Transfer</button></div>
+  </form>
+</main>
+</body>
+</html>

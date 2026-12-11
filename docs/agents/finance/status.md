@@ -13,6 +13,8 @@ AI-generated educational example. Not production software.
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
 | Payables wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
+| Treasury module SHA | *(filled after commit)* |
+| Treasury wiring SHA | *(filled after commit; Core review)* |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
 
@@ -23,30 +25,32 @@ AI-generated educational example. Not production software.
 | accounting (05) | DONE | Chart, journals, postBalanced, AccountRole mappings V05002, reports. Focused tests **9 passed**. |
 | receivables (11) | **AVAILABLE** | Full vertical slice: sales/manual invoices, credits, payments/allocation/refund, aging, collections. GL via AccountRole. Sales billing on post. |
 | payables (12) | **AVAILABLE** | Supplier invoices, three-way match, tolerances, approval, credits, payments/allocation, schedules, aging. GL via AccountRole. Procurement owns receipts. |
-| treasury (13) | NEXT | Needs receivables + payables (both available). |
-| risk (22) | BLOCKED | Needs AR/AP/treasury (+ listed read APIs). |
+| treasury (13) | **AVAILABLE** | Simulated banks, CSV import, match/unmatch, bank charges, FX transfers, forecast, reconcile, payment batches. Never connects to a real bank. |
+| risk (22) | NEXT | Needs AR/AP/treasury (all available after wiring). |
 
-## Payables evidence
+## Treasury evidence
 
-- Command: `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B`
-- Result: **9 tests, 0 failures** (`PayablesServiceTest` 8 + `PayablesWebTest` 1)
-- Worked example: PO/receipt 10 @ 40 + 20% exclusive VAT → net 400.00 / tax 80.00 / gross **480.00**; prior accrual Dr INVENTORY / Cr RECEIPT_ACCRUAL 400; match/post/pay 480 clears AP and accrual; trial balance 2000 and 2100 zero.
-- Migration: `V12001__payables_ap.sql`
-- Public API: `org.kitchensink.erp.payables.api.PayablesService`
+- Command: `./mvnw -pl erp-treasury -am test -Dsurefire.failIfNoSpecifiedTests=false -B`
+- Result: **6 tests, 0 failures** (`TreasuryServiceTest` 5 + `TreasuryWebTest` 1)
+- Worked FX example: EUR 100 → USD 110 with functional 100/95 → FX loss **5.00** (Dr EXPENSE / Cr CASH); book balances −100 / +110
+- Migration: `V13001__treasury.sql`
+- Public API: `org.kitchensink.erp.treasury.api.TreasuryService`
 
 ## Current slice
 
 1. ~~Publish accounting account mappings~~ DONE (`6d36376`).
-2. ~~Implement `erp-receivables`~~ DONE (module + focused tests).
+2. ~~Implement `erp-receivables`~~ DONE.
 3. ~~Root/app wiring for receivables~~ DONE (`ecb2fcc`).
-4. ~~Implement `erp-payables`~~ DONE (module + focused tests).
-5. Root/app wiring commit for payables (Core review).
-6. Next: `erp-treasury`.
+4. ~~Implement `erp-payables`~~ DONE.
+5. ~~Root/app wiring for payables~~ DONE (`47258fc`).
+6. ~~Implement `erp-treasury`~~ DONE (module + focused tests).
+7. Root/app wiring commit for treasury (Core review).
+8. Next: `erp-risk`.
 
 ## Commands run
 
-- Focused payables reactor tests: **9 passed** (see above).
+- Focused treasury reactor tests: **6 passed** (see above).
 
 ## Next action
 
-Land root/app wiring commit for Core; begin `erp-treasury`.
+Land root/app wiring commit for Core; begin `erp-risk`.

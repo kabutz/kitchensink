@@ -42,9 +42,25 @@ AI-generated educational example. Not production software.
 | Ownership | Procurement owns receipt quantities; Payables owns AP subledger and GL via Accounting |
 | States | DRAFT → MATCHED / EXCEPTION / APPROVED → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED |
 
+### Treasury public contract — AVAILABLE
+
+| Item | Detail |
+| --- | --- |
+| Module | `erp-treasury` / `org.kitchensink.erp.treasury` |
+| Depends (module-info) | foundation, platform, accounting, receivables, payables |
+| Migration | `V13001__treasury.sql` (range V13001–V13999) |
+| SHA | *(filled after module commit)* |
+| Wiring SHA | *(filled after wiring commit; Core review)* |
+| Tests | `./mvnw -pl erp-treasury -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **6 passed** |
+| Bank policy | Simulated accounts and CSV paste/upload only; **never** connects to a real bank |
+| Matching | Exact amount+currency, ±3 day value date, reference contains; one-to-many and many-to-one; unmatch with audit |
+| FX policy | Same-currency: book only, no GL. Unequal functional amounts: loss Dr EXPENSE/Cr CASH or gain Dr CASH/Cr REVENUE |
+| Forecast | Illustrative opening + open AR/AP due from public APIs |
+| Payment batch | Settlement references to existing AP payment IDs; no GL re-post |
+
 ### Root / app wiring — REQUESTED from Core
 
-Register `erp-payables` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Prepared as a **separate commit** with only those wiring edits.
+Register `erp-treasury` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Prepared as a **separate commit** with only those wiring edits.
 
 ### Global docs
 
@@ -61,6 +77,8 @@ Register `erp-payables` in parent POM modules, `erp-app` dependency, `module-inf
 | Supplier invoice | `SUPPLIER-INVOICE` | AP invoice reference | Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / Cr AP (+ variance EXPENSE) |
 | Supplier credit | `SUPPLIER-CREDIT` | AP credit reference | Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT (+ variance) |
 | Supplier payment | `SUPPLIER-PAYMENT` | AP payment reference | Dr AP / Cr CASH |
+| Bank charge | `BANK-CHARGE` | charge reference | Dr EXPENSE / Cr CASH |
+| FX transfer difference | `FX-TRANSFER` | transfer reference | loss Dr EXPENSE/Cr CASH; gain Dr CASH/Cr REVENUE |
 
 ## Review / merge order
 
@@ -69,4 +87,6 @@ Register `erp-payables` in parent POM modules, `erp-app` dependency, `module-inf
 3. Root/app wiring for receivables (Core) — `ecb2fcc`.
 4. `erp-payables` module (finance-owned) — **AVAILABLE** `6ee17ee`.
 5. Root/app wiring for payables (Core) — `47258fc`.
-6. `erp-treasury` → risk.
+6. `erp-treasury` module (finance-owned) — **AVAILABLE** (this commit).
+7. Root/app wiring for treasury (Core) — separate wiring commit.
+8. `erp-risk` → next.
