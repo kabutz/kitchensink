@@ -10,7 +10,7 @@ AI-generated educational example. Not production software.
 - MRP contract proposal commit: `5c94567`; verified MRP implementation commit: `50c510e`.
 - Capacity schedule contract proposal commit: `ee3ff6e`; verified implementation commit: `e9dafbd`.
 - Quality/Service pure-rule contract proposal commit: `5114d12`; verified implementation commit: `11ef323`.
-- Work-order transition rule proposal commit: `3a62f3a`; implementation commit pending.
+- Work-order transition rule proposal commit: `3a62f3a`; verified implementation commit: `548154b`.
 - `docs/agents/manufacturing/contracts.md` is a PROPOSED contract, not an accepted or merged cross-module API.
 - Module migration range reserved by spec 14: `V14001`–`V14999`; no Manufacturing migration has been created.
 

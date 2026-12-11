@@ -10,7 +10,7 @@ AI-generated educational example. Not production software.
 - Verified MRP checkpoint commit: `50c510e`; contract proposal: `5c94567`
 - Verified capacity schedule checkpoint commit: `e9dafbd`; contract proposal: `ee3ff6e`
 - Verified Quality/Service checkpoint commit: `11ef323`; contracts proposed in `5114d12`.
-- Work-order transition contract proposal commit: `3a62f3a`; implementation commit pending.
+- Verified work-order transition checkpoint commit: `548154b`; contract proposal: `3a62f3a`.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
 - At the latest status check, `.idea/dataSources.xml` and `.idea/db-forest-config.xml` were staged; they were not edited by this work and must remain outside manufacturing commits.
@@ -21,7 +21,7 @@ AI-generated educational example. Not production software.
 
 | Module | State | Evidence and remaining work |
 | --- | --- | --- |
-| Manufacturing | PARTIAL | Standalone `erp-manufacturing` provides pure BOM revision/effectivity selection, multilevel explosion, cycle checks, scrap gross-up, deterministic MRP netting and date-level capacity scheduling. No database/API adapter, reactor/app registration, UI or persisted work-order lifecycle exists. |
+| Manufacturing | PARTIAL | Standalone `erp-manufacturing` provides pure BOM revision/effectivity selection, multilevel explosion, cycle checks, scrap gross-up, deterministic MRP netting, date-level capacity scheduling and descriptive work-order state rules. No database/API adapter, reactor/app registration, UI or persisted work-order lifecycle exists. |
 | Quality | PARTIAL | Standalone `erp-quality` implements deterministic sample-size and cumulative finding rules. No inspection history, receipt/production lineage adapter, quarantine/release, recall or UI exists. |
 | Service | PARTIAL | Standalone `erp-service` implements inclusive warranty eligibility and business-hours SLA calculation. No entity-scoped asset/ticket persistence, source shipment validation, dispatch, parts lifecycle, billing or UI exists. |
 
