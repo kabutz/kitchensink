@@ -1,0 +1,49 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.quotations.config;
+
+import java.time.Clock;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.quotations.internal.JdbcQuotationService;
+import org.kitchensink.erp.quotations.web.QuotationController;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Primary;
+
+/** Explicit composition for quotation persistence and local operator screens. */
+@Configuration(proxyBeanMethods = false)
+@Import(QuotationController.class)
+public class QuotationConfiguration {
+    /** Creates quotation configuration. */
+    public QuotationConfiguration() {}
+
+    /** Supplies a UTC business clock for quote validity decisions. */
+    @Bean
+    @Primary
+    public Clock quotationClock() {
+        return Clock.systemUTC();
+    }
+
+    /**
+     * Creates the entity-scoped quotation service.
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit
+     * @param crm customer identity and credit review
+     * @param catalog SKU master
+     * @param pricing quote simulation
+     * @param clock deterministic validity boundary
+     * @return public quotation operations
+     */
+    @Bean
+    public QuotationService quotationService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
+                                               CatalogService catalog, PricingService pricing,
+                                               @Qualifier("quotationClock") Clock clock) {
+        return new JdbcQuotationService(jdbc, platform, crm, catalog, pricing, clock);
+    }
+}

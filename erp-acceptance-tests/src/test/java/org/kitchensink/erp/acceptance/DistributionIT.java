@@ -1679,6 +1679,162 @@ class DistributionIT {
     }
 
     /**
+     * Exercises priced quotation review, credit gating, acceptance, partial eligibility and restart.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void quotationAcceptanceAndEligibilityPersistAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("quotations-server.log");
+        Process server = start(port, log);
+        String quoteId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Customer quotations"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounts = get(client, base.resolve("/crm/accounts"));
+            assertEquals(302, post(client, base.resolve("/crm/accounts/create"),
+                    "reference=QUOTE-ACCEPT&name=Quotation+Customer&type=ORGANIZATION"
+                            + "&customerIdentifier=QUOTE-CUSTOMER&_csrf=" + csrf(accounts.body())).statusCode());
+            accounts = get(client, base.resolve("/crm/accounts?text=QUOTE-ACCEPT"));
+            Matcher accountMatcher = Pattern.compile("href=\"/crm/accounts/(\\d+)\"").matcher(accounts.body());
+            assertTrue(accountMatcher.find(), accounts.body());
+            String accountId = accountMatcher.group(1);
+            HttpResponse<String> accountPage = get(client, base.resolve("/crm/accounts/" + accountId));
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=QUOTE-ACCEPT&name=Quotation+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=QUOTE-ACCEPT&name=Quotation+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=QUOTE-ACCEPT-1&name=Quotation+Part&familyCode=QUOTE-ACCEPT"
+                            + "&categoryCode=QUOTE-ACCEPT&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=QUOTE-ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            String skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books"),
+                    "code=QUOTE-ACCEPT&name=Quotation+Acceptance+Book&channel=B2C&currency=EUR"
+                            + "&markupPercent=0&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            Matcher bookMatcher = Pattern.compile("Draft price book created \\(ID (\\d+)\\)\\.")
+                    .matcher(pricingPage.body());
+            assertTrue(bookMatcher.find(), pricingPage.body());
+            String priceBookId = bookMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/pricing/books/item"),
+                    "priceBookId=" + priceBookId + "&skuId=" + skuId + "&unitPrice=25"
+                            + "&taxCategoryCode=STANDARD&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books/status"),
+                    "id=" + priceBookId + "&status=ACTIVE&_csrf=" + csrf(pricingPage.body())).statusCode());
+
+            HttpResponse<String> quotationPage = get(client, base.resolve("/quotations"));
+            String futureDate = java.time.LocalDate.now().plusDays(10).toString();
+            assertEquals(302, post(client, base.resolve("/quotations"),
+                    "reference=QUOTE-ACCEPT-1&accountId=" + accountId + "&validThrough=" + futureDate
+                            + "&priceBookId=" + priceBookId + "&countryCode=DE&selectedAlternative=BASE"
+                            + "&alternativeCodes=BASE&alternativeNames=Standard&skuIds=" + skuId
+                            + "&quantities=2&unitCodes=EA&optionalFlags=false&leadDays=7&unitCosts=10&_csrf="
+                            + csrf(quotationPage.body())).statusCode());
+            quotationPage = get(client, base.resolve("/quotations?text=QUOTE-ACCEPT-1"));
+            Matcher quoteMatcher = Pattern.compile("href=\"/quotations/(\\d+)\"").matcher(quotationPage.body());
+            assertTrue(quoteMatcher.find(), quotationPage.body());
+            quoteId = quoteMatcher.group(1);
+            HttpResponse<String> detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertTrue(detail.body().contains("59.50"), detail.body());
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/submit"),
+                    "revision=1&_csrf=" + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/decision"),
+                    "revision=1&decision=APPROVE&note=&_csrf=" + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertTrue(detail.body().contains("CRM credit review must be APPROVED"), detail.body());
+            assertEquals(302, post(client, base.resolve("/crm/accounts/credit"),
+                    "id=" + accountId + "&status=APPROVED&_csrf=" + csrf(accountPage.body())).statusCode());
+            accountPage = get(client, base.resolve("/crm/accounts/" + accountId));
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/decision"),
+                    "revision=1&decision=APPROVE&note=&_csrf=" + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertTrue(detail.body().contains("CRM credit snapshot</dt><dd class=\"col-sm-9\">APPROVED"), detail.body());
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/revisions"),
+                    "validThrough=" + futureDate + "&priceBookId=" + priceBookId + "&countryCode=DE"
+                            + "&selectedAlternative=BASE&alternativeCodes=BASE&alternativeNames=Standard"
+                            + "&skuIds=" + skuId + "&quantities=3&unitCodes=EA&optionalFlags=false"
+                            + "&leadDays=14&unitCosts=10&_csrf=" + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertEquals(200, detail.statusCode(), detail.body());
+            assertTrue(detail.body().contains("Revision diff (previous snapshot vs current)"), detail.body());
+            assertTrue(detail.body().contains("89.25"), detail.body());
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/submit"),
+                    "revision=2&_csrf=" + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/decision"),
+                    "revision=2&decision=APPROVE&note=&_csrf=" + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/accept"),
+                    "revision=2&alternativeCode=BASE&optionalLineNumbers=&_csrf="
+                            + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertTrue(detail.body().contains("Accepted snapshot"), detail.body());
+            assertTrue(detail.body().contains("No Sales order or Inventory reservation is created"), detail.body());
+            assertTrue(detail.body().contains("89.25"), detail.body());
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/conversions"),
+                    "reference=QUOTE-ELIGIBLE-1&lineNumbers=1&quantities=1&_csrf="
+                            + csrf(detail.body())).statusCode());
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertTrue(detail.body().contains("QUOTE-ELIGIBLE-1"), detail.body());
+            assertTrue(detail.body().contains("ELIGIBLE"), detail.body());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            assertTrue(get(client, base.resolve("/quotations/" + quoteId)).body().contains("QUOTE-ACCEPT-1"));
+            detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertEquals(302, post(client, base.resolve("/quotations/" + quoteId + "/conversions"),
+                    "reference=QUOTE-VIEWER-DENIED&lineNumbers=1&quantities=1&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            assertTrue(get(client, base.resolve("/quotations/" + quoteId))
+                    .body().contains("Only administrators may change quotation records."));
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> detail = get(client, base.resolve("/quotations/" + quoteId));
+            assertEquals(200, detail.statusCode());
+            assertTrue(detail.body().contains("Accepted snapshot"), detail.body());
+            assertTrue(detail.body().contains("QUOTE-ELIGIBLE-1"), detail.body());
+            assertTrue(get(client, base.resolve("/quotations?text=QUOTE-ACCEPT-1"))
+                    .body().contains("QUOTE-ACCEPT-1"));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Exercises administrator draft review, viewer denial, posting, reports and persistence through
      * the packaged named-module application.
      * @throws Exception if the module-path process or HTTP exchange fails

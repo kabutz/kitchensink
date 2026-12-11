@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Quotations | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1>Customer quotations</h1>
+  <p>Entity-scoped sales proposals, revision review and accepted-line conversion eligibility.
+    No order is created and stock is not reserved.</p>
+  <p><a th:href="@{/}">Home</a> · <a th:href="@{/crm/accounts}">CRM customers</a> ·
+    <a th:href="@{/catalog}">Catalog</a> · <a th:href="@{/pricing}">Pricing</a> ·
+    <a th:href="@{/inventory}">Inventory</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+
+  <form method="get" th:action="@{/quotations}" class="row g-2">
+    <div class="col"><label for="text">Search reference or customer</label>
+      <input id="text" name="text" th:value="${text}" maxlength="100" class="form-control"></div>
+    <div class="col"><label for="status">Revision status</label><select id="status" name="status" class="form-select">
+      <option value="">All</option><option th:each="value : ${revisionStatuses}" th:value="${value}"
+        th:text="${value}" th:selected="${status == value}"></option></select></div>
+    <input type="hidden" name="page" value="0">
+    <div class="col-auto align-self-end"><button class="btn btn-primary">Search</button></div>
+  </form>
+
+  <section class="mt-4"><h2>Quote pipeline</h2>
+    <table class="table table-sm"><thead><tr><th>Reference</th><th>Customer</th><th>Revision</th><th>Status</th></tr></thead>
+      <tbody><tr th:each="quote : ${quotes.entries()}">
+        <td><a th:href="@{/quotations/{id}(id=${quote.id()})}" th:text="${quote.reference()}"></a></td>
+        <td th:text="${quote.accountName()}"></td><td th:text="${quote.currentRevision()}"></td>
+        <td th:text="${quote.status()}"></td>
+      </tr><tr th:if="${quotes.entries().isEmpty()}"><td colspan="4">No matching quotations.</td></tr></tbody>
+    </table>
+    <nav aria-label="Quotation search pages" class="d-flex gap-2">
+      <a th:if="${page > 0}" th:href="@{/quotations(text=${text},status=${status},page=${page - 1})}">Previous</a>
+      <span th:text="${'Page ' + (page + 1)}"></span>
+      <a th:if="${quotes.hasNext()}" th:href="@{/quotations(text=${text},status=${status},page=${page + 1})}">Next</a>
+    </nav>
+  </section>
+
+  <section class="mt-4"><h2>Approval inbox</h2>
+    <p>Submitted revisions awaiting an administrator decision.</p>
+    <ul><li th:each="quote : ${approvalInbox.entries()}">
+      <a th:href="@{/quotations/{id}(id=${quote.id()})}"
+         th:text="${quote.reference() + ' — ' + quote.accountName() + ' (revision ' + quote.currentRevision() + ')'}"></a>
+    </li><li th:if="${approvalInbox.entries().isEmpty()}">No revisions awaiting review.</li></ul>
+  </section>
+
+  <section class="mt-5" th:if="${actor.role().name() == 'ADMIN'}"><h2>Approval policy</h2>
+    <p>Discounts above the configured percentage or margins below the floor require a documented override reason.</p>
+    <form method="post" th:action="@{/quotations/settings}" class="row g-2">
+      <div class="col"><label for="discountApprovalPercent">Discount review threshold (%)</label>
+        <input id="discountApprovalPercent" name="discountApprovalPercent" type="number" min="0" max="100"
+               step="0.01" th:value="${policy.discountApprovalPercent()}" class="form-control" required></div>
+      <div class="col"><label for="minimumMarginPercent">Minimum estimated margin (%)</label>
+        <input id="minimumMarginPercent" name="minimumMarginPercent" type="number" min="-100" max="100"
+               step="0.01" th:value="${policy.minimumMarginPercent()}" class="form-control" required></div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary">Save policy</button></div>
+    </form>
+  </section>
+
+  <section class="mt-5" th:if="${actor.role().name() == 'ADMIN'}"><h2>Build quotation</h2>
+    <p>Enter lines in at least one alternative. SKU unit prices and taxes are snapshotted from Pricing;
+      estimated unit costs and lead days are planning estimates.</p>
+    <form method="post" th:action="@{/quotations}">
+      <div class="row g-2">
+        <div class="col"><label for="reference">Quote reference</label><input id="reference" name="reference" required maxlength="40" class="form-control"></div>
+        <div class="col"><label for="accountId">Customer</label><select id="accountId" name="accountId" required class="form-select">
+          <option th:each="customer : ${customers}" th:value="${customer.id()}"
+                  th:text="${customer.reference() + ' — ' + customer.name() + ' (' + customer.creditStatus() + ')'}"></option>
+        </select></div>
+        <div class="col"><label for="validThrough">Valid through (inclusive)</label><input id="validThrough" name="validThrough" type="date" required class="form-control"></div>
+        <div class="col"><label for="priceBookId">Active price book</label><select id="priceBookId" name="priceBookId" required class="form-select">
+          <option th:each="book : ${priceBooks}" th:value="${book.id()}"
+                  th:text="${book.code() + ' — ' + book.currency() + ' / ' + book.channel()}"></option>
+        </select></div>
+        <div class="col"><label for="countryCode">Destination</label><input id="countryCode" name="countryCode" value="DE"
+              pattern="[A-Za-z]{2}" maxlength="2" required class="form-control"></div>
+        <div class="col"><label for="selectedAlternative">Selected configuration</label><input id="selectedAlternative"
+              name="selectedAlternative" value="BASE" maxlength="30" required class="form-control"></div>
+      </div>
+      <div class="table-responsive mt-3"><table class="table table-sm">
+        <thead><tr><th>Alternative code</th><th>Alternative name</th><th>SKU</th><th>Qty</th>
+          <th>Unit</th><th>Optional</th><th>Lead days</th><th>Unit cost estimate</th></tr></thead><tbody>
+        <tr th:each="row : ${#numbers.sequence(1, 6)}">
+          <td><input name="alternativeCodes" value="BASE" maxlength="30" class="form-control"></td>
+          <td><input name="alternativeNames" value="Standard" maxlength="80" class="form-control"></td>
+          <td><select name="skuIds" class="form-select"><option value="0">— no line —</option>
+            <option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' — ' + sku.name()}"></option>
+          </select></td>
+          <td><input name="quantities" value="1" type="number" min="0.000001" step="0.000001" class="form-control"></td>
+          <td><select name="unitCodes" class="form-select"><option th:each="sku : ${skus}" th:value="${sku.unitCode()}"
+              th:text="${sku.unitCode()}"></option></select></td>
+          <td><select name="optionalFlags" class="form-select"><option value="false">Required</option><option value="true">Optional</option></select></td>
+          <td><input name="leadDays" value="0" type="number" min="0" max="3650" class="form-control"></td>
+          <td><input name="unitCosts" value="0" type="number" min="0" step="0.0001" class="form-control"></td>
+        </tr></tbody></table></div>
+      <button class="btn btn-primary">Save priced draft</button>
+    </form>
+  </section>
+</main></body></html>

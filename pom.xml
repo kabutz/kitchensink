@@ -29,6 +29,7 @@
     <module>erp-accounting</module>
     <module>erp-inventory</module>
     <module>erp-procurement</module>
+    <module>erp-quotations</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>

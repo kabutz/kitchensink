@@ -30,3 +30,10 @@ journal; a vendor return likewise does not reverse stock or post a credit.
 Workflow prompt 23 must coordinate receipt stock, accrual, invoice/payment and
 return reversals in one local transaction using stable source keys before any
 of those effects are enabled.
+
+Quotations snapshots Pricing amounts and customer-credit state for review.
+Accepted quotes and their conversion-eligibility previews are not Sales orders:
+they do not reserve Inventory, create receivables or post Accounting entries.
+The eventual Sales/Workflow integration must preserve the accepted snapshot,
+use stable source references, and coordinate stock and financial effects in
+the owning modules.

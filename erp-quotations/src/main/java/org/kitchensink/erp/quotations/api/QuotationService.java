@@ -1,0 +1,74 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.quotations.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Entity-scoped customer quotation, revision, review and conversion-eligibility operations. */
+public interface QuotationService {
+    /** Reads approval thresholds, returning the documented defaults when none are stored. */
+    QuotationPolicy policy(Actor actor, long entityId);
+
+    /** Sets the discount approval ceiling and minimum estimated gross margin. */
+    void configure(Actor actor, long entityId, BigDecimal discountApprovalPercent, BigDecimal minimumMarginPercent);
+
+    /** Creates quote revision 1 and snapshots pricing for all supplied alternatives. */
+    long createQuote(Actor actor, long entityId, String reference, long accountId, LocalDate validThrough,
+                     long priceBookId, String countryCode, String selectedAlternative,
+                     List<QuotationLineRequest> lines);
+
+    /** Creates the next immutable revision after a rejected, expired or approved revision. */
+    int reviseQuote(Actor actor, long entityId, long quoteId, LocalDate validThrough,
+                    long priceBookId, String countryCode, String selectedAlternative,
+                    List<QuotationLineRequest> lines);
+
+    /** Reads a quote header and its current revision. */
+    Quotation quote(Actor actor, long entityId, long quoteId);
+
+    /** Reads one revision and its immutable line snapshots. */
+    QuotationRevision revision(Actor actor, long entityId, long quoteId, int revisionNumber);
+
+    /** Reads line snapshots for one revision in stable line-number order. */
+    List<QuotationLine> lines(Actor actor, long entityId, long quoteId, int revisionNumber);
+
+    /** Reads immutable comparison summaries for all alternatives in one revision. */
+    List<QuotationAlternative> alternatives(Actor actor, long entityId, long quoteId, int revisionNumber);
+
+    /** Reads immutable lines captured when the customer accepted the quote. */
+    List<QuotationConversionLine> acceptedLines(Actor actor, long entityId, long quoteId);
+
+    /** Searches quotes by reference or customer with optional lifecycle status. */
+    QuotationPage<Quotation> searchQuotes(Actor actor, long entityId, String text,
+                                          QuotationStatus status, int page, int size);
+
+    /** Reads append-only revision lifecycle events. */
+    List<QuotationHistory> history(Actor actor, long entityId, long quoteId);
+
+    /** Submits the current draft revision for approval. */
+    void submitRevision(Actor actor, long entityId, long quoteId, int revisionNumber);
+
+    /** Approves a submitted revision; a reason is required to override discount or margin thresholds. */
+    void approveRevision(Actor actor, long entityId, long quoteId, int revisionNumber, String note);
+
+    /** Rejects a submitted revision with a required reason. */
+    void rejectRevision(Actor actor, long entityId, long quoteId, int revisionNumber, String reason);
+
+    /** Expires an approved revision when the supplied business date is after its valid-through date. */
+    void expireRevision(Actor actor, long entityId, long quoteId, int revisionNumber, LocalDate businessDate);
+
+    /** Accepts only the current approved revision and snapshots one alternative and selected optional lines. */
+    void acceptRevision(Actor actor, long entityId, long quoteId, int revisionNumber,
+                        String alternativeCode, List<Integer> selectedOptionalLineNumbers);
+
+    /** Records partial or full accepted quantities as order-eligible without reserving stock or creating an order. */
+    QuotationConversion recordConversion(Actor actor, long entityId, long quoteId, String reference,
+                                         List<QuotationConversionLineRequest> lines);
+
+    /** Reads an idempotent conversion-eligibility record. */
+    QuotationConversion conversion(Actor actor, long entityId, long conversionId);
+
+    /** Lists non-reserving conversion eligibility records for one accepted quote. */
+    List<QuotationConversion> conversions(Actor actor, long entityId, long quoteId);
+}

@@ -2,6 +2,43 @@
 
 AI-generated educational example. Not production software.
 
+## Quotations
+
+Open **Customer quotations** to search the quote pipeline by reference or
+customer and filter by current revision status. Administrators can build priced
+drafts from active CRM customers, active Catalog SKUs and active Pricing books.
+Each quote has up to ten alternatives; each alternative needs at least one
+required line and may include optional lines. The chosen configuration is
+reviewed, while optional lines are selected separately at acceptance. The
+customer detail, Catalog, Pricing and Inventory links are local; no external
+proposal is sent. The proposal view is printable HTML, not a generated PDF.
+
+Submit a draft for review to capture the customer's current CRM credit status.
+Approval is rejected until CRM credit is APPROVED, and the status is refreshed
+in the revision snapshot at approval. A discount strictly above the configured
+threshold or a margin strictly below the floor requires an override reason.
+Rejected or expired offers can be revised; each new revision preserves the
+prior pricing and status history. The `valid through` date includes its final
+day; the expiration action records a supplied business date and is allowed
+only after that day.
+
+Prices and taxes are snapshotted from Pricing as of quote creation; shipping
+is excluded. For example, two required units at EUR 25.00 with 19% tax have
+EUR 50.00 subtotal, EUR 9.50 tax and EUR 59.50 gross. At EUR 10.00 estimated
+cost per unit, estimated margin is 60.00%. Alternative summaries include
+required lines only. Acceptance captures all required lines plus optional
+lines explicitly selected by line number; its total is the sum of their
+snapshotted gross amounts. An exact acceptance retry is idempotent.
+
+After acceptance, record eligible quantities using a unique conversion
+reference; partial quantities are supported and cumulative eligibility cannot
+exceed the accepted snapshot. An exact reference/payload retry returns the
+prior preview. This is intentionally a safe intermediate step: no Sales order
+is created, no Inventory quantity is reserved and no Accounting entry is
+posted. Those cross-module effects are deferred to Workflow prompt 23. Only
+the local administrator can change quote records; local personas are not
+authentication.
+
 ## Procurement
 
 Open **Procurement and suppliers** to search supplier contracts/catalog

@@ -204,3 +204,22 @@ Catalog and Pricing contracts for access, audit, supplier/SKU identity, unit
 conversion, entity currency and explicit FX observations. The receipt and
 return tables are purchasing facts only; neither table posts to Inventory or
 Accounting. Workflow prompt 23 is the integration boundary for those effects.
+
+Quotations tables are created by V08001 and owned by `erp-quotations`:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `quotation_settings` | `entity_id`, `discount_approval_percent DECIMAL(5,2)`, `minimum_margin_percent DECIMAL(5,2)`, updater and time | One row per entity; discount is 0–100%, margin floor −100–100%; service defaults are 10% and 15%. |
+| `quotation_quote` | `id`, `entity_id`, `reference VARCHAR(40)`, `account_id`, `account_name VARCHAR(120)`, `current_revision`, creator and time | Reference is entity-unique; current revision points to the active immutable revision. Account identity is validated through CRM and name is captured as a snapshot. |
+| `quotation_revision` | entity/quote/revision key, status, `valid_through`, `price_book_id`, `currency CHAR(3)`, `country_code CHAR(2)`, selected alternative, `credit_status`, subtotal/discount/net/tax/required total/cost/margin snapshots, decision note, actor and time | Revision number is positive; statuses are DRAFT, SUBMITTED, APPROVED, REJECTED, EXPIRED, ACCEPTED or SUPERSEDED. Composite FK binds to the quote. `valid_through` is inclusive. |
+| `quotation_line` | entity/quote/revision/line key, alternative identity, `sku_id`, `sku_code`, description, quantity `DECIMAL(19,6)`, unit, optional flag, lead estimate, estimated cost `DECIMAL(19,4)`, subtotal/discount/net/tax/gross, tax category and inclusive flag | Composite FK binds to the revision; quantities are positive, lead days 0–3650, costs and line monetary values nonnegative. Catalog and Pricing values are historical snapshots. |
+| `quotation_alternative` | entity/quote/revision/alternative key, name, subtotal, discount, discount percent, net, tax, required total, estimated cost and margin | Composite FK binds to revision. Summaries include required lines only; optional-line amounts remain on detail lines. |
+| `quotation_acceptance` | entity/quote key, accepted revision, alternative, `accepted_total`, actor and time | One immutable acceptance per quote; composite FK binds to revision. |
+| `quotation_acceptance_line` | entity/quote/line key, SKU identity/description snapshot, accepted quantity, unit, unit price and gross amount | Foreign key binds to acceptance; includes required lines and only selected optional lines. |
+| `quotation_conversion` | `id`, `entity_id`, `quote_id`, `revision_number`, `reference VARCHAR(40)`, status, creator and time | Reference is entity-unique; status is ELIGIBLE; composite FK binds to the accepted revision. No Sales order or Inventory reservation is represented. |
+| `quotation_conversion_line` | entity/conversion/line key, SKU code, quantity, unit, unit price and allocated gross amount | Composite FK binds to conversion; positive quantity. Accepted quantities and amounts are only partially allocated by the service. |
+| `quotation_history` | `id`, entity, quote, revision, status, note, actor and time | Indexed by entity/quote/ID; append-only lifecycle history through the service. |
+
+Quotations writes only its owned tables and uses public Platform, CRM,
+Catalog and Pricing contracts. It does not write Inventory, Accounting or
+Sales tables; conversion eligibility is a safe intermediate workflow.

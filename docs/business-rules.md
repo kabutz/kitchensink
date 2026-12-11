@@ -303,3 +303,37 @@ quantities cancelled into a resolved RECEIVED or CANCELLED order. Receipts and
 returns are immutable records; corrections use a new source key or a separately
 bounded return. Inventory and Accounting effects remain deferred to Workflow
 prompt 23.
+
+## Quotations rules
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| QT-001 | Reads require selected-entity access; every mutation requires ADMIN. Quotations owns its records and appends Platform audit events in the same transaction. | `QuotationServiceTest.quoteSearchAndValidationBoundaries`, `QuotationControllerTest.rendersPipelineForViewerAndValidatesSearchPage`, `DistributionIT.quotationAcceptanceAndEligibilityPersistAcrossRestart` |
+| QT-002 | A quote reference is unique per entity. Its customer must be an unmerged CRM customer; every line must reference an active same-entity Catalog SKU and use its base unit. A revision contains 1–100 lines and 1–10 alternatives, each with a required line; an alternative cannot repeat an SKU. | `QuotationServiceTest.quoteSearchAndValidationBoundaries` |
+| QT-003 | Prices, discount and taxes are snapshotted from Pricing using the selected price book, customer, destination and creation date. Quote totals sum priced line amounts and exclude shipping. Each displayed monetary amount is rounded to cents HALF_UP by Pricing; quantity is positive at six decimals and estimated cost is nonnegative at four decimals. | `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion`, `DistributionIT.quotationAcceptanceAndEligibilityPersistAcrossRestart` |
+| QT-004 | Alternative subtotals, discounts, net, tax and required total include required lines only. Estimated cost is `sum(quantity × estimated unit cost)` rounded to cents; discount percent is `discount ÷ subtotal × 100`, and margin percent is `(net − estimated cost) ÷ net × 100`, each rounded to two decimals HALF_UP. A zero subtotal has zero discount percent; nonpositive net has −100% margin. | `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion`, `QuotationServiceTest.acceptanceSnapshotsSelectedOptionalLinesOnce` |
+| QT-005 | Draft revisions can be submitted only while valid through the submission date. Submission snapshots current CRM credit status. Only a submitted, unexpired revision with current CRM credit APPROVED can be approved; approval refreshes the credit snapshot. Discount strictly above the configured ceiling or margin strictly below the floor requires a nonblank reason. | `QuotationServiceTest.discountMarginApprovalExpiryAndRevisionBoundaries`, `QuotationServiceTest.quoteSearchAndValidationBoundaries`, `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion` |
+| QT-006 | A submitted revision can be rejected only with a reason. A current revision can be replaced only after approval, rejection or expiration; old revisions become SUPERSEDED and remain readable. Transitions outside the documented draft/submitted/approved/rejected/expired lifecycle are rejected. | `QuotationServiceTest.discountMarginApprovalExpiryAndRevisionBoundaries`, `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion` |
+| QT-007 | `valid_through` is inclusive: equality with the business date remains valid; expiration requires a date strictly after it. Only an approved current revision can expire or be accepted, and acceptance rechecks CRM credit APPROVED. | `QuotationServiceTest.discountMarginApprovalExpiryAndRevisionBoundaries`, `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion` |
+| QT-008 | Acceptance snapshots only the reviewed alternative's required lines and the selected optional lines. The accepted total is the sum of those lines' gross amounts rounded to cents; one acceptance is allowed per quote. An identical retry is a no-op, while a changed revision, alternative or optional-line selection is rejected. | `QuotationServiceTest.acceptanceSnapshotsSelectedOptionalLinesOnce`, `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion`, `DistributionIT.quotationAcceptanceAndEligibilityPersistAcrossRestart` |
+| QT-009 | Conversion eligibility requires an accepted quote and 1–100 distinct positive-quantity accepted lines. Cumulative conversion quantity per accepted line cannot exceed its accepted quantity. A unique entity/reference retry returns the prior record only for the same quote and normalized line/quantity payload; a changed payload is rejected. | `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion` |
+| QT-010 | Conversion gross amount is allocated proportionally to accepted gross: `accepted gross × converted quantity ÷ accepted quantity`, rounded to cents HALF_UP per conversion line. These records are ELIGIBLE previews only; no Sales order, Inventory reservation or Accounting posting is created. | `QuotationServiceTest.acceptedRevisionSnapshotsSelectedConfigurationAndPartialConversion`, `DistributionIT.quotationAcceptanceAndEligibilityPersistAcrossRestart` |
+| QT-011 | Quote and revision searches match literal case-insensitive reference/customer substrings before paging; pages are zero-based, bounded, and optionally filtered by current revision status. Reads are entity-isolated and history is append-only. | `QuotationServiceTest.quoteSearchAndValidationBoundaries`, `QuotationControllerTest.rendersPipelineForViewerAndValidatesSearchPage`, `DistributionIT.quotationAcceptanceAndEligibilityPersistAcrossRestart` |
+
+Quotation lifecycle summary: DRAFT→SUBMITTED→APPROVED/REJECTED, with
+APPROVED→EXPIRED/ACCEPTED and APPROVED/REJECTED/EXPIRED revisions becoming
+SUPERSEDED only when a permitted next revision is created.
+Quotes remain local sales proposals; conversion eligibility does not create an
+order or reserve stock. Cross-module sales and fulfillment orchestration is
+deferred to Workflow prompt 23.
+
+### Quotations calculation example
+
+Assume two required units at EUR 25.00 each, a 19% tax rate, and estimated unit
+cost EUR 10.00. Pricing snapshots subtotal EUR 50.00, tax EUR 9.50 and line
+gross EUR 59.50; shipping is excluded. Estimated cost is EUR 20.00 and margin
+is `(50.00 - 20.00) / 50.00 × 100 = 60.00%`. Accepting one optional line with
+gross EUR 59.50 increases the accepted total by EUR 59.50. Converting one of
+the two required units allocates `59.50 × 1 / 2 = EUR 29.75` of accepted
+gross, rounded per conversion line. Currency and tax examples are educational,
+not tax advice.

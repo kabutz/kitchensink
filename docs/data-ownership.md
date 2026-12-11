@@ -312,3 +312,20 @@ from gross receipt history. Procurement does not write CRM, Catalog, Pricing,
 Inventory, Accounting or Platform-owned tables. Receiving and vendor returns
 do not post stock or financial effects; Workflow prompt 23 owns that future
 integration.
+
+Quotations owns its `quotation_*` policy, quote/revision, line, alternative,
+acceptance, conversion-eligibility and history tables introduced by V08001.
+Quote records are entity-scoped; customer and SKU references are validated
+through CRM and Catalog APIs, and their names, SKU codes, descriptions,
+quantities and priced amounts are copied into revision or acceptance
+snapshots. Pricing simulation supplies dated price, discount and tax snapshots;
+shipping estimates are deliberately excluded from quote totals. Policy
+thresholds and lifecycle changes commit with Platform audit events.
+
+Revisions and accepted lines are immutable through the service. Conversion
+eligibility records are idempotent by entity/reference and exact normalized
+payload, and cumulative converted quantities are serialized by the quote row.
+Quotations does not write CRM, Catalog, Pricing, Inventory, Accounting or
+Sales-owned tables. Acceptance is not a Sales order; conversion previews do
+not reserve stock or post financial entries. Workflow prompt 23 is the future
+boundary for downstream order and fulfillment effects.

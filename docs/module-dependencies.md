@@ -2,7 +2,8 @@
 
 AI-generated educational example. Not production software.
 
-The implemented direct first-party graph includes `app -> procurement`,
+The implemented direct first-party graph includes `app -> quotations`,
+`app -> procurement`,
 `app -> inventory`, `app -> accounting`, `app -> pricing`, `app -> catalog`,
 `app -> crm`, `app -> platform`, `app -> foundation`, `procurement ->
 foundation`, `procurement -> platform`, `procurement -> crm`, `procurement ->
@@ -23,5 +24,9 @@ and Catalog SKU APIs and Platform's entity-access and audit APIs; it does not
 access their tables. Catalog and CRM use Platform APIs; Platform does not
 depend on business modules. Acceptance tests depend on the app and public
 contracts and exercise the packaged process. Other dependencies are
-third-party framework modules. Startup checks first-party dependency
+third-party framework modules. Quotations depends directly on foundation,
+platform, CRM, Catalog, Pricing and Inventory, uses their public contracts and
+has no dependency on Accounting or app. Its Inventory edge is reserved for
+Workflow prompt 23; quote conversion previews currently do not change stock.
+Startup checks first-party dependency
 boundaries; the full planned graph is in `specs/00-architecture.md`.

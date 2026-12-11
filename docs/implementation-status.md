@@ -27,10 +27,11 @@ is not a production security boundary or an ERP feature baseline.
 | accounting | Prompt 05 general ledger: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Includes database, MVC, concurrency, numerical reference-case and packaged restart tests; see completion section below for verification evidence and pending cross-module orchestration. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
 | app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
-| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory and Procurement integration coverage |
+| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement and Quotations integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
 | procurement | Prompt 07 complete: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit; documented policy, MVC and packaged restart coverage |
-| quotations, sales, fulfillment, receivables, payables, treasury | Not started |
+| quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
+| sales, fulfillment, receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
 
@@ -39,8 +40,8 @@ is not a production security boundary or an ERP feature baseline.
 ### Latest verification
 
 With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc
-javadoc:aggregate` passed: 116 Surefire unit, database, MVC and contract tests
-and eight packaged Failsafe acceptance tests; no
+javadoc:aggregate` passed: 123 Surefire unit, database, MVC and contract tests
+and nine packaged Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
@@ -81,6 +82,16 @@ limits, histories, pagination, receipt retries/rollback and failure recovery.
 The module reports 975/1173 lines (83.1%) and 227/397 branches (57.2%);
 `JdbcProcurementService` reports 881/966 lines (91.2%) and 224/371 branches
 (60.4%). Procurement has no numeric coverage gate.
+The Quotations packaged scenario creates a CRM customer, active Catalog SKU
+and Pricing book, then exercises credit-gated review, a revised proposal,
+revision-diff rendering, acceptance, partial conversion eligibility, viewer
+write denial and persistence across restart. Five quotation service/database
+tests cover pricing alternatives, optional lines, approval thresholds,
+credit snapshots, status and expiry boundaries, accepted-snapshot retries,
+partial-conversion limits, literal search/pagination and entity/role access;
+two MVC tests check pipeline rendering, filtering and missing-document errors.
+`JdbcQuotationService` reports 453/491 lines (92.3%) and 153/224 branches
+(68.3%); no numeric Quotations gate is defined.
 The 15 CRM service/database/MVC tests
 cover account scoping and paging, hierarchy, credit/consent transitions,
 contact validation, address snapshots, duplicate review and transfer of
@@ -119,7 +130,7 @@ branches (85.2%). The acceptance test gates Catalog's service at 90% line /
 85% branch coverage, alongside CRM's module gate and the existing overall and
 platform thresholds. The aggregate JaCoCo HTML report does not include Catalog; its standalone
 report is in `erp-catalog/target/site/jacoco/`. The current runtime modules
-contain 18,698 physical Java lines, 60 screens, 139 documented rules and 124
+contain 20,226 physical Java lines, 64 screens, 150 documented rules and 132
 Surefire/Failsafe tests. These
 figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
@@ -233,6 +244,33 @@ external vendors, network integrations or production purchasing controls.
 Mutation testing, dependency-license review and Windows distribution
 validation remain outstanding.
 
+## Prompt 08 completion and integration boundary
+
+Quotations migration V08001 and the entity-scoped quotation workflow are
+implemented in `erp-quotations`. The module depends on public contracts from
+foundation, platform, CRM, Catalog, Pricing and Inventory, with no dependency
+on Accounting or the application module. Immutable revisions snapshot
+commercial terms, price/tax inputs and CRM credit state; configurable discount
+and margin thresholds gate approval, and accepted revisions retain their
+selected optional lines and totals. QT-001 through QT-011 map the behavior to
+service/database, MVC and packaged tests.
+
+The packaged named-module scenario verifies pricing, credit gating and
+approval, revision comparison, acceptance, partial conversion eligibility,
+viewer write denial and persistence across restart. The five service/database
+tests and two MVC tests passed with the full root verification: 123 Surefire
+and nine packaged Failsafe tests, with no failures, errors or skips; Javadocs
+and aggregate Javadocs also generated. `JdbcQuotationService` coverage is
+453/491 lines (92.3%) and 153/224 branches (68.3%); Quotations has no numeric
+coverage gate.
+
+Acceptance does not create a Sales order, reserve inventory or post to
+Accounting. Matching and cumulative quantity limits make conversion eligibility
+retry-safe; cross-module document creation and financial effects remain
+deferred to Workflow prompt 23. Proposal rendering is local HTML, not external
+delivery. Mutation testing, dependency-license review and Windows distribution
+validation remain outstanding.
+
 ## Prompt 02 completion and integration boundary
 
 CRM migrations V02001–V02002 and the requested local account and engagement
@@ -268,12 +306,12 @@ The skeleton does not satisfy the final course baseline: some platform
 capabilities and the remaining business modules remain, as do the financial reference
 case, extensive test matrix, full user/developer documentation and actual
 distribution dependency-license review. Mutation testing and a Windows run
-have not been performed. The current runtime graph check covers the initial
-first-party dependencies, not future modules. Document and test each new
-dependency edge and extend the coverage gate and acceptance suite as modules
-are implemented. Platform prompt 01 still has open requirements; do not treat
-its current slice as complete. Prompts 03 through 07 are complete; prompt 08
-(Quotations) is the next business-module backlog. Entity
+have not been performed. The runtime graph check covers the implemented
+first-party dependencies. Document and test each new dependency edge and
+extend the coverage gate and acceptance suite as modules are implemented.
+Platform prompt 01 still has open requirements; do not treat its current slice
+as complete. Prompts 03 through 08 are complete; prompt 09 (Sales) is the next
+business-module backlog. Entity
 time-zone and page-size settings are implemented; other settings are not
 specified yet. The monitored runner covers the existing snapshot and readiness
 jobs only; background scheduling and other job types are not implemented.

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Quotation | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1 th:text="${'Quotation ' + quote.reference()}"></h1>
+  <p th:text="${quote.accountName() + ' — Revision ' + revision.revisionNumber() + ' — ' + revision.status()}"></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p><a th:href="@{/quotations}">Quotation pipeline</a> ·
+    <a th:href="@{/crm/accounts/{id}(id=${quote.accountId()})}">CRM customer</a> ·
+    <a th:href="@{/catalog}">Catalog</a> · <a th:href="@{/pricing}">Pricing</a> ·
+    <a th:href="@{/quotations/{id}/proposal(id=${quote.id()})}">HTML proposal</a></p>
+  <dl class="row">
+    <dt class="col-sm-3">Valid through</dt><dd class="col-sm-9" th:text="${revision.validThrough()}"></dd>
+    <dt class="col-sm-3">Price book / currency</dt><dd class="col-sm-9" th:text="${revision.priceBookId() + ' / ' + revision.currency()}"></dd>
+    <dt class="col-sm-3">Reviewed configuration</dt><dd class="col-sm-9" th:text="${revision.selectedAlternative()}"></dd>
+    <dt class="col-sm-3">CRM credit snapshot</dt><dd class="col-sm-9" th:text="${revision.creditStatus()}"></dd>
+    <dt class="col-sm-3">Required-line total</dt><dd class="col-sm-9" th:text="${revision.requiredTotal() + ' ' + revision.currency()}"></dd>
+    <dt class="col-sm-3">Discount / estimated margin</dt>
+    <dd class="col-sm-9" th:text="${revision.discountPercent() + '% / ' + revision.marginPercent() + '%'}"></dd>
+    <dt class="col-sm-3">Estimated cost</dt><dd class="col-sm-9" th:text="${revision.estimatedCost() + ' ' + revision.currency()}"></dd>
+    <dt class="col-sm-3">Decision</dt><dd class="col-sm-9" th:text="${revision.decisionNote()}"></dd>
+  </dl>
+  <h2>Alternative comparison</h2>
+  <table class="table table-sm"><thead><tr><th>Configuration</th><th>Required total</th><th>Discount</th><th>Margin</th></tr></thead>
+    <tbody><tr th:each="alternative : ${alternatives}">
+      <td th:text="${alternative.code() + ' — ' + alternative.name()}"></td>
+      <td th:text="${alternative.requiredTotal() + ' ' + revision.currency()}"></td>
+      <td th:text="${alternative.discountPercent() + '%'}"></td><td th:text="${alternative.marginPercent() + '%'}"></td>
+    </tr></tbody></table>
+  <h2>Revision lines</h2>
+  <table class="table table-sm"><thead><tr><th>Line</th><th>Configuration</th><th>SKU</th><th>Qty</th>
+    <th>Optional</th><th>Lead estimate</th><th>Subtotal</th><th>Discount</th><th>Tax</th><th>Gross</th></tr></thead>
+    <tbody><tr th:each="line : ${lines}">
+      <td th:text="${line.lineNumber()}"></td><td th:text="${line.alternativeCode() + ' — ' + line.alternativeName()}"></td>
+      <td th:text="${line.skuCode() + ' — ' + line.description()}"></td><td th:text="${line.quantity() + ' ' + line.unitCode()}"></td>
+      <td th:text="${line.optional() ? 'Optional' : 'Required'}"></td><td th:text="${line.estimatedLeadDays() + ' days'}"></td>
+      <td th:text="${line.subtotal()}"></td><td th:text="${line.discount()}"></td><td th:text="${line.taxAmount()}"></td>
+      <td th:text="${line.grossAmount()}"></td>
+    </tr></tbody></table>
+  <section class="mt-4" th:if="${!revisionDiff.isEmpty()}">
+    <h2>Revision diff (previous snapshot vs current)</h2>
+    <table class="table table-sm"><thead><tr><th>Line</th><th>Previous SKU</th><th>Previous quantity</th>
+      <th>Previous gross</th><th>Current SKU</th><th>Current quantity</th><th>Current gross</th></tr></thead>
+      <tbody><tr th:each="row : ${revisionDiff}">
+        <td th:text="${row.lineNumber()}"></td>
+        <td th:text="${row.previous() == null ? '—' : row.previous().skuCode()}"></td>
+        <td th:text="${row.previous() == null ? '—' : row.previous().quantity() + ' ' + row.previous().unitCode()}"></td>
+        <td th:text="${row.previous() == null ? '—' : row.previous().grossAmount()}"></td>
+        <td th:text="${row.current() == null ? '—' : row.current().skuCode()}"></td>
+        <td th:text="${row.current() == null ? '—' : row.current().quantity() + ' ' + row.current().unitCode()}"></td>
+        <td th:text="${row.current() == null ? '—' : row.current().grossAmount()}"></td>
+      </tr></tbody></table>
+  </section>
+  <section class="mt-3" th:if="${actor.role().name() == 'ADMIN'}">
+    <form th:if="${revision.status().name() == 'DRAFT'}" method="post"
+          th:action="@{/quotations/{id}/submit(id=${quote.id()})}">
+      <input type="hidden" name="revision" th:value="${revision.revisionNumber()}">
+      <button class="btn btn-primary">Submit revision for review</button>
+    </form>
+    <form th:if="${revision.status().name() == 'SUBMITTED'}" method="post"
+          th:action="@{/quotations/{id}/decision(id=${quote.id()})}" class="row g-2">
+      <input type="hidden" name="revision" th:value="${revision.revisionNumber()}">
+      <div class="col"><label for="reviewNote">Approval override or rejection reason</label>
+        <input id="reviewNote" name="note" maxlength="240" class="form-control"></div>
+      <div class="col-auto align-self-end"><button name="decision" value="APPROVE" class="btn btn-success">Approve</button>
+        <button name="decision" value="REJECT" class="btn btn-outline-danger">Reject</button></div>
+    </form>
+    <form th:if="${revision.status().name() == 'APPROVED'}" method="post"
+          th:action="@{/quotations/{id}/expire(id=${quote.id()})}" class="d-flex gap-2 mt-2">
+      <input type="hidden" name="revision" th:value="${revision.revisionNumber()}">
+      <label for="businessDate">Expire after valid-through date</label>
+      <input id="businessDate" name="businessDate" type="date" th:value="${businessDate}" required class="form-control">
+      <button class="btn btn-secondary">Expire</button>
+    </form>
+    <p th:if="${revision.status().name() == 'APPROVED'}">Customer acceptance is valid through the displayed date; CRM credit must remain APPROVED.</p>
+    <form th:if="${revision.status().name() == 'APPROVED'}" method="post"
+          th:action="@{/quotations/{id}/accept(id=${quote.id()})}" class="row g-2">
+      <input type="hidden" name="revision" th:value="${revision.revisionNumber()}">
+      <input type="hidden" name="alternativeCode" th:value="${revision.selectedAlternative()}">
+      <div class="col"><label for="optionalLineNumbers">Optional line numbers to include (comma-separated)</label>
+        <input id="optionalLineNumbers" name="optionalLineNumbers" maxlength="100" class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Record customer acceptance</button></div>
+    </form>
+    <p th:if="${revision.status().name() == 'APPROVED' or revision.status().name() == 'REJECTED'
+                or revision.status().name() == 'EXPIRED'}">
+      <a th:href="@{/quotations/{id}/revise(id=${quote.id()})}">Create next quote revision</a>
+    </p>
+  </section>
+  <section class="mt-4" th:if="${!acceptedLines.isEmpty()}">
+    <h2>Accepted snapshot — conversion eligibility only</h2>
+    <p>No Sales order or Inventory reservation is created by this screen.</p>
+    <table class="table table-sm"><thead><tr><th>Line</th><th>SKU</th><th>Accepted quantity</th><th>Unit price</th></tr></thead>
+      <tbody><tr th:each="line : ${acceptedLines}"><td th:text="${line.lineNumber()}"></td>
+        <td th:text="${line.skuCode()}"></td><td th:text="${line.quantity() + ' ' + line.unitCode()}"></td>
+        <td th:text="${line.unitPrice()}"></td></tr></tbody></table>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post"
+          th:action="@{/quotations/{id}/conversions(id=${quote.id()})}" class="row g-2">
+      <div class="col"><label for="conversionReference">Unique conversion reference</label>
+        <input id="conversionReference" name="reference" required maxlength="40" class="form-control"></div>
+      <div class="col"><label for="conversionLine">Accepted line</label><select id="conversionLine" name="lineNumbers" class="form-select">
+        <option th:each="line : ${acceptedLines}" th:value="${line.lineNumber()}"
+                th:text="${line.lineNumber() + ' — ' + line.skuCode()}"></option></select></div>
+      <div class="col"><label for="conversionQuantity">Partial quantity</label>
+        <input id="conversionQuantity" name="quantities" type="number" min="0.000001" step="0.000001" required class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary">Record eligible quantity</button></div>
+    </form>
+  </section>
+  <section class="mt-4" th:if="${!conversions.isEmpty()}">
+    <h2>Conversion eligibility history</h2>
+    <table class="table table-sm"><thead><tr><th>Reference</th><th>Status</th><th>Lines</th><th>Recorded</th></tr></thead>
+      <tbody><tr th:each="conversion : ${conversions}">
+        <td th:text="${conversion.reference()}"></td><td th:text="${conversion.status()}"></td>
+        <td th:text="${conversion.lines().size()}"></td><td th:text="${conversion.createdAt()}"></td>
+      </tr></tbody></table>
+  </section>
+  <h2 class="mt-4">Revision history</h2>
+  <ol><li th:each="entry : ${history}"
+      th:text="${'Revision ' + entry.revisionNumber() + ': ' + entry.status() + ' — ' + entry.note() + ' (' + entry.changedAt() + ')'}"></li></ol>
+  <a class="btn btn-secondary" th:href="@{/quotations}">Back to quotations</a>
+</main></body></html>

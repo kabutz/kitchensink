@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Proposal | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <style media="print">nav, .no-print { display: none; }</style></head>
+<body><main class="container py-4">
+  <nav class="no-print"><a th:href="@{/quotations/{id}(id=${quote.id()})}">Back to quote review</a></nav>
+  <h1 th:text="${'Sales proposal ' + quote.reference()}"></h1>
+  <p th:text="${quote.accountName()}"></p>
+  <p th:text="${'Revision ' + revision.revisionNumber() + ' — ' + revision.status() + ' — valid through ' + revision.validThrough()}"></p>
+  <p>This locally generated HTML proposal is illustrative. Taxes and prices are snapshots from the selected Pricing book.</p>
+  <h2>Configurations</h2><table class="table"><thead><tr><th>Alternative</th><th>Required total</th><th>Discount</th><th>Margin estimate</th></tr></thead>
+    <tbody><tr th:each="alternative : ${alternatives}">
+      <td th:text="${alternative.code() + ' — ' + alternative.name()}"></td>
+      <td th:text="${alternative.requiredTotal() + ' ' + revision.currency()}"></td>
+      <td th:text="${alternative.discountPercent() + '%'}"></td><td th:text="${alternative.marginPercent() + '%'}"></td>
+    </tr></tbody></table>
+  <h2>Line options</h2><table class="table"><thead><tr><th>Configuration</th><th>Item</th><th>Quantity</th><th>Required/optional</th><th>Lead estimate</th><th>Gross</th></tr></thead>
+    <tbody><tr th:each="line : ${lines}">
+      <td th:text="${line.alternativeCode()}"></td><td th:text="${line.skuCode() + ' — ' + line.description()}"></td>
+      <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td><td th:text="${line.optional() ? 'Optional' : 'Required'}"></td>
+      <td th:text="${line.estimatedLeadDays() + ' days (estimate)'}"></td><td th:text="${line.grossAmount() + ' ' + revision.currency()}"></td>
+    </tr></tbody></table>
+  <p>Acceptance requires approval and is valid through the date above. Optional items are included only when selected.
+    Acceptance does not reserve stock or create an order.</p>
+</main></body></html>
