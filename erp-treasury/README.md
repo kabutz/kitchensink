@@ -52,6 +52,11 @@ difference **5.00** loss journal; EUR book −100.00; USD book +110.00.
 
 ## Forecast
 
+Bank reconciliation uses a **signed** mapped-CASH book balance
+(`trialBalance.debitBalance − creditBalance`). A credit cash balance
+(overdraft) is therefore negative and contributes to the statement−book
+difference (QA-0001).
+
 Illustrative only: opening from latest statement closings (else mapped CASH trial
 balance debit) plus open posted AR invoices and open posted AP invoices due in the
 window, read from public Receivables/Payables APIs.

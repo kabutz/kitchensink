@@ -18,6 +18,7 @@ AI-generated educational example. Not production software.
 | Risk module SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
+| QA-0001 fix SHA | pending commit (signed CASH book balance in reconcile/forecast) |
 | Overall finance | **READY_FOR_REVIEW** |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
@@ -29,7 +30,7 @@ AI-generated educational example. Not production software.
 | accounting (05) | DONE | Chart, journals, postBalanced, AccountRole mappings V05002, reports. Focused tests **10 passed**. |
 | receivables (11) | **AVAILABLE** | Gap-fill vs `specs/11-receivables.md`: write-offs, debit notes, dunning simulations, statement UI, invoice print, draft posting preview. Prior slice: sales/manual invoices, credits, payments/allocation/refund, aging, collections. GL via AccountRole. Migration `V11002`. |
 | payables (12) | **AVAILABLE** | Supplier invoices, three-way match, tolerances, approval, credits, payments/allocation, schedules, aging, **disputes**, **payment proposals**, **non-PO expenses**, **supplier statements**. GL via AccountRole. Procurement owns receipts. Migration `V12002`. |
-| treasury (13) | **AVAILABLE** | Simulated banks, CSV import, match/unmatch, bank charges, FX transfers, forecast, reconcile, payment batches. Operator screens for charges + batches. Never connects to a real bank. |
+| treasury (13) | **AVAILABLE** | Simulated banks, CSV import, match/unmatch, bank charges, FX transfers, forecast, reconcile, payment batches. Operator screens for charges + batches. **QA-0001 fixed**: reconcile/forecast use signed CASH book balance (debit−credit). Never connects to a real bank. |
 | risk (22) | **AVAILABLE** | Register, credit exposure (no double-count), concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations, stress snapshots. Operator screens for FX + obsolete inventory. Live public APIs only. |
 
 ## Receivables gap-fill evidence
@@ -90,11 +91,19 @@ AI-generated educational example. Not production software.
 - Accounting focused: **10 passed**.
 - Receivables focused (after gap-fill): **13 passed**.
 - Payables focused (after gap-fill): **13 passed** (combined re-verify with receivables also green).
-- Treasury focused (after operator UI polish): **6 passed**.
+- Treasury focused (after operator UI polish + QA-0001): **7 passed** (`TreasuryQaCashBookBalanceTest` + `TreasuryServiceTest` + `TreasuryWebTest`).
 - Risk focused (after operator UI polish): **8 passed**.
 - Packaged named-module launch earlier on `127.0.0.1:8083`; Flyway now includes `V11002` and `V12002` on next migrate.
 - HTTP smoke (curl): home + finance screens **200**; admin terms/bank create verified; server stopped.
 
+## QA-0001 fix evidence
+
+- Defect: `reconcileReport` / forecast opening omitted credit CASH balances (reported 0 instead of signed debit−credit).
+- Fix: `JdbcTreasuryService.cashBookBalance` returns `debitBalance − creditBalance`.
+- Command: `./mvnw -pl erp-treasury -am test -Dtest=TreasuryQaCashBookBalanceTest,TreasuryServiceTest,TreasuryWebTest -Dsurefire.failIfNoSpecifiedTests=false -B`
+- Result: **7 passed**.
+- Request: QA re-verify and close `QA-0001` in `docs/qa-findings.md` (QA-owned file).
+
 ## Next action
 
-None remaining in finance-owned queue after operator UI polish. Core reviews wiring. Integration owns e2e / global financial-postings. Workflow owns receipt accrual+stock coupling.
+None remaining in finance-owned queue after UI polish + QA-0001 fix. Core reviews wiring. QA re-verifies QA-0001. Integration owns e2e / global financial-postings. Workflow owns receipt accrual+stock coupling.

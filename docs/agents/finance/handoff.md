@@ -123,4 +123,6 @@ Finance-owned modules are **READY_FOR_REVIEW**. Workflow still owns cross-module
 7. Root/app wiring for treasury (Core) — `9071e95`.
 8. `erp-risk` module (finance-owned) — **AVAILABLE** `493cfc5`.
 9. Root/app wiring for risk (Core) — `7109676`.
-10. Finance queue **READY_FOR_REVIEW** except Integration orchestration / e2e acceptance ownership. Workflow owns receipt accrual+stock coupling.
+10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
+11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
+12. Finance queue **READY_FOR_REVIEW** except Integration orchestration / e2e acceptance ownership. Workflow owns receipt accrual+stock coupling.

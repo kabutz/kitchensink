@@ -1062,11 +1062,15 @@ public final class JdbcTreasuryService implements TreasuryService {
         return value == null ? ZERO : value;
     }
 
+    /**
+     * Signed mapped-CASH book balance: trial-balance debit minus credit.
+     * A credit balance (overdraft) is therefore negative, not omitted as zero.
+     */
     private BigDecimal cashBookBalance(Actor actor, long entityId, LocalDate asOf) {
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
         return accounting.trialBalance(actor, entityId, asOf).stream()
                 .filter(row -> row.accountId() == cash.id())
-                .map(TrialBalanceRow::debitBalance)
+                .map(row -> money(row.debitBalance().subtract(row.creditBalance())))
                 .findFirst()
                 .orElse(ZERO);
     }
