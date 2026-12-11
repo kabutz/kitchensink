@@ -18,7 +18,32 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-11.
 - Pricing, Catalog and CRM: PARTIAL — prior independent boundary tests and rule mapping remain useful; they are not exhaustive reviews.
 - Procurement, Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
 - Fulfillment: PARTIAL — existing service/controller suite plus new split-parcel conservation test passed; broader lifecycle and cross-module review remains.
-- App/acceptance: PARTIAL — clean reactor and all 11 `DistributionIT` tests passed; the independent spec-26 scenario audit is not complete.
+- App/acceptance: PARTIAL — acceptance reactor passed all 12 `DistributionIT` tests; the independent spec-26 audit found only partial or no packaged evidence for the ten required scenarios.
+
+## Spec-26 acceptance audit
+
+The audit compares each numbered scenario in `specs/26-end-to-end.md` with the
+packaged HTTP/module-path flows in `DistributionIT`. The current class has 12
+`@Test` methods; the acceptance reactor passed all 12. This table describes
+acceptance evidence only, not behavioral defects or implementation status.
+
+| Scenario | Evidence and assessment |
+| --- | --- |
+| 1. CRM to cash reconciliation | PARTIAL — separate methods cover CRM lead qualification/opportunity work, quotation revision-2 approval/acceptance and a direct sales order. No distinct discount-approval step is tested; the quotation test explicitly verifies no order or reservation is created, and shipments, invoices, receipt allocation and final cash reconciliation are not joined into one flow. |
+| 2. Procurement to bank reconciliation | PARTIAL — `procurementReceiptPersistsAcrossRestart` covers supplier blocking, purchase approval/amendment and receipt. RFQ/competing bids, inspection/quarantine, three-way invoice match, supplier payment and bank reconciliation are not covered in that journey. |
+| 3. Manufacturing and recall | NOT EVIDENCED — no packaged BOM/MRP/work-order, scrap/rework, genealogy or recall flow was found. |
+| 4. Storefront and refund | NOT EVIDENCED — no packaged cart/checkout, simulated payment retry, return authorization, credit or refund flow was found. |
+| 5. Warranty service | NOT EVIDENCED — no packaged installed-asset, warranty claim, technician dispatch, parts consumption or service invoice flow was found. |
+| 6. Project and subscription billing | PARTIAL — subscription usage retry and renewal preview/cancellation scheduling are exercised, with the test asserting no invoice is posted. Project budget/timesheet/milestone/payment and complete month-end/proration billing are not joined in an acceptance flow. |
+| 7. Fixed assets and payroll | NOT EVIDENCED — no packaged asset depreciation/disposal or workforce expense/payroll flow was found. |
+| 8. FX, intercompany and close | PARTIAL — `accountingJournalPostsAndPersistsAcrossRestart` posts a simple balanced journal and checks a report. FX settlement, intercompany elimination, late-posting close rejection and reversal are not represented in that flow. |
+| 9. Concurrency and atomic rollback | PARTIAL — separate Inventory and Sales service tests cover stock concurrency, but no packaged multi-module race, simultaneous invoice/job retry, or injected inventory-to-journal rollback scenario was found. |
+| 10. Seed, restart and operator experience | PARTIAL — packaged HTTP flows use CSRF/session cookies, temporary file H2, named-module launch and restarts, and check a Bootstrap CSS asset; no explicit normal/large seed-repeat reconciliation, accessibility assertion or Windows/Unix launcher verification was found. |
+
+These are gaps in packaged spec-26 acceptance evidence; they do not assign
+defects or imply that unavailable functionality has been implemented. Integration
+owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
+independent review input.
 
 ## Regression tests and execution
 
@@ -29,6 +54,7 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-11.
 - Accounting reactor verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am verify` passed; 11 Accounting tests, 0 failures/errors/skips, with Foundation and Platform prerequisites built.
 - Targeted test: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-inventory -am -Dtest=InventoryQaIssueRollbackTest -Dsurefire.failIfNoSpecifiedTests=false test` passed (1 test, 0 failures/errors/skips).
 - Inventory reactor verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-inventory -am verify` passed across the parent, Foundation, Platform, Catalog and Inventory modules; 32 tests, 0 failures/errors/skips (4 Foundation, 12 Catalog, 16 Inventory).
+- Acceptance reactor verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify` passed across 19 modules; all 12 `DistributionIT` tests passed, with 0 failures/errors/skips. This was not a clean full-reactor verification.
 - Pre-continuation clean full verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` passed across 14 modules with 145 Surefire and 11 Failsafe tests (156 total), 0 failures, 0 errors and 0 skips. It predates the new Accounting QA test; a new full-reactor run was not performed.
 
 ## Coverage checkpoint
@@ -67,7 +93,7 @@ or Maven coverage configuration.
 ## Findings and assistance
 
 - Confirmed defects: 0. Suspected defects: 0. No failing regression tests remain. Passing QA test commits `909de54`, `e09c425` and `d83b824` add Fulfillment parcel-boundary, Accounting entity-isolation and Inventory issue-rollback cases; report-only changes are pending separately.
-- Owner follow-up: Integration should publish/maintain the spec-26 scenario-to-test matrix and reconcile the stale Fulfillment backlog entry in `docs/implementation-status.md`; QA did not edit either Integration-owned artifact. The packaged coverage gate still does not enforce the business-logic targets for every functional module.
+- Owner follow-up: Integration should publish/maintain `docs/acceptance-matrix.md` using the independent crosswalk above and reconcile the stale Fulfillment backlog entry in `docs/implementation-status.md`; QA did not edit either Integration-owned artifact. The packaged coverage gate still does not enforce the business-logic targets for every functional module.
 
 ## Outstanding specification ambiguity
 
@@ -75,4 +101,4 @@ or Maven coverage configuration.
 
 ## Next task
 
-Continue high-risk boundary review, especially Accounting branch coverage; independently review spec-26 scenarios with Integration; ask the owner to clarify QT-010. Inventory remains PARTIAL and its service coverage checkpoint predates this test. No coverage-gate or implementation changes were made.
+Continue high-risk boundary review, especially Accounting branch coverage; review the spec-26 crosswalk with Integration; ask the owner to clarify QT-010. Inventory remains PARTIAL and its service coverage checkpoint predates this test. No coverage-gate or implementation changes were made.
