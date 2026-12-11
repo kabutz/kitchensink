@@ -25,6 +25,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -111,6 +114,223 @@ class DistributionIT {
             assertEquals(400, get(client, base.resolve("/fulfillment?page=-1")).statusCode());
             assertEquals(404, get(client, base.resolve("/fulfillment/waves/999999")).statusCode());
             assertEquals(404, get(client, base.resolve("/fulfillment/shipments/999999")).statusCode());
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
+     * Exercises subscription pricing, catch-up, usage retry and preview persistence in the named distribution.
+     *
+     * @throws Exception if the module-path server or HTTP checks fail
+     */
+    @Test
+    void subscriptionRenewalsCatchUpAndPersistWithoutPostingInvoices() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder()
+                .cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2))
+                .build();
+        Path log = temporary.resolve("subscriptions-server.log");
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate startsOn = today.minusMonths(2).withDayOfMonth(1);
+        Process server = start(port, log);
+        String contractId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            HttpResponse<String> initialWorkbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(200, initialWorkbench.statusCode(),
+                    initialWorkbench.body() + System.lineSeparator() + Files.readString(log));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounts = get(client, base.resolve("/crm/accounts"));
+            HttpResponse<String> customer = post(client, base.resolve("/crm/accounts/create"),
+                    "reference=SUB-ACCEPT-CUSTOMER&name=Subscription+Acceptance+Customer"
+                            + "&type=ORGANIZATION&customerIdentifier=SUB-ACCEPT-CUST&_csrf="
+                            + csrf(accounts.body()));
+            assertEquals(302, customer.statusCode());
+            Matcher customerMatcher = Pattern.compile("/crm/accounts/(\\d+)$")
+                    .matcher(base.resolve(customer.headers()
+                            .firstValue("location")
+                            .orElseThrow()).getPath());
+            assertTrue(customerMatcher.find());
+            String accountId = customerMatcher.group(1);
+
+            HttpResponse<String> workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/plans"),
+                    "code=SUB-ACCEPT&name=Subscription+Acceptance&monthlyFee=31.00&currency=EUR"
+                            + "&includedUnits=10&feePerUnit=2.50&minimumCommitment=0&_csrf="
+                            + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions"));
+            Matcher planRow = Pattern.compile("Create immutable plan")
+                    .matcher(workbench.body());
+            assertTrue(planRow.find(), workbench.body());
+            Matcher planIdMatcher = Pattern.compile("(?s)name=\"planId\"[^>]*>.*?<option value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(planIdMatcher.find(), workbench.body());
+            String planId = planIdMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/subscriptions/plans"),
+                    "code=SUB-ACCEPT-PLUS&name=Subscription+Acceptance+Plus&monthlyFee=40.00"
+                            + "&currency=EUR&includedUnits=10&feePerUnit=2.50&minimumCommitment=0&_csrf="
+                            + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?planText=SUB-ACCEPT-PLUS"));
+            Matcher nextPlanMatcher = Pattern.compile("(?s)name=\"planId\"[^>]*>.*?<option value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(nextPlanMatcher.find(), workbench.body());
+            String nextPlanId = nextPlanMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),
+                    "reference=SUB-ACCEPT-REF&accountId=" + accountId + "&planId=" + planId
+                            + "&startsOn=" + startsOn + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),
+                    "reference=SUB-ACCEPT-REF&accountId=" + accountId + "&planId=" + planId
+                            + "&startsOn=" + startsOn + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(400, get(client, base.resolve("/subscriptions?page=-1")).statusCode());
+            Matcher contractMatcher = Pattern.compile("name=\"contractId\" value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(contractMatcher.find(), workbench.body());
+            contractId = contractMatcher.group(1);
+
+            String usageBody = "contractId=" + contractId + "&periodStart=" + startsOn
+                    + "&sourceKey=SUB-ACCEPT-METER-001&quantity=12&recordedOn=" + today
+                    + "&_csrf=" + csrf(workbench.body());
+            assertEquals(302, post(client, base.resolve("/subscriptions/usage"), usageBody).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/usage"),
+                    usageBody.substring(0, usageBody.lastIndexOf("_csrf="))
+                            + "_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertTrue(workbench.body()
+                    .contains("36.00 EUR"), workbench.body());
+            assertTrue(workbench.body().contains("PREVIEW"), workbench.body());
+            assertTrue(workbench.body()
+                    .contains("No invoice was posted."), workbench.body());
+            assertTrue(workbench.body()
+                    .contains("Subscription renewal preview ready"), workbench.body());
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertTrue(workbench.body()
+                    .contains("0 new renewal preview(s) created."), workbench.body());
+            LocalDate nextDue = startsOn.plusMonths(1);
+            while (!nextDue.isAfter(today)) {
+                nextDue = nextDue.plusMonths(1);
+            }
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/plan"),
+                    "contractId=" + contractId + "&planId=" + nextPlanId + "&effectiveOn="
+                            + nextDue.minusDays(1) + "&reason=Too+early&_csrf=" + csrf(workbench.body()))
+                    .statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertTrue(workbench.body()
+                            .contains("Plan change must be effective on or after the next billing date"),
+                    workbench.body());
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/plan"),
+                    "contractId=" + contractId + "&planId=" + nextPlanId + "&effectiveOn="
+                            + nextDue + "&reason=Customer+upgrade&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/plan"),
+                    "contractId=" + contractId + "&planId=" + nextPlanId + "&effectiveOn="
+                            + nextDue + "&reason=Customer+upgrade&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/cancel"),
+                    "contractId=" + contractId + "&effectiveOn=" + today
+                            + "&reason=Customer+requested&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertTrue(workbench.body()
+                    .contains("CANCELLED"), workbench.body());
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/cancel"),
+                    "contractId=" + contractId + "&effectiveOn=" + today
+                            + "&reason=Customer+requested&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            LocalDate activeStart = startsOn.plusMonths(1);
+            while (!activeStart.plusMonths(1).isAfter(today)) {
+                activeStart = activeStart.plusMonths(1);
+            }
+            long activeDays = ChronoUnit.DAYS.between(activeStart, today) + 1;
+            long fullDays = ChronoUnit.DAYS.between(activeStart, activeStart.plusMonths(1));
+            String prorated = new java.math.BigDecimal("31.00")
+                    .multiply(java.math.BigDecimal.valueOf(activeDays))
+                    .divide(java.math.BigDecimal.valueOf(fullDays), 2, java.math.RoundingMode.HALF_UP)
+                    .toPlainString();
+            assertTrue(workbench.body()
+                    .contains(prorated + " EUR"), workbench.body());
+            HttpResponse<String> timeline = get(client, base.resolve("/subscriptions/contracts/" + contractId));
+            assertEquals(200, timeline.statusCode());
+            assertTrue(timeline.body()
+                    .contains("SUB-ACCEPT-METER-001"), timeline.body());
+            assertTrue(timeline.body()
+                    .contains("Customer requested"), timeline.body());
+            assertTrue(timeline.body()
+                    .contains("SUB-ACCEPT-PLUS"), timeline.body());
+
+            workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),
+                    "reference=SUB-ACCEPT-LEAP&accountId=" + accountId + "&planId=" + planId
+                            + "&startsOn=2024-01-31&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=2024-03-31&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-LEAP"));
+            assertTrue(workbench.body()
+                    .contains("2 new renewal preview(s) created."), workbench.body());
+            assertTrue(workbench.body()
+                    .contains("2024-02-29"), workbench.body());
+            assertTrue(workbench.body()
+                    .contains("2024-03-31"), workbench.body());
+
+            workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),
+                    "reference=SUB-ACCEPT-SCHEDULED&accountId=" + accountId + "&planId=" + planId
+                            + "&startsOn=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-SCHEDULED"));
+            Matcher scheduledIdMatcher = Pattern.compile("name=\"contractId\" value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(scheduledIdMatcher.find(), workbench.body());
+            String scheduledId = scheduledIdMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/cancel"),
+                    "contractId=" + scheduledId + "&effectiveOn=" + today.plusDays(1)
+                            + "&reason=Future+end&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-SCHEDULED"));
+            assertTrue(workbench.body()
+                    .contains("CANCELLATION_SCHEDULED"), workbench.body());
+            assertEquals(302, post(client, base.resolve("/subscriptions/usage"),
+                    "contractId=" + scheduledId + "&periodStart=" + today
+                            + "&sourceKey=SUB-ACCEPT-SCHEDULED-METER&quantity=1&recordedOn=" + today
+                            + "&_csrf=" + csrf(workbench.body())).statusCode());
+
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(200, workbench.statusCode(), workbench.body());
+            assertFalse(workbench.body().contains("Create billing previews"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=" + today + "&_csrf=" + csrf(get(client, base).body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertTrue(workbench.body()
+                    .contains("Administrator persona required"));
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> persisted = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(200, persisted.statusCode());
+            assertTrue(persisted.body().contains("SUB-ACCEPT-REF"));
+            assertTrue(persisted.body().contains("36.00 EUR"));
         } finally {
             stop(server);
         }
@@ -2087,8 +2307,9 @@ class DistributionIT {
         data.load(Path.of("..", "erp-pricing", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-accounting", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-sales", "target", "jacoco.exec").toFile());
+        data.load(Path.of("..", "erp-subscriptions", "target", "jacoco.exec").toFile());
         for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm",
-                "erp-catalog", "erp-pricing", "erp-accounting", "erp-sales"}) {
+                "erp-catalog", "erp-pricing", "erp-accounting", "erp-sales", "erp-subscriptions"}) {
             Path jar = moduleJar(module);
             new Analyzer(data.getExecutionDataStore(), total).analyzeAll(jar.toFile());
         }
@@ -2122,6 +2343,16 @@ class DistributionIT {
                 .findFirst().orElseThrow(() -> new AssertionError("Pricing service class was not measured"));
         assertCoverage(pricingService.getLineCounter(), 0.90, "Pricing service line");
         assertCoverage(pricingService.getBranchCounter(), 0.85, "Pricing service branch");
+
+        CoverageBuilder subscriptions = new CoverageBuilder();
+        new Analyzer(data.getExecutionDataStore(), subscriptions)
+                .analyzeAll(moduleJar("erp-subscriptions").toFile());
+        var subscriptionService = subscriptions.getClasses().stream()
+                .filter(type -> type.getName()
+                        .equals("org/kitchensink/erp/subscriptions/internal/JdbcSubscriptionService"))
+                .findFirst().orElseThrow(() -> new AssertionError("Subscriptions service class was not measured"));
+        assertCoverage(subscriptionService.getLineCounter(), 0.90, "Subscriptions service line");
+        assertCoverage(subscriptionService.getBranchCounter(), 0.85, "Subscriptions service branch");
     }
 
     private static HttpResponse<String> upload(HttpClient client, URI uri, String token,

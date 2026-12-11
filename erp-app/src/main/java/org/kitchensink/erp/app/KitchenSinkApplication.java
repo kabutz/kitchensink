@@ -23,6 +23,8 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.payables.api.PayablesService;
@@ -44,8 +46,9 @@ import org.springframework.core.env.Environment;
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
-        FulfillmentConfiguration.class, ReceivablesConfiguration.class, PayablesConfiguration.class,
-        TreasuryConfiguration.class, RiskConfiguration.class})
+        FulfillmentConfiguration.class, SubscriptionConfiguration.class,
+        ReceivablesConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
+        RiskConfiguration.class})
 public class KitchenSinkApplication {
     /**
      * Constructs the application configuration.
@@ -73,8 +76,9 @@ public class KitchenSinkApplication {
             for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, Actor.class,
                     PlatformService.class, CrmService.class, CatalogService.class,
                     PricingService.class, AccountingService.class, InventoryService.class, ProcurementService.class,
-                    QuotationService.class, SalesService.class, FulfillmentService.class, ReceivablesService.class,
-                    PayablesService.class, TreasuryService.class, RiskService.class}) {
+                    QuotationService.class, SalesService.class, FulfillmentService.class,
+                    SubscriptionService.class, ReceivablesService.class, PayablesService.class,
+                    TreasuryService.class, RiskService.class}) {
                 if (!type.getModule().isNamed()) {
                     throw new IllegalStateException("Expected a named module for " + type.getName());
                 }
@@ -88,6 +92,7 @@ public class KitchenSinkApplication {
                 Module quotations = QuotationService.class.getModule();
                 Module sales = SalesService.class.getModule();
                 Module fulfillment = FulfillmentService.class.getModule();
+                Module subscriptions = SubscriptionService.class.getModule();
                 Module receivables = ReceivablesService.class.getModule();
                 Module payables = PayablesService.class.getModule();
                 Module treasury = TreasuryService.class.getModule();
@@ -152,6 +157,15 @@ public class KitchenSinkApplication {
                         || fulfillment.canRead(AccountingService.class.getModule())
                         || fulfillment.canRead(QuotationService.class.getModule())
                         || fulfillment.canRead(KitchenSinkApplication.class.getModule())
+                        || !subscriptions.canRead(PlatformService.class.getModule())
+                        || !subscriptions.canRead(CrmService.class.getModule())
+                        || !subscriptions.canRead(Actor.class.getModule())
+                        || subscriptions.canRead(CatalogService.class.getModule())
+                        || subscriptions.canRead(PricingService.class.getModule())
+                        || subscriptions.canRead(SalesService.class.getModule())
+                        || subscriptions.canRead(AccountingService.class.getModule())
+                        || subscriptions.canRead(InventoryService.class.getModule())
+                        || subscriptions.canRead(KitchenSinkApplication.class.getModule())
                         || !receivables.canRead(PlatformService.class.getModule())
                         || !receivables.canRead(CrmService.class.getModule())
                         || !receivables.canRead(CatalogService.class.getModule())

@@ -1,0 +1,335 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.subscriptions.internal;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.crm.api.AccountType;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Exercises subscription contracts against the actual Flyway schema and neighboring module APIs.
+ */
+@SpringBootTest(classes = SubscriptionTestApplication.class, properties = {
+        "spring.datasource.url=jdbc:h2:mem:subscriptions_test;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa",
+        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
+                + "classpath:META-INF/kitchensink/crm/db/migration,"
+                + "classpath:META-INF/kitchensink/subscriptions/db/migration",
+        "spring.aop.proxy-target-class=false"
+})
+class SubscriptionServiceTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
+    private static final LocalDate TODAY = LocalDate.of(2026, 5, 15);
+
+    @Autowired
+    private SubscriptionService subscriptions;
+    @Autowired
+    private PlatformService platform;
+    @Autowired
+    private CrmService crm;
+    @Autowired
+    private SubscriptionTestApplication.TestClock clock;
+
+    @BeforeEach
+    void resetClock() {
+        clock.setDate(TODAY);
+    }
+
+    /**
+     * Checks immutable plan and contract creation, validation, search paging and entity scope.
+     */
+    @Test
+    @Transactional
+    void plansContractsSearchAndOwnership() {
+        long accountId = customer("SUB-TEST-CUSTOMER");
+        long planId = plan("SUB-TEST", "Standard", "31.00", "10", "2.50", "0");
+        assertEquals(planId, plan("SUB-TEST", "Standard", "31.00", "10.000000", "2.50", "0.00"));
+        assertThrows(IllegalArgumentException.class,
+                () -> plan("SUB-TEST", "Changed", "31.00", "10", "2.50", "0"));
+        assertThrows(IllegalArgumentException.class,
+                () -> plan("SUB-TEST", "Standard", "32.00", "10", "2.50", "0"));
+        assertThrows(IllegalArgumentException.class,
+                () -> plan("SUB-TEST", "Standard", "31.00", "11", "2.50", "0"));
+        assertThrows(IllegalArgumentException.class,
+                () -> plan("SUB-TEST", "Standard", "31.00", "10", "3.00", "0"));
+        assertThrows(IllegalArgumentException.class,
+                () -> plan("SUB-TEST", "Standard", "31.00", "10", "2.50", "1.00"));
+        assertThrows(SecurityException.class,
+                () -> subscriptions.createPlan(VIEWER, 1, "SUB-DENIED", "Denied",
+                        bd("1.00"), "EUR", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createPlan(ADMIN, 1, "SUB-USD", "Wrong currency",
+                        bd("1.00"), "USD", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createPlan(ADMIN, 1, "SUB-ISO", "Unknown currency",
+                        bd("1.00"), "XXX", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createPlan(ADMIN, 1, " ", "Blank", bd("1.00"),
+                        "EUR", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createPlan(ADMIN, 1, "SUB-NEGATIVE", "Negative",
+                        bd("-1.00"), "EUR", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createPlan(ADMIN, 1, "SUB-SCALE", "Scale",
+                        bd("1.001"), "EUR", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createPlan(ADMIN, 1, "SUB-PRECISION", "Precision",
+                        bd("10000000000000000.00"), "EUR", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        plan("SUB-TEST-SECOND", "Second plan", "10.00", "0", "0", "0");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createContract(ADMIN, 1, "SUB-NULL-DATE", accountId, planId, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createContract(ADMIN, 1, "SUB-NO-ACCOUNT", 999_999, planId, TODAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createContract(ADMIN, 1, "SUB-NO-PLAN", accountId, 999_999, TODAY));
+        long otherAccountId = customer("SUB-TEST-CUSTOMER-2");
+        long otherPlanId = plan("SUB-TEST-THIRD", "Third plan", "12.00", "0", "0", "0");
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-TEST-CONTRACT",
+                accountId, planId, TODAY);
+        assertEquals(contractId, subscriptions.createContract(ADMIN, 1, "SUB-TEST-CONTRACT",
+                accountId, planId, TODAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createContract(ADMIN, 1, "SUB-TEST-CONTRACT",
+                        accountId, planId, TODAY.minusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createContract(ADMIN, 1, "SUB-TEST-CONTRACT",
+                        otherAccountId, planId, TODAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.createContract(ADMIN, 1, "SUB-TEST-CONTRACT",
+                        accountId, otherPlanId, TODAY));
+        long secondContractId = subscriptions.createContract(ADMIN, 1, "SUB-TEST-CONTRACT-2",
+                accountId, planId, TODAY);
+
+        var firstPlanPage = subscriptions.searchPlans(VIEWER, 1, "sub-test", 0, 1);
+        assertEquals(1, firstPlanPage.entries().size());
+        assertTrue(firstPlanPage.hasNext());
+        assertTrue(subscriptions.searchPlans(VIEWER, 1, "", 0, 1).hasNext());
+        assertFalse(subscriptions.searchPlans(VIEWER, 1, "", 2, 1).hasNext());
+        assertEquals(1, subscriptions.searchContracts(VIEWER, 1, "", null, 0, 1)
+                .entries()
+                .size());
+        assertTrue(subscriptions.searchContracts(VIEWER, 1, "", SubscriptionContractStatus.ACTIVE,
+                0, 1).hasNext());
+        assertEquals(secondContractId, subscriptions.contract(VIEWER, 1, secondContractId)
+                .id());
+        assertEquals(1, subscriptions.rateHistory(VIEWER, 1, contractId)
+                .size());
+        assertTrue(subscriptions.history(VIEWER, 1, contractId).stream()
+                .anyMatch(event -> event.eventType().equals("CREATED")));
+        assertTrue(subscriptions.searchPlans(VIEWER, 1, "not-found", 0, 10)
+                .entries()
+                .isEmpty());
+
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.contract(VIEWER, 1, 999_999));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.searchPlans(VIEWER, 1, null, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.searchPlans(VIEWER, 1, "x".repeat(101), 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.searchPlans(VIEWER, 1, "", -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.searchPlans(VIEWER, 1, "", 1001, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.searchContracts(VIEWER, 1, "x".repeat(101), null, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.searchContracts(
+                VIEWER, 1, "", null, 0, 101));
+        assertEquals(0, subscriptions.searchContracts(VIEWER, 1, "", null, 1000, 10)
+                .entries()
+                .size());
+
+        platform.createLegalEntity(ADMIN, "SUB-TEST-OTHER", "Other subscription entity", "EUR");
+        long otherEntity = platform.legalEntities(ADMIN)
+                .stream()
+                .filter(entity -> entity.code().equals("SUB-TEST-OTHER"))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        assertTrue(subscriptions.searchPlans(VIEWER, otherEntity, "", 0, 10)
+                .entries()
+                .isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.contract(VIEWER, otherEntity, contractId));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.contract(VIEWER, -1, contractId));
+        assertFalse(subscriptions.history(VIEWER, 1, secondContractId)
+                .isEmpty());
+    }
+
+    /**
+     * Checks exact usage retries, boundaries, catch-up pricing, preview immutability and paging.
+     */
+    @Test
+    @Transactional
+    void usageAndRenewalPreviewsAreExactAndIdempotent() {
+        long accountId = customer("SUB-TEST-METER-CUSTOMER");
+        long planId = plan("SUB-METER", "Metered", "31.00", "10", "2.50", "0");
+        LocalDate startsOn = TODAY.minusMonths(2).withDayOfMonth(1);
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-METER-CONTRACT",
+                accountId, planId, startsOn);
+        var usage = subscriptions.recordUsage(ADMIN, 1, contractId, startsOn,
+                "meter-1", bd("12"), TODAY);
+        assertEquals(0, usage.quantity()
+                .compareTo(subscriptions.recordUsage(ADMIN, 1, contractId, startsOn,
+                        "meter-1", bd("12.000000"), TODAY).quantity()));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                startsOn, "meter-1", bd("13"), TODAY));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                startsOn.plusDays(1), "meter-wrong-period", bd("1"), TODAY));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                startsOn, "meter-negative", bd("-1"), TODAY));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                startsOn, "meter-scale", bd("1.0000001"), TODAY));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                startsOn, "meter-future", bd("1"), TODAY.plusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                startsOn, "meter-null-recorded", bd("1"), null));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                startsOn, "meter-1", bd("12"), TODAY.minusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.recordUsage(ADMIN, 1, contractId,
+                null, "meter-null-period", bd("1"), TODAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.previewRenewals(ADMIN, 1, TODAY.plusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.previewRenewals(ADMIN, 1, null));
+        assertEquals(2, subscriptions.previewRenewals(ADMIN, 1, TODAY));
+        assertEquals(0, subscriptions.previewRenewals(ADMIN, 1, TODAY));
+
+        var previews = subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-METER", 0, 1);
+        assertEquals(1, previews.entries().size());
+        assertEquals(2, previews.total());
+        assertTrue(previews.hasNext());
+        assertEquals("31.00", previews.entries()
+                .getFirst()
+                .amount()
+                .toPlainString());
+        var earlierPreview = subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-METER", 1, 1)
+                .entries().getFirst();
+        assertEquals("36.00", earlierPreview.amount().toPlainString());
+        assertEquals(0, usage.quantity()
+                .compareTo(subscriptions.recordUsage(ADMIN, 1, contractId, startsOn,
+                        "meter-1", bd("12"), TODAY).quantity()));
+        var readings = subscriptions.usage(VIEWER, 1, contractId, startsOn);
+        assertEquals(1, readings.size());
+        assertEquals("meter-1", readings.getFirst().sourceKey());
+        assertEquals(0, usage.quantity()
+                .compareTo(readings.getFirst().quantity()));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.usage(VIEWER, 1, contractId, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.searchBillingPreviews(VIEWER, 1, null, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.searchBillingPreviews(VIEWER, 1, "", 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.recordUsage(ADMIN, 1, contractId, startsOn,
+                        "meter-after-preview", bd("1"), TODAY));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.usage(VIEWER, 1, 999_999, startsOn));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.searchBillingPreviews(VIEWER, -1, "", 0, 10));
+        assertThrows(SecurityException.class,
+                () -> subscriptions.previewRenewals(VIEWER, 1, TODAY));
+        assertTrue(subscriptions.history(VIEWER, 1, contractId).stream()
+                .anyMatch(event -> event.eventType()
+                        .equals("PREVIEW_CREATED")));
+    }
+
+    /**
+     * Checks rate-change precedence, scheduled cancellation, partial preview and due-date transition.
+     */
+    @Test
+    @Transactional
+    void rateChangesAndScheduledCancellationFollowLifecycle() {
+        long accountId = customer("SUB-TEST-LIFECYCLE-CUSTOMER");
+        long firstPlan = plan("SUB-LIFE-1", "Lifecycle one", "31.00", "0", "0", "0");
+        long secondPlan = plan("SUB-LIFE-2", "Lifecycle two", "40.00", "0", "0", "0");
+        long thirdPlan = plan("SUB-LIFE-3", "Lifecycle three", "50.00", "0", "0", "0");
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-LIFECYCLE",
+                accountId, firstPlan, TODAY);
+        LocalDate nextDue = TODAY.plusMonths(1);
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, nextDue.minusDays(1), "Early"));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, null, "Missing date"));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, nextDue, " "));
+        subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, nextDue, "Upgrade");
+        subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, nextDue, "Upgrade");
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.changePlan(ADMIN, 1, contractId, thirdPlan, nextDue, "Conflicting rate"));
+        assertEquals(2, subscriptions.rateHistory(VIEWER, 1, contractId)
+                .size());
+
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.cancelContract(
+                ADMIN, 1, contractId, TODAY.minusDays(1), "Retroactive"));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.cancelContract(ADMIN, 1, contractId, null, "Missing date"));
+        LocalDate cancellationDate = TODAY.plusDays(1);
+        subscriptions.cancelContract(ADMIN, 1, contractId, cancellationDate, "Scheduled end");
+        subscriptions.cancelContract(ADMIN, 1, contractId, cancellationDate, "Scheduled end");
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.cancelContract(ADMIN, 1, contractId, cancellationDate, "Changed reason"));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.changePlan(ADMIN, 1, contractId, thirdPlan, nextDue, "After cancellation"));
+        assertEquals(SubscriptionContractStatus.CANCELLATION_SCHEDULED,
+                subscriptions.contract(VIEWER, 1, contractId).status());
+        subscriptions.recordUsage(ADMIN, 1, contractId, TODAY, "before-cancel", bd("1"), TODAY);
+        assertEquals(0, subscriptions.previewRenewals(ADMIN, 1, TODAY));
+        assertEquals(SubscriptionContractStatus.CANCELLATION_SCHEDULED,
+                subscriptions.contract(VIEWER, 1, contractId).status());
+
+        clock.setDate(cancellationDate);
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, cancellationDate));
+        var contract = subscriptions.contract(VIEWER, 1, contractId);
+        assertEquals(SubscriptionContractStatus.CANCELLED, contract.status());
+        assertEquals(cancellationDate, contract.cancelledOn());
+        var preview = subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-LIFECYCLE", 0, 10)
+                .entries().getFirst();
+        assertEquals(cancellationDate, preview.periodEnd());
+        assertEquals("PREVIEW", preview.status());
+        assertTrue(subscriptions.history(VIEWER, 1, contractId).stream()
+                .anyMatch(event -> event.eventType()
+                        .equals("CANCELLATION_EFFECTIVE")));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.recordUsage(ADMIN, 1, contractId, TODAY, "after-cancel", bd("1"),
+                        cancellationDate));
+        subscriptions.cancelContract(ADMIN, 1, contractId, cancellationDate, "Scheduled end");
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.cancelContract(
+                ADMIN, 1, contractId, cancellationDate, "Changed reason"));
+
+        long futureContract = subscriptions.createContract(ADMIN, 1, "SUB-FUTURE-START",
+                accountId, firstPlan, TODAY.plusDays(10));
+        assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.cancelContract(ADMIN, 1, futureContract, TODAY, "Before service"));
+
+        long overdue = subscriptions.createContract(ADMIN, 1, "SUB-OVERDUE",
+                accountId, firstPlan, TODAY.minusMonths(2).withDayOfMonth(1));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.changePlan(
+                ADMIN, 1, overdue, secondPlan, TODAY.plusMonths(1), "Preview first"));
+    }
+
+    private long customer(String reference) {
+        return crm.createAccount(ADMIN, 1, reference, "Subscription test customer",
+                AccountType.ORGANIZATION, null, reference + "-ID", null);
+    }
+
+    private long plan(String code, String name, String monthlyFee, String includedUnits,
+                      String feePerUnit, String minimumCommitment) {
+        return subscriptions.createPlan(ADMIN, 1, code, name, bd(monthlyFee), "EUR",
+                bd(includedUnits), bd(feePerUnit), bd(minimumCommitment));
+    }
+
+    private static BigDecimal bd(String value) {
+        return new BigDecimal(value);
+    }
+}

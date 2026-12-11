@@ -24,6 +24,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.quotations;
     requires org.kitchensink.erp.sales;
     requires org.kitchensink.erp.fulfillment;
+    requires org.kitchensink.erp.subscriptions;
     requires org.kitchensink.erp.receivables;
     requires org.kitchensink.erp.payables;
     requires org.kitchensink.erp.treasury;

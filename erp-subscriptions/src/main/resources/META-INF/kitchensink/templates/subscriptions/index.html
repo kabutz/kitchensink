@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Subscription workbench</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Subscription workbench</h1>
+  <p>Recurring plan and contract records for the selected legal entity. Renewal rows are previews only;
+    this screen does not create invoices or post financial entries.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p><a th:href="@{/}">Home</a> · <a th:href="@{/crm/accounts}">CRM accounts</a> ·
+    <a th:href="@{/sales}">Sales orders</a></p>
+
+  <section class="mb-4">
+    <h2>Plans</h2>
+    <form method="get" th:action="@{/subscriptions}" class="row g-2">
+      <div class="col-auto"><label for="text" class="form-label">Search contracts and previews</label>
+        <input id="text" class="form-control" name="text" th:value="${text}" maxlength="100"></div>
+      <div class="col-auto"><label for="status" class="form-label">Contract status</label>
+        <select id="status" class="form-select" name="status">
+          <option value="">All</option>
+          <option th:each="option : ${statuses}" th:value="${option}" th:selected="${status == option}"
+                  th:text="${option}"></option>
+        </select></div>
+      <input type="hidden" name="planPage" value="0">
+      <input type="hidden" name="previewPage" value="0">
+      <div class="col-auto align-self-end"><button class="btn btn-secondary">Search</button></div>
+    </form>
+    <form method="get" th:action="@{/subscriptions}" class="row g-2 mt-1">
+      <div class="col-auto"><label for="planText" class="form-label">Search plans</label>
+        <input id="planText" class="form-control" name="planText" th:value="${planText}" maxlength="100"></div>
+      <input type="hidden" name="text" th:value="${text}">
+      <input type="hidden" name="status" th:value="${status}">
+      <input type="hidden" name="page" th:value="${page}">
+      <input type="hidden" name="previewPage" th:value="${previewPage}">
+      <input type="hidden" name="planPage" value="0">
+      <div class="col-auto align-self-end"><button class="btn btn-secondary">Search plans</button></div>
+    </form>
+    <table class="table table-sm mt-2">
+      <thead><tr><th>Code</th><th>Name</th><th>Monthly fee</th><th>Included usage</th><th>Overage</th><th>Minimum</th></tr></thead>
+      <tbody><tr th:each="plan : ${plans}">
+        <td th:text="${plan.code()}"></td><td th:text="${plan.name()}"></td>
+        <td th:text="${plan.monthlyFee() + ' ' + plan.currency()}"></td>
+        <td th:text="${plan.includedUnits()}"></td><td th:text="${plan.feePerUnit() + ' ' + plan.currency()}"></td>
+        <td th:text="${plan.minimumCommitment() + ' ' + plan.currency()}"></td>
+      </tr></tbody>
+    </table>
+    <nav aria-label="Plan pages" class="mb-2">
+      <a th:if="${planPage > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage - 1},previewPage=${previewPage})}">Previous plans</a>
+      <a th:if="${plansPage.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage + 1},previewPage=${previewPage})}">Next plans</a>
+    </nav>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/subscriptions/plans}" class="row g-2">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col"><label class="form-label" for="planCode">Plan code</label><input id="planCode" class="form-control" name="code" maxlength="30" required></div>
+      <div class="col"><label class="form-label" for="planName">Plan name</label><input id="planName" class="form-control" name="name" maxlength="120" required></div>
+      <div class="col"><label class="form-label" for="monthlyFee">Monthly fee</label><input id="monthlyFee" class="form-control" name="monthlyFee" type="number" min="0" step="0.0001" required></div>
+      <div class="col"><label class="form-label" for="currency">Currency</label><input id="currency" class="form-control" name="currency" value="EUR" maxlength="3" required></div>
+      <div class="col"><label class="form-label" for="includedUnits">Included usage units</label><input id="includedUnits" class="form-control" name="includedUnits" type="number" min="0" step="0.000001" required></div>
+      <div class="col"><label class="form-label" for="feePerUnit">Fee per extra unit</label><input id="feePerUnit" class="form-control" name="feePerUnit" type="number" min="0" step="0.0001" required></div>
+      <div class="col"><label class="form-label" for="minimumCommitment">Minimum monthly commitment</label><input id="minimumCommitment" class="form-control" name="minimumCommitment" type="number" min="0" step="0.0001" required></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Create immutable plan</button></div>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Contracts</h2>
+    <p>Plan terms are snapshotted at contract start. Plan changes apply on or after the next billing boundary.</p>
+    <table class="table table-sm">
+      <thead><tr><th>Reference</th><th>Customer ID</th><th>Plan snapshot</th><th>Starts</th><th>Next billing</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody><tr th:each="contract : ${contracts.entries()}">
+        <td><a th:href="@{/subscriptions/contracts/{id}(id=${contract.id()})}" th:text="${contract.reference()}"></a></td>
+        <td th:text="${contract.accountId()}"></td>
+        <td th:text="${contract.planCode() + ' - ' + contract.planName()}"></td>
+        <td th:text="${contract.startsOn()}"></td><td th:text="${contract.nextBillingDate()}"></td>
+        <td th:text="${contract.status()}"></td>
+        <td th:if="${actor.role().name() == 'ADMIN' and contract.status().name() == 'ACTIVE'}">
+          <form method="post" th:action="@{/subscriptions/contracts/plan}" class="mb-2">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+            <input type="hidden" name="contractId" th:value="${contract.id()}">
+            <label th:for="${'plan' + contract.id()}">Change plan</label>
+            <select class="form-select" th:id="${'plan' + contract.id()}" name="planId">
+              <option th:each="plan : ${plans}" th:value="${plan.id()}" th:text="${plan.code() + ' - ' + plan.name()}"></option>
+            </select>
+            <input class="form-control" type="date" name="effectiveOn" th:value="${contract.nextBillingDate()}" required>
+            <input class="form-control" name="reason" maxlength="240" placeholder="Reason" required>
+            <button class="btn btn-sm btn-secondary">Schedule change</button>
+          </form>
+          <nav aria-label="Contract pages" class="mb-2">
+            <a th:if="${page > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page - 1},planPage=${planPage},previewPage=${previewPage})}">Previous contracts</a>
+            <a th:if="${contracts.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page + 1},planPage=${planPage},previewPage=${previewPage})}">Next contracts</a>
+          </nav>
+          <form method="post" th:action="@{/subscriptions/contracts/cancel}">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+            <input type="hidden" name="contractId" th:value="${contract.id()}">
+            <label th:for="${'cancel' + contract.id()}">Cancel effective</label>
+            <input class="form-control" type="date" name="effectiveOn" th:id="${'cancel' + contract.id()}" th:value="${today}" required>
+            <input class="form-control" name="reason" maxlength="240" placeholder="Reason" required>
+            <button class="btn btn-sm btn-warning">Cancel contract</button>
+          </form>
+        </td>
+      </tr></tbody>
+    </table>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/subscriptions/contracts}" class="row g-2">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col"><label for="contractRef" class="form-label">Contract reference</label><input id="contractRef" class="form-control" name="reference" maxlength="40" required></div>
+      <div class="col"><label for="accountId" class="form-label">CRM account ID</label><input id="accountId" class="form-control" name="accountId" type="number" min="1" required></div>
+      <div class="col"><label for="planId" class="form-label">Plan</label><select id="planId" class="form-select" name="planId">
+        <option th:each="plan : ${plans}" th:value="${plan.id()}" th:text="${plan.code() + ' - ' + plan.name()}"></option>
+      </select></div>
+      <div class="col"><label for="startsOn" class="form-label">Service starts</label><input id="startsOn" class="form-control" type="date" name="startsOn" th:value="${today}" required></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Create contract</button></div>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Usage readings</h2>
+    <p>Enter readings against the current unbilled period start shown above. Repeating the same key and payload is safe.</p>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/subscriptions/usage}" class="row g-2">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col"><label for="usageContract" class="form-label">Contract ID</label><input id="usageContract" class="form-control" name="contractId" type="number" min="1" required></div>
+      <div class="col"><label for="periodStart" class="form-label">Period start</label><input id="periodStart" class="form-control" name="periodStart" type="date" required></div>
+      <div class="col"><label for="sourceKey" class="form-label">Stable source key</label><input id="sourceKey" class="form-control" name="sourceKey" maxlength="80" required></div>
+      <div class="col"><label for="quantity" class="form-label">Usage quantity</label><input id="quantity" class="form-control" name="quantity" type="number" min="0" step="0.000001" required></div>
+      <div class="col"><label for="recordedOn" class="form-label">Recorded on</label><input id="recordedOn" class="form-control" name="recordedOn" type="date" th:value="${today}" required></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Record usage</button></div>
+    </form>
+  </section>
+
+  <section class="mb-4">
+    <h2>Renewal queue</h2>
+    <p>Catch-up is deterministic and chronological. Proration uses active service days divided by actual scheduled cycle days,
+      with currency minor-unit HALF_UP rounding after applying monthly minimum and usage overage. Example: a 31-day
+      EUR 31.00 monthly charge cancelled after 10 active days previews EUR 10.00. Previews never post or invoice.</p>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/subscriptions/renewals/preview}" class="row g-2">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="col-auto"><label for="throughDate" class="form-label">Catch up through</label>
+        <input id="throughDate" class="form-control" type="date" name="throughDate" th:value="${today}" required></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Create billing previews</button></div>
+    </form>
+    <table class="table table-sm mt-2">
+      <thead><tr><th>Contract</th><th>Period</th><th>Due</th><th>Usage</th><th>Preview amount</th><th>Status</th></tr></thead>
+      <tbody><tr th:each="preview : ${previews.entries()}">
+        <td th:text="${preview.contractReference()}"></td>
+        <td th:text="${preview.periodStart() + ' – ' + preview.periodEnd()}"></td>
+        <td th:text="${preview.dueOn()}"></td><td th:text="${preview.usageUnits()}"></td>
+        <td th:text="${preview.amount() + ' ' + preview.currency()}"></td><td th:text="${preview.status()}"></td>
+      </tr></tbody>
+    </table>
+    <nav aria-label="Renewal preview pages">
+      <a th:if="${previewPage > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage - 1})}">Previous previews</a>
+      <a th:if="${previews.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage + 1})}">Next previews</a>
+    </nav>
+  </section>
+  <section>
+    <h2>Local renewal notices</h2>
+    <ul><li th:each="notice : ${notifications}" th:text="${notice.message()}"></li></ul>
+    <p th:if="${#lists.isEmpty(notifications)}">No notices for this persona.</p>
+  </section>
+</main>
+</body>
+</html>

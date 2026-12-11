@@ -1,0 +1,736 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.subscriptions.internal;
+
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.LegalEntity;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionBillingPreview;
+import org.kitchensink.erp.subscriptions.api.SubscriptionContract;
+import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
+import org.kitchensink.erp.subscriptions.api.SubscriptionHistoryEvent;
+import org.kitchensink.erp.subscriptions.api.SubscriptionPage;
+import org.kitchensink.erp.subscriptions.api.SubscriptionPlan;
+import org.kitchensink.erp.subscriptions.api.SubscriptionRateSnapshot;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionUsage;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.Currency;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+/**
+ * JDBC implementation for entity-owned subscription records and immutable previews.
+ */
+public class JdbcSubscriptionService implements SubscriptionService {
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+    private static final String CONTRACT_SELECT = """
+            SELECT id, reference, account_id, plan_id, plan_code_snapshot, plan_name_snapshot,
+                   currency, starts_on, billing_day, next_billing_date, cancelled_on, status
+            """;
+    private static final RowMapper<SubscriptionPlan> PLAN_ROW = (rs, row) -> {
+        String currency = rs.getString("currency");
+        return new SubscriptionPlan(rs.getLong("id"), rs.getString("code"), rs.getString("name"), currency,
+                moneyAmount(rs.getBigDecimal("monthly_fee"), currency),
+                rs.getBigDecimal("included_units"), moneyAmount(rs.getBigDecimal("fee_per_unit"), currency),
+                moneyAmount(rs.getBigDecimal("minimum_commitment"), currency));
+    };
+    private static final RowMapper<SubscriptionContract> CONTRACT_ROW = (rs, row) -> new SubscriptionContract(
+            rs.getLong("id"), rs.getString("reference"), rs.getLong("account_id"), rs.getLong("plan_id"),
+            rs.getString("plan_code_snapshot"), rs.getString("plan_name_snapshot"), rs.getString("currency"),
+            rs.getDate("starts_on").toLocalDate(), rs.getInt("billing_day"),
+            rs.getDate("next_billing_date").toLocalDate(),
+            rs.getDate("cancelled_on") == null ? null : rs.getDate("cancelled_on")
+                    .toLocalDate(),
+            SubscriptionContractStatus.valueOf(rs.getString("status")));
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final CrmService crm;
+    private final Clock clock;
+
+    /**
+     * Creates the entity-scoped JDBC service.
+     *
+     * @param jdbc     transaction-aware database access
+     * @param platform entity access and audit
+     * @param crm      customer ownership validation
+     * @param clock    deterministic local business date source
+     */
+    public JdbcSubscriptionService(JdbcTemplate jdbc, PlatformService platform, CrmService crm, Clock clock) {
+        this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+        this.platform = Objects.requireNonNull(platform, "platform");
+        this.crm = Objects.requireNonNull(crm, "crm");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public long createPlan(Actor actor, long entityId, String code, String name, BigDecimal monthlyFee,
+                           String currency, BigDecimal includedUnits, BigDecimal feePerUnit,
+                           BigDecimal minimumCommitment) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        String normalizedCode = requiredText(code, 30, "Plan code").toUpperCase(Locale.ROOT);
+        String normalizedName = requiredText(name, 120, "Plan name");
+        String normalizedCurrency = validCurrency(currency);
+        if (!entity.currency().equals(normalizedCurrency)) {
+            throw new IllegalArgumentException("Plan currency must match the legal entity functional currency");
+        }
+        requireNonNegative(monthlyFee, "Monthly fee");
+        requireNonNegative(includedUnits, "Included units");
+        requireNonNegative(feePerUnit, "Fee per unit");
+        requireNonNegative(minimumCommitment, "Minimum commitment");
+        requireDecimal(monthlyFee, 19, 4, "Monthly fee");
+        requireDecimal(includedUnits, 19, 6, "Included units");
+        requireDecimal(feePerUnit, 19, 4, "Fee per unit");
+        requireDecimal(minimumCommitment, 19, 4, "Minimum commitment");
+        requireMoneyScale(monthlyFee, normalizedCurrency, "Monthly fee");
+        requireMoneyScale(feePerUnit, normalizedCurrency, "Fee per unit");
+        requireMoneyScale(minimumCommitment, normalizedCurrency, "Minimum commitment");
+        List<Long> existingPlan = jdbc.queryForList(
+                "SELECT id FROM subscription_plan WHERE entity_id = ? AND code = ?",
+                Long.class, entityId, normalizedCode);
+        if (!existingPlan.isEmpty()) {
+            SubscriptionPlan existing = findPlan(entityId, existingPlan.getFirst());
+            if (existing.name().equals(normalizedName) && existing.currency()
+                    .equals(normalizedCurrency)
+                    && existing.monthlyFee().compareTo(monthlyFee) == 0
+                    && existing.includedUnits().compareTo(includedUnits) == 0
+                    && existing.feePerUnit().compareTo(feePerUnit) == 0
+                    && existing.minimumCommitment()
+                    .compareTo(minimumCommitment) == 0) {
+                return existing.id();
+            }
+            throw new IllegalArgumentException("Plan code already exists with different terms");
+        }
+        long id = insertId("""
+                        INSERT INTO subscription_plan
+                        (entity_id, code, name, currency, monthly_fee, included_units, fee_per_unit,
+                         minimum_commitment, created_by)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, entityId, normalizedCode, normalizedName, normalizedCurrency, monthlyFee,
+                includedUnits, feePerUnit, minimumCommitment, actor.id());
+        platform.recordAuditEvent(actor, "Subscription plan created: " + normalizedCode
+                + " for entity " + entityId);
+        return id;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public SubscriptionPage<SubscriptionPlan> searchPlans(Actor actor, long entityId, String text,
+                                                          int page, int size) {
+        platform.legalEntity(actor, entityId);
+        validatePage(page, size);
+        String query = searchText(text);
+        String filter = " FROM subscription_plan WHERE entity_id = ? AND "
+                + "(LOCATE(LOWER(?), LOWER(code)) > 0 OR LOCATE(LOWER(?), LOWER(name)) > 0)";
+        long total = jdbc.queryForObject("SELECT COUNT(*)" + filter, Long.class, entityId, query, query);
+        List<SubscriptionPlan> entries = jdbc.query("SELECT id, code, name, currency, monthly_fee, "
+                        + "included_units, fee_per_unit, minimum_commitment" + filter
+                        + " ORDER BY code, id LIMIT ? OFFSET ?", PLAN_ROW,
+                entityId, query, query, size, (long) page * size);
+        return new SubscriptionPage<>(entries, total, (long) (page + 1) * size < total);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public long createContract(Actor actor, long entityId, String reference, long accountId,
+                               long planId, LocalDate startsOn) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        if (startsOn == null) {
+            throw new IllegalArgumentException("Contract start date is required");
+        }
+        String normalizedReference = requiredText(reference, 40, "Contract reference").toUpperCase(Locale.ROOT);
+        crm.account(actor, entityId, accountId);
+        SubscriptionPlan plan = findPlan(entityId, planId);
+        List<Long> existingContract = jdbc.queryForList(
+                "SELECT id FROM subscription_contract WHERE entity_id = ? AND reference = ?",
+                Long.class, entityId, normalizedReference);
+        if (!existingContract.isEmpty()) {
+            SubscriptionContract existing = findContract(entityId, existingContract.getFirst());
+            if (existing.accountId() == accountId && existing.planId() == planId
+                    && existing.startsOn().equals(startsOn)) {
+                return existing.id();
+            }
+            throw new IllegalArgumentException("Contract reference already exists with different terms");
+        }
+        LocalDate nextBilling = anchoredDate(startsOn.plusMonths(1), startsOn.getDayOfMonth());
+        long id = insertId("""
+                        INSERT INTO subscription_contract
+                        (entity_id, reference, account_id, plan_id, plan_code_snapshot, plan_name_snapshot,
+                         currency, starts_on, billing_day, next_billing_date, status, created_by)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+                        """, entityId, normalizedReference, accountId, plan.id(), plan.code(), plan.name(),
+                plan.currency(), startsOn, startsOn.getDayOfMonth(), nextBilling, actor.id());
+        saveRate(actor, entityId, id, startsOn, plan);
+        history(actor, entityId, id, "CREATED", "Contract created: " + normalizedReference);
+        platform.recordAuditEvent(actor, "Subscription contract created: " + normalizedReference
+                + " for entity " + entityId);
+        return id;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public SubscriptionContract contract(Actor actor, long entityId, long contractId) {
+        platform.legalEntity(actor, entityId);
+        return findContract(entityId, contractId);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public SubscriptionPage<SubscriptionContract> searchContracts(Actor actor, long entityId, String text,
+                                                                  SubscriptionContractStatus status,
+                                                                  int page, int size) {
+        platform.legalEntity(actor, entityId);
+        validatePage(page, size);
+        String query = searchText(text);
+        String filter = " FROM subscription_contract WHERE entity_id = ? AND "
+                + "(LOCATE(LOWER(?), LOWER(reference)) > 0 OR LOCATE(LOWER(?), LOWER(plan_name_snapshot)) > 0 "
+                + "OR CAST(account_id AS VARCHAR) = ?) AND (? IS NULL OR status = ?)";
+        String state = status == null ? null : status.name();
+        long total = jdbc.queryForObject("SELECT COUNT(*)" + filter, Long.class,
+                entityId, query, query, query, state, state);
+        List<SubscriptionContract> entries = jdbc.query(CONTRACT_SELECT + filter
+                        + " ORDER BY reference, id LIMIT ? OFFSET ?", CONTRACT_ROW,
+                entityId, query, query, query, state, state, size, (long) page * size);
+        return new SubscriptionPage<>(entries, total, (long) (page + 1) * size < total);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public void changePlan(Actor actor, long entityId, long contractId, long newPlanId,
+                           LocalDate effectiveOn, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        SubscriptionContract contract = lockContract(entityId, contractId);
+        if (contract.status() != SubscriptionContractStatus.ACTIVE) {
+            throw new IllegalArgumentException("Only active contracts can change plans");
+        }
+        if (contract.nextBillingDate().isBefore(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Generate overdue renewal previews before scheduling a plan change");
+        }
+        if (effectiveOn == null || effectiveOn.isBefore(contract.nextBillingDate())) {
+            throw new IllegalArgumentException("Plan change must be effective on or after the next billing date");
+        }
+        String normalizedReason = requiredText(reason, 240, "Plan change reason");
+        SubscriptionPlan plan = findPlan(entityId, newPlanId);
+        if (!contract.currency().equals(plan.currency())) {
+            throw new IllegalArgumentException("Plan currency must match the contract currency");
+        }
+        List<Long> existingRate = jdbc.queryForList("""
+                SELECT plan_id FROM subscription_contract_rate
+                WHERE entity_id = ? AND contract_id = ? AND effective_on = ?
+                """, Long.class, entityId, contractId, effectiveOn);
+        if (!existingRate.isEmpty()) {
+            if (existingRate.getFirst() == newPlanId) {
+                return;
+            }
+            throw new IllegalArgumentException("A plan change is already scheduled for that effective date");
+        }
+        saveRate(actor, entityId, contractId, effectiveOn, plan);
+        history(actor, entityId, contractId, "PLAN_CHANGED",
+                "Plan change scheduled for " + effectiveOn + ": " + normalizedReason);
+        platform.recordAuditEvent(actor, "Subscription plan change scheduled for contract "
+                + contract.reference() + " effective " + effectiveOn);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public void cancelContract(Actor actor, long entityId, long contractId, LocalDate effectiveOn, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        SubscriptionContract contract = lockContract(entityId, contractId);
+        if (effectiveOn == null) {
+            throw new IllegalArgumentException("Cancellation date is required");
+        }
+        String normalizedReason = requiredText(reason, 240, "Cancellation reason");
+        String description = "Contract cancellation effective " + effectiveOn + ": " + normalizedReason;
+        if (contract.status() != SubscriptionContractStatus.ACTIVE) {
+            if ((contract.status() == SubscriptionContractStatus.CANCELLATION_SCHEDULED
+                    || contract.status() == SubscriptionContractStatus.CANCELLED)
+                    && effectiveOn.equals(contract.cancelledOn())
+                    && historyExists(entityId, contractId, "CANCELLED", description)) {
+                return;
+            }
+            throw new IllegalArgumentException("Only active contracts can be cancelled");
+        }
+        LocalDate today = LocalDate.now(clock);
+        if (effectiveOn.isBefore(today) || effectiveOn.isBefore(contract.startsOn())) {
+            throw new IllegalArgumentException("Cancellation date cannot be retroactive");
+        }
+        String nextStatus = effectiveOn.isAfter(today) ? "CANCELLATION_SCHEDULED" : "CANCELLED";
+        jdbc.update("UPDATE subscription_contract SET cancelled_on = ?, status = ? "
+                + "WHERE entity_id = ? AND id = ?", effectiveOn, nextStatus, entityId, contractId);
+        history(actor, entityId, contractId, "CANCELLED", description);
+        platform.recordAuditEvent(actor, "Subscription contract cancelled: " + contract.reference()
+                + " effective " + effectiveOn);
+        platform.sendNotification(actor, entityId, actor.id(),
+                "Subscription contract " + contract.reference() + " cancellation effective " + effectiveOn);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public SubscriptionUsage recordUsage(Actor actor, long entityId, long contractId, LocalDate periodStart,
+                                         String sourceKey, BigDecimal quantity, LocalDate recordedOn) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        SubscriptionContract contract = lockContract(entityId, contractId);
+        LocalDate today = LocalDate.now(clock);
+        if (contract.status() == SubscriptionContractStatus.CANCELLED
+                || (contract.cancelledOn() != null && !today.isBefore(contract.cancelledOn()))) {
+            throw new IllegalArgumentException("Usage cannot be recorded after the cancellation date");
+        }
+        if (periodStart == null) {
+            throw new IllegalArgumentException("Usage must belong to the current unbilled service period");
+        }
+        String normalizedKey = requiredText(sourceKey, 80, "Usage source key");
+        requireNonNegative(quantity, "Usage quantity");
+        requireDecimal(quantity, 19, 6, "Usage quantity");
+        if (recordedOn == null || recordedOn.isAfter(today)) {
+            throw new IllegalArgumentException("Usage recorded date cannot be in the future");
+        }
+        List<SubscriptionUsage> existing = jdbc.query("""
+                        SELECT id, period_start, source_key, quantity, recorded_on
+                        FROM subscription_usage WHERE entity_id = ? AND contract_id = ? AND source_key = ?
+                        """, (rs, row) -> new SubscriptionUsage(rs.getLong("id"),
+                        rs.getDate("period_start")
+                                .toLocalDate(), rs.getString("source_key"),
+                        rs.getBigDecimal("quantity"), rs.getDate("recorded_on")
+                        .toLocalDate()),
+                entityId, contractId, normalizedKey);
+        if (!existing.isEmpty()) {
+            SubscriptionUsage prior = existing.getFirst();
+            if (!prior.periodStart().equals(periodStart) || prior.quantity()
+                    .compareTo(quantity) != 0
+                    || !prior.recordedOn().equals(recordedOn)) {
+                throw new IllegalArgumentException("Usage source key was already used with a different payload");
+            }
+            return prior;
+        }
+        if (hasPreview(entityId, contractId, periodStart)) {
+            throw new IllegalArgumentException("Usage cannot change after a billing preview is created");
+        }
+        LocalDate expectedStart = latestPeriodStart(entityId, contract);
+        if (!periodStart.equals(expectedStart)) {
+            throw new IllegalArgumentException("Usage must belong to the current unbilled service period");
+        }
+        long id = insertId("""
+                INSERT INTO subscription_usage
+                (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, entityId, contractId, periodStart, normalizedKey, quantity, recordedOn, actor.id());
+        platform.recordAuditEvent(actor, "Subscription usage recorded for contract "
+                + contract.reference() + " period " + periodStart);
+        return new SubscriptionUsage(id, periodStart, normalizedKey, quantity, recordedOn);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public int previewRenewals(Actor actor, long entityId, LocalDate throughDate) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        if (throughDate == null || throughDate.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Renewal preview date cannot be in the future");
+        }
+        List<Long> contractIds = jdbc.queryForList(
+                "SELECT id FROM subscription_contract WHERE entity_id = ? ORDER BY id", Long.class, entityId);
+        int created = 0;
+        for (long contractId : contractIds) {
+            created += previewContract(actor, entityId, contractId, throughDate);
+        }
+        if (created > 0) {
+            platform.recordAuditEvent(actor, "Subscription renewal previews created: " + created
+                    + " through " + throughDate + " for entity " + entityId);
+        }
+        return created;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public SubscriptionPage<SubscriptionBillingPreview> searchBillingPreviews(Actor actor, long entityId,
+                                                                              String text, int page, int size) {
+        platform.legalEntity(actor, entityId);
+        validatePage(page, size);
+        String query = searchText(text);
+        String filter = " FROM subscription_billing_preview WHERE entity_id = ? "
+                + "AND LOCATE(LOWER(?), LOWER(contract_reference_snapshot)) > 0";
+        long total = jdbc.queryForObject("SELECT COUNT(*)" + filter, Long.class, entityId, query);
+        List<SubscriptionBillingPreview> entries = jdbc.query("""
+                        SELECT id, contract_id, contract_reference_snapshot, period_start, period_end,
+                               due_on, usage_units, amount, currency, status
+                        """ + filter + " ORDER BY due_on DESC, id DESC LIMIT ? OFFSET ?",
+                PREVIEW_ROW, entityId, query, size, (long) page * size);
+        return new SubscriptionPage<>(entries, total, (long) (page + 1) * size < total);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<SubscriptionUsage> usage(Actor actor, long entityId, long contractId, LocalDate periodStart) {
+        platform.legalEntity(actor, entityId);
+        findContract(entityId, contractId);
+        if (periodStart == null) {
+            throw new IllegalArgumentException("Period start is required");
+        }
+        return jdbc.query("""
+                        SELECT id, period_start, source_key, quantity, recorded_on FROM subscription_usage
+                        WHERE entity_id = ? AND contract_id = ? AND period_start = ? ORDER BY id
+                        """, (rs, row) -> new SubscriptionUsage(rs.getLong("id"),
+                        rs.getDate("period_start")
+                                .toLocalDate(), rs.getString("source_key"),
+                        rs.getBigDecimal("quantity"), rs.getDate("recorded_on")
+                        .toLocalDate()),
+                entityId, contractId, periodStart);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<SubscriptionRateSnapshot> rateHistory(Actor actor, long entityId, long contractId) {
+        platform.legalEntity(actor, entityId);
+        findContract(entityId, contractId);
+        return jdbc.query("""
+                        SELECT plan_id, plan_code_snapshot, plan_name_snapshot, effective_on, currency,
+                               monthly_fee, included_units, fee_per_unit, minimum_commitment
+                        FROM subscription_contract_rate
+                        WHERE entity_id = ? AND contract_id = ? ORDER BY effective_on, id
+                        """, (rs, row) -> new SubscriptionRateSnapshot(rs.getLong("plan_id"),
+                        rs.getString("plan_code_snapshot"), rs.getString("plan_name_snapshot"),
+                        rs.getDate("effective_on")
+                                .toLocalDate(), rs.getString("currency"),
+                        moneyAmount(rs.getBigDecimal("monthly_fee"), rs.getString("currency")),
+                        rs.getBigDecimal("included_units"),
+                        moneyAmount(rs.getBigDecimal("fee_per_unit"), rs.getString("currency")),
+                        moneyAmount(rs.getBigDecimal("minimum_commitment"), rs.getString("currency"))),
+                entityId, contractId);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<SubscriptionHistoryEvent> history(Actor actor, long entityId, long contractId) {
+        platform.legalEntity(actor, entityId);
+        findContract(entityId, contractId);
+        return jdbc.query("""
+                SELECT id, event_type, description, actor_id, occurred_at
+                FROM subscription_history WHERE entity_id = ? AND contract_id = ?
+                ORDER BY occurred_at DESC, id DESC
+                """, (rs, row) -> new SubscriptionHistoryEvent(rs.getLong("id"),
+                rs.getString("event_type"), rs.getString("description"), rs.getString("actor_id"),
+                rs.getTimestamp("occurred_at")
+                        .toInstant()), entityId, contractId);
+    }
+
+    private int previewContract(Actor actor, long entityId, long contractId, LocalDate throughDate) {
+        SubscriptionContract contract = lockContract(entityId, contractId);
+        int created = 0;
+        LocalDate periodStart = latestPeriodStart(entityId, contract);
+        LocalDate due = nextBoundary(contract, periodStart);
+        while (periodStart.isBefore(throughDate.plusDays(1))
+                && (contract.cancelledOn() == null || periodStart.isBefore(contract.cancelledOn()))) {
+            boolean cancellationCutoff = contract.cancelledOn() != null
+                    && contract.cancelledOn().isBefore(due);
+            if (due.isAfter(throughDate) && (!cancellationCutoff
+                    || contract.cancelledOn().isAfter(throughDate))) {
+                break;
+            }
+            LocalDate periodEnd = cancellationCutoff ? contract.cancelledOn() : due.minusDays(1);
+            if (!hasPreview(entityId, contractId, periodStart)) {
+                created += createPreview(actor, entityId, contract, periodStart, periodEnd,
+                        cancellationCutoff ? contract.cancelledOn() : due);
+            }
+            if (cancellationCutoff) {
+                break;
+            }
+            periodStart = due;
+            due = anchoredDate(due.plusMonths(1), contract.billingDay());
+            jdbc.update("UPDATE subscription_contract SET next_billing_date = ? "
+                    + "WHERE entity_id = ? AND id = ?", due, entityId, contractId);
+        }
+        if (contract.status() == SubscriptionContractStatus.CANCELLATION_SCHEDULED
+                && contract.cancelledOn() != null && !contract.cancelledOn()
+                .isAfter(throughDate)) {
+            jdbc.update("UPDATE subscription_contract SET status = 'CANCELLED' "
+                    + "WHERE entity_id = ? AND id = ?", entityId, contractId);
+            history(actor, entityId, contractId, "CANCELLATION_EFFECTIVE",
+                    "Scheduled cancellation became effective " + contract.cancelledOn());
+            platform.recordAuditEvent(actor, "Subscription cancellation became effective for contract "
+                    + contract.reference() + " on " + contract.cancelledOn());
+            platform.sendNotification(actor, entityId, actor.id(),
+                    "Subscription contract " + contract.reference() + " cancellation is now effective");
+        }
+        return created;
+    }
+
+    private int createPreview(Actor actor, long entityId, SubscriptionContract contract,
+                              LocalDate periodStart, LocalDate periodEnd, LocalDate dueOn) {
+        Rate rate = rateFor(entityId, contract.id(), periodStart);
+        BigDecimal usage = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(quantity), 0) FROM subscription_usage
+                WHERE entity_id = ? AND contract_id = ? AND period_start = ?
+                """, BigDecimal.class, entityId, contract.id(), periodStart);
+        BigDecimal usageCharge = usage.subtract(rate.includedUnits())
+                .max(ZERO)
+                .multiply(rate.feePerUnit());
+        BigDecimal fullMonth = rate.monthlyFee()
+                .add(usageCharge)
+                .max(rate.minimumCommitment());
+        // A partial cancellation uses the scheduled cycle's actual day count, not a fixed 30-day month.
+        LocalDate scheduledDue = nextBoundary(contract, periodStart);
+        long fullDays = ChronoUnit.DAYS.between(periodStart, scheduledDue);
+        long activeDays = ChronoUnit.DAYS.between(periodStart, periodEnd) + 1;
+        BigDecimal amount = fullMonth.multiply(BigDecimal.valueOf(activeDays))
+                .divide(BigDecimal.valueOf(fullDays), 12, RoundingMode.HALF_UP)
+                .setScale(Currency.getInstance(rate.currency())
+                        .getDefaultFractionDigits(), RoundingMode.HALF_UP);
+        jdbc.update("""
+                        INSERT INTO subscription_billing_preview
+                        (entity_id, contract_id, contract_reference_snapshot, period_start, period_end, due_on,
+                         usage_units, amount, currency, created_by)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, entityId, contract.id(), contract.reference(), periodStart, periodEnd,
+                dueOn, usage, amount, rate.currency(), actor.id());
+        history(actor, entityId, contract.id(), "PREVIEW_CREATED",
+                "Non-posting billing preview created for period " + periodStart + " through " + periodEnd);
+        platform.sendNotification(actor, entityId, actor.id(),
+                "Subscription renewal preview ready for " + contract.reference() + " due " + dueOn);
+        return 1;
+    }
+
+    private LocalDate nextBoundary(SubscriptionContract contract, LocalDate periodStart) {
+        LocalDate date = contract.startsOn();
+        LocalDate boundary = contract.nextBillingDate();
+        while (boundary.isBefore(periodStart) || boundary.equals(periodStart)) {
+            date = boundary;
+            boundary = anchoredDate(date.plusMonths(1), contract.billingDay());
+        }
+        return boundary;
+    }
+
+    private LocalDate latestPeriodStart(long entityId, SubscriptionContract contract) {
+        List<LocalDate> lastEnd = jdbc.queryForList("""
+                SELECT period_end FROM subscription_billing_preview
+                WHERE entity_id = ? AND contract_id = ? ORDER BY period_start DESC LIMIT 1
+                """, LocalDate.class, entityId, contract.id());
+        return lastEnd.isEmpty() ? contract.startsOn() : lastEnd.getFirst()
+                .plusDays(1);
+    }
+
+    private Rate rateFor(long entityId, long contractId, LocalDate periodStart) {
+        return jdbc.query("""
+                        SELECT currency, monthly_fee, included_units, fee_per_unit, minimum_commitment
+                        FROM subscription_contract_rate
+                        WHERE entity_id = ? AND contract_id = ? AND effective_on <= ?
+                        ORDER BY effective_on DESC, id DESC LIMIT 1
+                        """, (rs, row) -> new Rate(rs.getString("currency"), rs.getBigDecimal("monthly_fee"),
+                        rs.getBigDecimal("included_units"), rs.getBigDecimal("fee_per_unit"),
+                        rs.getBigDecimal("minimum_commitment")), entityId, contractId, periodStart)
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Contract rate snapshot is missing"));
+    }
+
+    private void saveRate(Actor actor, long entityId, long contractId, LocalDate effectiveOn,
+                          SubscriptionPlan plan) {
+        jdbc.update("""
+                        INSERT INTO subscription_contract_rate
+                        (entity_id, contract_id, effective_on, plan_id, plan_code_snapshot, plan_name_snapshot,
+                         currency, monthly_fee, included_units, fee_per_unit, minimum_commitment, created_by)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, entityId, contractId, effectiveOn, plan.id(), plan.code(), plan.name(),
+                plan.currency(), plan.monthlyFee(), plan.includedUnits(), plan.feePerUnit(),
+                plan.minimumCommitment(), actor.id());
+    }
+
+    private SubscriptionPlan findPlan(long entityId, long planId) {
+        return jdbc.query("SELECT id, code, name, currency, monthly_fee, included_units, fee_per_unit, "
+                                + "minimum_commitment FROM subscription_plan WHERE entity_id = ? AND id = ?",
+                        PLAN_ROW, entityId, planId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Subscription plan not found in this entity"));
+    }
+
+    private SubscriptionContract findContract(long entityId, long contractId) {
+        return jdbc.query(CONTRACT_SELECT + " FROM subscription_contract WHERE entity_id = ? AND id = ?", CONTRACT_ROW,
+                        entityId, contractId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Subscription contract not found in this entity"));
+    }
+
+    private SubscriptionContract lockContract(long entityId, long contractId) {
+        return jdbc.query(CONTRACT_SELECT + " FROM subscription_contract WHERE entity_id = ? AND id = ? FOR UPDATE",
+                        CONTRACT_ROW, entityId, contractId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Subscription contract not found in this entity"));
+    }
+
+    private boolean hasPreview(long entityId, long contractId, LocalDate periodStart) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM subscription_billing_preview
+                WHERE entity_id = ? AND contract_id = ? AND period_start = ?)
+                """, Boolean.class, entityId, contractId, periodStart));
+    }
+
+    private void history(Actor actor, long entityId, long contractId, String event, String description) {
+        jdbc.update("""
+                INSERT INTO subscription_history(entity_id, contract_id, event_type, description, actor_id)
+                VALUES (?, ?, ?, ?, ?)
+                """, entityId, contractId, event, description, actor.id());
+    }
+
+    private boolean historyExists(long entityId, long contractId, String event, String description) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM subscription_history
+                WHERE entity_id = ? AND contract_id = ? AND event_type = ? AND description = ?)
+                """, Boolean.class, entityId, contractId, event, description));
+    }
+
+    private long insertId(String sql, Object... args) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var statement = connection.prepareStatement(sql, new String[]{"id"});
+            for (int i = 0; i < args.length; i++) {
+                statement.setObject(i + 1, args[i]);
+            }
+            return statement;
+        }, key);
+        Number value = key.getKey();
+        if (value == null) {
+            throw new IllegalStateException("Database did not return a generated identifier");
+        }
+        return value.longValue();
+    }
+
+    private static LocalDate anchoredDate(LocalDate month, int billingDay) {
+        YearMonth yearMonth = YearMonth.from(month);
+        return yearMonth.atDay(Math.min(billingDay, yearMonth.lengthOfMonth()));
+    }
+
+    private static String validCurrency(String currency) {
+        String normalized = requiredText(currency, 3, "Currency").toUpperCase(Locale.ROOT);
+        try {
+            Currency result = Currency.getInstance(normalized);
+            if (result.getDefaultFractionDigits() < 0) {
+                throw new IllegalArgumentException("Currency must have a defined minor-unit scale");
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Currency must be an ISO 4217 code", ex);
+        }
+        return normalized;
+    }
+
+    private static String requiredText(String value, int maxLength, String label) {
+        if (value == null || value.isBlank() || value.trim()
+                .length() > maxLength) {
+            throw new IllegalArgumentException(label + " must contain 1 to " + maxLength + " characters");
+        }
+        return value.trim();
+    }
+
+    private static String searchText(String text) {
+        if (text == null || text.length() > 100) {
+            throw new IllegalArgumentException("Search text must contain at most 100 characters");
+        }
+        return text.trim();
+    }
+
+    private static void requireNonNegative(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0) {
+            throw new IllegalArgumentException(label + " must not be negative");
+        }
+    }
+
+    private static void requireDecimal(BigDecimal value, int precision, int scale, String label) {
+        BigDecimal normalized = value.stripTrailingZeros();
+        int integerDigits = Math.max(0, normalized.precision() - normalized.scale());
+        if (normalized.scale() > scale || integerDigits > precision - scale) {
+            throw new IllegalArgumentException(label + " exceeds supported precision (" + precision + ", " + scale + ")");
+        }
+    }
+
+    private static void requireMoneyScale(BigDecimal value, String currency, String label) {
+        int scale = Currency.getInstance(currency).getDefaultFractionDigits();
+        if (value.stripTrailingZeros().scale() > scale) {
+            throw new IllegalArgumentException(label + " exceeds the currency's minor-unit scale of " + scale);
+        }
+    }
+
+    private static BigDecimal moneyAmount(BigDecimal amount, String currency) {
+        return amount.setScale(Currency.getInstance(currency)
+                .getDefaultFractionDigits(), RoundingMode.UNNECESSARY);
+    }
+
+    private static void validatePage(int page, int size) {
+        if (page < 0 || page > 1000 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Page must be 0–1000 and size must be 1–100");
+        }
+    }
+
+    private static void requireAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Administrator persona required");
+        }
+    }
+
+    private static final RowMapper<SubscriptionBillingPreview> PREVIEW_ROW = (rs, row) -> {
+        String currency = rs.getString("currency");
+        return new SubscriptionBillingPreview(rs.getLong("id"), rs.getLong("contract_id"),
+                rs.getString("contract_reference_snapshot"), rs.getDate("period_start")
+                .toLocalDate(),
+                rs.getDate("period_end").toLocalDate(), rs.getDate("due_on")
+                .toLocalDate(),
+                rs.getBigDecimal("usage_units"), moneyAmount(rs.getBigDecimal("amount"), currency),
+                currency, rs.getString("status"));
+    };
+
+    private record Rate(String currency, BigDecimal monthlyFee,
+                        BigDecimal includedUnits,
+                        BigDecimal feePerUnit, BigDecimal minimumCommitment) {
+    }
+}

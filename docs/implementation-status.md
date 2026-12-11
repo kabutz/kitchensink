@@ -26,8 +26,8 @@ is not a production security boundary or an ERP feature baseline.
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
 | accounting | Prompt 05 general ledger: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Includes database, MVC, concurrency, numerical reference-case and packaged restart tests; see completion section below for verification evidence and pending cross-module orchestration. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
-| app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
-| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations and Sales integration coverage |
+| app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP |
+| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations, Sales and Subscriptions integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
 | procurement | Prompt 07 complete: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit; documented policy, MVC and packaged restart coverage |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
@@ -35,21 +35,28 @@ is not a production security boundary or an ERP feature baseline.
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present; five module tests and packaged module-path acceptance pass. The existing status entry had called it not started; its scope and remaining requirements need confirmation by its owner. No Fulfillment source was changed in this checkpoint. |
 | receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
-| subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
+| subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Three service/database tests plus packaged module-path/restart acceptance pass. `JdbcSubscriptionService` coverage is 387/389 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
+| storefront, risk, workflow, reporting, demo-data | Not started |
 
 ## Verified results
 
 ### Latest verification
 
-With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B -q clean verify
-javadoc:javadoc javadoc:aggregate` passed: 140 Surefire unit, database, MVC,
-concurrency and contract tests and 11 packaged Failsafe acceptance tests; no
+With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B clean verify
+javadoc:javadoc javadoc:aggregate` passed: 143 Surefire unit, database, MVC,
+concurrency and contract tests and 12 packaged Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
 isolation, read state and paginated read-filtered search, persona creation, activation, roles, membership, paged management, off-page selection and notification recipients, time zones, configurable page sizes, paged unit, location, fiscal-period and number-series management and search,
 fiscal periods and date lookup, configuration snapshots, readiness failure/recovery, failure-history access, local attachments, archive-status filters and off-page location links, optional sample creation and retries, and restarts against
-a temporary file database. The CRM subprocess also verifies account creation,
+a temporary file database. The Subscriptions subprocess creates a CRM customer,
+plans and contracts through the public screens; checks exact contract and usage
+retries, EUR 36.00 overage pricing, catch-up preview idempotency, rate-change
+boundaries, cancellation and inclusive-day proration, scheduled cancellation,
+leap-year billing dates, Viewer write denial and file-database restart
+persistence. All renewal results remain `PREVIEW`; no invoice was posted. The
+CRM subprocess also verifies account creation,
 contact and address operations, address history, merge preview/confirmation,
 viewer write denial, lead conversion, opportunity amendments/stages, follow-up
 completion, territory assignment, campaign consent snapshot, notes, and CRM
@@ -136,17 +143,17 @@ Windows scripts were not executed on this macOS host.
 The aggregate JaCoCo report at
 `erp-acceptance-tests/target/site/jacoco-aggregate/` includes the application
 test and instrumented subprocesses for app, platform and foundation project
-classes: 1403/1453 lines (96.6%) and 648/723 branches (89.6%); platform
+classes: 1491/1551 lines (96.1%) and 701/815 branches (86.0%); platform
 875/876 lines (99.9%) and 570/603 branches (94.5%).
 The Catalog module reports 850/994 lines (85.5%) and 310/390 branches (79.5%)
 overall; its `JdbcCatalogService` reports 695/724 lines (96.0%) and 300/352
 branches (85.2%). The acceptance test gates Catalog's service at 90% line /
 85% branch coverage, alongside CRM's module gate and the existing overall and
 platform thresholds. The aggregate JaCoCo HTML report does not include Catalog; its standalone
-report is in `erp-catalog/target/site/jacoco/`. The current runtime modules
-contain 20,226 physical Java lines, 64 screens, 150 documented rules and 132
-Surefire/Failsafe tests. These
-figures are far below the
+report is in `erp-catalog/target/site/jacoco/`. The previously measured runtime snapshot contained 20,226 physical Java lines,
+64 screens and 150 documented rules; those three inventory metrics have not
+been remeasured since then. The current reactor has 155 passing Surefire and
+Failsafe tests. These figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
 
 The per-module Javadoc output is in each module's
@@ -351,8 +358,9 @@ have not been performed. The runtime graph check covers the implemented
 first-party dependencies. Document and test each new dependency edge and
 extend the coverage gate and acceptance suite as modules are implemented.
 Platform prompt 01 still has open requirements; do not treat its current slice
-as complete. Prompts 03 through 09 are complete; prompt 10 (Fulfillment) is
-the next business-module backlog. Entity
+as complete. Prompts 03 through 09 and 20 are implemented; prompt 10
+(Fulfillment) remains owner-confirmation work, and prompt 21 (Storefront) has
+not started. Entity
 time-zone and page-size settings are implemented; other settings are not
 specified yet. The monitored runner covers the existing snapshot and readiness
 jobs only; background scheduling and other job types are not implemented.
@@ -371,6 +379,33 @@ not scheduled.
 Notification tests exercise database-local delivery, reject an email address
 as a recipient and monitor one configured SMTP sink, but do not independently
 monitor all outbound network activity.
+
+## Prompt 20 completion and integration boundary
+
+Subscriptions migration V20001 and the entity-scoped service-plan and recurring
+contract slice are implemented in `erp-subscriptions`. The module directly
+depends on foundation, platform and CRM; plan terms and contract rate snapshots
+are immutable, usage is keyed for exact retries, rate changes and cancellation
+are effective-dated, lifecycle events and local notices are recorded, and
+renewal previews catch up missed periods chronologically. SUB-001 through
+SUB-009 and the documented state/proration rules are in `erp-subscriptions/README.md`.
+
+The full Java 25 verification passed with 143 Surefire tests and 12 packaged
+Failsafe tests, with no failures, errors or skips. The module report measures
+`JdbcSubscriptionService` at 387/389 lines (99.5%) and 157/176 branches
+(89.2%); the named-module acceptance suite also enforces combined service
+coverage of at least 90% line and 85% branch. The packaged scenario exercises
+public CRM and Subscription screens, exact retries, overage pricing, preview
+idempotency, lifecycle boundaries, proration, leap-year catch-up, Viewer
+authorization and persistence after a JVM restart.
+
+Renewals are deliberately `PREVIEW` only: no invoice, receivable or journal is
+created. Customer billing and accounting effects remain pending the owning
+Receivables and Workflow integrations. Concurrent duplicate-request acceptance
+coverage and multi-currency conversion are not claimed by the current
+Subscriptions scenario. Platform prompt 01 remains partial and Storefront
+prompt 21 remains unstarted; this checkpoint does not complete the full Core
+assignment.
 Do not mark platform complete until its
 gates are met. Migrations V01002 through V01025 were appended; existing
 migrations were not changed.

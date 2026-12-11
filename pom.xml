@@ -32,6 +32,7 @@
     <module>erp-quotations</module>
     <module>erp-sales</module>
     <module>erp-fulfillment</module>
+    <module>erp-subscriptions</module>
     <module>erp-receivables</module>
     <module>erp-payables</module>
     <module>erp-treasury</module>

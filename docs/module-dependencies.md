@@ -6,7 +6,8 @@ AI-generated educational example. Not production software.
 
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
 Pricing, Accounting, Inventory, Procurement, Quotations, Sales, Fulfillment,
-app and acceptance-tests. Its direct first-party JPMS edges are:
+Subscriptions, Receivables, Payables, Treasury, Risk, app and acceptance-tests.
+Its direct first-party JPMS edges are:
 
 | Module | Direct first-party dependencies |
 | --- | --- |
@@ -21,7 +22,12 @@ app and acceptance-tests. Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| app | foundation, platform, crm, catalog, pricing, accounting, inventory, procurement, quotations, sales, fulfillment |
+| subscriptions | foundation, platform, crm |
+| receivables | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
+| payables | foundation, platform, crm, pricing, accounting, procurement |
+| treasury | foundation, platform, accounting, receivables, payables |
+| risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
+| app | foundation, platform, crm, catalog, pricing, accounting, inventory, procurement, quotations, sales, fulfillment, subscriptions, receivables, payables, treasury, risk |
 | acceptance-tests | app, catalog |
 
 These are direct dependencies declared in module descriptors, not transitive
@@ -34,8 +40,16 @@ does not reserve stock. Inventory owns physical quantities and cost layers.
 Sales records order and reservation references through Inventory's public
 contract; Fulfillment coordinates picking, shipment and return receiving
 through Sales and Inventory. Accounting owns journals and has no direct
-business-module dependencies. Workflow, reporting and demo-data are not yet
-registered. Third-party JPMS edges are omitted from this first-party graph.
+business-module dependencies. Receivables and Payables own their respective
+subledgers and single-module posting flows; Treasury coordinates public APIs
+from Accounting, Receivables and Payables; Risk consumes public read APIs only.
+Finance module implementation and ownership evidence is recorded in
+`docs/agents/finance/handoff.md`. Workflow, reporting and demo-data are not yet
+registered. Subscriptions owns immutable entity-scoped service plans,
+CRM-linked contracts, effective-dated rate snapshots, usage, lifecycle history
+and non-posting renewal previews. These previews do not create receivables or
+journals; Workflow and Receivables own any future invoice/posting integration.
+Third-party JPMS edges are omitted from this first-party graph.
 
 ## Shared public contracts
 
@@ -80,6 +94,19 @@ The shared APIs available in this checkout include:
   Sales preserves accepted quote snapshots, idempotent reservation/fulfillment
   keys and shipped-quantity reconciliation; billing candidates do not create
   invoices.
+* `SubscriptionService`: `createPlan(Actor, long, String, String, BigDecimal,
+  String, BigDecimal, BigDecimal, BigDecimal)`,
+  `createContract(Actor, long, String, long, long, LocalDate)`,
+  `changePlan(Actor, long, long, long, LocalDate, String)`,
+  `cancelContract(Actor, long, long, LocalDate, String)`,
+  `recordUsage(Actor, long, long, LocalDate, String, BigDecimal, LocalDate)`
+  and catch-up `previewRenewals(Actor, long, LocalDate)`. Queries include
+  `searchPlans`, `contract`, `searchContracts`, `searchBillingPreviews`,
+  `usage`, `rateHistory` and `history`; search results use subscription paging
+  DTOs and contract detail is immutable. Rates and amounts use explicit
+  currencies, usage quantities are exact, and previews are `PREVIEW` only:
+  they never post invoices or journals. Receivables/Workflow own future billing
+  and posting integration.
 
 These signatures are the public API declarations in the current revision; the
 named module descriptors export only each module's `api` package. Contract
@@ -99,8 +126,9 @@ registered module is not thereby considered complete.
 Each prompt owns `Vxx001`–`Vxx999` under a unique
 `META-INF/kitchensink/<module>/db/migration/` path. Current migration heads
 are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
-V05001, Inventory V06001, Procurement V07001, Quotations V08001, Sales
-V09001 and Fulfillment V10001. Applied migrations are immutable; add a new
-version for corrections. Coordinate deterministic global discovery and fresh
+V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
+V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
+Treasury V13001, Subscriptions V20001 and Risk V22001. Applied migrations are
+immutable; add a new version for corrections. Coordinate deterministic global discovery and fresh
 database plus upgrade verification. Do not enable out-of-order discovery,
 repair, baseline or migration rewrites to conceal an ordering problem.

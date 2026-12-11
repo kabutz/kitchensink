@@ -100,3 +100,62 @@ module or edit its files during handoff.
 Review order: make the checkpoint commit available first; review the foundation
 contracts and dependency map; then proceed with Platform prompt 01. No branch
 merge, push or edits in another worktree were performed.
+
+## Subscriptions prompt 20 checkpoint
+
+The Subscriptions slice is implemented and verified in the current `master`
+worktree; its coherent commit SHA will be recorded here after commit. This does
+not complete the wider Core assignment: Platform prompt 01 remains partial and
+Storefront prompt 21 is not started.
+
+### Public contract
+
+`org.kitchensink.erp.subscriptions.api.SubscriptionService` is exported by
+`org.kitchensink.erp.subscriptions`. Its commands are:
+
+- `createPlan(Actor, long, String, String, BigDecimal, String, BigDecimal,
+  BigDecimal, BigDecimal)` — creates an immutable entity-scoped plan; exact
+  retries return the existing ID and changed terms under the same code fail.
+- `createContract(Actor, long, String, long, long, LocalDate)` — snapshots the
+  CRM account and selected plan at the service start date.
+- `changePlan(Actor, long, long, long, LocalDate, String)` and
+  `cancelContract(Actor, long, long, LocalDate, String)` — enforce
+  non-retroactive effective dates and preserve immutable rate/lifecycle history.
+- `recordUsage(Actor, long, long, LocalDate, String, BigDecimal, LocalDate)` —
+  records exact period usage under a stable retry key.
+- `previewRenewals(Actor, long, LocalDate)` — creates chronological,
+  idempotent catch-up previews through an inclusive date no later than today.
+
+Queries are `searchPlans`, `contract`, `searchContracts`,
+`searchBillingPreviews`, `usage`, `rateHistory` and `history`; searches return
+subscription paging DTOs and reads remain entity-scoped. The module currently
+declares direct first-party dependencies only on Foundation, Platform and CRM.
+It does not write CRM tables or create Receivables invoices, Accounting
+journals, payments or external notices. Renewal records and local notices are
+transactional, explicitly non-posting previews.
+
+### Registration, migration and verification
+
+Core registration adds `erp-subscriptions` to the root reactor and app POM,
+the app module descriptor and explicit composition; Flyway discovers migration
+`V20001` under
+`META-INF/kitchensink/subscriptions/db/migration/`; the startup boundary check,
+local navigation and dependency map include the module. The build uses the
+actual named-module distribution.
+
+`./mvnw -B clean verify javadoc:javadoc javadoc:aggregate` passed on Corretto
+25.0.4.1 / Maven 3.9.11: 143 Surefire tests and 12 Failsafe acceptance tests,
+zero failures/errors/skips. Javadocs generated with 100 warnings, primarily
+missing documentation tags in existing public records.
+`JdbcSubscriptionService` coverage is 387/389
+lines (99.5%) and 157/176 branches (89.2%); the packaged test enforces the
+combined 90%/85% service floor. The packaged scenario verifies exact retries,
+overage pricing, catch-up and leap-year dates, plan changes, cancellation and
+proration, scheduled cancellation, Viewer denial and persistence after
+restarting the named-module JVM.
+
+Receivables and Workflow integration remains pending their owners; do not add a
+second invoice or posting path. The acceptance scenario does not claim
+concurrent duplicate-request coverage or multi-currency conversion. Do not
+stage the existing `.idea` changes or the unrelated pre-staged
+`scripts/sync-worktrees.sh` with this checkpoint.
