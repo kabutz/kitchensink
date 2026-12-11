@@ -34,7 +34,7 @@ AI-generated educational example. Not production software.
 | Module | `erp-payables` / `org.kitchensink.erp.payables` |
 | Depends (module-info) | foundation, platform, crm, pricing, accounting, procurement |
 | Migration | `V12001__payables_ap.sql` (range V12001–V12999) |
-| SHA | *(filled after module commit)* |
+| SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
 | Wiring SHA | *(filled after wiring commit; Core review)* |
 | Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
 | Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit |

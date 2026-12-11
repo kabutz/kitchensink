@@ -11,8 +11,8 @@ AI-generated educational example. Not production software.
 | Base SHA | `6d3637693501071b6a5d90844419b0bf2c6fea34` (account mappings) |
 | Receivables module SHA | `19b52286675f05e287a3005f150cd5065e50bf7a` |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
-| Payables module SHA | *(filled after commit)* |
-| Payables wiring SHA | *(filled after commit; Core review)* |
+| Payables module SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
+| Payables wiring SHA | *(filled after wiring commit; Core review)* |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
 
