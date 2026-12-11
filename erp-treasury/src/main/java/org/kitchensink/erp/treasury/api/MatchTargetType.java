@@ -1,0 +1,11 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.treasury.api;
+
+/** Open item types that can be matched to statement lines. */
+public enum MatchTargetType {
+    RECEIVABLE_PAYMENT,
+    PAYABLE_PAYMENT,
+    TRANSFER_OUT,
+    TRANSFER_IN,
+    BANK_CHARGE
+}

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Receivables - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Receivables</h1>
+  <p>Customer invoices, payment terms and sales billing. Educational local demo only.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3">
+    <a th:href="@{/receivables/payments}">Payments</a> ·
+    <a th:href="@{/receivables/aging}">Aging</a> ·
+    <a th:href="@{/receivables/collections}">Collections</a> ·
+    <a th:href="@{/receivables/statements}">Statements</a> ·
+    <a th:href="@{/receivables/dunning}">Dunning</a> ·
+    <a th:href="@{/sales/billing}">Sales billing</a> ·
+    <a th:href="@{/accounting}">General ledger</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+
+  <section class="card card-body mb-4">
+    <h2>Payment terms</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/receivables/settings/terms}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="netDays">Net days (0–120)</label>
+      <input class="form-control" id="netDays" name="netDays" type="number" min="0" max="120"
+             required th:value="${paymentTermsDays}">
+      <button class="btn btn-primary mt-2" type="submit">Save payment terms</button>
+    </form>
+    <p th:if="${actor.role().name() != 'ADMIN'}" th:text="${'Current net days: ' + paymentTermsDays}"></p>
+  </section>
+
+  <section class="card card-body mb-4">
+    <h2>Invoice search</h2>
+    <form class="row g-2 mb-3" method="get" th:action="@{/receivables}">
+      <div class="col-md-4"><label class="form-label" for="text">Search</label>
+        <input class="form-control" id="text" name="text" th:value="${text}"></div>
+      <div class="col-md-3"><label class="form-label" for="status">Status</label>
+        <select class="form-select" id="status" name="status">
+          <option value="">All</option>
+          <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == status}"
+                  th:text="${option}"></option>
+        </select></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
+    </form>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped">
+        <thead><tr><th>Reference</th><th>Customer</th><th>Status</th><th>Date</th><th>Gross</th><th>Open</th></tr></thead>
+        <tbody>
+          <tr th:each="invoice : ${invoices.entries()}">
+            <td><a th:href="@{/receivables/invoices/{id}(id=${invoice.id()})}" th:text="${invoice.reference()}"></a></td>
+            <td th:text="${invoice.accountName()}"></td>
+            <td th:text="${invoice.status()}"></td>
+            <td th:text="${invoice.invoiceDate()}"></td>
+            <td th:text="${invoice.grossAmount()}"></td>
+            <td th:text="${invoice.openBalance()}"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <nav>
+      <a th:if="${page > 0}" th:href="@{/receivables(text=${text},status=${status},page=${page - 1})}">Previous</a>
+      <span th:text="${'Page ' + (page + 1)}"></span>
+      <a th:if="${invoices.hasNext()}" th:href="@{/receivables(text=${text},status=${status},page=${page + 1})}">Next</a>
+    </nav>
+  </section>
+
+  <section class="card card-body mb-4">
+    <h2>Create invoice from sales billing candidate</h2>
+    <p th:if="${#lists.isEmpty(billingLines)}">No shipped, unbilled sales quantities.</p>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(billingLines)}">
+      <table class="table table-sm">
+        <thead><tr><th>Order</th><th>Customer</th><th>Line</th><th>SKU</th><th>Billable</th><th>Unit price</th><th></th></tr></thead>
+        <tbody>
+          <tr th:each="line : ${billingLines}">
+            <td th:text="${line.orderReference()}"></td>
+            <td th:text="${line.accountName()}"></td>
+            <td th:text="${line.lineNumber()}"></td>
+            <td th:text="${line.skuCode()}"></td>
+            <td th:text="${line.billableQuantity()}"></td>
+            <td th:text="${line.unitPrice()}"></td>
+            <td>
+              <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/receivables/invoices/sales}" class="row g-1">
+                <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+                <input type="hidden" name="salesOrderId" th:value="${line.orderId()}">
+                <input type="hidden" name="salesOrderLineNumber" th:value="${line.lineNumber()}">
+                <input class="form-control form-control-sm" name="reference" maxlength="40" placeholder="INV-ref" required>
+                <input class="form-control form-control-sm" name="sourceKey" maxlength="60" placeholder="source key" required>
+                <input class="form-control form-control-sm" name="quantity" type="number" min="0.000001" step="0.000001"
+                       th:value="${line.billableQuantity()}" required>
+                <input class="form-control form-control-sm" name="invoiceDate" type="date" th:value="${businessDate}" required>
+                <button class="btn btn-sm btn-primary" type="submit">Draft invoice</button>
+              </form>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card card-body mb-4">
+    <h2>Manual invoice draft</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/receivables/invoices/manual}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="manualReference">Reference</label>
+      <input class="form-control" id="manualReference" name="reference" maxlength="40" required>
+      <label for="manualSourceKey">Source key</label>
+      <input class="form-control" id="manualSourceKey" name="sourceKey" maxlength="60" required>
+      <label for="accountId">Customer</label>
+      <select class="form-select" id="accountId" name="accountId" required>
+        <option value="">Choose customer</option>
+        <option th:each="customer : ${customers}" th:value="${customer.id()}"
+                th:text="${customer.reference() + ' - ' + customer.name()}"></option>
+      </select>
+      <label for="currency">Currency</label>
+      <input class="form-control" id="currency" name="currency" maxlength="3" value="EUR" required>
+      <label for="invoiceDate">Invoice date</label>
+      <input class="form-control" id="invoiceDate" name="invoiceDate" type="date" th:value="${businessDate}" required>
+      <label for="countryCode">Country</label>
+      <input class="form-control" id="countryCode" name="countryCode" maxlength="2" value="DE" required>
+      <label for="description">Description</label>
+      <input class="form-control" id="description" name="description" maxlength="160" required>
+      <label for="quantity">Quantity</label>
+      <input class="form-control" id="quantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <label for="unitPrice">Unit price</label>
+      <input class="form-control" id="unitPrice" name="unitPrice" type="number" min="0" step="0.000001" required>
+      <label for="taxCategoryCode">Tax category</label>
+      <select class="form-select" id="taxCategoryCode" name="taxCategoryCode" required>
+        <option th:each="category : ${taxCategories}" th:value="${category.code()}" th:text="${category.code()}"></option>
+      </select>
+      <button class="btn btn-primary mt-2" type="submit">Create manual draft</button>
+    </form>
+    <p th:if="${actor.role().name() != 'ADMIN'}">Viewer personas cannot create invoices.</p>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${'Invoice ' + invoice.reference()}">Invoice</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3">
+    <a th:href="@{/receivables}">Receivables</a> ·
+    <a th:href="@{/receivables/invoices/{id}/print(id=${invoice.id()})}">Print</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h1 th:text="${'Invoice ' + invoice.reference()}"></h1>
+  <p>
+    Status <strong th:text="${invoice.status()}"></strong> ·
+    Customer <span th:text="${invoice.accountName()}"></span> ·
+    Gross <span th:text="${invoice.grossAmount()}"></span> ·
+    Open <span th:text="${invoice.openBalance()}"></span> ·
+    Due <span th:text="${invoice.dueDate()}"></span>
+  </p>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped">
+      <thead><tr><th>#</th><th>SKU</th><th>Description</th><th>Qty</th><th>Unit</th><th>Net</th><th>Tax</th><th>Gross</th><th>Credited</th></tr></thead>
+      <tbody>
+        <tr th:each="line : ${invoice.lines()}">
+          <td th:text="${line.lineNumber()}"></td>
+          <td th:text="${line.skuCode()}"></td>
+          <td th:text="${line.description()}"></td>
+          <td th:text="${line.quantity()}"></td>
+          <td th:text="${line.unitPrice()}"></td>
+          <td th:text="${line.netAmount()}"></td>
+          <td th:text="${line.taxAmount()}"></td>
+          <td th:text="${line.grossAmount()}"></td>
+          <td th:text="${line.creditedQuantity()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <section class="card card-body mb-4" th:if="${invoice.status().name() == 'DRAFT' and postingPreview != null}">
+    <h2>Posting preview</h2>
+    <p class="text-muted">Proposed GL lines using AccountRole mappings. Nothing is posted until you click Post.</p>
+    <table class="table table-sm">
+      <thead><tr><th>Role</th><th>Account</th><th>Debit</th><th>Credit</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr th:each="line : ${postingPreview}">
+          <td th:text="${line.role()}"></td>
+          <td th:text="${line.accountCode() + ' — ' + line.accountName()}"></td>
+          <td th:text="${line.debit()}"></td>
+          <td th:text="${line.credit()}"></td>
+          <td th:text="${line.description()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+  <div class="mb-3" th:if="${invoice.status().name() == 'DRAFT' and actor.role().name() == 'ADMIN'}">
+    <form class="d-inline" method="post" th:action="@{/receivables/invoices/{id}/post(id=${invoice.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <button class="btn btn-primary" type="submit">Post invoice</button>
+    </form>
+    <form class="d-inline-block ms-2" method="post" th:action="@{/receivables/invoices/{id}/cancel(id=${invoice.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input class="form-control d-inline-block w-auto" name="reason" maxlength="240" required placeholder="Cancel reason">
+      <button class="btn btn-outline-secondary" type="submit">Cancel draft</button>
+    </form>
+  </div>
+  <section class="card card-body mb-4" th:if="${invoice.status().name() == 'POSTED'}">
+    <h2>Create credit note</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/receivables/invoices/{id}/credits(id=${invoice.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="creditReference">Reference</label>
+      <input class="form-control" id="creditReference" name="reference" maxlength="40" required>
+      <label for="creditSourceKey">Source key</label>
+      <input class="form-control" id="creditSourceKey" name="sourceKey" maxlength="60" required>
+      <label for="creditDate">Credit date</label>
+      <input class="form-control" id="creditDate" name="creditDate" type="date" th:value="${businessDate}" required>
+      <label for="invoiceLineNumber">Invoice line</label>
+      <select class="form-select" id="invoiceLineNumber" name="invoiceLineNumber" required>
+        <option th:each="line : ${invoice.lines()}" th:value="${line.lineNumber()}"
+                th:text="${line.lineNumber() + ' — remaining ' + (line.quantity() - line.creditedQuantity())}"></option>
+      </select>
+      <label for="creditQuantity">Quantity</label>
+      <input class="form-control" id="creditQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <button class="btn btn-primary mt-2" type="submit">Create credit draft</button>
+    </form>
+  </section>
+  <section class="card card-body mb-4" th:if="${invoice.status().name() == 'POSTED'}">
+    <h2>Create debit note</h2>
+    <p class="text-muted">Additional charge against this invoice (increases open balance).</p>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/receivables/invoices/{id}/debits(id=${invoice.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="debitReference">Reference</label>
+      <input class="form-control" id="debitReference" name="reference" maxlength="40" required>
+      <label for="debitSourceKey">Source key</label>
+      <input class="form-control" id="debitSourceKey" name="sourceKey" maxlength="60" required>
+      <label for="debitDate">Debit date</label>
+      <input class="form-control" id="debitDate" name="debitDate" type="date" th:value="${businessDate}" required>
+      <label for="debitInvoiceLineNumber">Invoice line</label>
+      <select class="form-select" id="debitInvoiceLineNumber" name="invoiceLineNumber" required>
+        <option th:each="line : ${invoice.lines()}" th:value="${line.lineNumber()}"
+                th:text="${line.lineNumber() + ' — ' + line.description()}"></option>
+      </select>
+      <label for="debitQuantity">Quantity</label>
+      <input class="form-control" id="debitQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required>
+      <button class="btn btn-primary mt-2" type="submit">Create debit draft</button>
+    </form>
+  </section>
+  <section class="card card-body mb-4"
+           th:if="${invoice.status().name() == 'POSTED' and invoice.openBalance().signum() > 0}">
+    <h2>Write off open balance</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post"
+          th:action="@{/receivables/invoices/{id}/write-offs(id=${invoice.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="writeOffReference">Reference</label>
+      <input class="form-control" id="writeOffReference" name="reference" maxlength="40" required>
+      <label for="writeOffSourceKey">Source key</label>
+      <input class="form-control" id="writeOffSourceKey" name="sourceKey" maxlength="60" required>
+      <label for="writeOffAmount">Amount (max <span th:text="${invoice.openBalance()}"></span>)</label>
+      <input class="form-control" id="writeOffAmount" name="amount" type="number" min="0.01" step="0.01"
+             th:attr="max=${invoice.openBalance()}" required>
+      <label for="writeOffDate">Write-off date</label>
+      <input class="form-control" id="writeOffDate" name="writeOffDate" type="date" th:value="${businessDate}" required>
+      <label for="writeOffReason">Reason</label>
+      <input class="form-control" id="writeOffReason" name="reason" maxlength="240" required>
+      <button class="btn btn-warning mt-2" type="submit">Post write-off</button>
+    </form>
+  </section>
+  <section>
+    <h2>History</h2>
+    <ul><li th:each="event : ${history}" th:text="${event.changedAt() + ' — ' + event.toStatus() + ': ' + event.note()}"></li></ul>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

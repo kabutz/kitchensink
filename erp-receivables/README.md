@@ -1,0 +1,139 @@
+# Receivables
+
+AI-generated educational example. Not production software.
+
+`erp-receivables` owns customer invoices, credit notes, debit notes, write-offs,
+payment receipts, allocation, aging, collections, customer statements and
+non-posting dunning simulations. It bills Sales billable quantities
+(`shipped − invoiced`), optionally validates Fulfillment shipment references,
+and posts to the general ledger through Accounting `AccountRole` mappings
+(`ACCOUNTS_RECEIVABLE`, `REVENUE`, `OUTPUT_VAT`, `CASH`, `EXPENSE`). It does not
+invent shipped quantities and does not write tables owned by Sales, Fulfillment
+or Accounting.
+
+## Invoice lifecycle
+
+Sales-sourced drafts snapshot customer, SKU, unit price and tax from the Sales
+order line and reject quantities above the current billable amount. Manual
+drafts resolve tax through Pricing and require a CRM customer identifier.
+Drafts are editable/cancellable; posting is irreversible. Draft detail shows a
+**posting preview** of role-mapped GL lines without posting.
+
+On post:
+
+1. GL journal `CUSTOMER-INVOICE` / invoice reference —
+   Dr AR / Cr REVENUE / Cr OUTPUT_VAT (role-mapped accounts).
+2. Sales `recordInvoicedQuantity` with source key `INV-{invoiceId}-{lineNumber}`.
+3. Due date = invoice date + entity payment terms (0–120 net days).
+4. Open balance starts at gross.
+
+Print layout: `/receivables/invoices/{id}/print` (read-only, print CSS).
+
+## Credit notes
+
+Credit notes against posted invoices cannot exceed remaining line capacity
+(`quantity − credited_quantity`, including draft reservations). Posting
+`CUSTOMER-CREDIT` reverses revenue/VAT proportions and reduces open balance.
+
+## Debit notes
+
+Debit notes are the opposite of credits: additional charges against a posted
+invoice (for example underbilling). Lines reference invoice line numbers and
+reuse the line unit price / tax snapshot. Draft → post:
+
+- GL `CUSTOMER-DEBIT`: Dr AR / Cr REVENUE / Cr OUTPUT_VAT
+- Invoice `open_balance` increases by debit gross (may exceed original gross)
+- Invoice history records the increase; status stays `POSTED`
+
+## Write-offs
+
+`writeOffInvoice` posts a partial or full reduction of open balance on a
+`POSTED` invoice with `open_balance > 0` (`0 < amount ≤ open_balance`):
+
+- GL `CUSTOMER-WRITEOFF`: Dr EXPENSE / Cr AR (`sourceReference` = business reference)
+- Idempotent on `sourceKey` (payload hash includes invoice, reference, date, amount, reason)
+- Status remains `POSTED` even when open balance reaches zero
+- Invoice history records the write-off
+
+## Payments
+
+Payments `recordPayment` create and post atomically (`CUSTOMER-PAYMENT`:
+Dr CASH / Cr AR), then allocate to open invoices. Unallocated remaining can be
+refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH).
+
+## Dunning simulation
+
+Non-posting, local only — no outbound email. For each posted invoice with
+`open_balance > 0` and `dueDate < asOf`:
+
+| Level | Days overdue |
+| --- | --- |
+| L1 | ≥ 1 |
+| L2 | ≥ 30 |
+| L3 | ≥ 60 |
+
+`simulateDunning` returns notices without persisting.
+`runDunningSimulation` persists an auditable snapshot in
+`receivables_dunning_run` + `receivables_dunning_notice` (idempotent on
+`sourceKey` for the same as-of date). Screen: `/receivables/dunning`.
+
+## Customer statement
+
+`customerStatement` builds opening/closing balances and activity lines for an
+inclusive date range. Activity includes INVOICE / DEBIT (debits), CREDIT /
+PAYMENT / WRITEOFF (credits). Screen: `/receivables/statements`.
+
+Opening balance formula:
+
+`invoices_before + debits_before − credits_before − allocations_before − writeoffs_before`
+
+## Calculations
+
+Money uses two decimal places and HALF_UP. Quantities use six decimals.
+
+Tax-exclusive (example used in tests):
+
+- `net = round(quantity × unitPrice, 2)`
+- `tax = round(net × rate / 100, 2)`
+- `gross = net + tax`
+
+Tax-inclusive:
+
+- `gross = round(quantity × unitPrice, 2)`
+- `net = round(gross / (1 + rate / 100), 2)`
+- `tax = gross − net`
+
+### Worked example
+
+3 units at EUR 70.00 with 20% exclusive VAT:
+
+- net = round(3 × 70.00, 2) = **210.00**
+- tax = round(210.00 × 0.20, 2) = **42.00**
+- gross = **252.00**
+
+Payment 100.00 then 152.00 clears open balance to 0.00; trial balance AR (1100)
+returns to zero when no other open activity remains.
+
+Write-off 100.00 then 152.00 also clears open balance via Dr 6000 / Cr 1100.
+Debit note of 1 unit (84.00 gross) raises open balance from 252.00 to 336.00.
+
+## Operator screens
+
+`/receivables` — invoice list, payment terms, sales billing create, manual draft  
+`/receivables/invoices/{id}` — detail, posting preview, post/cancel, credit/debit/write-off  
+`/receivables/invoices/{id}/print` — printable layout  
+`/receivables/credits/{id}` / `/receivables/debits/{id}` — credit/debit post  
+`/receivables/payments` — record and allocate  
+`/receivables/aging` — aging buckets  
+`/receivables/collections` — open posted invoices, overdue first  
+`/receivables/statements` — customer statement  
+`/receivables/dunning` — dunning simulation  
+
+ADMIN writes only; VIEWER reads. CSRF hidden fields on forms. Personas are
+local teaching identities, not production authentication.
+
+## Migrations
+
+- `V11001__receivables_ar.sql` — invoices, credits, payments
+- `V11002__receivables_writeoff_dunning_debit.sql` — write-offs, debit notes, dunning runs;
+  relaxes open-balance ≤ gross so debit notes can increase AR

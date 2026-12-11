@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Risk item - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1 th:text="${'Risk item ' + item.id()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+  <dl class="row">
+    <dt class="col-sm-3">Category</dt><dd class="col-sm-9" th:text="${item.category()}"></dd>
+    <dt class="col-sm-3">Title</dt><dd class="col-sm-9" th:text="${item.title()}"></dd>
+    <dt class="col-sm-3">Description</dt><dd class="col-sm-9" th:text="${item.description()}"></dd>
+    <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${item.status()}"></dd>
+    <dt class="col-sm-3">Inherent L×I</dt>
+    <dd class="col-sm-9" th:text="${item.inherentLikelihood() + ' × ' + item.inherentImpact() + ' → ' + item.inherentScore()}"></dd>
+  </dl>
+
+  <section class="mb-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <form th:if="${item.status().name() == 'DRAFT' or item.status().name() == 'REJECTED'}"
+          method="post" th:action="@{/risk/items/{id}/submit(id=${item.id()})}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <button class="btn btn-primary btn-sm" type="submit">Submit</button>
+    </form>
+    <form th:if="${item.status().name() == 'SUBMITTED'}" method="post"
+          th:action="@{/risk/items/{id}/approve(id=${item.id()})}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input type="hidden" name="note" value="Approved">
+      <button class="btn btn-success btn-sm" type="submit">Approve</button>
+    </form>
+    <form th:if="${item.status().name() == 'SUBMITTED'}" method="post"
+          th:action="@{/risk/items/{id}/accept(id=${item.id()})}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input type="hidden" name="note" value="Accepted">
+      <button class="btn btn-secondary btn-sm" type="submit">Accept</button>
+    </form>
+    <form th:if="${item.status().name() == 'SUBMITTED'}" method="post"
+          th:action="@{/risk/items/{id}/reject(id=${item.id()})}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input name="reason" placeholder="Reject reason" required maxlength="400">
+      <button class="btn btn-warning btn-sm" type="submit">Reject</button>
+    </form>
+    <form th:if="${item.status().name() == 'APPROVED' or item.status().name() == 'ACCEPTED'}"
+          method="post" th:action="@{/risk/items/{id}/mitigate(id=${item.id()})}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <button class="btn btn-primary btn-sm" type="submit">Start mitigating</button>
+    </form>
+    <form th:if="${item.status().name() == 'APPROVED' or item.status().name() == 'ACCEPTED' or item.status().name() == 'MITIGATING'}"
+          method="post" th:action="@{/risk/items/{id}/close(id=${item.id()})}" class="d-inline">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input type="hidden" name="note" value="Closed">
+      <button class="btn btn-dark btn-sm" type="submit">Close</button>
+    </form>
+  </section>
+
+  <section class="card card-body mb-4">
+    <h2>Mitigations</h2>
+    <table class="table table-sm">
+      <thead><tr><th>ID</th><th>Title</th><th>Due</th><th>Status</th><th>Evidence</th><th></th></tr></thead>
+      <tbody>
+        <tr th:each="m : ${mitigations}">
+          <td th:text="${m.id()}"></td>
+          <td th:text="${m.title()}"></td>
+          <td th:text="${m.dueOn()}"></td>
+          <td th:text="${m.status()}"></td>
+          <td th:text="${m.evidenceNote()}"></td>
+          <td th:if="${actor.role().name() == 'ADMIN' and m.status() == 'OPEN'}">
+            <form method="post" th:action="@{/risk/mitigations/{id}/complete(id=${m.id()})}">
+              <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+              <input type="hidden" name="riskItemId" th:value="${item.id()}">
+              <input name="evidenceNote" placeholder="Evidence" required maxlength="2000">
+              <button class="btn btn-sm btn-success" type="submit">Complete</button>
+            </form>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <form th:if="${actor.role().name() == 'ADMIN' and (item.status().name() == 'APPROVED' or item.status().name() == 'ACCEPTED' or item.status().name() == 'MITIGATING')}"
+          method="post" th:action="@{/risk/items/{id}/mitigations(id=${item.id()})}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><input class="form-control" name="title" placeholder="Title" required maxlength="160"></div>
+      <div class="col-md-3"><input class="form-control" name="description" placeholder="Description" required maxlength="2000"></div>
+      <div class="col-md-2"><input class="form-control" name="assignee" placeholder="Assignee" maxlength="40"></div>
+      <div class="col-md-2"><input class="form-control" type="date" name="dueOn"></div>
+      <div class="col-md-2"><button class="btn btn-primary" type="submit">Add mitigation</button></div>
+    </form>
+  </section>
+
+  <section class="card card-body mb-4">
+    <h2>History</h2>
+    <ul>
+      <li th:each="h : ${history}"
+          th:text="${h.occurredAt() + ' ' + h.actorId() + ': ' + h.fromStatus() + ' → ' + h.toStatus() + ' — ' + h.note()}"></li>
+    </ul>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

@@ -1,0 +1,88 @@
+# Payables
+
+AI-generated educational example. Not production software.
+
+`erp-payables` owns supplier invoices, three-way matching (PO / receipt / invoice),
+tolerances, disputes, approval, non-PO expenses, supplier credits, AP
+payments/allocation, payment proposals, payment schedules, aging and supplier
+statements. It reads Procurement purchase-order and receipt quantities and posts
+to the general ledger through Accounting `AccountRole` mappings
+(`ACCOUNTS_PAYABLE`, `RECEIPT_ACCRUAL`, `INPUT_VAT`, `EXPENSE`, `CASH`). It does
+not post inventory stock and does not invent receipt quantities.
+
+Paired receipt-accrual creation (Dr INVENTORY / Cr RECEIPT_ACCRUAL) remains
+Workflow's job. This module always posts the AP clearing side on PO invoice post;
+tests seed a prior accrual journal so trial balance stays educationally sensible.
+Expense invoices skip accrual and post Dr EXPENSE / Dr INPUT_VAT / Cr AP.
+
+## Invoice lifecycle
+
+Drafts snapshot supplier, PO line SKU/description/unit/PO unit price and compute
+exclusive tax via Pricing. Match status starts `UNMATCHED`. Duplicate supplier
+invoice numbers per entity+supplier are rejected. `sourceKey` is idempotent.
+
+`matchInvoice` compares invoice quantity to remaining unmatched received quantity
+(plus quantity-tolerance overage of PO ordered) and invoice unit price to PO unit
+price (price-tolerance %). Clean match → `MATCHED`, auto-`APPROVED` when gross ≤
+approval limit. Outside tolerance → `EXCEPTION`.
+
+Expense invoices (`invoice_kind=EXPENSE`) are created already `MATCHED` with no
+PO; they follow submit / approve / post without three-way match.
+
+Submit / approve / reject / post / cancel follow the documented transitions.
+Posting is irreversible. Open disputes set `disputed=true` and block payment
+allocation until all disputes on the invoice are resolved.
+
+On PO post (`SUPPLIER-INVOICE`):
+
+1. Dr `RECEIPT_ACCRUAL` for Σ(qty × PO unit price)
+2. Dr `INPUT_VAT` for tax
+3. Dr/Cr `EXPENSE` for unfavorable/favorable net vs accrual variance
+4. Cr `ACCOUNTS_PAYABLE` for gross
+5. Due date = invoice date + 30 days (educational default)
+6. Open balance starts at gross
+
+On expense post (`SUPPLIER-EXPENSE`): Dr EXPENSE (net) / Dr INPUT_VAT / Cr AP.
+
+Payments `recordPayment` post atomically (`SUPPLIER-PAYMENT`: Dr AP / Cr CASH)
+then allocate to open non-disputed invoices. Payment proposals snapshot open
+balances into a DRAFT batch and execute as payment(s) + allocations.
+
+## Calculations
+
+Money uses two decimal places and HALF_UP. Quantities use six decimals.
+
+Tax-exclusive:
+
+- `net = round(quantity × invoiceUnitPrice, 2)`
+- `tax = round(net × rate / 100, 2)`
+- `gross = net + tax`
+
+Expense lines supply exclusive net amount directly (quantity 1 × unit price).
+
+### Worked example
+
+10 units at EUR 40.00 with 20% exclusive VAT:
+
+- net = round(10 × 40.00, 2) = **400.00**
+- tax = round(400.00 × 0.20, 2) = **80.00**
+- gross = **480.00**
+- accrual clear = 10 × 40.00 PO price = **400.00**
+- journal: Dr RECEIPT_ACCRUAL 400 / Dr INPUT_VAT 80 / Cr AP 480
+
+Payment 480.00 clears open balance to 0.00; AP (2000) and receipt accrual (2100)
+return to zero when the prior educational accrual journal is included.
+
+Expense EUR 100.00 + 20% VAT → Dr EXPENSE 100 / Dr INPUT_VAT 20 / Cr AP 120.
+
+## Operator screens
+
+`/payables` — invoice list, settings, PO capture, expense capture  
+`/payables/invoices/{id}` — match / dispute / approve / post / schedule  
+`/payables/payments` — record and allocate  
+`/payables/proposals` — payment proposal draft / execute / cancel  
+`/payables/aging` — aging buckets  
+`/payables/statements?supplierId=&from=&to=` — supplier statement  
+
+ADMIN writes only; VIEWER reads. CSRF hidden fields on forms. Personas are
+local teaching identities, not production authentication.

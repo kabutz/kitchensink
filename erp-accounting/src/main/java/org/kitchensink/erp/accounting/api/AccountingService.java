@@ -113,4 +113,22 @@ public interface AccountingService {
     void addEliminationPair(Actor actor, long ownerEntityId, long worksheetId,
                             String debitAccountCode, String creditAccountCode,
                             BigDecimal amount, String memo);
+
+    /**
+     * Maps a posting role to an active same-entity ledger account.
+     * Consumers must resolve accounts through roles rather than hard-coded IDs.
+     */
+    void mapAccount(Actor actor, long entityId, AccountRole role, long accountId);
+
+    /** Removes a role mapping so posting consumers fail closed until remapped. */
+    void clearAccountMapping(Actor actor, long entityId, AccountRole role);
+
+    /** Lists configured role mappings ordered by role name. */
+    List<AccountMapping> accountMappings(Actor actor, long entityId);
+
+    /**
+     * Resolves the active account currently mapped to a role.
+     * @throws IllegalArgumentException when the role is unmapped or the account is inactive
+     */
+    AccountingAccount requireMappedAccount(Actor actor, long entityId, AccountRole role);
 }

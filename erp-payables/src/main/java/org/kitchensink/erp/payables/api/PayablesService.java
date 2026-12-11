@@ -1,0 +1,204 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.payables.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/**
+ * Public payables commands and queries; GL posting uses Accounting role mappings.
+ * Procurement owns receipt quantities; this module owns the AP subledger and clearing journals.
+ */
+public interface PayablesService {
+    /** Reads entity match tolerances and auto-approval limit (defaults 0 / 0 / 10000). */
+    PayablesSettings settings(Actor actor, long entityId);
+
+    /**
+     * Sets quantity and price tolerances (0–100 percent) and the auto-approval limit (&gt;= 0).
+     * Invoices whose gross is at or below the limit become APPROVED on a clean match.
+     */
+    void configure(Actor actor, long entityId, BigDecimal quantityTolerancePercent,
+                   BigDecimal priceTolerancePercent, BigDecimal approvalLimit);
+
+    /**
+     * Creates a draft supplier invoice against an acknowledged (or later) purchase order.
+     * Supplier must have a CRM supplierIdentifier and must not be procurement-blocked.
+     * Idempotent on entity + sourceKey for an identical payload. Duplicate supplier invoice
+     * numbers per entity+supplier are rejected. Match status starts UNMATCHED.
+     */
+    long createSupplierInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                               long supplierAccountId, long purchaseOrderId, LocalDate invoiceDate,
+                               String supplierInvoiceNumber, List<PayableInvoiceLineRequest> lines);
+
+    /** Reads one invoice with line snapshots. */
+    PayableInvoice invoice(Actor actor, long entityId, long invoiceId);
+
+    /** Searches invoices by literal reference/supplier/SKU with optional status. */
+    PayablesPage<PayableInvoice> searchInvoices(Actor actor, long entityId, String text,
+                                                PayableInvoiceStatus status, int page, int size);
+
+    /**
+     * Three-way match against PO ordered/received quantities and PO unit prices.
+     * Invoice quantity must be &lt;= remaining unmatched received quantity, plus overage up to
+     * quantityTolerancePercent of the PO line ordered quantity. Price variance outside
+     * priceTolerancePercent marks EXCEPTION. Clean match sets MATCHED and auto-APPROVED when
+     * gross &lt;= approvalLimit.
+     */
+    void matchInvoice(Actor actor, long entityId, long invoiceId);
+
+    /**
+     * Submits DRAFT or MATCHED invoices for approval. EXCEPTION requires a non-blank
+     * {@code exceptionOverrideReason}.
+     */
+    void submitForApproval(Actor actor, long entityId, long invoiceId, String exceptionOverrideReason);
+
+    /** Approves a PENDING_APPROVAL invoice. */
+    void approve(Actor actor, long entityId, long invoiceId, String note);
+
+    /** Rejects a PENDING_APPROVAL invoice back to DRAFT with a required reason. */
+    void reject(Actor actor, long entityId, long invoiceId, String reason);
+
+    /**
+     * Posts an APPROVED invoice to the GL:
+     * Dr RECEIPT_ACCRUAL (qty × PO unit price), Dr INPUT_VAT, variance to EXPENSE, Cr AP gross.
+     * Educational note: paired receipt-accrual creation remains Workflow/Inventory's job; AP
+     * always posts its clearing side. Idempotent via Accounting source key.
+     */
+    void postInvoice(Actor actor, long entityId, long invoiceId);
+
+    /** Cancels a draft / matched / exception invoice that has not been posted. */
+    void cancelDraft(Actor actor, long entityId, long invoiceId, String reason);
+
+    /** Reads append-only invoice lifecycle events. */
+    List<PayableHistory> invoiceHistory(Actor actor, long entityId, long invoiceId);
+
+    /**
+     * Creates a draft credit note against a posted invoice; quantities cannot exceed remaining
+     * uncredited line capacity. Idempotent on entity + sourceKey.
+     */
+    long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
+                          long invoiceId, LocalDate creditDate,
+                          List<PayableCreditLineRequest> lines);
+
+    /** Reads one credit note with lines. */
+    PayableCreditNote creditNote(Actor actor, long entityId, long creditId);
+
+    /** Searches credit notes by literal reference or invoice reference. */
+    PayablesPage<PayableCreditNote> searchCreditNotes(Actor actor, long entityId, String text,
+                                                      PayableCreditStatus status, int page, int size);
+
+    /**
+     * Posts a draft credit note (Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT / variance), reduces
+     * invoice open balance and credited quantities.
+     */
+    void postCreditNote(Actor actor, long entityId, long creditId);
+
+    /** Cancels a draft credit note. */
+    void cancelCreditDraft(Actor actor, long entityId, long creditId, String reason);
+
+    /** Reads append-only credit-note lifecycle events. */
+    List<PayableHistory> creditHistory(Actor actor, long entityId, long creditId);
+
+    /**
+     * Creates and posts a supplier payment atomically (Dr AP / Cr CASH).
+     * Status starts UNALLOCATED with remaining equal to amount. Idempotent on sourceKey.
+     */
+    long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
+                       long supplierAccountId, BigDecimal amount, String currency,
+                       LocalDate paymentDate);
+
+    /** Reads one payment with allocations. */
+    PayablePayment payment(Actor actor, long entityId, long paymentId);
+
+    /** Searches payments by literal reference or supplier. */
+    PayablesPage<PayablePayment> searchPayments(Actor actor, long entityId, String text,
+                                                PayablePaymentStatus status, int page, int size);
+
+    /**
+     * Allocates part or all of a payment's remaining amount to a posted invoice open balance.
+     * Partial allocations are allowed; over-allocation is rejected.
+     */
+    void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId, BigDecimal amount);
+
+    /** Reads append-only payment lifecycle events. */
+    List<PayableHistory> paymentHistory(Actor actor, long entityId, long paymentId);
+
+    /**
+     * Creates equal educational installment due dates for a posted (or approved) invoice.
+     * Replaces any prior schedule for the invoice. Amounts sum to gross (last installment absorbs
+     * rounding).
+     */
+    void createPaymentSchedule(Actor actor, long entityId, long invoiceId, int installments,
+                               LocalDate firstDueDate, int daysBetween);
+
+    /** Reads payment schedule installments for an invoice. */
+    List<PayablePaymentScheduleEntry> paymentSchedule(Actor actor, long entityId, long invoiceId);
+
+    /** Open posted invoice balances bucketed by days past due as of a date. */
+    List<AgingBucket> aging(Actor actor, long entityId, LocalDate asOf);
+
+    /** Sum of open posted invoice balances for one supplier. */
+    BigDecimal supplierOpenBalance(Actor actor, long entityId, long supplierAccountId);
+
+    /**
+     * Opens a dispute on a MATCHED / EXCEPTION / PENDING_APPROVAL / APPROVED / POSTED invoice.
+     * Sets the invoice {@code disputed} flag; disputed invoices cannot be allocated or paid.
+     */
+    long openDispute(Actor actor, long entityId, long invoiceId, String reason);
+
+    /**
+     * Resolves an open dispute and clears the invoice disputed flag when no other open disputes
+     * remain. When {@code clearExceptionToMatched} is true and the invoice is EXCEPTION, sets
+     * match MATCHED and status APPROVED when gross ≤ approval limit else PENDING_APPROVAL.
+     */
+    void resolveDispute(Actor actor, long entityId, long disputeId, String resolutionNote,
+                        boolean clearExceptionToMatched);
+
+    /** Reads one dispute. */
+    PayableDispute dispute(Actor actor, long entityId, long disputeId);
+
+    /** Searches disputes by optional invoice and status. */
+    PayablesPage<PayableDispute> searchDisputes(Actor actor, long entityId, Long invoiceId,
+                                                PayableDisputeStatus status, int page, int size);
+
+    /**
+     * Creates a non-PO expense invoice (DRAFT, match MATCHED). Lines are exclusive net amounts
+     * with Pricing tax. Post path: Dr EXPENSE / Dr INPUT_VAT / Cr AP (no receipt accrual).
+     * Idempotent on entity + sourceKey.
+     */
+    long createExpenseInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                              long supplierId, LocalDate invoiceDate, String supplierInvoiceNumber,
+                              String currency, String expenseAccountMemo,
+                              List<ExpenseLineRequest> lines);
+
+    /**
+     * Selects posted open non-disputed invoices into a DRAFT payment proposal.
+     * Amounts snapshot current open balances. Idempotent on sourceKey.
+     */
+    long createPaymentProposal(Actor actor, long entityId, String reference, String sourceKey,
+                               LocalDate asOf, Long supplierIdOrNull, List<Long> invoiceIds);
+
+    /** Cancels a DRAFT payment proposal. */
+    void cancelPaymentProposal(Actor actor, long entityId, long proposalId);
+
+    /**
+     * Executes a DRAFT proposal: recordPayment(s) for line totals and allocatePayment each line.
+     * Blocked when any invoice is disputed or open balance changed since proposal creation.
+     */
+    long executePaymentProposal(Actor actor, long entityId, long proposalId,
+                                String paymentReference, String paymentSourceKey,
+                                LocalDate paymentDate);
+
+    /** Reads one payment proposal with lines. */
+    PaymentProposal paymentProposal(Actor actor, long entityId, long proposalId);
+
+    /** Searches payment proposals by literal reference. */
+    PayablesPage<PaymentProposal> searchPaymentProposals(Actor actor, long entityId, String text,
+                                                         PaymentProposalStatus status,
+                                                         int page, int size);
+
+    /** Supplier statement for an inclusive date range (invoices, credits, payment allocations). */
+    SupplierStatement supplierStatement(Actor actor, long entityId, long supplierId,
+                                        LocalDate from, LocalDate to);
+}

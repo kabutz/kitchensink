@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Collections queue - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/receivables}">Receivables</a> · <a th:href="@{/receivables/aging}">Aging</a> · <a th:href="@{/}">Home</a></nav>
+  <h1>Collections queue</h1>
+  <p>Posted invoices with open balance, overdue first.</p>
+  <form class="row g-2 mb-3" method="get" th:action="@{/receivables/collections}">
+    <div class="col-md-4"><input class="form-control" name="text" th:value="${text}" placeholder="Search"></div>
+    <div class="col-md-2"><button class="btn btn-primary" type="submit">Search</button></div>
+  </form>
+  <table class="table table-sm table-striped">
+    <thead><tr><th>Reference</th><th>Customer</th><th>Due</th><th>Open</th><th>Gross</th></tr></thead>
+    <tbody>
+      <tr th:each="invoice : ${queue.entries()}">
+        <td><a th:href="@{/receivables/invoices/{id}(id=${invoice.id()})}" th:text="${invoice.reference()}"></a></td>
+        <td th:text="${invoice.accountName()}"></td>
+        <td th:text="${invoice.dueDate()}"></td>
+        <td th:text="${invoice.openBalance()}"></td>
+        <td th:text="${invoice.grossAmount()}"></td>
+      </tr>
+    </tbody>
+  </table>
+  <nav>
+    <a th:if="${page > 0}" th:href="@{/receivables/collections(text=${text},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${queue.hasNext()}" th:href="@{/receivables/collections(text=${text},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

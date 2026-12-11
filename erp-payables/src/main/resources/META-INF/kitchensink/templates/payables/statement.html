@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Supplier statement - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Supplier statement</h1>
+  <p>Inclusive date-range AP activity for one supplier (invoices, credits, payment allocations).</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <nav class="mb-3">
+    <a th:href="@{/payables}">Payables</a> ·
+    <a th:href="@{/payables/aging}">Aging</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+
+  <form class="row g-2 mb-4" method="get" th:action="@{/payables/statements}">
+    <div class="col-md-4"><label class="form-label" for="supplierId">Supplier</label>
+      <select class="form-select" id="supplierId" name="supplierId" required>
+        <option value="">Select…</option>
+        <option th:each="supplier : ${suppliers}" th:value="${supplier.id()}"
+                th:selected="${supplierId != null and supplier.id() == supplierId}"
+                th:text="${supplier.reference() + ' — ' + supplier.name()}"></option>
+      </select></div>
+    <div class="col-md-2"><label class="form-label" for="from">From</label>
+      <input class="form-control" id="from" name="from" type="date" th:value="${from}" required></div>
+    <div class="col-md-2"><label class="form-label" for="to">To</label>
+      <input class="form-control" id="to" name="to" type="date" th:value="${to}" required></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Show</button></div>
+  </form>
+
+  <section th:if="${statement != null}" class="card card-body">
+    <h2 th:text="${statement.supplierName() + ' (' + statement.supplierReference() + ')'}"></h2>
+    <p th:text="${statement.from() + ' – ' + statement.to() + ' · ' + statement.currency()}"></p>
+    <p th:text="${'Opening ' + statement.openingBalance() + ' · Closing ' + statement.closingBalance()}"></p>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped">
+        <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Debit</th><th>Credit</th>
+          <th>Running</th></tr></thead>
+        <tbody>
+          <tr th:each="line : ${statement.lines()}">
+            <td th:text="${line.date()}"></td>
+            <td th:text="${line.documentType()}"></td>
+            <td th:text="${line.reference()}"></td>
+            <td th:text="${line.debit()}"></td>
+            <td th:text="${line.credit()}"></td>
+            <td th:text="${line.runningBalance()}"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
