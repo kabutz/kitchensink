@@ -22,6 +22,7 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
@@ -81,6 +82,7 @@ class ReceivablesServiceTest {
     @Autowired private PricingService pricing;
     @Autowired private InventoryService inventory;
     @Autowired private SalesService sales;
+    @Autowired private FulfillmentService fulfillment;
     @Autowired private JdbcTemplate jdbc;
 
     private String suffix;
@@ -113,6 +115,15 @@ class ReceivablesServiceTest {
         pricing.createTaxCategory(ADMIN, 1, "VAT20-" + suffix, "Exclusive 20 percent " + suffix);
         pricing.createTaxRule(ADMIN, 1, "VAT20-" + suffix, new BigDecimal("20"), false,
                 LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+        pricing.createTaxCategory(ADMIN, 1, "VAT-IN-" + suffix, "Inclusive 20 percent " + suffix);
+        pricing.createTaxRule(ADMIN, 1, "VAT-IN-" + suffix, new BigDecimal("20"), true,
+                LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+        pricing.createTaxCategory(ADMIN, 1, "VAT0-" + suffix, "Zero percent " + suffix);
+        pricing.createTaxRule(ADMIN, 1, "VAT0-" + suffix, BigDecimal.ZERO, false,
+                LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+        pricing.createTaxCategory(ADMIN, 1, "VAT-FUTURE-" + suffix, "Future 20 percent " + suffix);
+        pricing.createTaxRule(ADMIN, 1, "VAT-FUTURE-" + suffix, new BigDecimal("20"), false,
+                LocalDate.of(2031, 1, 1), LocalDate.of(2099, 12, 31));
         priceBookId = pricing.createPriceBook(ADMIN, 1, "AR-BOOK-" + suffix, "AR book " + suffix,
                 PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
         pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("70.00"), "VAT20-" + suffix);
@@ -161,6 +172,133 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("0.00"), ar.creditBalance());
     }
 
+    /** Rejects cross-customer, draft and excess allocations while allowing repeated partial rows. */
+    @Test
+    void paymentAllocationsEnforceBalancesAndCanBeSplitAcrossInvoices() {
+        long draftOrderId = shipOrder(BigDecimal.ONE);
+        long draftInvoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-ALLOC-DRAFT-" + suffix,
+                "AR-ALLOC-DRAFT-KEY-" + suffix, draftOrderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        long firstOrderId = shipOrder(new BigDecimal("3"));
+        long firstInvoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-ALLOC-FIRST-" + suffix,
+                "AR-ALLOC-FIRST-KEY-" + suffix, firstOrderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), null)));
+        receivables.postInvoice(ADMIN, 1, firstInvoiceId);
+        long secondOrderId = shipOrder(BigDecimal.ONE);
+        long secondInvoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-ALLOC-SECOND-" + suffix,
+                "AR-ALLOC-SECOND-KEY-" + suffix, secondOrderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, secondInvoiceId);
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-ALLOC-PAY-" + suffix,
+                "AR-ALLOC-PAY-KEY-" + suffix, accountId, new BigDecimal("300.00"), "EUR", DATE);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.allocatePayment(ADMIN, 1, paymentId, draftInvoiceId, BigDecimal.ONE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.allocatePayment(ADMIN, 1,
+                paymentId, firstInvoiceId, new BigDecimal("301.00")));
+        assertThrows(IllegalArgumentException.class, () -> receivables.allocatePayment(ADMIN, 1,
+                paymentId, firstInvoiceId, new BigDecimal("253.00")));
+        long otherAccount = crm.createAccount(ADMIN, 1, "AR-ALLOC-OTHER-" + suffix,
+                "Other allocation customer " + suffix, AccountType.ORGANIZATION, null,
+                "AR-ALLOC-OTHER-REF-" + suffix, null);
+        crm.setCreditStatus(ADMIN, 1, otherAccount, CreditStatus.APPROVED);
+        long otherPayment = receivables.recordPayment(ADMIN, 1, "AR-ALLOC-OTHER-PAY-" + suffix,
+                "AR-ALLOC-OTHER-PAY-KEY-" + suffix, otherAccount, BigDecimal.ONE, "EUR", DATE);
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.allocatePayment(ADMIN, 1, otherPayment, firstInvoiceId, BigDecimal.ONE));
+
+        receivables.allocatePayment(ADMIN, 1, paymentId, firstInvoiceId, new BigDecimal("100.00"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                paymentId, new BigDecimal("201.00"), "Exceeds unallocated remainder"));
+        receivables.refundUnallocated(ADMIN, 1, paymentId, new BigDecimal("20.00"), "Refund unallocated part");
+        var afterRefund = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(ReceivablePaymentStatus.PARTIALLY_ALLOCATED, afterRefund.status());
+        assertEquals(new BigDecimal("100.00"), afterRefund.allocatedAmount());
+        assertEquals(new BigDecimal("20.00"), afterRefund.refundedAmount());
+        assertEquals(new BigDecimal("180.00"), afterRefund.remainingAmount());
+        receivables.allocatePayment(ADMIN, 1, paymentId, firstInvoiceId, new BigDecimal("152.00"));
+        var partial = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(ReceivablePaymentStatus.PARTIALLY_ALLOCATED, partial.status());
+        assertEquals(new BigDecimal("252.00"), partial.allocations().getFirst().amount());
+        assertEquals(new BigDecimal("20.00"), partial.refundedAmount());
+        assertEquals(new BigDecimal("28.00"), partial.remainingAmount());
+        receivables.allocatePayment(ADMIN, 1, paymentId, secondInvoiceId, new BigDecimal("28.00"));
+        var allocated = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, allocated.status());
+        assertEquals(BigDecimal.ZERO.setScale(2), allocated.remainingAmount());
+        assertEquals(new BigDecimal("280.00"), allocated.allocatedAmount());
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, firstInvoiceId).openBalance());
+        assertEquals(new BigDecimal("56.00"), receivables.invoice(VIEWER, 1, secondInvoiceId).openBalance());
+    }
+
+    /** Full and partial refunds preserve the unallocated amount and payment lifecycle history. */
+    @Test
+    void refundsUpdatePaymentStateAndSearchResults() {
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                "AR-REFUND-INVALID-" + suffix, "AR-REFUND-INVALID-KEY-" + suffix,
+                accountId, BigDecimal.ZERO, "EUR", DATE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                "AR-REFUND-INVALID-" + suffix, "AR-REFUND-INVALID-KEY-" + suffix,
+                accountId, new BigDecimal("-1.00"), "EUR", DATE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                "AR-REFUND-INVALID-" + suffix, "AR-REFUND-INVALID-KEY-" + suffix,
+                accountId, new BigDecimal("1.001"), "EUR", DATE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                "AR-REFUND-INVALID-" + suffix, "AR-REFUND-INVALID-KEY-" + suffix,
+                accountId, BigDecimal.ONE, "EURO", DATE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                "AR-REFUND-INVALID-" + suffix, "AR-REFUND-INVALID-KEY-" + suffix,
+                accountId, BigDecimal.ONE, "EUR", null));
+        long fullRefundPayment = receivables.recordPayment(ADMIN, 1, "AR-REFUND-FULL-" + suffix,
+                "AR-REFUND-FULL-KEY-" + suffix, accountId, new BigDecimal("50.00"), "EUR", DATE);
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                fullRefundPayment, new BigDecimal("51.00"), "Too much"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                fullRefundPayment, BigDecimal.ZERO, "Zero refund"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                fullRefundPayment, new BigDecimal("-1.00"), "Negative refund"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                fullRefundPayment, new BigDecimal("1.001"), "Over-precision refund"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                fullRefundPayment, BigDecimal.ONE, " "));
+        receivables.refundUnallocated(ADMIN, 1, fullRefundPayment, new BigDecimal("50.00"), "Full refund");
+        var refunded = receivables.payment(VIEWER, 1, fullRefundPayment);
+        assertEquals(ReceivablePaymentStatus.REFUNDED, refunded.status());
+        assertEquals(new BigDecimal("50.00"), refunded.amount());
+        assertEquals(new BigDecimal("50.00"), refunded.refundedAmount());
+        assertEquals(new BigDecimal("0.00"), refunded.remainingAmount());
+        assertEquals(2, receivables.paymentHistory(VIEWER, 1, fullRefundPayment).size());
+
+        long partialRefundPayment = receivables.recordPayment(ADMIN, 1, "AR-REFUND-PARTIAL-" + suffix,
+                "AR-REFUND-PARTIAL-KEY-" + suffix, accountId, new BigDecimal("60.00"), "EUR", DATE);
+        receivables.refundUnallocated(ADMIN, 1, partialRefundPayment, new BigDecimal("15.00"), "Partial refund");
+        var partial = receivables.payment(VIEWER, 1, partialRefundPayment);
+        assertEquals(ReceivablePaymentStatus.UNALLOCATED, partial.status());
+        assertEquals(new BigDecimal("60.00"), partial.amount());
+        assertEquals(new BigDecimal("15.00"), partial.refundedAmount());
+        assertEquals(new BigDecimal("45.00"), partial.remainingAmount());
+        assertEquals(2, receivables.paymentHistory(VIEWER, 1, partialRefundPayment).size());
+        long invoiceOrder = shipOrder(BigDecimal.ONE);
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-REFUND-ALLOC-" + suffix,
+                "AR-REFUND-ALLOC-KEY-" + suffix, invoiceOrder, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        receivables.allocatePayment(ADMIN, 1, partialRefundPayment, invoiceId, new BigDecimal("45.00"));
+        var settled = receivables.payment(VIEWER, 1, partialRefundPayment);
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, settled.status());
+        assertEquals(new BigDecimal("15.00"), settled.refundedAmount());
+        assertEquals(new BigDecimal("0.00"), settled.remainingAmount());
+        var page = receivables.searchPayments(VIEWER, 1, null, null, 0, 1);
+        assertEquals(2, page.total());
+        assertTrue(page.hasNext());
+        assertFalse(receivables.searchPayments(VIEWER, 1, "AR-REFUND-PARTIAL-" + suffix,
+                ReceivablePaymentStatus.ALLOCATED, 0, 1).hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPayments(VIEWER, 1, "", null, -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPayments(VIEWER, 1, "", null, 0, 101));
+    }
+
     /** Partial invoice is allowed; over-billing billable quantity is rejected. */
     @Test
     void partialInvoiceAndOverBillRejection() {
@@ -176,6 +314,29 @@ class ReceivablesServiceTest {
                 "AR-REST-KEY-" + suffix, orderId, DATE,
                 List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), null)));
         assertEquals(new BigDecimal("252.00"), receivables.invoice(VIEWER, 1, second).grossAmount());
+        sales.recordInvoicedQuantity(ADMIN, 1, "AR-ADVANCE-INVOICE-" + suffix,
+                orderId, 1, new BigDecimal("3"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.postInvoice(ADMIN, 1, second));
+        assertEquals(ReceivableInvoiceStatus.DRAFT, receivables.invoice(VIEWER, 1, second).status());
+    }
+
+    /** A Sales invoice may snapshot only a Fulfillment shipment belonging to its order. */
+    @Test
+    void salesInvoiceShipmentReferencesAreEntityAndOrderScoped() {
+        var first = shippedOrder(BigDecimal.ONE);
+        var second = shippedOrder(BigDecimal.ONE);
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-SHIP-INV-" + suffix,
+                "AR-SHIP-INV-KEY-" + suffix, first.orderId(), DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, first.shipmentId())));
+        assertEquals(first.shipmentId(), receivables.invoice(VIEWER, 1, invoiceId).lines().getFirst().shipmentId());
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-SHIP-OTHER-" + suffix, "AR-SHIP-OTHER-KEY-" + suffix, first.orderId(), DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, second.shipmentId()))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-SHIP-MISSING-" + suffix, "AR-SHIP-MISSING-KEY-" + suffix, first.orderId(), DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, Long.MAX_VALUE))));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertEquals(ReceivableInvoiceStatus.POSTED, receivables.invoice(VIEWER, 1, invoiceId).status());
     }
 
     /** Conflicting payload for the same source key is rejected. */
@@ -237,6 +398,8 @@ class ReceivablesServiceTest {
         assertEquals(30, receivables.paymentTermsDays(VIEWER, 1));
         var statement = receivables.customerStatement(VIEWER, 1, accountId, DATE.minusDays(1), DATE);
         assertEquals(accountId, statement.accountId());
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.customerStatement(VIEWER, 1, accountId, DATE, DATE.minusDays(1)));
     }
 
     /** Partial then full write-off posts EXPENSE/AR and is idempotent on source key. */
@@ -247,16 +410,25 @@ class ReceivablesServiceTest {
                 "AR-WO-INV-KEY-" + suffix, orderId, DATE,
                 List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), null)));
         receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertThrows(IllegalArgumentException.class, () -> receivables.writeOffInvoice(ADMIN, 1, invoiceId,
+                "AR-WO-OVER-" + suffix, "AR-WO-OVER-KEY-" + suffix, new BigDecimal("253.00"),
+                DATE, "Exceeds open balance"));
         long first = receivables.writeOffInvoice(ADMIN, 1, invoiceId, "AR-WO-1-" + suffix,
                 "AR-WO-KEY-1-" + suffix, new BigDecimal("100.00"), DATE, "Partial bad debt");
         assertEquals(first, receivables.writeOffInvoice(ADMIN, 1, invoiceId, "AR-WO-1-" + suffix,
                 "AR-WO-KEY-1-" + suffix, new BigDecimal("100.00"), DATE, "Partial bad debt"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.writeOffInvoice(ADMIN, 1, invoiceId,
+                "AR-WO-1-" + suffix, "AR-WO-KEY-1-" + suffix,
+                new BigDecimal("101.00"), DATE, "Changed retry"));
         assertEquals(new BigDecimal("152.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
         assertEquals(ReceivableInvoiceStatus.POSTED, receivables.invoice(VIEWER, 1, invoiceId).status());
         receivables.writeOffInvoice(ADMIN, 1, invoiceId, "AR-WO-2-" + suffix,
                 "AR-WO-KEY-2-" + suffix, new BigDecimal("152.00"), DATE, "Remainder");
         assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
         assertEquals(ReceivableInvoiceStatus.POSTED, receivables.invoice(VIEWER, 1, invoiceId).status());
+        assertThrows(IllegalArgumentException.class, () -> receivables.writeOffInvoice(ADMIN, 1, invoiceId,
+                "AR-WO-ZERO-" + suffix, "AR-WO-ZERO-KEY-" + suffix,
+                BigDecimal.ONE, DATE, "No remaining balance"));
         TrialBalanceRow expense = accounting.trialBalance(VIEWER, 1, DATE).stream()
                 .filter(row -> row.accountCode().equals("6000")).findFirst().orElseThrow();
         assertTrue(expense.debitBalance().compareTo(new BigDecimal("252.00")) >= 0);
@@ -287,10 +459,142 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("336.00"), ar.debitBalance());
     }
 
+    /** Draft credits reserve remaining capacity; credit and debit drafts cancel with history. */
+    @Test
+    void creditAndDebitDraftsCanBeCancelledAndRead() {
+        long orderId = shipOrder(new BigDecimal("3"));
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-CANCEL-NOTE-INV-" + suffix,
+                "AR-CANCEL-NOTE-INV-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+
+        var creditLines = List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, null, creditLines));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE, null));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                java.util.Collections.nCopies(41, creditLines.getFirst())));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ZERO))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableCreditLineRequest(1, new BigDecimal("-1")))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableCreditLineRequest(1, new BigDecimal("1.0000001")))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableCreditLineRequest(99, BigDecimal.ONE))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-BAD-" + suffix, "AR-CREDIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(creditLines.getFirst(), creditLines.getFirst())));
+        long creditId = receivables.createCreditNote(ADMIN, 1, "AR-CREDIT-DRAFT-" + suffix,
+                "AR-CREDIT-DRAFT-KEY-" + suffix, invoiceId, DATE, creditLines);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-DRAFT-" + suffix, "AR-CREDIT-DRAFT-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableCreditLineRequest(1, new BigDecimal("2")))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-RESERVED-" + suffix, "AR-CREDIT-RESERVED-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableCreditLineRequest(1, new BigDecimal("3")))));
+        long secondCreditId = receivables.createCreditNote(ADMIN, 1,
+                "AR-CREDIT-DRAFT-EXTRA-" + suffix, "AR-CREDIT-DRAFT-EXTRA-KEY-" + suffix,
+                invoiceId, DATE, creditLines);
+        var creditSearch = receivables.searchCreditNotes(VIEWER, 1, "AR-CREDIT-DRAFT-",
+                ReceivableCreditStatus.DRAFT, 0, 1);
+        assertEquals(2, creditSearch.total());
+        assertTrue(creditSearch.hasNext());
+        assertFalse(receivables.searchCreditNotes(VIEWER, 1, "", null, 1, 1).hasNext());
+        assertEquals(1, receivables.creditHistory(VIEWER, 1, creditId).size());
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.cancelCreditDraft(ADMIN, 1, creditId, " "));
+        assertThrows(SecurityException.class,
+                () -> receivables.cancelCreditDraft(VIEWER, 1, creditId, "Viewer denied"));
+        receivables.cancelCreditDraft(ADMIN, 1, creditId, "Customer requested cancellation");
+        receivables.cancelCreditDraft(ADMIN, 1, secondCreditId, "Customer requested cancellation");
+        assertEquals(ReceivableCreditStatus.CANCELLED, receivables.creditNote(VIEWER, 1, creditId).status());
+        assertEquals(2, receivables.creditHistory(VIEWER, 1, creditId).size());
+        assertThrows(IllegalArgumentException.class, () -> receivables.postCreditNote(ADMIN, 1, creditId));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.cancelCreditDraft(ADMIN, 1, creditId, "Already cancelled"));
+
+        var debitLines = List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, null, debitLines));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE, null));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                java.util.Collections.nCopies(41, debitLines.getFirst())));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ZERO))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, new BigDecimal("-1")))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, new BigDecimal("1.0000001")))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(99, BigDecimal.ONE))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-BAD-" + suffix, "AR-DEBIT-BAD-KEY-" + suffix, invoiceId, DATE,
+                List.of(debitLines.getFirst(), debitLines.getFirst())));
+        long debitId = receivables.createDebitNote(ADMIN, 1, "AR-DEBIT-DRAFT-" + suffix,
+                "AR-DEBIT-DRAFT-KEY-" + suffix, invoiceId, DATE, debitLines);
+        assertEquals(debitId, receivables.createDebitNote(ADMIN, 1, "AR-DEBIT-DRAFT-" + suffix,
+                "AR-DEBIT-DRAFT-KEY-" + suffix, invoiceId, DATE, debitLines));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-DRAFT-" + suffix, "AR-DEBIT-DRAFT-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, new BigDecimal("2")))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createDebitNote(ADMIN, 1,
+                "AR-DEBIT-DUP-" + suffix, "AR-DEBIT-DUP-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE),
+                        new ReceivableDebitLineRequest(1, BigDecimal.ONE))));
+        assertEquals(1, receivables.debitHistory(VIEWER, 1, debitId).size());
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.cancelDebitDraft(ADMIN, 1, debitId, " "));
+        assertThrows(SecurityException.class,
+                () -> receivables.cancelDebitDraft(VIEWER, 1, debitId, "Viewer denied"));
+        receivables.cancelDebitDraft(ADMIN, 1, debitId, "Charge withdrawn");
+        assertEquals(ReceivableDebitStatus.CANCELLED, receivables.debitNote(VIEWER, 1, debitId).status());
+        assertEquals(2, receivables.debitHistory(VIEWER, 1, debitId).size());
+        assertThrows(IllegalArgumentException.class, () -> receivables.postDebitNote(ADMIN, 1, debitId));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.cancelDebitDraft(ADMIN, 1, debitId, "Already cancelled"));
+    }
+
+    /** A credit draft cannot post for more than the invoice balance after intervening allocation. */
+    @Test
+    void creditPostingRechecksTheCurrentInvoiceBalance() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-STALE-CR-INV-" + suffix,
+                "AR-STALE-CR-INV-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long creditId = receivables.createCreditNote(ADMIN, 1, "AR-STALE-CR-" + suffix,
+                "AR-STALE-CR-KEY-" + suffix, invoiceId, DATE,
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-STALE-CR-PAY-" + suffix,
+                "AR-STALE-CR-PAY-KEY-" + suffix, accountId, new BigDecimal("84.00"), "EUR", DATE);
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("84.00"));
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertThrows(IllegalArgumentException.class, () -> receivables.postCreditNote(ADMIN, 1, creditId));
+        assertEquals(ReceivableCreditStatus.DRAFT, receivables.creditNote(VIEWER, 1, creditId).status());
+    }
+
     /** Dunning simulation assigns L1/L2/L3 from days overdue thresholds. */
     @Test
     void dunningSimulationAssignsLevels() {
         receivables.configurePaymentTerms(ADMIN, 1, 0);
+        assertThrows(IllegalArgumentException.class, () -> receivables.simulateDunning(VIEWER, 1, null));
         long orderL1 = shipOrder(new BigDecimal("1"));
         long invL1 = receivables.createSalesInvoice(ADMIN, 1, "AR-DUN-L1-" + suffix,
                 "AR-DUN-L1-KEY-" + suffix, orderL1, DATE.minusDays(5),
@@ -315,6 +619,8 @@ class ReceivablesServiceTest {
                 .orElseThrow().level());
         long runId = receivables.runDunningSimulation(ADMIN, 1, DATE, "AR-DUN-RUN-" + suffix);
         assertEquals(runId, receivables.runDunningSimulation(ADMIN, 1, DATE, "AR-DUN-RUN-" + suffix));
+        assertThrows(IllegalArgumentException.class, () -> receivables.runDunningSimulation(ADMIN, 1,
+                DATE.plusDays(1), "AR-DUN-RUN-" + suffix));
         assertTrue(receivables.dunningRun(VIEWER, 1, runId).noticeCount() >= 3);
         long draftId = receivables.createSalesInvoice(ADMIN, 1, "AR-PREV-" + suffix,
                 "AR-PREV-KEY-" + suffix, shipOrder(new BigDecimal("4")), DATE,
@@ -330,6 +636,9 @@ class ReceivablesServiceTest {
         long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-CAN-" + suffix,
                 "AR-CAN-KEY-" + suffix, orderId, DATE,
                 List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.writeOffInvoice(ADMIN, 1, invoiceId,
+                "AR-CAN-WO-" + suffix, "AR-CAN-WO-KEY-" + suffix, BigDecimal.ONE,
+                DATE, "Draft invoice"));
         receivables.cancelDraft(ADMIN, 1, invoiceId, "Customer withdrew.");
         assertEquals(ReceivableInvoiceStatus.CANCELLED, receivables.invoice(VIEWER, 1, invoiceId).status());
         long postedId = receivables.createSalesInvoice(ADMIN, 1, "AR-CAN2-" + suffix,
@@ -349,12 +658,29 @@ class ReceivablesServiceTest {
                 List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
         receivables.configurePaymentTerms(ADMIN, 1, 0);
         receivables.postInvoice(ADMIN, 1, invoiceId);
+        postedInvoiceDueOn("AR-AGE-CURRENT-" + suffix, DATE);
+        postedInvoiceDueOn("AR-AGE-DAY-1-" + suffix, DATE.minusDays(1));
+        postedInvoiceDueOn("AR-AGE-DAY-30-" + suffix, DATE.minusDays(30));
+        postedInvoiceDueOn("AR-AGE-DAY-31-" + suffix, DATE.minusDays(31));
+        postedInvoiceDueOn("AR-AGE-DAY-60-" + suffix, DATE.minusDays(60));
+        postedInvoiceDueOn("AR-AGE-DAY-61-" + suffix, DATE.minusDays(61));
+        postedInvoiceDueOn("AR-AGE-DAY-90-" + suffix, DATE.minusDays(90));
+        postedInvoiceDueOn("AR-AGE-DAY-91-" + suffix, DATE.minusDays(91));
         var buckets = receivables.aging(VIEWER, 1, DATE);
-        var overdue = buckets.stream().filter(bucket -> bucket.code() == AgingBucketCode.DAYS_31_60)
-                .findFirst().orElseThrow();
-        assertTrue(overdue.amount().compareTo(BigDecimal.ZERO) > 0);
-        assertTrue(overdue.invoiceCount() >= 1);
+        assertEquals(1, buckets.stream().filter(bucket -> bucket.code() == AgingBucketCode.CURRENT)
+                .findFirst().orElseThrow().invoiceCount());
+        assertEquals(2, buckets.stream().filter(bucket -> bucket.code() == AgingBucketCode.DAYS_1_30)
+                .findFirst().orElseThrow().invoiceCount());
+        assertEquals(3, buckets.stream().filter(bucket -> bucket.code() == AgingBucketCode.DAYS_31_60)
+                .findFirst().orElseThrow().invoiceCount());
+        assertEquals(2, buckets.stream().filter(bucket -> bucket.code() == AgingBucketCode.DAYS_61_90)
+                .findFirst().orElseThrow().invoiceCount());
+        assertEquals(1, buckets.stream().filter(bucket -> bucket.code() == AgingBucketCode.DAYS_90_PLUS)
+                .findFirst().orElseThrow().invoiceCount());
         assertTrue(receivables.collectionsQueue(VIEWER, 1, "AR-AGE-" + suffix, 0, 10).total() >= 1);
+        var collectionPage = receivables.collectionsQueue(VIEWER, 1, "", 0, 1);
+        assertEquals(9, collectionPage.total());
+        assertTrue(collectionPage.hasNext());
     }
 
     /** Pro forma cannot post until converted; GL posts after convert. */
@@ -384,6 +710,202 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("120.00"), posted.openBalance());
     }
 
+    /** Manual invoices snapshot Catalog/CRM/Pricing details and post without Sales quantity effects. */
+    @Test
+    void manualInvoiceUsesHistoricalSnapshotsAndPosts() {
+        var lines = List.of(new ManualInvoiceLineRequest(skuId, " ", new BigDecimal("2"),
+                new BigDecimal("35.00"), "VAT20-" + suffix),
+                new ManualInvoiceLineRequest(null, "Inclusive pump", BigDecimal.ONE,
+                        new BigDecimal("70.00"), "VAT-IN-" + suffix),
+                new ManualInvoiceLineRequest(skuId, "Pump custom description", BigDecimal.ONE,
+                        new BigDecimal("10.00"), "VAT0-" + suffix));
+        long invoiceId = receivables.createManualInvoice(ADMIN, 1, "AR-MANUAL-" + suffix,
+                "AR-MANUAL-KEY-" + suffix, accountId, "EUR", DATE, "DE", lines);
+        assertEquals(invoiceId, receivables.createManualInvoice(ADMIN, 1, "AR-MANUAL-" + suffix,
+                "AR-MANUAL-KEY-" + suffix, accountId, "EUR", DATE, "DE", lines));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-MANUAL-" + suffix, "AR-MANUAL-KEY-" + suffix, accountId, "EUR", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(skuId, " ", new BigDecimal("2"),
+                        new BigDecimal("36.00"), "VAT20-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.convertProForma(ADMIN, 1, invoiceId));
+        long zeroVatInvoice = receivables.createManualInvoice(ADMIN, 1, "AR-MANUAL-NOVAT-" + suffix,
+                "AR-MANUAL-NOVAT-KEY-" + suffix, accountId, "EUR", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Zero-rated service", BigDecimal.ONE,
+                        new BigDecimal("10.00"), "VAT0-" + suffix)));
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, zeroVatInvoice).taxAmount());
+        assertEquals(2, receivables.previewInvoicePosting(VIEWER, 1, zeroVatInvoice).size());
+        var drafts = receivables.searchInvoices(VIEWER, 1, "", ReceivableInvoiceStatus.DRAFT, 0, 1);
+        assertEquals(2, drafts.total());
+        assertTrue(drafts.hasNext());
+
+        var draft = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals("MANUAL", draft.sourceType().name());
+        assertEquals("AR pump " + suffix, draft.lines().getFirst().description());
+        assertEquals(new BigDecimal("138.33"), draft.netAmount());
+        assertEquals(new BigDecimal("25.67"), draft.taxAmount());
+        assertEquals(new BigDecimal("164.00"), draft.grossAmount());
+        assertEquals(new BigDecimal("20.0000"), draft.lines().getFirst().taxRate());
+        assertEquals("Pump custom description", draft.lines().getLast().description());
+        assertTrue(draft.lines().get(1).taxInclusive());
+        assertEquals(new BigDecimal("58.33"), draft.lines().get(1).netAmount());
+        assertEquals(new BigDecimal("11.67"), draft.lines().get(1).taxAmount());
+        var search = receivables.searchInvoices(VIEWER, 1, "AR-MANUAL-" + suffix,
+                ReceivableInvoiceStatus.DRAFT, 0, 10);
+        assertEquals(1, search.total());
+        assertEquals(invoiceId, search.entries().getFirst().id());
+        assertFalse(search.hasNext());
+        assertEquals(3, receivables.previewInvoicePosting(VIEWER, 1, invoiceId).size());
+
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertEquals(ReceivableInvoiceStatus.POSTED, receivables.invoice(VIEWER, 1, invoiceId).status());
+        assertThrows(IllegalArgumentException.class, () -> receivables.postInvoice(ADMIN, 1, invoiceId));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.previewInvoicePosting(VIEWER, 1, invoiceId));
+        assertEquals(2, receivables.invoiceHistory(VIEWER, 1, invoiceId).size());
+        receivables.postInvoice(ADMIN, 1, zeroVatInvoice);
+        long zeroVatDebit = receivables.createDebitNote(ADMIN, 1, "AR-ZERO-DEBIT-" + suffix,
+                "AR-ZERO-DEBIT-KEY-" + suffix, zeroVatInvoice, DATE,
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE)));
+        receivables.postDebitNote(ADMIN, 1, zeroVatDebit);
+        long zeroVatCredit = receivables.createCreditNote(ADMIN, 1, "AR-ZERO-CREDIT-" + suffix,
+                "AR-ZERO-CREDIT-KEY-" + suffix, zeroVatInvoice, DATE,
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.postCreditNote(ADMIN, 1, zeroVatCredit);
+        assertEquals(new BigDecimal("10.00"), receivables.invoice(VIEWER, 1, zeroVatInvoice).openBalance());
+        assertThrows(IllegalArgumentException.class, () -> receivables.convertProForma(ADMIN, 1, invoiceId));
+    }
+
+    /** Validates sales and manual request boundaries before invoice persistence. */
+    @Test
+    void invoiceInputsRejectMalformedQuantitiesAndSnapshots() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        var salesLine = new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE, null));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE,
+                java.util.Collections.nCopies(41, salesLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, null, List.of(salesLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, null, null))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ZERO, null))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("-1"), null))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("1.0000001"), null))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE,
+                List.of(salesLine, salesLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-INPUT-SALES-" + suffix, "AR-INPUT-SALES-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(99, BigDecimal.ONE, null))));
+
+        var manualLine = new ManualInvoiceLineRequest(null, "Consulting", BigDecimal.ONE,
+                BigDecimal.ONE, "VAT20-" + suffix);
+        long noCustomerIdentifier = crm.createAccount(ADMIN, 1, "AR-NO-ID-" + suffix,
+                "Missing customer identifier " + suffix, AccountType.ORGANIZATION, null, null, null);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-NO-ID-" + suffix, "AR-INPUT-NO-ID-KEY-" + suffix, noCustomerIdentifier,
+                "EUR", DATE, "DE", List.of(manualLine)));
+        long mergedAccount = crm.createAccount(ADMIN, 1, "AR-MERGED-SOURCE-" + suffix,
+                "Merged source " + suffix, AccountType.ORGANIZATION, null,
+                "AR-MERGED-CUSTOMER-" + suffix, null);
+        long mergeTarget = crm.createAccount(ADMIN, 1, "AR-MERGED-TARGET-" + suffix,
+                "Merge target " + suffix, AccountType.ORGANIZATION, null,
+                "AR-MERGED-TARGET-CUSTOMER-" + suffix, null);
+        crm.mergeAccounts(ADMIN, 1, mergedAccount, mergeTarget);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MERGED-" + suffix, "AR-INPUT-MERGED-KEY-" + suffix, mergedAccount,
+                "EUR", DATE, "DE", List.of(manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "Bad reference", "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE, "DE",
+                List.of(manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, null, accountId, "EUR", DATE, "DE", List.of(manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EURO", DATE,
+                "DE", List.of(manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DEU", List.of(manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", null,
+                "DE", List.of(manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, Long.MAX_VALUE, "EUR", DATE,
+                "DE", List.of(manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", null));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of()));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", java.util.Collections.nCopies(41, manualLine)));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(null, "Consulting", null, BigDecimal.ONE,
+                        "VAT20-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(null, "Consulting", BigDecimal.ONE, null,
+                        "VAT20-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(null, "Consulting", BigDecimal.ONE,
+                        new BigDecimal("-1.00"), "VAT20-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(null, "Consulting", BigDecimal.ONE,
+                        new BigDecimal("1.0000001"), "VAT20-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(null, "Consulting", BigDecimal.ONE, BigDecimal.ONE,
+                        "VAT-FUTURE-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(Long.MAX_VALUE, "Consulting", BigDecimal.ONE,
+                        BigDecimal.ONE, "VAT20-" + suffix))));
+        long draftSku = catalog.createProduct(ADMIN, 1, "AR-DRAFT-SKU-" + suffix, "Draft SKU",
+                "AR-FAM-" + suffix, "AR-CAT-" + suffix, "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(draftSku, "Draft SKU", BigDecimal.ONE,
+                        BigDecimal.ONE, "VAT20-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(null, " ", BigDecimal.ONE,
+                        BigDecimal.ONE, "VAT20-" + suffix))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createManualInvoice(ADMIN, 1,
+                "AR-INPUT-MANUAL-" + suffix, "AR-INPUT-MANUAL-KEY-" + suffix, accountId, "EUR", DATE,
+                "DE", List.of(new ManualInvoiceLineRequest(null, "x".repeat(161), BigDecimal.ONE,
+                        BigDecimal.ONE, "VAT20-" + suffix))));
+
+        assertEquals(30, receivables.paymentTermsDays(VIEWER, 1));
+        assertThrows(IllegalArgumentException.class, () -> receivables.configurePaymentTerms(ADMIN, 1, -1));
+        assertThrows(IllegalArgumentException.class, () -> receivables.configurePaymentTerms(ADMIN, 1, 121));
+        receivables.configurePaymentTerms(ADMIN, 1, 0);
+        receivables.configurePaymentTerms(ADMIN, 1, 0);
+        assertEquals(0, receivables.paymentTermsDays(VIEWER, 1));
+        receivables.configurePaymentTerms(ADMIN, 1, 120);
+        assertEquals(120, receivables.paymentTermsDays(VIEWER, 1));
+        String entityCode = "AR-TERMS-DEFAULT-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Receivables default terms " + suffix, "EUR");
+        long noSettingsEntity = jdbc.queryForObject(
+                "SELECT id FROM legal_entity WHERE code = ?", Long.class, entityCode);
+        assertEquals(30, receivables.paymentTermsDays(ADMIN, noSettingsEntity));
+    }
+
     /** Posting failure (missing role mapping) rolls back invoice status. */
     @Test
     void postingFailureRollsBackInvoiceStatus() {
@@ -397,6 +919,42 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("0.000000"), sales.order(VIEWER, 1, orderId).lines().getFirst()
                 .invoicedQuantity());
     }
+
+    private long postedInvoiceDueOn(String reference, LocalDate dueDate) {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, reference, reference + "-KEY",
+                orderId, dueDate, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        return invoiceId;
+    }
+
+    private ShippedOrder shippedOrder(BigDecimal quantity) {
+        String token = suffix + "-SHIP-" + RUN.incrementAndGet();
+        long bin = stockBin(token);
+        receive(bin, quantity.add(BigDecimal.ONE).toPlainString(), token);
+        long orderId = sales.createOrder(ADMIN, 1, "AR-SHIP-ORDER-" + token,
+                accountId, priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, quantity, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservation = sales.reserveLine(ADMIN, 1, orderId, 1, "AR-SHIP-RESERVATION-" + token,
+                quantity, DATE, null, null);
+        long wave = fulfillment.createPickWave(ADMIN, 1, "AR-SHIP-WAVE-" + token, orderId,
+                List.of(reservation));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, quantity);
+        long shipment = fulfillment.createShipment(ADMIN, 1, "AR-SHIPMENT-" + token, wave,
+                "Receiving desk", "10 Example Street", "Bonn", "53111", "DE");
+        long parcel = fulfillment.createParcel(ADMIN, 1, shipment, "AR-SHIP-PARCEL-" + token,
+                "Carton", BigDecimal.ONE, new BigDecimal("30"), new BigDecimal("20"), new BigDecimal("15"));
+        fulfillment.addParcelLine(ADMIN, 1, shipment, parcel, 1, quantity);
+        var rate = fulfillment.simulateRates(ADMIN, 1, shipment, "AR-SHIP-RATE-" + token).getFirst();
+        fulfillment.selectRate(ADMIN, 1, shipment, rate.id());
+        fulfillment.markPacked(ADMIN, 1, shipment);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        return new ShippedOrder(orderId, shipment);
+    }
+
+    private record ShippedOrder(long orderId, long shipmentId) {}
 
     private long shipOrder(BigDecimal quantity) {
         String token = suffix + "-" + quantity.toPlainString() + "-" + RUN.incrementAndGet();

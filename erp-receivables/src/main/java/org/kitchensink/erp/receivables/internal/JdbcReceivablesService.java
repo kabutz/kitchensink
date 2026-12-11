@@ -1071,7 +1071,8 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 allocate, entityId, invoiceId);
         BigDecimal newAllocated = payment.allocatedAmount().add(allocate);
         BigDecimal newRemaining = payment.remainingAmount().subtract(allocate);
-        ReceivablePaymentStatus next = paymentStatus(newAllocated, newRemaining, payment.amount());
+        BigDecimal availableAmount = payment.amount().subtract(payment.refundedAmount());
+        ReceivablePaymentStatus next = paymentStatus(newAllocated, newRemaining, availableAmount);
         jdbc.update("UPDATE receivables_payment SET allocated_amount = ?, remaining_amount = ?, status = ?, "
                         + "version = version + 1 WHERE entity_id = ? AND id = ?",
                 newAllocated, newRemaining, next.name(), entityId, paymentId);
@@ -1105,14 +1106,14 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 "CUSTOMER-REFUND", payment.reference(), payment.paymentDate(),
                 note, journalLines);
         BigDecimal newRemaining = payment.remainingAmount().subtract(refund);
-        // Shrink payment amount and remaining together so allocated + remaining = amount.
-        BigDecimal newAmount = payment.amount().subtract(refund);
+        BigDecimal newRefunded = payment.refundedAmount().add(refund);
+        BigDecimal availableAmount = payment.amount().subtract(newRefunded);
         ReceivablePaymentStatus next = newRemaining.signum() == 0 && payment.allocatedAmount().signum() == 0
                 ? ReceivablePaymentStatus.REFUNDED
-                : paymentStatus(payment.allocatedAmount(), newRemaining, newAmount);
-        jdbc.update("UPDATE receivables_payment SET amount = ?, remaining_amount = ?, status = ?, "
+                : paymentStatus(payment.allocatedAmount(), newRemaining, availableAmount);
+        jdbc.update("UPDATE receivables_payment SET refunded_amount = ?, remaining_amount = ?, status = ?, "
                         + "version = version + 1 WHERE entity_id = ? AND id = ?",
-                newAmount, newRemaining, next.name(), entityId, paymentId);
+                newRefunded, newRemaining, next.name(), entityId, paymentId);
         appendPaymentHistory(actor, entityId, paymentId, payment.status().name(), next.name(),
                 "Refunded unallocated " + refund.toPlainString() + ": " + note);
         audit(actor, "Receivables payment refund: " + payment.reference());
@@ -1465,6 +1466,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                         ReceivablePaymentStatus.valueOf(rs.getString("status")),
                         rs.getString("currency"), rs.getDate("payment_date").toLocalDate(),
                         rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("refunded_amount").setScale(2, RoundingMode.HALF_UP),
                         rs.getBigDecimal("allocated_amount").setScale(2, RoundingMode.HALF_UP),
                         rs.getBigDecimal("remaining_amount").setScale(2, RoundingMode.HALF_UP),
                         rs.getLong("journal_id"), rs.getTimestamp("created_at").toInstant(), List.of()),
@@ -1485,7 +1487,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return new ReceivablePayment(header.id(), header.entityId(), header.reference(),
                 header.sourceKey(), header.accountId(), header.accountReference(), header.accountName(),
                 header.status(), header.currency(), header.paymentDate(), header.amount(),
-                header.allocatedAmount(), header.remainingAmount(), header.journalId(),
+                header.refundedAmount(), header.allocatedAmount(), header.remainingAmount(), header.journalId(),
                 header.createdAt(), allocations);
     }
 

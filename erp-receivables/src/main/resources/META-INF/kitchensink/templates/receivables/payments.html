@@ -24,13 +24,14 @@
   </form>
   <div class="table-responsive mb-4">
     <table class="table table-sm table-striped">
-      <thead><tr><th>Reference</th><th>Customer</th><th>Status</th><th>Amount</th><th>Remaining</th><th>Date</th></tr></thead>
+      <thead><tr><th>Reference</th><th>Customer</th><th>Status</th><th>Amount</th><th>Refunded</th><th>Remaining</th><th>Date</th></tr></thead>
       <tbody>
         <tr th:each="payment : ${payments.entries()}">
           <td><a th:href="@{/receivables/payments/{id}(id=${payment.id()})}" th:text="${payment.reference()}"></a></td>
           <td th:text="${payment.accountName()}"></td>
           <td th:text="${payment.status()}"></td>
           <td th:text="${payment.amount()}"></td>
+          <td th:text="${payment.refundedAmount()}"></td>
           <td th:text="${payment.remainingAmount()}"></td>
           <td th:text="${payment.paymentDate()}"></td>
         </tr>

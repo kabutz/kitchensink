@@ -63,8 +63,12 @@ reuse the line unit price / tax snapshot. Draft → post:
 ## Payments
 
 Payments `recordPayment` create and post atomically (`CUSTOMER-PAYMENT`:
-Dr CASH / Cr AR), then allocate to open invoices. Unallocated remaining can be
-refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH).
+Dr CASH / Cr AR), then allocate to open invoices. `amount` remains the original
+receipt; `refundedAmount` tracks cumulative refunds. The invariant is
+`allocatedAmount + remainingAmount + refundedAmount = amount`. Unallocated
+remaining can be refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH), including after
+partial allocation; the payment screen displays original, refunded and remaining
+amounts separately.
 
 ## Dunning simulation
 
@@ -142,3 +146,5 @@ local teaching identities, not production authentication.
 - `V11001__receivables_ar.sql` — invoices, credits, payments
 - `V11002__receivables_writeoff_dunning_debit.sql` — write-offs, debit notes, dunning runs;
   relaxes open-balance ≤ gross so debit notes can increase AR
+- `V11003__receivables_pro_forma.sql` — pro forma invoice drafts
+- `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints

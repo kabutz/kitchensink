@@ -13,6 +13,7 @@
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <h1 th:text="${'Payment ' + payment.reference()}"></h1>
   <p>Status <strong th:text="${payment.status()}"></strong> · Amount <span th:text="${payment.amount()}"></span>
+    · Refunded <span th:text="${payment.refundedAmount()}"></span>
     · Remaining <span th:text="${payment.remainingAmount()}"></span></p>
   <h2>Allocations</h2>
   <ul>
