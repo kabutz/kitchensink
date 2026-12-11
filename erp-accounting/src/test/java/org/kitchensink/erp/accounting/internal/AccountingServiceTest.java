@@ -89,6 +89,33 @@ class AccountingServiceTest {
         assertEquals(3, accounting.journalHistory(VIEWER, 1, id).size());
     }
 
+    /** Accepts the largest DECIMAL(19,2) journal amount and rejects the first overflow atomically. */
+    @Test
+    @Transactional
+    void journalAmountsRespectMaximumDecimalPrecision() {
+        long cash = account("1000");
+        long equity = account("3000");
+        BigDecimal maximum = new BigDecimal("99999999999999999.99");
+        long journalId = accounting.createDraft(ADMIN, 1, "MAX-AMOUNT", "MANUAL", "MAX-AMOUNT",
+                DATE, "Maximum supported amount", List.of(
+                        new JournalLineRequest(cash, maximum, BigDecimal.ZERO, null, "Cash"),
+                        new JournalLineRequest(equity, BigDecimal.ZERO, maximum, null, "Equity")));
+
+        var storedLines = accounting.journal(VIEWER, 1, journalId).lines();
+        assertEquals(maximum, storedLines.getFirst().debit());
+        assertEquals(maximum, storedLines.getLast().credit());
+
+        long journalCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Long.class);
+        BigDecimal overflow = new BigDecimal("100000000000000000.00");
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "AMOUNT-OVERFLOW", "MANUAL", "AMOUNT-OVERFLOW", DATE, "Out-of-range amount", List.of(
+                        new JournalLineRequest(cash, overflow, BigDecimal.ZERO, null, "Cash"),
+                        new JournalLineRequest(equity, BigDecimal.ZERO, overflow, null, "Equity"))));
+        assertEquals(journalCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Long.class));
+    }
+
     /** Opening sources are idempotent, and a failed post leaves a recoverable draft. */
     @Test
     @Transactional
