@@ -34,6 +34,7 @@
     <module>erp-fulfillment</module>
     <module>erp-receivables</module>
     <module>erp-payables</module>
+    <module>erp-treasury</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>
