@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Packing slip</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/fulfillment/shipments/{id}(id=${shipment.id()})}">Shipment</a> · <a th:href="@{/fulfillment}">Fulfillment</a></p>
+  <h1>Packing slip</h1>
+  <h2 th:text="${shipment.reference()}"></h2>
+  <p th:text="${'Sales order ' + shipment.salesOrderReference()}"></p>
+  <address th:text="${shipment.recipient() + ', ' + shipment.address() + ', ' + shipment.city()
+      + ' ' + shipment.postalCode() + ', ' + shipment.countryCode()}"></address>
+  <p th:text="${shipment.carrier() + ' / ' + shipment.service() + ' — ' + shipment.currency()}"></p>
+  <article class="card mb-3" th:each="parcel : ${shipment.parcels()}">
+    <div class="card-body"><h3 th:text="${'Parcel ' + parcel.reference() + ' — ' + parcel.weightKg() + ' kg'}"></h3>
+      <table class="table"><thead><tr><th>SKU</th><th>Item</th><th>Quantity</th></tr></thead>
+        <tbody><tr th:each="line : ${parcel.lines()}"><td th:text="${line.skuCode()}"></td>
+          <td th:text="${line.description()}"></td><td th:text="${line.quantity() + ' ' + line.unitCode()}"></td></tr></tbody>
+      </table>
+    </div>
+  </article>
+  <p class="text-muted">Local packing document; it is not a carrier label or proof of delivery.</p>
+</main></body></html>

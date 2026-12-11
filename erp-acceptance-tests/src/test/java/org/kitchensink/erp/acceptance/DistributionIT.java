@@ -88,6 +88,35 @@ class DistributionIT {
     }
 
     /**
+     * Loads Fulfillment routes and module resources from the packaged JPMS distribution.
+     * @throws Exception if the named-module server or HTTP checks fail
+     */
+    @Test
+    void fulfillmentWorkbenchRunsFromNamedModuleDistribution() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Process server = start(port, temporary.resolve("fulfillment-server.log"));
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> workbench = get(client, base.resolve("/fulfillment"));
+            assertEquals(200, workbench.statusCode());
+            assertTrue(workbench.body().contains("Warehouse fulfillment"));
+            assertTrue(workbench.body().contains("Dispatch and simulated tracking"));
+            assertTrue(workbench.body().contains("Approved returns and quarantine receipts"));
+            assertEquals(400, get(client, base.resolve("/fulfillment?page=-1")).statusCode());
+            assertEquals(404, get(client, base.resolve("/fulfillment/waves/999999")).statusCode());
+            assertEquals(404, get(client, base.resolve("/fulfillment/shipments/999999")).statusCode());
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Checks HTTP, CSRF, session roles, audit, Bootstrap and restart persistence.
      * @throws Exception if the child process or HTTP exchange fails
      */

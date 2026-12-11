@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Pick wave</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/fulfillment}">Fulfillment</a> · <a th:href="@{/sales/orders/{id}(id=${wave.salesOrderId()})}">Sales order</a></p>
+  <h1 th:text="${'Pick wave ' + wave.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:text="${'Order ' + wave.salesOrderReference() + ' — ' + wave.status()}"></p>
+  <form th:if="${wave.status().name() == 'DRAFT'}" method="post"
+        th:action="@{/fulfillment/waves/{id}/release(id=${wave.id()})}">
+    <button class="btn btn-primary" type="submit">Release to picking</button></form>
+  <form th:if="${wave.status().name() == 'DRAFT' or wave.status().name() == 'OPEN'}" method="post"
+        th:action="@{/fulfillment/waves/{id}/cancel(id=${wave.id()})}">
+    <label class="form-label mt-2" for="cancelReason">Cancellation reason</label>
+    <input class="form-control" id="cancelReason" name="reason" required maxlength="240">
+    <button class="btn btn-outline-danger mt-2" type="submit">Cancel and release reservations</button></form>
+  <table class="table mt-4"><thead><tr><th>Line</th><th>SKU</th><th>Reserved</th><th>Picked</th><th>Action</th></tr></thead>
+    <tbody><tr th:each="line : ${wave.lines()}">
+      <td th:text="${line.lineNumber()}"></td><td th:text="${line.skuCode() + ' — ' + line.description()}"></td>
+      <td th:text="${line.reservedQuantity() + ' ' + line.unitCode()}"></td>
+      <td th:text="${line.pickedQuantity()}"></td><td>
+        <form th:if="${wave.status().name() == 'OPEN' and line.pickedQuantity().signum() == 0}" method="post"
+              th:action="@{/fulfillment/waves/{id}/pick/{line}(id=${wave.id()},line=${line.lineNumber()})}">
+          <input type="hidden" name="quantity" th:value="${line.reservedQuantity()}">
+          <button class="btn btn-success" type="submit" th:text="${'Confirm pick ' + line.reservedQuantity()}"></button>
+        </form>
+      </td>
+    </tr></tbody></table>
+  <section th:if="${wave.status().name() == 'PICKED'}" class="card mt-4"><div class="card-body">
+    <h2 class="h4">Create shipment</h2>
+    <p>Shipment confirmation issues Inventory and updates Sales in one transaction. This draft does neither.</p>
+    <form method="post" th:action="@{/fulfillment/shipments}">
+      <input type="hidden" name="waveId" th:value="${wave.id()}">
+      <div class="mb-2"><label class="form-label" for="shipRef">Shipment reference</label>
+        <input class="form-control" id="shipRef" name="reference" maxlength="40" required
+               th:value="${'SH-' + wave.reference()}"></div>
+      <div class="mb-2"><label class="form-label" for="recipient">Recipient</label>
+        <input class="form-control" id="recipient" name="recipient" maxlength="120" required></div>
+      <div class="mb-2"><label class="form-label" for="address">Delivery address</label>
+        <input class="form-control" id="address" name="address" maxlength="180" required></div>
+      <div class="row"><div class="col"><label class="form-label" for="city">City</label>
+        <input class="form-control" id="city" name="city" maxlength="80" required></div>
+        <div class="col"><label class="form-label" for="postal">Postal code</label>
+          <input class="form-control" id="postal" name="postalCode" maxlength="24" required></div>
+        <div class="col"><label class="form-label" for="country">Country code</label>
+          <input class="form-control" id="country" name="countryCode" maxlength="2" pattern="[A-Za-z]{2}" required></div></div>
+      <button class="btn btn-primary mt-3" type="submit">Open packing station</button>
+    </form>
+  </div></section>
+  <h2 class="h4 mt-4">Shipments</h2>
+  <ul><li th:each="shipment : ${shipments}">
+    <a th:href="@{/fulfillment/shipments/{id}(id=${shipment.id()})}" th:text="${shipment.reference()}"></a>
+    <span th:text="${' — ' + shipment.status()}"></span>
+  </li></ul>
+</main></body></html>

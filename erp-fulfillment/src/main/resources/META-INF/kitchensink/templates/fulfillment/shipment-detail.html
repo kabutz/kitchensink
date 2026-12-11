@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Packing and dispatch</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/fulfillment}">Fulfillment</a> ·
+    <a th:href="@{/fulfillment/waves/{id}(id=${wave.id()})}">Pick wave</a> ·
+    <a th:href="@{/sales/orders/{id}(id=${shipment.salesOrderId()})}">Sales order</a></p>
+  <h1 th:text="${'Shipment ' + shipment.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:text="${shipment.status() + ' — ' + shipment.salesOrderReference() + ' — ' + shipment.recipient()
+      + ', ' + shipment.address() + ', ' + shipment.city() + ' ' + shipment.postalCode() + ' ' + shipment.countryCode()}"></p>
+  <p th:if="${shipment.trackingNumber() != null}" th:text="${'Local tracking number: ' + shipment.trackingNumber()}"></p>
+
+  <section th:if="${shipment.status() == 'PACKING'}" class="card mb-4"><div class="card-body">
+    <h2 class="h4">Add parcel</h2>
+    <form method="post" th:action="@{/fulfillment/shipments/{id}/parcels(id=${shipment.id()})}">
+      <div class="row g-2"><div class="col"><label class="form-label">Parcel reference</label>
+        <input class="form-control" name="reference" required maxlength="40" th:value="${shipment.reference() + '-P1'}"></div>
+        <div class="col"><label class="form-label">Packaging</label><input class="form-control" name="packaging" required maxlength="60" value="Carton"></div>
+        <div class="col"><label class="form-label">Weight kg</label><input class="form-control" name="weightKg" type="number" min="0.001" step="0.001" required></div>
+        <div class="col"><label class="form-label">Length cm</label><input class="form-control" name="lengthCm" type="number" min="0.01" step="0.01" required></div>
+        <div class="col"><label class="form-label">Width cm</label><input class="form-control" name="widthCm" type="number" min="0.01" step="0.01" required></div>
+        <div class="col"><label class="form-label">Height cm</label><input class="form-control" name="heightCm" type="number" min="0.01" step="0.01" required></div></div>
+      <button class="btn btn-primary mt-2" type="submit">Create parcel</button>
+    </form>
+  </div></section>
+
+  <section class="mb-4"><h2 class="h4">Parcels and packing slip contents</h2>
+    <p th:if="${#lists.isEmpty(shipment.parcels())}">No parcels have been created.</p>
+    <article class="card mb-3" th:each="parcel : ${shipment.parcels()}"><div class="card-body">
+      <h3 class="h5" th:text="${parcel.reference() + ' — ' + parcel.packaging() + ' — ' + parcel.weightKg() + ' kg'}"></h3>
+      <p th:text="${parcel.lengthCm() + ' × ' + parcel.widthCm() + ' × ' + parcel.heightCm() + ' cm'}"></p>
+      <p th:if="${#lists.isEmpty(parcel.lines())}">No picked quantity assigned.</p>
+      <table class="table table-sm" th:unless="${#lists.isEmpty(parcel.lines())}">
+        <thead><tr><th>Wave line</th><th>Item</th><th>Quantity</th><th th:if="${shipment.status() == 'PACKING'}">Correction</th></tr></thead>
+        <tbody><tr th:each="line : ${parcel.lines()}"><td th:text="${line.waveLineNumber()}"></td>
+          <td th:text="${line.skuCode() + ' — ' + line.description()}"></td><td th:text="${line.quantity() + ' ' + line.unitCode()}"></td>
+          <td th:if="${shipment.status() == 'PACKING'}"><form method="post"
+              th:action="@{/fulfillment/shipments/{shipmentId}/parcels/{parcelId}/lines/{line}/remove(
+                shipmentId=${shipment.id()},parcelId=${parcel.id()},line=${line.waveLineNumber()})}">
+            <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button></form></td>
+        </tr></tbody>
+      </table>
+      <form th:if="${shipment.status() == 'PACKING'}" method="post"
+            th:action="@{/fulfillment/shipments/{shipmentId}/parcels/{parcelId}/lines(shipmentId=${shipment.id()},parcelId=${parcel.id()})}">
+        <label class="form-label" th:for="${'waveLine' + parcel.id()}">Picked wave line</label>
+        <select class="form-select" name="waveLineNumber" th:id="${'waveLine' + parcel.id()}">
+          <option th:each="line : ${wave.lines()}" th:value="${line.lineNumber()}"
+                  th:text="${line.skuCode() + ' — ' + line.reservedQuantity() + ' ' + line.unitCode()}"></option></select>
+        <label class="form-label mt-2" th:for="${'packedQty' + parcel.id()}">Quantity in this parcel</label>
+        <input class="form-control" type="number" name="quantity" min="0.000001" step="0.000001"
+               th:id="${'packedQty' + parcel.id()}" required>
+        <button class="btn btn-secondary mt-2" type="submit">Assign picked quantity</button>
+      </form>
+    </div></article>
+  </section>
+
+  <section th:if="${shipment.status() == 'PACKING'}" class="card mb-4"><div class="card-body">
+    <h2 class="h4">Local carrier-rate simulation</h2>
+    <p>Indicative only; no carrier service is contacted. Formula: service base + total parcel kilograms × rate/kg, rounded HALF_UP to currency minor units.</p>
+    <form method="post" th:action="@{/fulfillment/shipments/{id}/rates(id=${shipment.id()})}">
+      <input type="hidden" name="requestKey" th:value="${rateRequestKey}">
+      <button class="btn btn-outline-primary" type="submit">Simulate rates</button></form>
+    <ul><li th:each="rate : ${shipment.rates()}">
+      <span th:text="${rate.carrier() + ' / ' + rate.service() + ': ' + rate.amount() + ' ' + rate.currency()
+          + ' (' + rate.formula() + ')'}"></span>
+      <form method="post" th:action="@{/fulfillment/shipments/{id}/rates/select(id=${shipment.id()})}">
+        <input type="hidden" name="rateId" th:value="${rate.id()}">
+        <button class="btn btn-sm btn-secondary" type="submit"
+                th:text="${shipment.selectedRateId() != null and shipment.selectedRateId() == rate.id() ? 'Selected' : 'Select rate'}"></button>
+      </form>
+    </li></ul>
+    <form method="post" th:action="@{/fulfillment/shipments/{id}/packed(id=${shipment.id()})}">
+      <button class="btn btn-success" type="submit">Complete packing slip</button></form>
+  </div></section>
+
+  <section th:if="${shipment.status() == 'PACKED'}" class="mb-4">
+    <p><a class="btn btn-outline-primary" th:href="@{/fulfillment/packing-slips/{id}(id=${shipment.id()})}">View packing slip</a></p>
+    <p>Confirming is irreversible: Inventory stock is issued and Sales shipped quantities update atomically.</p>
+    <form method="post" th:action="@{/fulfillment/shipments/{id}/confirm(id=${shipment.id()})}">
+      <button class="btn btn-danger" type="submit">Confirm shipment and issue stock</button></form>
+  </section>
+  <section th:if="${shipment.status() == 'CONFIRMED'}" class="mb-4">
+    <form method="post" th:action="@{/fulfillment/shipments/{id}/dispatch(id=${shipment.id()})}">
+      <button class="btn btn-primary" type="submit">Dispatch to simulated carrier</button></form>
+  </section>
+
+  <section th:if="${shipment.status() == 'IN_TRANSIT'}" class="card mb-4"><div class="card-body">
+    <h2 class="h4">Simulated tracking</h2>
+    <form method="post" th:action="@{/fulfillment/shipments/{id}/tracking(id=${shipment.id()})}">
+      <div class="row g-2"><div class="col"><label class="form-label">Carrier event key</label>
+        <input class="form-control" name="carrierEventId" required maxlength="40" th:value="${'EV-' + shipment.reference() + '-1'}"></div>
+        <div class="col"><label class="form-label">Milestone</label><select class="form-select" name="type">
+          <option th:each="type : ${eventTypes}" th:value="${type}" th:text="${type}"></option></select></div>
+        <div class="col"><label class="form-label">Occurred at (UTC)</label>
+          <input class="form-control" type="datetime-local" name="occurredAt" required
+                 th:value="${trackingTime}"></div></div>
+      <label class="form-label mt-2">Event detail</label><input class="form-control" name="detail" maxlength="240" required>
+      <div class="row g-2 mt-1"><div class="col"><label class="form-label">Delivered to (required for delivery)</label>
+        <input class="form-control" name="recipientName" maxlength="120"></div>
+        <div class="col"><label class="form-label">Proof reference (required for delivery)</label>
+          <input class="form-control" name="proofReference" maxlength="120"></div></div>
+      <button class="btn btn-primary mt-2" type="submit">Record local tracking event</button>
+    </form>
+  </div></section>
+  <section th:if="${shipment.status() == 'IN_TRANSIT' or shipment.status() == 'CONFIRMED'}" class="card mb-4">
+    <div class="card-body"><h2 class="h4">Report shipment exception</h2>
+      <form method="post" th:action="@{/fulfillment/shipments/{id}/exceptions(id=${shipment.id()})}">
+        <label class="form-label">Exception category</label><input class="form-control" name="type" maxlength="40" required>
+        <label class="form-label mt-2">Observed facts</label><input class="form-control" name="detail" maxlength="240" required>
+        <button class="btn btn-warning mt-2" type="submit">Open exception</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="mb-4"><h2 class="h4">Tracking events</h2>
+    <p th:if="${#lists.isEmpty(shipment.events())}">No carrier events recorded.</p>
+    <ul><li th:each="event : ${shipment.events()}"
+            th:text="${event.occurredAt() + ' — ' + event.type() + ' — ' + event.detail()
+              + (event.proofReference() == null ? '' : ' — proof ' + event.proofReference())}"></li></ul>
+  </section>
+  <section class="mb-4"><h2 class="h4">Shipment exceptions</h2>
+    <p th:if="${#lists.isEmpty(shipment.exceptions())}">No shipment exceptions.</p>
+    <ul><li th:each="exception : ${shipment.exceptions()}"
+            th:text="${exception.type() + ' — ' + exception.status() + ' — ' + exception.detail()
+                + (exception.resolution() == null ? '' : ' — ' + exception.resolution())}"></li></ul>
+  </section>
+  <section><h2 class="h4">Shipment history</h2><ul>
+    <li th:each="entry : ${shipment.history()}"
+        th:text="${entry.occurredAt() + ' — ' + entry.fromStatus() + ' → ' + entry.toStatus() + ' — ' + entry.detail()}"></li>
+  </ul></section>
+</main></body></html>
