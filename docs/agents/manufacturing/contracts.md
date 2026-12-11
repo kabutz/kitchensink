@@ -55,7 +55,7 @@ References and routing SKU/base unit must match; route sequences, work-order ref
 
 ## Proposed Quality inspection sample API
 
-Status: PROPOSED; no inspection persistence, quarantine control, disposition workflow or trace adapter exists.
+Status: PROPOSED; the pure sample calculator is implemented on this branch, but no inspection persistence, quarantine control, disposition workflow or trace adapter exists.
 
 Module/package: `erp-quality` / `org.kitchensink.erp.quality.api`. The independent pure entry point is `InspectionSamplingCalculator.evaluate(InspectionSampleRequest) -> InspectionFinding`.
 
@@ -68,7 +68,7 @@ These are illustrative deterministic sample rules, not a statistical/industry sa
 
 ## Proposed Service warranty and SLA calculation APIs
 
-Status: PROPOSED; no ticket, asset, technician, parts, billing or persistence workflow exists.
+Status: PROPOSED; pure warranty/SLA calculators are implemented on this branch, but no ticket, asset, technician, parts, billing or persistence workflow exists.
 
 Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warranty entry point is `WarrantyCoverageCalculator.evaluate(InstalledAssetSnapshot, WarrantyEvaluationRequest) -> WarrantyCoverageResult`:
 
