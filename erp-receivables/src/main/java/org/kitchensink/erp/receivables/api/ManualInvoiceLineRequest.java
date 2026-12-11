@@ -1,0 +1,8 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.receivables.api;
+
+import java.math.BigDecimal;
+
+/** Manual invoice line with optional catalog SKU and Pricing tax category. */
+public record ManualInvoiceLineRequest(Long skuId, String description, BigDecimal quantity,
+                                       BigDecimal unitPrice, String taxCategoryCode) {}

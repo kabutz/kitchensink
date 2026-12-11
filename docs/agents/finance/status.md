@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Base SHA | `16edff5a74faaed8de5af7254879f4acc808d6e3` (aligned with master at start) |
+| Base SHA | `6d3637693501071b6a5d90844419b0bf2c6fea34` (account mappings) |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
 
@@ -16,23 +16,31 @@ AI-generated educational example. Not production software.
 
 | Module | State | Evidence / notes |
 | --- | --- | --- |
-| accounting (05) | DONE (gap: account mappings) | Chart, journals, postBalanced idempotency, reversals, periods/close, reports, dimensions, consolidation present. `./mvnw -pl erp-accounting -am test -Dtest=AccountingServiceTest,AccountingWebTest -Dsurefire.failIfNoSpecifiedTests=false` → **9 tests, 0 fail**. Seed chart codes 1000–6000 for entity 1. Cross-module orchestration deferred to Workflow. |
-| receivables (11) | NOT STARTED → in progress | Sales + Fulfillment + Accounting available. |
+| accounting (05) | DONE | Chart, journals, postBalanced, AccountRole mappings V05002, reports. Focused tests **9 passed**. |
+| receivables (11) | **AVAILABLE** | Full vertical slice: sales/manual invoices, credits, payments/allocation/refund, aging, collections, statements. GL via AccountRole. Sales billing on post. |
 | payables (12) | NOT STARTED | Procurement + Accounting available. |
 | treasury (13) | BLOCKED | Needs receivables + payables. |
 | risk (22) | BLOCKED | Needs AR/AP/treasury (+ listed read APIs). |
 
+## Receivables evidence
+
+- Command: `./mvnw -pl erp-receivables -am test -Dsurefire.failIfNoSpecifiedTests=false -B`
+- Result: **9 tests, 0 failures** (`ReceivablesServiceTest` 8 + `ReceivablesWebTest` 1)
+- Worked example: 3 × 70.00 @ 20% exclusive VAT → net 210.00 / tax 42.00 / gross **252.00**; payments 100+152 clear AR; trial balance 1100 zero.
+- Migration: `V11001__receivables_ar.sql`
+- Public API: `org.kitchensink.erp.receivables.api.ReceivablesService`
+
 ## Current slice
 
-1. Publish accounting **account mappings** (no hardcoded account IDs for consumers).
-2. Implement `erp-receivables` vertical slice (invoice/credit/payment/aging) with mapped GL posting and Sales billing allocation.
-3. Then `erp-payables`.
+1. ~~Publish accounting account mappings~~ DONE (`6d36376`).
+2. ~~Implement `erp-receivables`~~ DONE (module + focused tests).
+3. Root/app wiring commit for Core review (separate).
+4. Next: `erp-payables`.
 
 ## Commands run
 
-- `pwd` / `git status` / `git worktree list` — on assigned finance worktree/branch.
-- Accounting focused tests: **9 passed** (see above). JaCoCo agent warned about Java class file major version 71 on this host (Java 27 runtime compiling Java 25); tests still executed.
+- Focused receivables reactor tests: **9 passed** (see above).
 
 ## Next action
 
-Land account-mapping API + migration V05002, then receivables module + tests; register root/app wiring as a separate Core-review commit.
+Land root/app wiring commit for Core; begin `erp-payables`.

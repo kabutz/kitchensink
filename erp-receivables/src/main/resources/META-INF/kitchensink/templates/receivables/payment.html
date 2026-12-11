@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${'Payment ' + payment.reference()}">Payment</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/receivables/payments}">Payments</a> · <a th:href="@{/receivables}">Receivables</a></nav>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h1 th:text="${'Payment ' + payment.reference()}"></h1>
+  <p>Status <strong th:text="${payment.status()}"></strong> · Amount <span th:text="${payment.amount()}"></span>
+    · Remaining <span th:text="${payment.remainingAmount()}"></span></p>
+  <h2>Allocations</h2>
+  <ul>
+    <li th:each="alloc : ${payment.allocations()}"
+        th:text="${alloc.invoiceReference() + ': ' + alloc.amount()}"></li>
+  </ul>
+  <section class="card card-body mb-3" th:if="${payment.remainingAmount().signum() > 0 and actor.role().name() == 'ADMIN'}">
+    <h2>Allocate</h2>
+    <form method="post" th:action="@{/receivables/payments/{id}/allocate(id=${payment.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="invoiceId">Open invoice</label>
+      <select class="form-select" id="invoiceId" name="invoiceId" required>
+        <option value="">Choose invoice</option>
+        <option th:each="invoice : ${openInvoices}" th:value="${invoice.id()}"
+                th:text="${invoice.reference() + ' open ' + invoice.openBalance()}"></option>
+      </select>
+      <label for="amount">Amount</label>
+      <input class="form-control" id="amount" name="amount" type="number" min="0.01" step="0.01"
+             th:value="${payment.remainingAmount()}" required>
+      <button class="btn btn-primary mt-2" type="submit">Allocate</button>
+    </form>
+  </section>
+  <section class="card card-body mb-3" th:if="${payment.remainingAmount().signum() > 0 and actor.role().name() == 'ADMIN'}">
+    <h2>Refund unallocated</h2>
+    <form method="post" th:action="@{/receivables/payments/{id}/refund(id=${payment.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="refundAmount">Amount</label>
+      <input class="form-control" id="refundAmount" name="amount" type="number" min="0.01" step="0.01"
+             th:value="${payment.remainingAmount()}" required>
+      <label for="reason">Reason</label>
+      <input class="form-control" id="reason" name="reason" maxlength="240" required>
+      <button class="btn btn-outline-secondary mt-2" type="submit">Refund</button>
+    </form>
+  </section>
+  <section>
+    <h2>History</h2>
+    <ul><li th:each="event : ${history}" th:text="${event.changedAt() + ' — ' + event.toStatus() + ': ' + event.note()}"></li></ul>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>
