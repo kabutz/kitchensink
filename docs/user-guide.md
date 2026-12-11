@@ -64,6 +64,44 @@ does not reserve stock, calculate prices, make sales, post financial records
 or contact external channels. Those operations belong to future modules and
 the later workflow integration.
 
+## Accounting
+
+Open **General ledger** to search and page through the chart and journal
+directory, add accounts and cost centers, create a balanced draft, and manage
+the accounting close overlay. Journal lines use
+`account-id:debit:credit:memo` tuples separated by semicolons; each line must
+have exactly one positive amount, and total debits must equal total credits
+to the cent. The chart shows account IDs for this entry form. New journals
+snapshot account and cost-center labels. Create a draft, inspect its detail and
+status history, then post or cancel. Only a posted journal can be corrected,
+by creating a linked reversal; posted amounts cannot be edited.
+
+The public posting command uses an entity/source-type/source-reference key.
+Identical retries return the first journal; a different payload under that
+key is rejected. Posting requires an open Platform fiscal period and open
+accounting overlay. Closing the accounting overlay requires a reason and no
+draft journals in the period; it may be reopened separately from Platform's
+irreversible fiscal close.
+
+**Financial statements** shows trial balance through an inclusive date, P&amp;L
+over inclusive dates, and a balance sheet with a current-result row. P&amp;L
+revenue is positive and expense negative. The balance-sheet reconciliation
+check is zero when assets equal liabilities plus equity and current earnings.
+Reports ignore draft and cancelled journals. **Recurring accruals** creates
+monthly or quarterly schedules; generation produces a draft and advances its
+next date atomically. Review and post or cancel that draft; cancellation does
+not roll the schedule back. **Consolidation worksheet** creates a dated,
+read-only snapshot across selected legal entities. Conversion rates multiply
+source balances and round to cents HALF_UP. Elimination pairs change only the
+worksheet and never post to a member ledger.
+
+The 2030 reference scenario documents each accounting entry and expected
+inventory 280, COGS 120, receivables/payables/receipt accrual zero, cash credit
+228, net income 90 and zero balance-sheet check in `erp-accounting/README.md`.
+All tax and financial policies are educational simulations. Cross-module
+commercial posting is deferred until workflow orchestration in prompt 23;
+these screens do not create or alter stock, orders or invoices.
+
 ## Pricing
 
 Open **Pricing workbench** to configure price books, contract prices,

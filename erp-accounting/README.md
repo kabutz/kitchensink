@@ -1,0 +1,82 @@
+# Accounting
+
+AI-generated educational example. Not production software.
+
+`erp-accounting` owns the entity-scoped general ledger and depends directly
+only on `erp-foundation` and `erp-platform`. It persists chart accounts,
+dimensions, journal headers and line snapshots, lifecycle history, accounting
+period-close overlays, recurring accrual templates and non-posting
+consolidation worksheets. It does not write other modules' tables.
+
+## Journal rules
+
+An entry has 2–200 lines. Each line has exactly one positive debit or credit.
+Amounts use functional currency and two decimal places without implicit
+rounding; total debit must equal total credit. New entries snapshot the account
+code/name and optional cost-center code. Drafts may be posted once or
+cancelled; posted journals are immutable. Reversal writes exact opposite lines
+as a new posted journal and links both headers. Reversals themselves are not
+reversed by this slice.
+
+`postBalanced` is the integration command for an atomic source event. The
+entity/source-type/source-reference key is stable: an identical retry returns
+the first journal, while a changed payload conflicts. Posting checks the
+accounting close overlay and Platform's open fiscal period inside one
+transaction. Posting, close and other accounting writes serialize on the
+legal-entity row.
+
+## Reports and worked example
+
+Trial balance totals only POSTED and REVERSED journal lines through the
+inclusive report date. P&amp;L uses inclusive date bounds, presents revenue as
+positive and expense as negative, and reports net income as their sum.
+Balance sheet account rows show natural balances; its synthetic
+`CURRENT-RESULT` row carries cumulative earnings and its total is a
+reconciliation check (zero when balanced). All presentation/report amounts
+are exact cents. Consolidation multiplies each source balance by an explicit
+positive rate and rounds each account side to cents `HALF_UP`; elimination
+pairs affect only the saved worksheet.
+
+Architecture reference scenario (EUR, no opening balances):
+
+| Event | Debit | Credit |
+| --- | --- | --- |
+| Receive 10 units at EUR 40 | Inventory 400 | Receipt accrual 400 |
+| Supplier invoice, 20% illustrative input tax | Receipt accrual 400; input tax 80 | Payables 480 |
+| Pay supplier | Payables 480 | Cash 480 |
+| Ship 3 units at FIFO cost EUR 40 | COGS 120 | Inventory 120 |
+| Invoice 3 units at EUR 70 plus 20% illustrative tax | Receivables 252 | Revenue 210; output tax 42 |
+| Receive customer payments | Cash 100 and 152 | Receivables 100 and 152 |
+
+Expected balances: inventory debit 280, COGS debit 120, receivables/payables/
+receipt accrual zero, cash credit 228, net income 90, and balance-sheet
+reconciliation zero after current earnings. Tax values are invented teaching
+figures, not compliant tax advice.
+
+## Local screens and lifecycle
+
+The local pages provide chart and cost-center maintenance, searchable/paged
+journals, draft creation, preview/detail, post/cancel/reversal, trial balance,
+P&amp;L, balance sheet, period close/reopen, accrual schedule generation, and
+consolidation snapshot/elimination editing. All mutations require the local
+administrator persona and append Platform audit history transactionally.
+Accrual generation creates a draft and advances its schedule atomically; a
+cancelled generated draft is not automatically re-created. Platform fiscal
+period closure remains irreversible; the accounting close overlay may be
+reopened with a reason.
+
+Cross-module source mappings and transaction orchestration are intentionally
+not wired yet. Until prompt 23, callers may use the public balanced-posting
+contract, while workflow-coupled stock and commercial screens remain out of
+scope. Consolidation worksheets are snapshots, not official group reports.
+This module simulates accounting for education and is not production software.
+
+## Verification
+
+`AccountingServiceTest` exercises posting, idempotency, reversal, reports,
+period close, concurrency, recurring accruals, entity/role boundaries,
+consolidation, and the worked reference scenario. `AccountingWebTest` covers
+rendered local pages and form/redirect behavior. `DistributionIT` exercises the
+named-module distribution, role checks and persistence across restart.
+See `docs/business-rules.md` and `docs/implementation-status.md` for the
+current matrix and measured verification results.

@@ -232,3 +232,43 @@ batch before creating any SKU and persist all rows and audit events atomically.
 Catalog has no stock, accounting, pricing, sales, or outbound-network side
 effects. Later modules must use these public API contracts and the prompt-23
 workflow boundary for any coupled operations.
+
+Accounting owns the chart, cost centers, journal headers and immutable line
+snapshots, journal and period-close histories, recurring accrual schedules and
+consolidation worksheets introduced by V05001. All accounting commands are
+entity-scoped and administrator-only; reads require platform entity access.
+Accounting accesses Platform's public entity, fiscal-period and audit
+contracts, and writes no CRM, Catalog, Pricing or Platform-owned tables.
+Account/cost-center labels and journal source references are captured locally
+for historical reporting. New source-driven postings use
+`postBalanced(actor, entity, reference, sourceType, sourceReference, date,
+description, lines)`; a repeated entity/source key returns the existing journal
+only when its request payload matches exactly.
+
+Posting, close, account and schedule mutations lock the legal-entity row and
+write their audit events in the command transaction. Posting invokes
+Platform's open-period guard within that same transaction and checks the
+reopenable accounting close overlay before the status change. Posting and
+period-close therefore serialize; closing refuses while any period journal is
+a draft. Platform period closure remains owned and irreversible in Platform.
+Posted journals and their lines are immutable through the API. A correction
+is a new posted journal with opposite amounts and a link to the original.
+
+Reports read only POSTED and REVERSED journals whose date is within the
+inclusive report boundary. Draft and cancelled lines have no financial effect.
+The trial balance exposes debit/credit totals and natural balances; its debit
+and credit totals reconcile. P&amp;L presents income positive and expenses
+negative. The balance sheet shows account natural balances plus cumulative
+current earnings, with a balance-check total of zero for reconciled entries.
+Consolidation reads each selected entity through the accounting API and stores
+a dated balance snapshot with caller-supplied rates; translated account amounts
+are rounded to cents HALF_UP. Elimination pairs belong only to the worksheet
+and never change source ledgers. Recurring accrual generation creates a draft
+and advances the next date atomically; generated drafts require review and
+explicit posting.
+
+Cross-module source mappings for inventory receipt/accrual, supplier and
+customer documents, payment, shipment, manufacturing, assets and payroll are
+not yet wired. Accounting publishes the stable balanced-posting contract, but
+does not create those source documents or duplicate their financial effects.
+The workflow module in prompt 23 is the planned orchestration boundary.

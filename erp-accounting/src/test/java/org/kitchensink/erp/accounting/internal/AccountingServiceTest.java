@@ -1,0 +1,408 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.accounting.internal;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.kitchensink.erp.accounting.api.AccountType;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalStatus;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Exercises journal, report, close and recurring workflows against Flyway and H2. */
+@SpringBootTest(classes = AccountingTestApplication.class, properties = {
+        "spring.datasource.url=jdbc:h2:mem:accounting_test;DB_CLOSE_DELAY=-1",
+        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
+                + "classpath:META-INF/kitchensink/accounting/db/migration",
+        "spring.aop.proxy-target-class=false"
+})
+class AccountingServiceTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
+    private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
+
+    @Autowired AccountingService accounting;
+    @Autowired PlatformService platform;
+    @Autowired JdbcTemplate jdbc;
+
+    @BeforeEach
+    void createOpenFiscalPeriod() {
+        if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
+            platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        }
+    }
+
+    /** Checks balanced validation, idempotent posting, immutable lifecycle and exact reversal. */
+    @Test
+    @Transactional
+    void journalPostingIdempotencyReversalAndHistory() {
+        long cash = account("1000");
+        long revenue = account("4000");
+        var lines = List.of(line(cash, "125.00", "0", "Receipt"),
+                line(revenue, "0", "125.00", "Sale"));
+        long id = accounting.postBalanced(ADMIN, 1, "SALE-1", "SALES", "ORDER-1",
+                DATE, "Sale receipt", lines);
+        assertEquals(id, accounting.postBalanced(ADMIN, 1, "SALE-1", "SALES", "ORDER-1",
+                DATE, "Sale receipt", lines));
+        assertEquals(JournalStatus.POSTED, accounting.journal(VIEWER, 1, id).status());
+        assertEquals(2, accounting.journalHistory(VIEWER, 1, id).size());
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "OTHER", "SALES", "ORDER-1", DATE, "Different", lines));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "UNBALANCED", "MANUAL", "UNBALANCED", DATE, "Bad",
+                List.of(line(cash, "10.00", "0", ""), line(revenue, "0", "9.00", ""))));
+        long journalCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1",
+                Long.class);
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "OVERPRECISION", "MANUAL", "OVERPRECISION", DATE, "Bad scale",
+                List.of(line(cash, "1.001", "0", ""), line(revenue, "0", "1.001", ""))));
+        assertEquals(journalCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Long.class));
+        assertThrows(IllegalArgumentException.class, () -> accounting.cancelDraft(ADMIN, 1, id, "No"));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postDraft(ADMIN, 1, id));
+
+        long reversalId = accounting.reverseJournal(ADMIN, 1, id, "REV-1", DATE.plusDays(1), "Correction");
+        assertEquals(reversalId, accounting.reverseJournal(ADMIN, 1, id, "REV-1", DATE.plusDays(1), "Correction"));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.reverseJournal(ADMIN, 1, id, "REV-1", DATE.plusDays(1), "Different reason"));
+        assertEquals(JournalStatus.REVERSED, accounting.journal(VIEWER, 1, id).status());
+        assertEquals(id, accounting.journal(VIEWER, 1, reversalId).reversalOfId());
+        assertEquals(new BigDecimal("125.00"), accounting.journal(VIEWER, 1, reversalId).lines().getFirst().credit());
+        assertEquals(new BigDecimal("0.00"), row("1000", DATE.plusDays(1)).debitBalance());
+        assertEquals(new BigDecimal("0.00"), row("4000", DATE.plusDays(1)).creditBalance());
+        assertEquals(3, accounting.journalHistory(VIEWER, 1, id).size());
+    }
+
+    /** Opening sources are idempotent, and a failed post leaves a recoverable draft. */
+    @Test
+    @Transactional
+    void openingBalancesAndPostingFailureRecovery() {
+        long cash = account("1000");
+        long equity = account("3000");
+        var openingLines = List.of(line(cash, "500.00", "0", "Opening cash"),
+                line(equity, "0", "500.00", "Opening equity"));
+        long opening = accounting.postOpeningBalances(ADMIN, 1, "OPEN-1", "BALANCE-1", DATE,
+                "Opening balances", openingLines);
+        assertEquals(opening, accounting.postOpeningBalances(ADMIN, 1, "OPEN-1", "BALANCE-1", DATE,
+                "Opening balances", openingLines));
+        assertEquals("OPENING", accounting.journal(VIEWER, 1, opening).sourceType());
+
+        LocalDate missingPeriodDate = LocalDate.of(2040, 2, 1);
+        long retryable = accounting.createDraft(ADMIN, 1, "RECOVER-1", "MANUAL", "RECOVER-1",
+                missingPeriodDate, "Recover after period setup",
+                List.of(line(cash, "20.00", "0", "Cash"), line(equity, "0", "20.00", "Equity")));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postDraft(ADMIN, 1, retryable));
+        assertEquals(JournalStatus.DRAFT, accounting.journal(VIEWER, 1, retryable).status());
+        platform.createFiscalPeriod(ADMIN, 1, "FY40", LocalDate.of(2040, 1, 1), LocalDate.of(2040, 12, 31));
+        accounting.postDraft(ADMIN, 1, retryable);
+        assertEquals(JournalStatus.POSTED, accounting.journal(VIEWER, 1, retryable).status());
+
+        long cancelled = accounting.createDraft(ADMIN, 1, "CANCEL-SOURCE", "MANUAL", "CANCEL-SOURCE",
+                DATE, "Cancelled source",
+                List.of(line(cash, "1.00", "0", "Cash"), line(equity, "0", "1.00", "Equity")));
+        accounting.cancelDraft(ADMIN, 1, cancelled, "Abandoned");
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "CANCEL-SOURCE", "MANUAL", "CANCEL-SOURCE", DATE, "Cancelled source",
+                List.of(line(cash, "1.00", "0", "Cash"), line(equity, "0", "1.00", "Equity"))));
+    }
+
+    /** Draft, cancelled and out-of-range journal lines must never leak into posted reports. */
+    @Test
+    @Transactional
+    void reportsOnlyIncludePostedLinesWithinRequestedDates() {
+        long cash = account("1000");
+        long revenue = account("4000");
+        long expense = account("6000");
+        long draft = accounting.createDraft(ADMIN, 1, "DRAFT-RPT", "MANUAL", "DRAFT-RPT", DATE,
+                "Draft ignored", List.of(line(cash, "1000.00", "0", ""),
+                        line(revenue, "0", "1000.00", "")));
+        long cancelled = accounting.createDraft(ADMIN, 1, "CANCEL-RPT", "MANUAL", "CANCEL-RPT", DATE,
+                "Cancelled ignored", List.of(line(cash, "2000.00", "0", ""),
+                        line(revenue, "0", "2000.00", "")));
+        accounting.cancelDraft(ADMIN, 1, cancelled, "Not applicable");
+        accounting.postBalanced(ADMIN, 1, "POST-RPT", "MANUAL", "POST-RPT", DATE,
+                "Posted sale", List.of(line(cash, "300.00", "0", ""),
+                        line(revenue, "0", "300.00", "")));
+        accounting.postBalanced(ADMIN, 1, "EXP-RPT", "MANUAL", "EXP-RPT", DATE,
+                "Posted expense", List.of(line(expense, "50.00", "0", ""),
+                        line(cash, "0", "50.00", "")));
+        accounting.postBalanced(ADMIN, 1, "LATER-RPT", "MANUAL", "LATER-RPT", DATE.plusDays(1),
+                "Later sale", List.of(line(cash, "700.00", "0", ""),
+                        line(revenue, "0", "700.00", "")));
+
+        assertEquals(JournalStatus.DRAFT, accounting.journal(VIEWER, 1, draft).status());
+        assertEquals(new BigDecimal("300.00"), row("1000").debitTotal());
+        assertEquals(new BigDecimal("250.00"), row("1000").debitBalance());
+        var income = accounting.profitAndLoss(VIEWER, 1, DATE, DATE);
+        assertEquals(new BigDecimal("250.00"), income.total());
+        assertEquals(new BigDecimal("300.00"), income.rows().stream()
+                .filter(row -> row.accountCode().equals("4000")).findFirst().orElseThrow().amount());
+        assertEquals(new BigDecimal("-50.00"), income.rows().stream()
+                .filter(row -> row.accountCode().equals("6000")).findFirst().orElseThrow().amount());
+        assertEquals(0, accounting.profitAndLoss(VIEWER, 1, DATE.plusDays(2), DATE.plusDays(3)).total()
+                .compareTo(BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.profitAndLoss(VIEWER, 1, DATE.plusDays(1), DATE));
+    }
+
+    /** Replays the architecture receipt-to-cash scenario and reconciles every ledger report. */
+    @Test
+    @Transactional
+    void referenceScenarioReconcilesSubledgerControlAccounts() {
+        long inventory = account("1200");
+        long accrual = account("2100");
+        long inputTax = account("1300");
+        long payable = account("2000");
+        long cash = account("1000");
+        long cogs = account("5000");
+        long receivable = account("1100");
+        long revenue = account("4000");
+        long outputTax = account("2200");
+
+        accounting.postBalanced(ADMIN, 1, "RCV-1", "RECEIPT", "RECEIPT-1", DATE, "Receive ten units",
+                List.of(line(inventory, "400.00", "0", "10 at EUR 40"),
+                        line(accrual, "0", "400.00", "Receipt accrual")));
+        accounting.postBalanced(ADMIN, 1, "BILL-1", "SUPPLIER-INVOICE", "BILL-1", DATE, "Supplier invoice",
+                List.of(line(accrual, "400.00", "0", "Clear receipt accrual"),
+                        line(inputTax, "80.00", "0", "Input tax"),
+                        line(payable, "0", "480.00", "Supplier payable")));
+        accounting.postBalanced(ADMIN, 1, "PAY-1", "SUPPLIER-PAYMENT", "PAY-1", DATE, "Pay supplier",
+                List.of(line(payable, "480.00", "0", "Clear supplier payable"),
+                        line(cash, "0", "480.00", "Cash payment")));
+        accounting.postBalanced(ADMIN, 1, "SHIP-1", "SHIPMENT", "SHIP-1", DATE, "Ship three units",
+                List.of(line(cogs, "120.00", "0", "FIFO cost"),
+                        line(inventory, "0", "120.00", "Inventory relieved")));
+        accounting.postBalanced(ADMIN, 1, "INV-1", "CUSTOMER-INVOICE", "INV-1", DATE, "Invoice three units",
+                List.of(line(receivable, "252.00", "0", "Customer receivable"),
+                        line(revenue, "0", "210.00", "Sales"),
+                        line(outputTax, "0", "42.00", "Output tax")));
+        accounting.postBalanced(ADMIN, 1, "RCPT-1", "CUSTOMER-PAYMENT", "RCPT-1", DATE, "First receipt",
+                List.of(line(cash, "100.00", "0", "Part payment"),
+                        line(receivable, "0", "100.00", "Receivable cleared")));
+        accounting.postBalanced(ADMIN, 1, "RCPT-2", "CUSTOMER-PAYMENT", "RCPT-2", DATE, "Final receipt",
+                List.of(line(cash, "152.00", "0", "Final payment"),
+                        line(receivable, "0", "152.00", "Receivable cleared")));
+
+        assertEquals(new BigDecimal("280.00"), row("1200").debitBalance());
+        assertEquals(new BigDecimal("120.00"), row("5000").debitBalance());
+        assertEquals(new BigDecimal("0.00"), row("1100").debitBalance());
+        assertEquals(new BigDecimal("0.00"), row("2000").creditBalance());
+        assertEquals(new BigDecimal("0.00"), row("2100").creditBalance());
+        assertEquals(new BigDecimal("228.00"), row("1000").creditBalance());
+        assertEquals(new BigDecimal("90.00"), accounting.profitAndLoss(VIEWER, 1, DATE, DATE).total());
+        var balanceSheet = accounting.balanceSheet(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("0.00"), balanceSheet.total());
+        assertEquals(new BigDecimal("90.00"), balanceSheet.rows().stream()
+                .filter(row -> row.accountCode().equals("CURRENT-RESULT")).findFirst().orElseThrow().amount());
+        var trialBalance = accounting.trialBalance(VIEWER, 1, DATE);
+        assertEquals(trialBalance.stream().map(row -> row.debitTotal()).reduce(BigDecimal.ZERO, BigDecimal::add),
+                trialBalance.stream().map(row -> row.creditTotal()).reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+
+    /** Closes and reopens the accounting overlay and rejects posting while closed. */
+    @Test
+    @Transactional
+    void accountingPeriodCloseAndReopenGatePosting() {
+        long periodId = platform.fiscalPeriods(ADMIN, 1).stream()
+                .filter(period -> period.name().equals("FY30")).findFirst().orElseThrow().id();
+        var closed = accounting.closePeriod(ADMIN, 1, periodId, "Checklist passed");
+        assertTrue(closed.closed());
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "CLOSED", "MANUAL", "CLOSED", DATE, "Closed-period journal",
+                List.of(line(account("1000"), "10.00", "0", ""),
+                        line(account("4000"), "0", "10.00", ""))));
+        var reopened = accounting.reopenPeriod(ADMIN, 1, periodId, "Correction required");
+        assertFalse(reopened.closed());
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.reopenPeriod(ADMIN, 1, periodId, "Already open"));
+        assertThrows(SecurityException.class, () -> accounting.closePeriod(VIEWER, 1, periodId, "Denied"));
+        assertEquals(1, accounting.periodCloses(VIEWER, 1).size());
+    }
+
+    /** Checks account/dimension scoping, schedule progression, search, pagination and authorization. */
+    @Test
+    @Transactional
+    void chartAccrualSearchAndEntityBoundaries() {
+        long expense = accounting.createAccount(ADMIN, 1, "TEST-EXP", "Test expense",
+                AccountType.EXPENSE, null);
+        long center = accounting.createCostCenter(ADMIN, 1, "TEST-CC", "Testing");
+        long accrual = accounting.createRecurringAccrual(ADMIN, 1, "RENT", "Monthly rent",
+                expense, account("1000"), new BigDecimal("80.00"), 1, DATE);
+        assertEquals(1, accounting.recurringAccruals(VIEWER, 1).stream()
+                .filter(row -> row.id() == accrual).count());
+        long draft = accounting.generateRecurringAccrual(ADMIN, 1, accrual);
+        assertEquals(JournalStatus.DRAFT, accounting.journal(VIEWER, 1, draft).status());
+        assertEquals(DATE.plusMonths(1), accounting.recurringAccruals(VIEWER, 1).stream()
+                .filter(row -> row.id() == accrual).findFirst().orElseThrow().nextDate());
+        assertTrue(accounting.searchJournals(VIEWER, 1, "RENT", JournalStatus.DRAFT, 0, 1).entries().size() == 1);
+        assertFalse(accounting.searchJournals(VIEWER, 1, "", null, 0, 1).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.searchJournals(VIEWER, 1, null, null, 0, 10));
+        long dimensionalDraft = accounting.createDraft(ADMIN, 1, "DIMENSION", "MANUAL", "DIMENSION",
+                DATE, "Active cost center",
+                List.of(new JournalLineRequest(account("1000"), new BigDecimal("1.00"), BigDecimal.ZERO,
+                                center, "Cash"),
+                        line(account("4000"), "0", "1.00", "Revenue")));
+        assertEquals(center, accounting.journal(VIEWER, 1, dimensionalDraft).lines().getFirst().costCenterId());
+        accounting.setAccountActive(ADMIN, 1, expense, false);
+        assertFalse(accounting.accounts(VIEWER, 1, true).stream().anyMatch(row -> row.id() == expense));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.generateRecurringAccrual(ADMIN, 1, accrual));
+        assertEquals(DATE.plusMonths(1), accounting.recurringAccruals(VIEWER, 1).stream()
+                .filter(row -> row.id() == accrual).findFirst().orElseThrow().nextDate());
+        accounting.setAccountActive(ADMIN, 1, expense, true);
+        accounting.setCostCenterActive(ADMIN, 1, center, false);
+        assertFalse(accounting.costCenters(VIEWER, 1).stream().filter(row -> row.id() == center)
+                .findFirst().orElseThrow().active());
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "INACTIVE-DIM", "MANUAL", "INACTIVE-DIM", DATE, "Inactive dimension",
+                List.of(new JournalLineRequest(account("1000"), new BigDecimal("1.00"), BigDecimal.ZERO,
+                                center, "Cash"),
+                        line(account("4000"), "0", "1.00", "Revenue"))));
+        assertTrue(accounting.searchAccounts(VIEWER, 1, "TEST", AccountType.EXPENSE,
+                true, 0, 1).entries().stream().anyMatch(row -> row.id() == expense));
+        assertTrue(accounting.searchAccounts(VIEWER, 1, "", null, false, 0, 1).hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.searchAccounts(VIEWER, 1, "", null, false, -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.searchAccounts(VIEWER, 1, "", null, false, 0, 101));
+        platform.createLegalEntity(ADMIN, "ACCT-OTHER", "Other books", "EUR");
+        long other = platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals("ACCT-OTHER"))
+                .findFirst().orElseThrow().id();
+        platform.setViewerEntityAccess(ADMIN, other, false);
+        assertThrows(SecurityException.class, () -> accounting.journal(VIEWER, other, draft));
+        assertThrows(SecurityException.class, () -> accounting.accounts(VIEWER, other, false));
+        assertThrows(SecurityException.class,
+                () -> accounting.createAccount(VIEWER, 1, "DENIED", "Denied", AccountType.ASSET, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.createAccount(ADMIN, 1, "TEST-EXP", "Duplicate", AccountType.EXPENSE, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.createRecurringAccrual(ADMIN, 1, "BAD", "Bad schedule",
+                        expense, expense, BigDecimal.TEN, 2, DATE));
+    }
+
+    /** Entity locking serializes a journal post with close so close cannot strand a draft. */
+    @Test
+    void postingAndCloseAreSerializedOnTheEntity() throws Exception {
+        platform.createFiscalPeriod(ADMIN, 1, "FY31", LocalDate.of(2031, 1, 1), LocalDate.of(2031, 12, 31));
+        long periodId = platform.fiscalPeriods(ADMIN, 1).stream()
+                .filter(period -> period.name().equals("FY31")).findFirst().orElseThrow().id();
+        long draft = accounting.createDraft(ADMIN, 1, "RACE-1", "MANUAL", "RACE-1",
+                LocalDate.of(2031, 2, 1), "Concurrent post and close",
+                List.of(line(account("1000"), "20.00", "0", "Cash"),
+                        line(account("4000"), "0", "20.00", "Revenue")));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var post = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                accounting.postDraft(ADMIN, 1, draft);
+                return true;
+            });
+            var close = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    accounting.closePeriod(ADMIN, 1, periodId, "Concurrent close");
+                    return true;
+                } catch (IllegalArgumentException ex) {
+                    return false;
+                }
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertTrue(post.get(10, TimeUnit.SECONDS));
+            boolean closed = close.get(10, TimeUnit.SECONDS);
+            assertEquals(JournalStatus.POSTED, accounting.journal(VIEWER, 1, draft).status());
+            if (closed) {
+                assertTrue(accounting.periodCloses(VIEWER, 1).stream()
+                        .anyMatch(record -> record.fiscalPeriodId() == periodId && record.closed()));
+            }
+        }
+    }
+
+    /** Consolidation translates a multi-entity snapshot and keeps eliminations outside the ledgers. */
+    @Test
+    @Transactional
+    void consolidationSnapshotAndEliminationAreNonPosting() {
+        platform.createLegalEntity(ADMIN, "ACCT-GBP", "Accounting Britain", "GBP");
+        long subsidiary = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("ACCT-GBP")).findFirst().orElseThrow().id();
+        platform.createFiscalPeriod(ADMIN, subsidiary, "FY30-GBP",
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long subCash = accounting.createAccount(ADMIN, subsidiary, "1000", "Cash", AccountType.ASSET, null);
+        long subEquity = accounting.createAccount(ADMIN, subsidiary, "3000", "Equity", AccountType.EQUITY, null);
+        accounting.postBalanced(ADMIN, subsidiary, "SUB-OPEN", "OPENING", "SUB-OPEN", DATE,
+                "Subsidiary opening", List.of(line(subCash, "100.00", "0", "Cash"),
+                        line(subEquity, "0", "100.00", "Equity")));
+        int worksheetCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_consolidation_worksheet",
+                Integer.class);
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(subsidiary), "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(1L, 1L), "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(1L, subsidiary), "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(1L, subsidiary), "EUR", DATE,
+                java.util.Map.of(subsidiary, new BigDecimal("1.123456789"))));
+        assertEquals(worksheetCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_consolidation_worksheet", Integer.class));
+        long worksheetId = accounting.createConsolidationWorksheet(ADMIN, 1, List.of(1L, subsidiary),
+                "EUR", DATE, java.util.Map.of(subsidiary, new BigDecimal("1.10000000")));
+        var worksheet = accounting.consolidationWorksheet(VIEWER, 1, worksheetId);
+        assertTrue(worksheet.rows().stream().anyMatch(row -> row.sourceEntityId() == subsidiary
+                && row.accountCode().equals("1000") && row.debit().equals(new BigDecimal("110.00"))));
+        BigDecimal before = accounting.trialBalance(VIEWER, subsidiary, DATE).stream()
+                .filter(row -> row.accountCode().equals("1000")).findFirst().orElseThrow().debitTotal();
+        assertThrows(IllegalArgumentException.class, () -> accounting.addEliminationPair(ADMIN, 1, worksheetId,
+                "1000", "1000", new BigDecimal("10.00"), "Duplicate account"));
+        assertThrows(IllegalArgumentException.class, () -> accounting.addEliminationPair(ADMIN, 1, worksheetId,
+                "1000", "3000", BigDecimal.ZERO, "Zero elimination"));
+        assertThrows(SecurityException.class, () -> accounting.addEliminationPair(VIEWER, 1, worksheetId,
+                "1000", "3000", new BigDecimal("10.00"), "Denied"));
+        accounting.addEliminationPair(ADMIN, 1, worksheetId, "1000", "3000",
+                new BigDecimal("10.00"), "Example elimination");
+        worksheet = accounting.consolidationWorksheet(VIEWER, 1, worksheetId);
+        assertTrue(worksheet.rows().stream().filter(row -> row.elimination()).count() == 2);
+        assertEquals(worksheet.totalDebits(), worksheet.totalCredits());
+        assertEquals(before, accounting.trialBalance(VIEWER, subsidiary, DATE).stream()
+                .filter(row -> row.accountCode().equals("1000")).findFirst().orElseThrow().debitTotal());
+    }
+
+    private long account(String code) {
+        return jdbc.queryForObject("SELECT id FROM accounting_account WHERE entity_id = 1 AND code = ?",
+                Long.class, code);
+    }
+
+    private org.kitchensink.erp.accounting.api.TrialBalanceRow row(String code) {
+        return row(code, DATE);
+    }
+
+    private org.kitchensink.erp.accounting.api.TrialBalanceRow row(String code, LocalDate asOf) {
+        return accounting.trialBalance(VIEWER, 1, asOf).stream()
+                .filter(item -> item.accountCode().equals(code)).findFirst().orElseThrow();
+    }
+
+    private static JournalLineRequest line(long account, String debit, String credit, String memo) {
+        return new JournalLineRequest(account, new BigDecimal(debit), new BigDecimal(credit), null,
+                memo.isEmpty() ? "Line" : memo);
+    }
+}

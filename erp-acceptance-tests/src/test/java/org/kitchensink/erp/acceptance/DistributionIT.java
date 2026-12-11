@@ -1450,6 +1450,90 @@ class DistributionIT {
         }
     }
 
+    /**
+     * Exercises administrator draft review, viewer denial, posting, reports and persistence through
+     * the packaged named-module application.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void accountingJournalPostsAndPersistsAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("accounting-server.log");
+        Process server = start(port, log);
+        String journalId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("General ledger"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/fiscal-period"),
+                    "name=ACCEPT-FY30&startsOn=2030-01-01&endsOn=2030-12-31&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> ledger = get(client, base.resolve("/accounting"));
+            assertEquals(200, ledger.statusCode());
+            assertTrue(ledger.body().contains("Chart of accounts"));
+            String lines = URLEncoder.encode("1:25.00:0:Cash;9:0:25.00:Sales",
+                    StandardCharsets.UTF_8);
+            HttpResponse<String> created = post(client, base.resolve("/accounting/journals"),
+                    "reference=ACCEPT-GL&sourceType=MANUAL&sourceReference=ACCEPT-GL"
+                            + "&date=2030-06-15&description=Acceptance+income&lines=" + lines
+                            + "&_csrf=" + csrf(ledger.body()));
+            assertEquals(302, created.statusCode());
+            URI detailUri = base.resolve(created.headers().firstValue("location").orElseThrow());
+            Matcher idMatcher = Pattern.compile("/accounting/journal/(\\d+)$").matcher(detailUri.getPath());
+            assertTrue(idMatcher.find());
+            journalId = idMatcher.group(1);
+            HttpResponse<String> draftPage = get(client, detailUri);
+            assertTrue(draftPage.body().contains("DRAFT"));
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> viewerJournal = get(client, detailUri);
+            assertEquals(302, post(client, base.resolve("/accounting/journals/" + journalId + "/post"),
+                    "_csrf=" + csrf(viewerJournal.body())).statusCode());
+            viewerJournal = get(client, detailUri);
+            assertTrue(viewerJournal.body().contains("Only administrators may change accounting records."));
+            assertTrue(viewerJournal.body().contains("DRAFT"));
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> adminJournal = get(client, detailUri);
+            assertEquals(302, post(client, base.resolve("/accounting/journals/" + journalId + "/post"),
+                    "_csrf=" + csrf(adminJournal.body())).statusCode());
+            HttpResponse<String> postedJournal = get(client, detailUri);
+            assertTrue(postedJournal.body().contains("POSTED"), postedJournal.body());
+            HttpResponse<String> report = get(client, base.resolve(
+                    "/accounting/reports?startsOn=2030-01-01&endsOn=2030-12-31"));
+            assertEquals(200, report.statusCode());
+            assertTrue(report.body().contains("25.00"), report.body());
+            assertTrue(report.body().contains("Current period earnings"));
+            assertEquals(200, get(client, base.resolve("/accounting/consolidation")).statusCode());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> journal = get(client, base.resolve("/accounting/journal/" + journalId));
+            assertEquals(200, journal.statusCode());
+            assertTrue(journal.body().contains("POSTED"));
+            assertTrue(get(client, base.resolve(
+                    "/accounting/reports?startsOn=2030-01-01&endsOn=2030-12-31")).body().contains("25.00"));
+        } finally {
+            stop(server);
+        }
+    }
+
     private static void verifyCoverage() throws IOException {
         ExecFileLoader data = new ExecFileLoader();
         data.load(Path.of("..", "erp-app", "target", "jacoco.exec").toFile());
@@ -1458,8 +1542,9 @@ class DistributionIT {
         data.load(Path.of("..", "erp-crm", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-catalog", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-pricing", "target", "jacoco.exec").toFile());
+        data.load(Path.of("..", "erp-accounting", "target", "jacoco.exec").toFile());
         for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm",
-                "erp-catalog", "erp-pricing"}) {
+                "erp-catalog", "erp-pricing", "erp-accounting"}) {
             Path jar = moduleJar(module);
             new Analyzer(data.getExecutionDataStore(), total).analyzeAll(jar.toFile());
         }

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Journal | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4"><nav><a th:href="@{/accounting}">General ledger</a> · <a th:href="@{/accounting/reports}">Reports</a></nav>
+  <h1 th:text="${'Journal ' + journal.reference()}"></h1><p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <dl class="row"><dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${journal.status()}"></dd>
+    <dt class="col-sm-3">Date / currency</dt><dd class="col-sm-9" th:text="${journal.journalDate() + ' / ' + journal.currency()}"></dd>
+    <dt class="col-sm-3">Source</dt><dd class="col-sm-9" th:text="${journal.sourceType() + ' / ' + journal.sourceReference()}"></dd>
+    <dt class="col-sm-3">Description</dt><dd class="col-sm-9" th:text="${journal.description()}"></dd>
+    <dt class="col-sm-3">Reversal links</dt><dd class="col-sm-9" th:text="${'Reverses ' + journal.reversalOfId() + '; reversed by ' + journal.reversedById()}"></dd></dl>
+  <h2>Journal lines</h2><table class="table table-striped"><thead><tr><th>#</th><th>Account</th><th>Memo</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead>
+    <tbody><tr th:each="line : ${journal.lines()}"><td th:text="${line.lineNumber()}"></td><td th:text="${line.accountCode() + ' - ' + line.accountName()}"></td>
+      <td th:text="${line.memo()}"></td><td class="text-end" th:text="${line.debit()}"></td><td class="text-end" th:text="${line.credit()}"></td></tr></tbody></table>
+  <div class="d-flex flex-wrap gap-2" th:if="${journal.status().name() == 'DRAFT'}">
+    <form method="post" th:action="@{/accounting/journals/{id}/post(id=${journal.id()})}"><input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <button class="btn btn-primary" type="submit">Post journal</button></form>
+    <form class="d-flex gap-2" method="post" th:action="@{/accounting/journals/{id}/cancel(id=${journal.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input class="form-control" name="reason" required maxlength="240" placeholder="Cancellation reason">
+      <button class="btn btn-outline-danger" type="submit">Cancel draft</button></form></div>
+  <form class="row g-2 mt-3" th:if="${journal.status().name() == 'POSTED'}" method="post" th:action="@{/accounting/journals/{id}/reverse(id=${journal.id()})}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="col-md-3"><label class="form-label" for="reversalReference">Reversal reference</label><input id="reversalReference" class="form-control" name="reference" required maxlength="30"></div>
+    <div class="col-md-3"><label class="form-label" for="reversalDate">Reversal date</label><input id="reversalDate" class="form-control" name="date" type="date" required></div>
+    <div class="col-md-4"><label class="form-label" for="reversalReason">Reason</label><input id="reversalReason" class="form-control" name="reason" required maxlength="240"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-outline-danger" type="submit">Post reversal</button></div>
+  </form>
+  <h2 class="mt-4">Status history</h2><table class="table table-sm"><thead><tr><th>Revision</th><th>From</th><th>To</th><th>Actor</th><th>Time</th><th>Reason</th></tr></thead><tbody>
+    <tr th:each="event : ${history}"><td th:text="${event.revision()}"></td><td th:text="${event.fromStatus()}"></td><td th:text="${event.toStatus()}"></td>
+      <td th:text="${event.changedBy()}"></td><td th:text="${event.changedAt()}"></td><td th:text="${event.reason()}"></td></tr></tbody></table>
+  <footer class="border-top mt-4 pt-3 text-muted">Posted journals are immutable; corrections use linked reversals.</footer>
+</main></body></html>

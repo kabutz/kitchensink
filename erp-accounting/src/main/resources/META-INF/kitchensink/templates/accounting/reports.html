@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Financial statements | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4"><nav><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a> · <a th:href="@{/accounting/accruals}">Accruals</a></nav>
+  <h1>Financial statements</h1><p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <form class="row g-2 mb-4" method="get" th:action="@{/accounting/reports}">
+    <div class="col-md-4"><label class="form-label" for="startsOn">P&amp;L starts</label><input class="form-control" id="startsOn" name="startsOn" type="date" th:value="${startsOn}" required></div>
+    <div class="col-md-4"><label class="form-label" for="endsOn">As of / ends</label><input class="form-control" id="endsOn" name="endsOn" type="date" th:value="${endsOn}" required></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Run reports</button></div></form>
+  <h2>Trial balance through <span th:text="${endsOn}"></span></h2>
+  <table class="table table-sm table-striped"><thead><tr><th>Account</th><th>Type</th><th class="text-end">Debits</th><th class="text-end">Credits</th><th class="text-end">Debit balance</th><th class="text-end">Credit balance</th></tr></thead>
+    <tbody><tr th:each="row : ${trialBalance}"><td th:text="${row.accountCode() + ' - ' + row.accountName()}"></td><td th:text="${row.type()}"></td>
+      <td class="text-end" th:text="${row.debitTotal()}"></td><td class="text-end" th:text="${row.creditTotal()}"></td>
+      <td class="text-end" th:text="${row.debitBalance()}"></td><td class="text-end" th:text="${row.creditBalance()}"></td></tr></tbody></table>
+  <div class="row"><section class="col-lg-6"><h2>Profit and loss</h2><p th:text="${'Net income: ' + profitAndLoss.total()}"></p>
+    <table class="table table-sm"><thead><tr><th>Account</th><th class="text-end">Amount</th></tr></thead><tbody>
+      <tr th:each="row : ${profitAndLoss.rows()}"><td th:text="${row.accountCode() + ' - ' + row.accountName()}"></td><td class="text-end" th:text="${row.amount()}"></td></tr></tbody></table></section>
+    <section class="col-lg-6"><h2>Balance sheet</h2><p th:text="${'Net assets: ' + balanceSheet.total()}"></p>
+      <table class="table table-sm"><thead><tr><th>Account</th><th class="text-end">Amount</th></tr></thead><tbody>
+        <tr th:each="row : ${balanceSheet.rows()}"><td th:text="${row.accountCode() + ' - ' + row.accountName()}"></td><td class="text-end" th:text="${row.amount()}"></td></tr></tbody></table></section></div>
+  <h2>Accounting close status</h2><table class="table table-sm"><thead><tr><th>Period</th><th>Closed</th><th>Reason</th><th>Changed by</th><th>Changed</th></tr></thead><tbody>
+    <tr th:each="close : ${periodCloses}"><td th:text="${close.periodName()}"></td><td th:text="${close.closed()}"></td><td th:text="${close.reason()}"></td>
+      <td th:text="${close.changedBy()}"></td><td th:text="${close.changedAt()}"></td></tr></tbody></table>
+  <footer class="border-top mt-4 pt-3 text-muted">Illustrative educational reports; not statutory accounting advice.</footer>
+</main></body></html>

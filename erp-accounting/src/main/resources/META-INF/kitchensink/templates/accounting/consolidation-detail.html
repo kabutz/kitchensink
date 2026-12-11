@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consolidated snapshot | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4"><nav><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a> · <a th:href="@{/accounting/consolidation}">New worksheet</a></nav>
+  <h1 th:text="${'Consolidation worksheet ' + worksheet.id()}"></h1><p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:text="${'Owner entity ' + worksheet.ownerEntityId() + '; group currency ' + worksheet.groupCurrency() + '; as of ' + worksheet.asOf()}"></p>
+  <p th:text="${'Debits ' + worksheet.totalDebits() + '; credits ' + worksheet.totalCredits()}"></p>
+  <table class="table table-striped"><thead><tr><th>Source entity</th><th>Account</th><th>Name</th><th>Elimination</th><th>Memo</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead><tbody>
+    <tr th:each="row : ${worksheet.rows()}"><td th:text="${row.sourceEntityId()}"></td><td th:text="${row.accountCode()}"></td><td th:text="${row.accountName()}"></td>
+      <td th:text="${row.elimination()}"></td><td th:text="${row.memo()}"></td><td class="text-end" th:text="${row.debit()}"></td><td class="text-end" th:text="${row.credit()}"></td></tr></tbody></table>
+  <h2>Add non-posting elimination pair</h2><form class="row g-2" method="post" th:action="@{/accounting/consolidation/{id}/eliminations(id=${worksheet.id()})}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="col-md-3"><label class="form-label" for="debitCode">Debit account code</label><input id="debitCode" class="form-control" name="debitAccountCode" required></div>
+    <div class="col-md-3"><label class="form-label" for="creditCode">Credit account code</label><input id="creditCode" class="form-control" name="creditAccountCode" required></div>
+    <div class="col-md-2"><label class="form-label" for="amount">Amount</label><input id="amount" class="form-control" name="amount" type="number" min="0.01" step="0.01" required></div>
+    <div class="col-md-3"><label class="form-label" for="memo">Elimination memo</label><input id="memo" class="form-control" name="memo" maxlength="240" required></div>
+    <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Add</button></div>
+  </form><footer class="border-top mt-4 pt-3 text-muted">Elimination entries affect only this worksheet snapshot.</footer>
+</main></body></html>

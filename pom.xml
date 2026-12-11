@@ -26,6 +26,7 @@
     <module>erp-crm</module>
     <module>erp-catalog</module>
     <module>erp-pricing</module>
+    <module>erp-accounting</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consolidation | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4"><nav><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a> · <a th:href="@{/accounting/reports}">Statements</a></nav>
+  <h1>Consolidation worksheet</h1><p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p>This creates a dated snapshot from each selected ledger. Rates multiply source functional currency by group currency; balances are rounded to two decimals (HALF_UP). Worksheets and eliminations never post to a legal entity.</p>
+  <h2>Available legal entities</h2><table class="table table-sm"><thead><tr><th>ID</th><th>Entity</th><th>Currency</th></tr></thead><tbody>
+    <tr th:each="entity : ${entities}"><td th:text="${entity.id()}"></td><td th:text="${entity.code() + ' - ' + entity.name()}"></td><td th:text="${entity.currency()}"></td></tr></tbody></table>
+  <h2>Create snapshot</h2><form class="row g-2" method="post" th:action="@{/accounting/consolidation}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="col-md-4"><label class="form-label" for="entityIds">Entity IDs (include current owner entity)</label><input id="entityIds" class="form-control" name="entityIds" required placeholder="1,2"></div>
+    <div class="col-md-2"><label class="form-label" for="groupCurrency">Group currency</label><select id="groupCurrency" class="form-select" name="groupCurrency"><option>EUR</option><option>GBP</option><option>USD</option></select></div>
+    <div class="col-md-3"><label class="form-label" for="asOf">As of</label><input id="asOf" class="form-control" name="asOf" type="date" required></div>
+    <div class="col-md-3"><label class="form-label" for="rates">Foreign rates</label><input id="rates" class="form-control" name="rates" placeholder="2=1.08;3=0.93"></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Create worksheet</button></div>
+  </form><footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main></body></html>

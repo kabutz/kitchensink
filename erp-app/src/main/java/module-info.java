@@ -18,6 +18,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.crm;
     requires org.kitchensink.erp.catalog;
     requires org.kitchensink.erp.pricing;
+    requires org.kitchensink.erp.accounting;
 
     opens org.kitchensink.erp.app to spring.core, spring.beans, spring.context, spring.web;
 }

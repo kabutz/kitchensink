@@ -221,3 +221,30 @@ At 19% exclusive tax the EUR 391.00 net yields EUR 74.29 tax and EUR 465.29
 gross. The seeded free-shipping threshold is met. At the synthetic EUR/USD
 rate of 1.08, the displayed target total is USD 502.51. Seeded tax, FX and
 shipping data are teaching examples, not current jurisdictional rates.
+
+## Accounting rules
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| AC-001 | Reads require entity access; mutations require ADMIN. Entity-owned chart, dimensions, journals, histories, accruals and consolidation rows are written with a Platform audit event in one local transaction. | `AccountingServiceTest.chartAccrualSearchAndEntityBoundaries`, `AccountingWebTest.rendersAccountingWorkbenchAndCreatesAccountWithPrg`, `DistributionIT.accountingJournalPostsAndPersistsAcrossRestart` |
+| AC-002 | Accounts are entity-unique, have ASSET/LIABILITY/EQUITY/REVENUE/EXPENSE type, and must be active for new journal lines. A parent must already exist and be active; disabling an account does not rewrite posted snapshots. | `AccountingServiceTest.chartAccrualSearchAndEntityBoundaries` |
+| AC-003 | Journal drafts contain 2–200 lines; each line has exactly one positive debit or credit. Amounts must fit DECIMAL(19,2) without rounding, all lines use functional currency, and total debits equal credits exactly. Invalid requests do not create journals. | `AccountingServiceTest.journalPostingIdempotencyReversalAndHistory`, `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` |
+| AC-004 | Draft transitions are DRAFT→POSTED or DRAFT→CANCELLED. Posted journals cannot be edited or cancelled. Each actual transition appends history; repeated state-changing operations are rejected except identical source retries. | `AccountingServiceTest.journalPostingIdempotencyReversalAndHistory` |
+| AC-005 | Source idempotency is keyed by entity/source type/source reference. Identical retries return the original journal; mismatched payloads or cancelled-source reuse fail. Posting validates the platform fiscal period and accounting overlay inside the same transaction. | `AccountingServiceTest.journalPostingIdempotencyReversalAndHistory`, `AccountingServiceTest.accountingPeriodCloseAndReopenGatePosting` |
+| AC-006 | A posted journal correction creates an exact opposite posted journal, links reversal and original, and changes the original status to REVERSED. Repeating the same reference/date/reason is idempotent; a conflicting reversal request fails. | `AccountingServiceTest.journalPostingIdempotencyReversalAndHistory` |
+| AC-007 | Search uses literal case-insensitive substrings, optional status/type filters and bounded zero-based pages; entity scoping applies before results. | `AccountingServiceTest.chartAccrualSearchAndEntityBoundaries` |
+| AC-008 | Trial balance sums only POSTED/REVERSED journal lines through an inclusive date. DRAFT/CANCELLED lines and posted lines after the date do not enter totals; report debit and credit activity reconciles. | `AccountingServiceTest.reportsOnlyIncludePostedLinesWithinRequestedDates`, `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` |
+| AC-009 | P&amp;L uses inclusive date bounds, presents revenue positive and expenses negative, and sums net income. Balance-sheet accounts show natural balances; a CURRENT-RESULT row carries cumulative earnings and the total is `assets - liabilities - equity - current earnings`, expected to be zero for balanced activity. | `AccountingServiceTest.reportsOnlyIncludePostedLinesWithinRequestedDates`, `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` |
+| AC-010 | Accounting close requires an accessible Platform period, a reason and no draft journals in that inclusive range. It can be reopened with a reason; Platform period state is separate and unchanged. Posting and close serialize on the entity row. | `AccountingServiceTest.accountingPeriodCloseAndReopenGatePosting`, `AccountingServiceTest.postingAndCloseAreSerializedOnTheEntity` |
+| AC-011 | Accrual schedules have distinct active entity-owned accounts, positive cents and monthly or quarterly cadence. Generation creates a DRAFT for `next_date`, then advances it by the configured months in the same transaction; it never posts automatically. | `AccountingServiceTest.chartAccrualSearchAndEntityBoundaries` |
+| AC-012 | Consolidation includes one to 25 distinct accessible entities and its owner, requires explicit positive eight-decimal rates for foreign currencies, and snapshots trial balances without posting. Each translated account side is `source amount × rate`, rounded to cents HALF_UP. | `AccountingServiceTest.consolidationSnapshotAndEliminationAreNonPosting` |
+| AC-013 | An elimination is represented by two equal positive opposite-side worksheet lines using different active owner-chart accounts. It changes neither member ledger nor posted reports. | `AccountingServiceTest.consolidationSnapshotAndEliminationAreNonPosting` |
+| AC-014 | The architecture EUR reference scenario posts inventory/receipt accrual, supplier invoice/payment, shipment cost, customer invoice/tax and split receipts. Expected ending inventory is 280, COGS 120, receivables/payables/receipt accrual zero, cash credit 228, net income 90 and balance check zero. | `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` |
+
+Journal lifecycle: create DRAFT; either post once or cancel. POSTED is
+immutable; reverse creates a new POSTED journal and marks the original
+REVERSED. REVERSED and CANCELLED originals cannot be changed. Close adds an
+accounting overlay on a platform fiscal period after its checklist; reopen
+changes only that overlay. Generated accrual drafts may be posted or
+cancelled; cancellation does not roll back an already committed schedule
+advance.

@@ -2,11 +2,14 @@
 
 AI-generated educational example. Not production software.
 
-The implemented direct first-party graph includes `app -> pricing`, `app ->
-catalog`, `app -> crm`, `app -> platform`, `app -> foundation`, `pricing ->
+The implemented direct first-party graph includes `app -> accounting`,
+`app -> pricing`, `app -> catalog`, `app -> crm`, `app -> platform`, `app ->
+foundation`, `accounting -> platform`, `accounting -> foundation`, `pricing ->
 catalog`, `pricing -> crm`, `pricing -> platform`, `pricing -> foundation`,
 `catalog -> platform`, `catalog -> foundation`, `crm -> platform`, `crm ->
-foundation`, and `platform -> foundation`. Pricing uses the public CRM account
+foundation`, and `platform -> foundation`. Accounting uses the public Platform
+entity, audit and fiscal-period contracts and has no direct business-module
+dependencies. Pricing uses the public CRM account
 and Catalog SKU APIs and Platform's entity-access and audit APIs; it does not
 access their tables. Catalog and CRM use Platform APIs; Platform does not
 depend on business modules. Acceptance tests depend on the app and public

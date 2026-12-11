@@ -1,9 +1,10 @@
-# Platform, CRM and Catalog data dictionary
+# Platform, CRM, Catalog, Pricing and Accounting data dictionary
 
 AI-generated educational example. Not production software.
 
 This describes the schema after platform migrations V01001–V01025, CRM
-migrations V02001–V02002 and Catalog migration V03001. Each module owns and writes its listed tables;
+migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001
+and Accounting migration V05001. Each module owns and writes its listed tables;
 other modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
@@ -119,3 +120,26 @@ not write those modules' records. Quote simulations are transient calculations:
 there is no quote table, lifecycle, stock or posting effect. Seeded FX and
 shipping values are illustrative only. Application validation and transaction
 rules are documented by PR-001–PR-010 in the business-rule matrix.
+
+Accounting tables are created by V05001 and owned by `erp-accounting`:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `accounting_account` | `id`, `entity_id`, `code VARCHAR(20)`, `name VARCHAR(120)`, `account_type`, nullable `parent_id`, `active`, `created_by`, `created_at` | Code is unique per entity; types are ASSET, LIABILITY, EQUITY, REVENUE and EXPENSE. Composite self-FK confines parent accounts to the entity. |
+| `accounting_cost_center` | `id`, `entity_id`, `code VARCHAR(20)`, `name VARCHAR(120)`, `active`, `created_by`, `created_at` | Code is unique per entity; optional journal-line dimension. |
+| `accounting_journal` | `id`, `entity_id`, `reference VARCHAR(30)`, `source_type VARCHAR(30)`, `source_reference VARCHAR(80)`, `journal_date`, `description VARCHAR(240)`, `currency CHAR(3)`, `status`, nullable reversal links, creation/posting actors and timestamps | Entity/reference and entity/source/type pairs are unique. States are DRAFT, POSTED, REVERSED and CANCELLED. Reversal links are entity-constrained; posted lines are immutable through the service. |
+| `accounting_journal_line` | `entity_id`, `journal_id`, `line_number`, `account_id`, account code/name snapshots, `debit DECIMAL(19,2)`, `credit DECIMAL(19,2)`, nullable `cost_center_id`/code snapshot, `memo VARCHAR(240)` | Composite primary/foreign keys enforce same-entity journal, account and dimension references. Exactly one side is positive. Code/name snapshots preserve the historical label. |
+| `accounting_journal_status_history` | `entity_id`, `journal_id`, `revision`, nullable `from_status`, `to_status`, `changed_by`, `changed_at`, `reason VARCHAR(240)` | Composite key `(entity_id, journal_id, revision)`; stores immutable lifecycle history through the service. |
+| `accounting_period_close` | `entity_id`, `fiscal_period_id`, `closed`, `reason`, `changed_by`, `changed_at` | One reopenable accounting overlay per platform fiscal period/entity. It does not change Platform's irreversible period status. |
+| `accounting_period_close_history` | `entity_id`, `fiscal_period_id`, `revision`, `closed`, `reason`, `changed_by`, `changed_at` | Composite key records every close/reopen revision. |
+| `accounting_recurring_accrual` | `id`, `entity_id`, `code VARCHAR(30)`, `description VARCHAR(240)`, debit/credit account IDs, `amount DECIMAL(19,2)`, `interval_months`, `next_date`, `active`, creator and timestamp | Code is entity-unique, accounts are entity-constrained and distinct, amount is positive and cadence is one or three months. Generation creates a draft and advances the date atomically. |
+| `accounting_consolidation_worksheet` | `id`, `owner_entity_id`, `group_currency CHAR(3)`, `as_of`, `created_by`, `created_at` | Entity/currency/date snapshot; not a posted ledger or statutory group statement. |
+| `accounting_consolidation_member` | `owner_entity_id`, `worksheet_id`, `source_entity_id`, `rate_to_group DECIMAL(19,8)`, `source_currency CHAR(3)` | Composite key per worksheet/source; rates must be positive; foreign keys bind worksheet and source entity. |
+| `accounting_consolidation_line` | `owner_entity_id`, `worksheet_id`, `line_number`, `source_entity_id`, account code/name, `debit DECIMAL(19,2)`, `credit DECIMAL(19,2)`, `elimination`, `memo VARCHAR(240)` | Worksheet-owned snapshot rows; a balanced elimination pair is stored as two non-posting rows. |
+
+Accounting owns only these accounting tables and appends audit events through
+Platform's public API in the same transaction. Seeded entity 1 has a compact
+chart and a GENERAL cost center. No other module writes accounting records
+until public source contracts are integrated by workflow in prompt 23.
+Journal input rejects overprecision instead of rounding; report translation
+is the sole operation that rounds per-line results, to cents HALF_UP.

@@ -24,10 +24,11 @@ is not a production security boundary or an ERP feature baseline.
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search, comparison and atomic CSV dry-run/import. Ten service/database and two MVC tests plus packaged module-path/restart coverage; service coverage is 96.0% lines and 85.2% branches. Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
+| accounting | Prompt 05 general ledger: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Includes database, MVC, concurrency, numerical reference-case and packaged restart tests; see completion section below for verification evidence and pending cross-module orchestration. |
 | app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
-| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog and Pricing service coverage gates |
+| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing and Accounting integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
-| accounting, inventory, procurement | Not started |
+| inventory, procurement | Not started |
 | quotations, sales, fulfillment, receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
@@ -37,8 +38,8 @@ is not a production security boundary or an ERP feature baseline.
 ### Latest verification
 
 With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc
-javadoc:aggregate` passed: 89 Surefire unit, database, MVC and contract tests
-and five packaged Failsafe acceptance tests; no
+javadoc:aggregate` passed: 98 Surefire unit, database, MVC and contract tests
+and six packaged Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
@@ -89,16 +90,16 @@ Windows scripts were not executed on this macOS host.
 
 The aggregate JaCoCo report at
 `erp-acceptance-tests/target/site/jacoco-aggregate/` includes the application
-test and instrumented subprocesses: 1379/1438 lines (95.9%) and 627/681 branches
-(92.1%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
+test and instrumented subprocesses: 1386/1445 lines (95.9%) and 633/693 branches
+(91.3%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
 The Catalog module reports 850/994 lines (85.5%) and 310/390 branches (79.5%)
 overall; its `JdbcCatalogService` reports 695/724 lines (96.0%) and 300/352
 branches (85.2%). The acceptance test gates Catalog's service at 90% line /
 85% branch coverage, alongside CRM's module gate and the existing overall and
 platform thresholds. The aggregate JaCoCo HTML report does not include Catalog;
 its standalone report is in `erp-catalog/target/site/jacoco/`. The current
-runtime modules contain 11,653 physical Java lines, 40 screens, 98 documented
-rules and 94 Surefire/Failsafe tests. These
+runtime modules contain 13,397 physical Java lines, 46 screens, 112 documented
+rules and 104 Surefire/Failsafe tests. These
 figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
 
@@ -143,6 +144,41 @@ and shipping fixtures are educational values only. Catalog bundle relationships
 are not expanded: each priced bundle SKU needs an explicit price-book item.
 Fulfillment and cross-module orchestration remain for the owning modules and
 prompt 23. Dependency-license review and mutation testing remain outstanding.
+
+## Prompt 05 completion and integration boundary
+
+Accounting migration V05001 and the entity-scoped general ledger slice are
+implemented in `erp-accounting`. The module has direct first-party dependencies
+only on foundation and platform. It provides chart and cost-center maintenance,
+searchable journals, balanced draft creation, stable-source idempotent posting,
+cancel and linked reversal, lifecycle history, trial balance, dated P&amp;L and
+balance-sheet reconciliation, an auditable close/reopen overlay, scheduled
+accrual drafts and dated multi-entity consolidation worksheets with
+non-posting eliminations. AC-001 through AC-014 map its rules to service,
+MVC, concurrency and packaged acceptance tests.
+
+The eight accounting service/database tests exercise the architecture numerical
+scenario (inventory 280, COGS 120, receivables/payables/receipt accrual zero,
+cash credit 228, net income 90 and zero balance check), opening-balance and
+source idempotency, draft/cancel/reversal behavior, exact-scale validation,
+failed-post recovery, report date/status filtering, fiscal-close gating,
+post/close concurrency, recurring-accrual retries, cost-center snapshots,
+account and entity boundaries, pagination, conversion-rate validation and
+non-posting elimination validation. The MVC test checks rendered screens and
+feedback; the packaged named-module scenario exercises administrator posting,
+viewer denial and persistence across restart. Accounting reports 616/752 lines
+(81.9%) and 211/312 branches (67.6%) overall; `JdbcAccountingService` reports
+526/561 lines (93.8%) and 207/292 branches (70.9%). The module does not have a
+numerical coverage gate; those reports help target future behavioral tests.
+
+Cross-module financial posting from inventory, procurement, sales, receivables,
+payables, workforce and assets is not yet wired: this module only publishes
+the balanced public posting contract. Workflow orchestration and shared
+transaction integration remain a planned prompt-23 boundary. Recurring
+accrual cancellation does not rewind its committed schedule advance.
+Accounting and tax rules remain illustrative rather than production-compliant.
+Mutation testing, dependency-license review and Windows distribution
+validation remain outstanding.
 
 ## Prompt 02 completion and integration boundary
 

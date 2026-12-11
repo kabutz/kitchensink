@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>General ledger | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting/reports}">Financial statements</a> ·
+    <a th:href="@{/accounting/accruals}">Recurring accruals</a> ·
+    <a th:href="@{/accounting/consolidation}">Consolidation worksheet</a></nav>
+  <h1>General ledger</h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p>Entity <span th:text="${entityId}"></span>. Journals use the legal entity's functional currency.</p>
+  <section><h2>Chart of accounts</h2>
+    <form class="row g-2 mb-3" method="get" th:action="@{/accounting}">
+      <div class="col-md-4"><label class="form-label" for="accountText">Search account code/name</label><input id="accountText" class="form-control" name="accountText" maxlength="100" th:value="${accountText}"></div>
+      <div class="col-md-3"><label class="form-label" for="accountTypeFilter">Type</label><select id="accountTypeFilter" class="form-select" name="accountType"><option value="">All</option>
+        <option th:each="option : ${accountTypes}" th:value="${option}" th:selected="${option == accountType}" th:text="${option}"></option></select></div>
+      <div class="col-md-3 align-self-end"><div class="form-check"><input id="activeAccountsOnly" class="form-check-input" type="checkbox" name="activeAccountsOnly" value="true" th:checked="${activeAccountsOnly}">
+        <label class="form-check-label" for="activeAccountsOnly">Active only</label></div></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search chart</button></div></form>
+    <div class="table-responsive"><table class="table table-sm table-striped"><thead><tr><th>ID</th><th>Code</th><th>Name</th><th>Type</th><th>Status</th><th></th></tr></thead>
+      <tbody><tr th:each="account : ${accountResults.entries()}"><td th:text="${account.id()}"></td><td th:text="${account.code()}"></td><td th:text="${account.name()}"></td>
+        <td th:text="${account.type()}"></td><td th:text="${account.active() ? 'Active' : 'Inactive'}"></td>
+        <td><form method="post" th:action="@{/accounting/accounts/{id}/active(id=${account.id()})}">
+          <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="active" th:value="${!account.active()}">
+          <button class="btn btn-sm btn-outline-secondary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}"
+                  th:text="${account.active() ? 'Disable' : 'Enable'}"></button></form></td></tr></tbody></table></div>
+    <nav><a th:if="${accountPage > 0}" th:href="@{/accounting(accountText=${accountText},accountType=${accountType},activeAccountsOnly=${activeAccountsOnly},accountPage=${accountPage - 1})}">Previous chart page</a>
+      <span th:text="${'Chart page ' + (accountPage + 1)}"></span>
+      <a th:if="${accountResults.hasNext()}" th:href="@{/accounting(accountText=${accountText},accountType=${accountType},activeAccountsOnly=${activeAccountsOnly},accountPage=${accountPage + 1})}">Next chart page</a></nav>
+    <h3>Add account</h3>
+    <form class="row g-2" method="post" th:action="@{/accounting/accounts}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="accountCode">Code</label><input id="accountCode" class="form-control" name="code" maxlength="20" required></div>
+      <div class="col-md-4"><label class="form-label" for="accountName">Name</label><input id="accountName" class="form-control" name="name" maxlength="120" required></div>
+      <div class="col-md-3"><label class="form-label" for="accountType">Type</label><select id="accountType" class="form-select" name="type">
+        <option th:each="option : ${accountTypes}" th:value="${option}" th:text="${option}"></option></select></div>
+      <div class="col-md-2"><label class="form-label" for="accountParent">Parent account ID</label><input id="accountParent" class="form-control" name="parentId" type="number" min="1"></div>
+      <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Add</button></div>
+    </form>
+  </section>
+  <section class="mt-4"><h2>Cost centers</h2>
+    <table class="table table-sm"><thead><tr><th>Code</th><th>Name</th><th>Status</th><th></th></tr></thead><tbody>
+      <tr th:each="center : ${costCenters}"><td th:text="${center.code()}"></td><td th:text="${center.name()}"></td>
+        <td th:text="${center.active() ? 'Active' : 'Inactive'}"></td><td>
+          <form method="post" th:action="@{/accounting/cost-centers/{id}/active(id=${center.id()})}">
+            <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="active" th:value="${!center.active()}">
+            <button class="btn btn-sm btn-outline-secondary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}"
+                    th:text="${center.active() ? 'Disable' : 'Enable'}"></button></form></td></tr></tbody></table>
+    <form class="row g-2" method="post" th:action="@{/accounting/cost-centers}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="centerCode">Code</label><input id="centerCode" class="form-control" name="code" required maxlength="20"></div>
+      <div class="col-md-5"><label class="form-label" for="centerName">Name</label><input id="centerName" class="form-control" name="name" required maxlength="120"></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Add cost center</button></div>
+    </form>
+  </section>
+  <section class="mt-4"><h2>Journal directory</h2>
+    <form class="row g-2 mb-3" method="get" th:action="@{/accounting}">
+      <div class="col-md-5"><label class="form-label" for="journalText">Search reference, source or description</label>
+        <input id="journalText" class="form-control" name="text" maxlength="100" th:value="${text}"></div>
+      <div class="col-md-3"><label class="form-label" for="journalStatus">Status</label><select id="journalStatus" class="form-select" name="status"><option value="">All</option>
+        <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == status}" th:text="${option}"></option></select></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div></form>
+    <table class="table table-striped"><thead><tr><th>Date</th><th>Reference</th><th>Source</th><th>Description</th><th>Status</th><th></th></tr></thead>
+      <tbody><tr th:each="journal : ${journals.entries()}"><td th:text="${journal.journalDate()}"></td><td th:text="${journal.reference()}"></td>
+        <td th:text="${journal.sourceType() + '/' + journal.sourceReference()}"></td><td th:text="${journal.description()}"></td>
+        <td th:text="${journal.status()}"></td><td><a th:href="@{/accounting/journal/{id}(id=${journal.id()})}">Details</a></td></tr></tbody></table>
+    <nav><a th:if="${page > 0}" th:href="@{/accounting(text=${text},status=${status},page=${page - 1})}">Previous</a>
+      <span th:text="${'Page ' + (page + 1)}"></span>
+      <a th:if="${journals.hasNext()}" th:href="@{/accounting(text=${text},status=${status},page=${page + 1})}">Next</a></nav>
+  </section>
+  <section class="mt-4"><h2>Create journal draft</h2>
+    <p>Line format: <code>account-id:debit:credit:memo</code>; separate lines with semicolons. Use exactly one positive amount per line.</p>
+    <form class="row g-2" method="post" th:action="@{/accounting/journals}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="journalReference">Reference</label><input id="journalReference" class="form-control" name="reference" required maxlength="30"></div>
+      <div class="col-md-2"><label class="form-label" for="sourceType">Source type</label><input id="sourceType" class="form-control" name="sourceType" value="MANUAL" required maxlength="30"></div>
+      <div class="col-md-2"><label class="form-label" for="sourceReference">Source reference</label><input id="sourceReference" class="form-control" name="sourceReference" required maxlength="80"></div>
+      <div class="col-md-2"><label class="form-label" for="journalDate">Date</label><input id="journalDate" class="form-control" name="date" type="date" required></div>
+      <div class="col-md-4"><label class="form-label" for="journalDescription">Description</label><input id="journalDescription" class="form-control" name="description" required maxlength="240"></div>
+      <div class="col-12"><label class="form-label" for="journalLines">Lines</label><textarea id="journalLines" class="form-control" name="lines" rows="2" required placeholder="1000:100.00:0:Cash;4000:0:100.00:Revenue"></textarea></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Create draft</button></div>
+    </form>
+  </section>
+  <section class="mt-4"><h2>Fiscal period close overlay</h2><table class="table table-sm"><thead><tr><th>Period</th><th>Range</th><th>Platform</th><th>Accounting</th><th>Action</th></tr></thead><tbody>
+    <tr th:each="period : ${periods}"><td th:text="${period.name()}"></td><td th:text="${period.startsOn() + ' – ' + period.endsOn()}"></td>
+      <td th:text="${period.closed() ? 'Closed' : 'Open'}"></td>
+      <td th:text="${closedPeriodIds.contains(period.id()) ? 'Accounting closed' : 'Accounting open'}"></td><td>
+        <form class="d-flex gap-2" th:if="${closedPeriodIds.contains(period.id())}" method="post" th:action="@{/accounting/periods/{id}/reopen(id=${period.id()})}">
+          <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input class="form-control" name="reason" maxlength="240" required placeholder="Reason">
+          <button class="btn btn-sm btn-outline-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Reopen accounting</button></form>
+        <form class="d-flex gap-2" th:unless="${closedPeriodIds.contains(period.id())}" method="post" th:action="@{/accounting/periods/{id}/close(id=${period.id()})}">
+          <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input class="form-control" name="reason" maxlength="240" required placeholder="Reason">
+          <button class="btn btn-sm btn-outline-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN' or period.closed()}">Close accounting</button></form>
+      </td></tr></tbody></table>
+    <p>Accounting close can be reopened separately from the irreversible platform fiscal-period close. Use reports to see accounting overlay status.</p>
+  </section>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main></body></html>
