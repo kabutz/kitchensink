@@ -2,12 +2,13 @@
 package org.kitchensink.erp.platform.api;
 
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.foundation.api.AuditTrail;
 import java.util.List;
 import java.util.Optional;
 import java.time.LocalDate;
 
 /** Operations on the local fictional organization. */
-public interface PlatformService {
+public interface PlatformService extends AuditTrail {
     /**
      * Lists local teaching personas, including inactive entries.
      * @return personas ordered by identifier
@@ -169,6 +170,7 @@ public interface PlatformService {
      * @throws IllegalArgumentException for invalid text
      * @throws SecurityException if actor is not an administrator
      */
+    @Override
     void recordAuditEvent(Actor actor, String description);
 
     /**
