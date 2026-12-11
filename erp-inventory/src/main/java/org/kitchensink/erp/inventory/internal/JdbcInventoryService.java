@@ -1041,7 +1041,14 @@ public class JdbcInventoryService implements InventoryService {
         long movementId = createMovement(actor, entityId, ref, "RETURN", Long.toString(returnId),
                 returnDate, "Return against " + issueMovementId + ": " + note);
         CatalogSku sku = catalog.sku(actor, entityId, source.skuId());
-        BigDecimal value = restockable ? money(qty.multiply(source.unitCost())) : BigDecimal.ZERO;
+        // Allocate cents cumulatively from the original extended value, including quantities
+        // disposed as scrap. Independent unit-cost rounding could restore more than was issued.
+        BigDecimal allocatedBefore = source.value().multiply(returnedBefore)
+                .divide(source.quantity(), 2, RoundingMode.HALF_UP);
+        BigDecimal allocatedAfter = source.value().multiply(returnedBefore.add(qty))
+                .divide(source.quantity(), 2, RoundingMode.HALF_UP);
+        BigDecimal value = restockable ? allocatedAfter.subtract(allocatedBefore)
+                : BigDecimal.ZERO.setScale(2);
         if (restockable) {
             addBalance(entityId, destinationBinId, sku.id(), source.batchId(), qty, BigDecimal.ZERO);
             createLayerWithValue(entityId, destinationBinId, sku.id(), source.batchId(),
@@ -1220,7 +1227,14 @@ public class JdbcInventoryService implements InventoryService {
         return new InventoryPage<>(movements, hasNext);
     }
 
-    private InventoryMovement movement(Actor actor, long entityId, long movementId) {
+    @Override
+    public InventoryMovement movement(Actor actor, long entityId, long movementId) {
+        authorizeRead(actor, entityId);
+        return loadMovement(entityId, movementId);
+    }
+
+    /** Loads a movement after the enclosing public operation has checked entity access. */
+    private InventoryMovement loadMovement(long entityId, long movementId) {
         MovementHeader header = jdbc.query("SELECT * FROM inventory_movement WHERE entity_id = ? AND id = ?",
                 (rs, row) -> new MovementHeader(rs.getLong("id"), rs.getLong("entity_id"),
                         rs.getString("reference"), rs.getString("source_type"), rs.getString("source_reference"),
@@ -1655,7 +1669,7 @@ public class JdbcInventoryService implements InventoryService {
         Long id = jdbc.query("SELECT id FROM inventory_movement WHERE entity_id = ? AND source_type = ? "
                         + "AND source_reference = ?",
                 (rs, row) -> rs.getLong(1), entityId, sourceType, sourceReference).stream().findFirst().orElse(null);
-        return id == null ? null : movement(null, entityId, id);
+        return id == null ? null : loadMovement(entityId, id);
     }
 
     /** Identifies an issued physical selection independently of FIFO layer splitting. */

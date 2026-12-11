@@ -49,8 +49,8 @@ uses receipt ID; RESERVATION uses reservation ID). Quantities on movement lines
 are positive magnitudes: fromBinId means outward, toBinId inward. Transfers use
 separate outbound and inbound events; do not infer two financial postings.
 Currency is the legal entity functional currency, not carried on movement DTOs;
-workflow must snapshot it explicitly. There is no public exact movement-ID lookup;
-searchMovements is currently the public history read.
+workflow must snapshot it explicitly. This branch adds an authorized exact movement-ID lookup, described below;
+searchMovements remains the paginated history search.
 
 ## Open integration requests
 
@@ -101,3 +101,21 @@ subset of whole reservations; splitting one reservation is still unavailable.
 confirmation/disposition commands. Shipment/return pages now explicitly label
 physical effects with pending accounting. Finance must agree cost/event read
 requirements before these snapshots are described as accounting-ready.
+
+Return cost clarification (INV-COST-01): restockable returns allocate the difference
+between cumulative original issue value fractions rounded HALF_UP to cents before
+and after the return. Scrapped quantities count toward the cumulative fraction but
+restore zero layer value. Original issue extended cost, not its rounded six-place
+unit cost, is authoritative. Example: original three units / EUR 0.02; returns of
+one unit each restore 0.01, 0.00, 0.01. Accounting still needs an agreed scrap-cost
+result contract; no journal is written by this correction.
+
+Additive read proposal (PROPOSED until owner merge):
+`org.kitchensink.erp.inventory.api.InventoryService.movement(Actor actor,
+long entityId, long movementId) -> InventoryMovement`. Authorized entity-scoped
+lookup by stable ID; no mutation or journal side effect; missing/wrong-entity ID
+raises IllegalArgumentException, denied entity raises SecurityException. Existing
+callers need no change. Consumers should snapshot entity functional currency with
+the returned movement and preserve its ID/lineNumber rather than search reference
+text. No migration or root registration needed. Database test must cover exact
+snapshot equality, missing ID, denied entity and same ID under a different entity.

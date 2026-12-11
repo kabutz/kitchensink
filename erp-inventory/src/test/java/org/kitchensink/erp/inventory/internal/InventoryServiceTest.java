@@ -306,6 +306,61 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
     }
 
+    /** INV-READ-01: stable event lookup checks entity scope before exposing historical costs. */
+    @Test
+    void movementLookupReturnsExactSnapshotAndEnforcesEntityScope() {
+        receive(bulkSku, "LOOKUP-RCV", "10", "40", null, null, List.of());
+        var issue = inventory.issue(ADMIN, entityId, "LOOKUP-ISS", bin, DATE, "Read original event",
+                List.of(item(bulkSku, "3", "EA", "0", null, null, List.of())));
+        assertEquals(issue, inventory.movement(VIEWER, entityId, issue.id()));
+        assertEquals(new BigDecimal("120.00"), inventory.movement(VIEWER, entityId, issue.id())
+                .lines().getFirst().extendedCost());
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.movement(VIEWER, entityId, Long.MAX_VALUE));
+        String otherCode = "READ-OTHER" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other inventory books", "EUR");
+        long otherId = platform.legalEntities(ADMIN).stream().filter(row -> row.code().equals(otherCode))
+                .findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> inventory.movement(ADMIN, otherId, issue.id()));
+        platform.setViewerEntityAccess(ADMIN, entityId, false);
+        assertThrows(SecurityException.class, () -> inventory.movement(VIEWER, entityId, issue.id()));
+        assertEquals(issue, inventory.movement(ADMIN, entityId, issue.id()));
+    }
+
+    /** INV-COST-01: repeated partial returns cannot create cents beyond original issue cost. */
+    @Test
+    void partialReturnsConserveOriginalExtendedCostIncludingScrappedQuantity() {
+        receive(bulkSku, "CENT-RCV", "3", "0.006667", null, null, List.of());
+        var issue = inventory.issue(ADMIN, entityId, "CENT-ISS", bin, DATE, "Issue fractional cents",
+                List.of(item(bulkSku, "3", "EA", "0", null, null, List.of())));
+        assertEquals(new BigDecimal("0.02"), issue.lines().getFirst().extendedCost());
+        String[] cumulativeValues = {"0.01", "0.01", "0.02"};
+        for (int i = 0; i < 3; i++) {
+            inventory.receiveReturn(ADMIN, entityId, "CENT-RET-" + i, issue.id(), 1, bin,
+                    BigDecimal.ONE, DATE, true, "Resalable partial return");
+            assertEquals(new BigDecimal(cumulativeValues[i]),
+                    inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        }
+        assertEquals(new BigDecimal("0.02"), inventory.searchMovements(VIEWER, entityId, "CENT-RET-", 0, 10)
+                .entries().stream().flatMap(movement -> movement.lines().stream())
+                .map(line -> line.extendedCost()).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(new BigDecimal("3.000000"), inventory.searchStock(VIEWER, entityId,
+                "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().onHand());
+        var secondIssue = inventory.issue(ADMIN, entityId, "CENT-ISS-2", bin, DATE,
+                "Reissue returned stock", List.of(item(bulkSku, "3", "EA", "0", null, null, List.of())));
+        assertEquals(new BigDecimal("0.02"), secondIssue.lines().getFirst().extendedCost());
+        inventory.receiveReturn(ADMIN, entityId, "CENT-SCRAP", secondIssue.id(), 1, bin,
+                BigDecimal.ONE, DATE, false, "Damaged unit");
+        inventory.receiveReturn(ADMIN, entityId, "CENT-RESTOCK", secondIssue.id(), 1, bin,
+                new BigDecimal("2"), DATE, true, "Two resalable units");
+        assertEquals(new BigDecimal("0.01"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(new BigDecimal("2.000000"), inventory.searchStock(VIEWER, entityId,
+                "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId,
+                "CENT-EXCESS", secondIssue.id(), 1, bin, BigDecimal.ONE, DATE, true, "Excess return"));
+        assertEquals(new BigDecimal("0.01"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
     /** INV-ALLOC-01: inactive storage is visible but cannot satisfy new reservations. */
     @Test
     void inactiveStorageCannotSatisfyReservationsAndFailureLeavesNoAllocation() {

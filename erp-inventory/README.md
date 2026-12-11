@@ -117,3 +117,19 @@ uniqueness, transfers, counts, adjustments, returns, permission/entity checks an
 concurrent issues. This is not a claim that the full specification or coverage
 target is satisfied. See [status](../docs/agents/logistics/status.md) for actual
 commands, measured coverage and unresolved work.
+
+INV-COST-01: partial return value now uses cumulative original-line allocation:
+`round(original issue value × total returned after / original quantity, 2)` minus
+`round(original issue value × total returned before / original quantity, 2)`.
+Scrapped quantities participate in this allocation but restore zero stock value.
+For an issue of three units / EUR 0.02, three single-unit resalable returns restore
+EUR 0.01, 0.00 and 0.01. If the first unit is scrapped and the other two restocked,
+only EUR 0.01 returns to inventory. No independent per-unit rounding can create an
+extra cent. The database test checks valuation after each return and reissue.
+
+INV-READ-01: `InventoryService.movement(actor, entityId, movementId)` reads a stable
+physical event directly, including its original quantity and cost lines. It checks
+entity access first; a movement from different books is treated as missing.
+The regression verifies exact snapshot equality, functional-currency cost 120.00,
+missing ID, cross-entity lookup and denied viewer access. Amounts are in entity
+functional currency, which consumers must snapshot separately.

@@ -2,50 +2,71 @@
 
 AI-generated educational example. Not production software.
 
-Contract proposal: [contracts.md](contracts.md). Owner review/merge acceptance is
-pending; no acceptance or integration SHA is invented. Existing implementation
-base is 16edff5a74faaed8de5af7254879f4acc808d6e3. Review inventory retry correction
-before dependent workflow changes. No root wiring, migrations or UI changes
-requested by this correction. Reserved migration ranges are in contracts.md.
+Scope remains PARTIAL; coupled accounting integration is BLOCKED. Review the
+[contract proposal](contracts.md) before dependent implementation. Owner acceptance
+and merge are pending; no contract acceptance or journal verification is invented.
 
-QA INV-IDEM-01: simultaneous postReceipt calls and a subsequent retry must return
-one event and preserve quantity 10, cost 400.00, one movement and one FIFO layer.
-Existing cancelled-receipt rejection and viewer permission checks remain.
+## Review and merge order
 
-Java 25 focused clean verify passed. Inventory coverage: 82.08% line (1063 covered,
-232 missed), 57.08% branch (270 covered, 203 missed). Branch and business targets
-are not met. No claim of READY_FOR_REVIEW for the full assigned scope.
+1. Baseline implementation: 16edff5a74faaed8de5af7254879f4acc808d6e3.
+2. 0e1f3fd: receipt post retry returns its original event under the entity lock.
+3. ab14033: issue selection retry checks, inactive allocation eligibility,
+   concurrent reserve and purchasing receipt tests, pending-accounting labels.
+4. Return/read checkpoint: cumulative original issue-cost allocation for partial
+   returns (including scrap), and public entity-scoped movement lookup. Final
+   verification passed; included in this checkpoint. See status.md for results.
 
-Pending owner integration: physical procurement receipt and AP references,
-partial reservation consumption with immutable sales-line ownership, stock/journal
-atomicity, return cost genealogy and mandatory numerical posting scenario.
+Core registration already exists. No root wiring, dependency, module descriptor,
+shared shell or migration change is needed for these corrections. Migration
+reservations remain Inventory V06001–V06999, Procurement V07001–V07999 and
+Fulfillment V10001–V10999. Existing applied migrations are unchanged.
 
-## Follow-up verification queue
+## Integration requests
 
-Additional branch work (not yet a release claim): issue retry selection identity,
-inactive-storage allocation eligibility, concurrent reservation conservation,
-concurrent purchasing receipt retry and explicit pending-accounting labels on
-Fulfillment pages. Targeted inventory verify passes (12 tests); full reactor
-verification is running with Java 25. No owner acceptance of the proposed APIs
-or integration results is claimed.
+- Core: agree immutable order/line identity and reservation ownership across Sales
+  and Inventory. Fulfillment already validates selected order membership and matching
+  SKU/quantity/ACTIVE state; preserve this rather than introduce another ownership
+  implementation. Agree partial reservation consume/release with idempotent keys.
+- Finance/Integration: orchestrate physical receipt/accrual, shipment/COGS, returns,
+  fiscal-period guard and journals in one local transaction with stable source keys.
+  Procurement RECORDED and Inventory POSTED are explicitly local states; they do
+  not mean accounting posted. Execute the spec 00 numerical case and reconcile
+  quantities/layers/control accounts before final release. No E2E journal test ran.
+- Manufacturing: current consume is whole-reservation only. Agree partial command,
+  unit/currency snapshots and cost results before dependent production code.
+- AP: link procurement receipt/order line snapshots to stock event IDs and matched
+  invoice references atomically; current purchasing receipts do not add stock.
+- Quality/Service/Finance: agree return disposition and scrap-cost result reads;
+  cumulative original-line allocation now prevents cent creation on partial returns,
+  but no journal or independent scrap-cost accounting contract is provided.
+- UI: migrate owned feature templates to the shared shell after presentation
+  handoff; current markup is preserved apart from explicit accounting-state labels.
 
-Review order: inventory retry/eligibility behavior first, procurement receipt test
-second, fulfillment labels third, then owner-mediated Workflow implementation.
-Core registration already exists in this base. UI needs to apply the shared shell
-when the presentation handoff is available; these changes preserve current feature
-markup. Finance/Integration must execute the spec 00 numerical case against real
-journal orchestration before the scope can become READY_FOR_REVIEW.
+## QA and release gates
 
-Newly observed follow-up: receiveReturn currently rounds each returned quantity
-against the six-place issue unit cost. For fractional-cent unit costs, repeated
-partial returns may restore more value than the original issue extended cost.
-Add cumulative original-line value allocation and a 3-unit / EUR 0.02 regression;
-retain exact original cost for all returns combined, including scrap disposition.
-Stock search empty reorder rows are appended only to page zero; review pagination
-of zero-stock reorder points as another incomplete inventory read slice.
+Trace IDs INV-IDEM-01/02, INV-ALLOC-01/02, INV-COST-01, INV-READ-01 and
+PROC-IDEM-01 map to concrete tests in status.md and the inventory README.
+Database tests use actual Flyway schema and synchronized concurrent commands;
+none uses developer databases or sleeps. Existing Fulfillment rollback tests verify
+that a later invalid reservation undoes earlier issue and Sales quantity effects.
 
-Core/QA release-gate request: existing DistributionIT.verifyCoverage measures
-app/platform/foundation/CRM/catalog/pricing/accounting/sales; inventory, procurement
-and fulfillment are not included in its overall or per-business gates. Passing the
-current reactor cannot establish those modules meet spec 00 thresholds. Add these
-modules through owner review once coverage is sufficient; do not lower targets.
+Full Java 25 clean verify passed at ab14033, including 11 DistributionIT cases.
+The final return/read focused verify and Javadoc passed (14 inventory tests), with
+existing missing documentation warnings. Final full reactor PASS: 154 tests, zero failures/errors/skips, including all
+11 packaged DistributionIT cases.
+Coverage remains below business targets; do not mark the assigned scope complete.
+
+Core/QA gate request: DistributionIT.verifyCoverage currently measures
+app/platform/foundation/CRM/catalog/pricing/accounting/sales. It omits inventory,
+procurement and fulfillment from overall and per-business checks. Passing that
+reactor cannot establish their spec 00 coverage compliance. Extend gates through
+owner review once coverage is sufficient; do not lower targets.
+
+## Continuation
+
+Next ready inventory slice: correct zero-stock reorder pagination (currently
+appended only on page zero), then review terminal retries, transfer reversals,
+remaining traceability/negative/rollback coverage and full rule matrix. Review
+remaining procurement/fulfillment workflows independently of stale global module
+completion claims. Upgrade from a previous integration DB is unverified; no schema
+change was made here. Keep handoffs PROPOSED until accepted and merged.

@@ -3,65 +3,96 @@
 AI-generated educational example. Not production software.
 
 Branch: feature/logistics. Base: 16edff5a74faaed8de5af7254879f4acc808d6e3.
-Worktree verified: /Users/heinz/git/kitchensink-logistics. Port reserved: 8084.
-No application server or persistent runtime database started.
+Worktree verified: /Users/heinz/git/kitchensink-logistics. Reserved HTTP port: 8084.
+No manually started application server or persistent runtime database.
 
-## Starting inventory
+## Module state
 
-- Inventory PARTIAL: JDBC service, public API, V06001, warehouse/stock/receipt/
-  reservation/transfer/count/valuation/trace pages and database/MVC tests exist.
-  Existing tests cover FIFO, conversion, serial duplication, transfer, return,
-  count and concurrent issue. Completion claims require independent verification.
-- Procurement PARTIAL: supplier sourcing/PO/receipt/return API, JDBC persistence,
-  pages and tests exist. Receipt is a purchasing record, not physical receipt.
-- Fulfillment PARTIAL: wave/parcel/shipment/tracking/return API, JDBC persistence,
-  pages and tests exist. Full reservation identity/accounting review remains.
-- Integration BLOCKED: workflow module and owner-accepted posting/partial consume
-  contract absent from this baseline. See contracts.md for concrete requests.
+- Inventory PARTIAL: existing warehouse/bin, movement, receipt, reservation,
+  transfer, count, adjustment, return, reorder, valuation and trace pages/APIs
+  preserved. This session adds concurrent receipt retry safety, complete issue
+  selection retry checks, active-storage allocation eligibility, return cent
+  conservation and an authorized exact movement-ID read.
+- Procurement PARTIAL: existing supplier sourcing, PO, approval/amendment,
+  acknowledgment, partial receipt and vendor return workflows preserved. Added
+  concurrent partial receipt retry/return reconciliation test. Purchasing receipts
+  still do not create physical stock or journals.
+- Fulfillment PARTIAL: existing picking, packing, carrier simulation, partial
+  shipment, tracking, delivery and return/quarantine logic preserved. Added explicit
+  physical-only/pending-accounting notices to index/shipment/return pages.
+- Coupled posting BLOCKED: no Workflow orchestration or owner-accepted posting
+  contract in this baseline. Integration must verify the spec 00 numerical case.
+  This is not READY_FOR_REVIEW for the full assigned scope.
 
-## Current slice
+## Commits and files
 
-INV-IDEM-01: receipt posting returns the existing movement on a POSTED retry under
-its existing entity lock. Concurrent database test checks same event ID, ten units,
-one movement, one FIFO layer, value 400.00 and denied viewer retry.
-No schema, shared wiring, dependency or journal change.
+- 0e1f3fd: receipt post retry returns original event; concurrent database regression;
+  initial status, handoff and real public contract proposal.
+- ab14033: issue selection retry checks, inactive allocation eligibility,
+  concurrent reserve and procurement receipt tests, fulfillment labels and docs.
+- Return/read checkpoint (this commit): InventoryService API/JdbcInventoryService/InventoryServiceTest,
+  inventory README and logistics docs for return-cost conservation and movement read.
 
-Verification in progress: Java 25 focused clean verify. Initial default-Java-27 run
-was stopped due to unsupported JaCoCo instrumentation. Subsequent verify reached
-Catalog tests (12 passed) but report generation failed on execution data from that
-run; clean verify removes generated build output before rerunning. No tests or
-coverage gates disabled. Final counts pending.
+No POM, module edge, root wiring, shared presentation resource or migration changed.
+Existing reserved migrations: V06001–V06999 / V07001–V07999 / V10001–V10999.
 
-Focused result: `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home
-./mvnw -pl erp-inventory -am clean verify` PASS, 2026-12-11. Inventory: 9 tests,
-0 failures/errors/skips; Catalog: 12 tests, 0 failures/errors/skips. Inventory
-JaCoCo 82.08% lines and 57.08% branches; required branch/business coverage targets
-remain unmet. Root full reactor, module-path smoke, Javadoc, upgrade migration
-and end-to-end posting have not been verified in this checkpoint.
+## Rules and evidence
 
-## Allocation and issue retry checkpoint
+| Rule | Regression evidence |
+|---|---|
+| INV-IDEM-01 | simultaneous and sequential receipt retries return one event; 10 units, one layer, value 400.00; viewer denied |
+| INV-IDEM-02 | same SKU selections may regroup; changed lot/serial/bin/date rejected without a new event |
+| INV-ALLOC-01 | inactive bin/warehouse cannot supply new reservations; failed request leaves no allocation; reactivation recovers |
+| INV-ALLOC-02 | two synchronized requests for 6 of 10 yield one reservation, 6 reserved and 4 available |
+| INV-COST-01 | original issue 3 units / 0.02; single-unit returns restore 0.01 / 0.00 / 0.01; mixed scrap/restock preserves allocated cost |
+| INV-READ-01 | exact movement snapshot, original cost, missing ID, cross-entity ID and viewer denial |
+| PROC-IDEM-01 | concurrent 4-unit receipt retry against PO 10 creates one receipt; one return yields 4 received / 1 returned; no physical movement invented |
 
-Receipt retry correction committed as 0e1f3fd. Additional owned changes:
-- INV-IDEM-02: compare issue selection identity including lot/serial, date,
-  description, bin, memo and aggregated base quantities instead of SKU totals.
-- INV-ALLOC-01: exclude inactive bins/warehouses from new allocations; preserve
-  visible stock and existing reservations. Failure/recovery regression added.
-- INV-ALLOC-02: synchronized reserve oversell test verifies exact 10 on-hand,
-  6 reserved, 4 available and one active reservation.
-- PROC-IDEM-01: concurrent partial purchasing receipt retry plus return
-  reconciliation test; explicitly asserts no invented inventory movement.
-- Fulfillment templates label physical operations and pending journal integration.
+## Actual commands
 
-`JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home ./mvnw
--pl erp-inventory -am verify` PASS after allocation changes: inventory 12 tests,
-0 failures/errors/skips; catalog 12 tests, 0 failures/errors/skips. Inventory
-coverage before full clean run: 83.35% lines, 60.33% branches, still below targets.
-Full `./mvnw clean verify` on Java 25 running; final result pending.
+All final checks select Java 25 with
+`JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home`.
 
-Full reactor result: `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home
-./mvnw clean verify` PASS outside sandbox (local loopback tests authorized),
-2026-12-11. Inventory 12, procurement 11, fulfillment 5 tests: zero failures,
-errors or skips. Packaged module-path DistributionIT passed. Earlier sandbox run
-failed three procurement HTTP tests with SocketException: Operation not permitted;
-all eight procurement database tests passed in that run. No tests were disabled.
-This verifies existing named-module/persistence flows, not absent journal workflows.
+- `./mvnw -pl erp-inventory -am clean verify`: PASS for initial receipt slice.
+- `./mvnw -pl erp-inventory -am verify`: PASS after retry/allocation changes
+  (12 inventory tests, zero failures/errors/skips), and after return correction.
+- `./mvnw clean verify` outside sandbox: PASS at ab14033; inventory 12,
+  procurement 11, fulfillment 5, DistributionIT 11; zero failures/errors/skips.
+  Tests include packaged named-module launch, HTTP and restart persistence.
+- `./mvnw -pl erp-inventory -am verify javadoc:javadoc`: PASS after return/read
+  additions, inventory 14 and catalog 12 tests, zero failures/errors/skips.
+  Javadoc emitted existing missing documentation warnings (inventory output capped
+  at 100 warnings); no doclint suppression was added.
+- Final `./mvnw clean verify` after return/read additions: PASS outside sandbox,
+  2026-12-11 23:04:52 Europe/Athens. All suites: 154 tests, zero failures/errors/
+  skips. Inventory 14, procurement 11, fulfillment 5, DistributionIT 11.
+  Packaged module-path and existing HTTP/restart workflows passed.
+
+Earlier failures: shell default Java 27 caused unsupported JaCoCo instrumentation;
+that run was stopped. Mixed execution data then broke a report; focused clean
+verify resolved it. Sandbox root verification reached procurement, whose eight
+DB tests passed but three HTTP tests errored with SocketException: Operation not
+permitted. Authorized unrestricted verification passed. Standalone
+`javadoc:javadoc` without packaging could not resolve unpublished reactor jars;
+`verify javadoc:javadoc` resolved this without installing shared snapshots.
+
+Final per-module JaCoCo unit/database/MVC reports (line / branch): inventory
+83.43% / 60.94%; procurement 83.12% / 57.18%; fulfillment 81.12% / 59.26%.
+Targets are not met. The existing acceptance coverage gate omits these modules
+(Core/QA request in handoff); its pass is not proof of their compliance.
+No tests, thresholds, doclint or module checks disabled.
+
+## Outstanding and next action
+
+See contracts.md and handoff.md for owner requests. Preserve physical/accounting
+ownership; do not describe stock POSTED as journal posted. Agree typed immutable
+sales-line reservation ownership, partial consume/release and exact receipt/AP/
+COGS/return event/currency snapshots before dependent production implementation.
+Owner acceptance/merge is pending; no E2E journal posting was performed.
+
+Next inventory work: correct pagination of zero-stock reorder points (currently
+appended only on page zero), review terminal retries and transfer reversals, then
+expand negative/rollback/traceability tests and coverage. Complete per-module UI
+shell after UI handoff; inspect the full remaining procurement/fulfillment rule
+matrix rather than relying on stale global completion claims. No upgrade from a
+prior integration database was tested; this session adds no migration.
