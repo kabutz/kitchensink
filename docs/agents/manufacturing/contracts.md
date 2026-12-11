@@ -53,6 +53,32 @@ Requests are processed by ascending due date and then stable work-order referenc
 
 References and routing SKU/base unit must match; route sequences, work-order references and work-center/day windows must be unique. Invalid input is rejected. This API does not create work orders, reserve capacity, persist routing/work-center master data, choose an effective routing revision, change stock or post cost. A future adapter must select the routing for the planned start date, validate entity ownership and persist/authorize the schedule under an accepted workflow contract.
 
+## Proposed Quality inspection sample API
+
+Status: PROPOSED; no inspection persistence, quarantine control, disposition workflow or trace adapter exists.
+
+Module/package: `erp-quality` / `org.kitchensink.erp.quality.api`. The independent pure entry point is `InspectionSamplingCalculator.evaluate(InspectionSampleRequest) -> InspectionFinding`.
+
+- `InspectionSamplingPolicy(int sampleUnits, int acceptanceNumber, int rejectionNumber)` has a positive maximum sample, a non-negative acceptance number, and `acceptanceNumber < rejectionNumber <= sampleUnits`.
+- `InspectionSampleRequest(long entityId, String sourceLotReference, long lotUnitCount, int inspectedUnits, int observedDefects, InspectionSamplingPolicy policy)` carries an opaque source lot/receipt/production reference and cumulative observations. It validates positive entity/lot quantity and `0 <= observedDefects <= inspectedUnits <= effective sample size`.
+- Effective sample size is `min(lotUnitCount, sampleUnits)`. For a full-census lot smaller than the policy sample, effective acceptance is clamped to at most `effective sample size - 1`; effective early-rejection threshold is `min(rejectionNumber, effective sample size)`.
+- `InspectionFinding` returns entity/source reference, lot/sample/inspected/defect counts and `InspectionSampleStatus` (`IN_PROGRESS`, `SAMPLE_ACCEPTABLE`, `SAMPLE_REJECTED`). At/above the effective rejection threshold the sample is rejected immediately; before sample completion it otherwise remains in progress; at completion, defects above effective acceptance reject it, otherwise the sample is acceptable.
+
+These are illustrative deterministic sample rules, not a statistical/industry sampling standard. `SAMPLE_ACCEPTABLE` is not a physical-stock release. The pure API neither proves the source reference exists nor writes history/quarantine. A future entity-scoped adapter must resolve actual Inventory receipts/lots and manufacturing lots through public APIs; Inventory currently has no quality quarantine/release effect, and manufacturing lineage is not persisted here. Therefore actual stock blocking, release atomicity, trace-to-customer and recall remain blocked.
+
+## Proposed Service warranty and SLA calculation APIs
+
+Status: PROPOSED; no ticket, asset, technician, parts, billing or persistence workflow exists.
+
+Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warranty entry point is `WarrantyCoverageCalculator.evaluate(InstalledAssetSnapshot, WarrantyEvaluationRequest) -> WarrantyCoverageResult`:
+
+- `InstalledAssetSnapshot(long entityId, long customerAccountId, long skuId, String serialCode, long sourceSalesOrderId, long sourceShipmentId, LocalDate coverageStartsOn, LocalDate coverageEndsOnInclusive, Set<String> excludedIssueCodes)` preserves opaque references and the agreed warranty snapshot.
+- `WarrantyEvaluationRequest(long entityId, long customerAccountId, long skuId, String serialCode, LocalDate ticketOpenedOn, String issueCode)` identifies the ticketing party/item and reported issue.
+- Entity, account, SKU and serial must match or evaluation fails with `IllegalArgumentException`. Coverage endpoints are inclusive; precedence is `NOT_YET_ACTIVE`, `EXPIRED`, `EXCLUDED`, then `COVERED`.
+- The result is a coverage classification only; it creates no ticket/work order, estimate, reservation, parts consumption or invoice. A future adapter must resolve CRM account, Sales order and Fulfillment shipment/serial references via their public APIs and enforce ownership.
+
+The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Instant measuredAt, ServiceSlaPolicy, BusinessHoursCalendar) -> ServiceSlaEvaluation`. `BusinessHoursCalendar(ZoneId, Set<DayOfWeek>, LocalTime opensAt, LocalTime closesAt, Set<LocalDate> holidays)` defines one same-day local work window; overnight windows and breaks are not modeled. It sums exact elapsed `Duration` intersections with working, non-holiday windows after resolving local boundaries with Java `atZone`. The positive `ServiceSlaPolicy(Duration targetBusinessTime)` is met through the exact target boundary; `breached` becomes true only when elapsed business time is greater than the target. Reversed instants and invalid calendars/policies are rejected. Reopening/pause intervals, technician assignment, persistence and actual SLA dashboards remain outside this pure rule slice.
+
 ## Upstream contracts and integration gates
 
 - Catalog is present at this base. `CatalogService.sku(Actor, long entityId, long skuId)` returns an entity-scoped `CatalogSku` including SKU code and `unitCode`; `unit` and `convertQuantity` provide entity-owned conversions rounded once to six places `HALF_UP`. A future BOM editor must validate active Catalog SKUs, snapshot SKU identity and convert user quantities to base units at the documented boundary. No Catalog implementation is copied here.
