@@ -30,3 +30,9 @@ has no dependency on Accounting or app. Its Inventory edge is reserved for
 Workflow prompt 23; quote conversion previews currently do not change stock.
 Startup checks first-party dependency
 boundaries; the full planned graph is in `specs/00-architecture.md`.
+
+Sales depends directly on foundation, Platform, CRM, Catalog, Pricing,
+Inventory and Quotations through public APIs. It does not depend on Accounting,
+Receivables or app. Inventory remains the owner of stock reservations and
+movements; Sales records order linkage and quantity reconciliation. No
+first-party reverse dependency was added.

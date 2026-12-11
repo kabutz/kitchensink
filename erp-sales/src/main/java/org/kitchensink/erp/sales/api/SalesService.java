@@ -1,0 +1,93 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.sales.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Public sales commands and queries; stock movements remain owned by Inventory. */
+public interface SalesService {
+    /** Reads the current entity commission estimate rate, defaulting to five percent. */
+    BigDecimal commissionRate(Actor actor, long entityId);
+
+    /** Sets the entity commission estimate rate; no payroll or financial posting is made. */
+    void configureCommissionRate(Actor actor, long entityId, BigDecimal ratePercent);
+
+    /** Creates a priced direct-order draft with Catalog and Pricing snapshots. */
+    long createOrder(Actor actor, long entityId, String reference, long accountId, long priceBookId,
+                     LocalDate orderDate, String countryCode, List<SalesOrderLineRequest> lines);
+
+    /** Creates an order from accepted quotation lines and records conversion eligibility atomically. */
+    long createOrderFromQuote(Actor actor, long entityId, String reference, long quotationId,
+                              LocalDate orderDate, List<SalesQuoteLineRequest> lines);
+
+    /** Reads one order and its immutable item and price snapshots. */
+    SalesOrder order(Actor actor, long entityId, long orderId);
+
+    /** Searches orders by literal reference, customer or SKU with an optional lifecycle state. */
+    SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text,
+                                       SalesOrderStatus status, int page, int size);
+
+    /** Lists orders awaiting a credit decision. */
+    SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);
+
+    /** Lists order lines with outstanding unreserved quantity. */
+    SalesPage<SalesBacklogLine> backlog(Actor actor, long entityId, String text, int page, int size);
+
+    /** Submits a draft and snapshots the current CRM credit state, holding non-approved customers. */
+    void submitOrder(Actor actor, long entityId, long orderId);
+
+    /** Releases a credit hold only after CRM reports APPROVED. */
+    void releaseCreditHold(Actor actor, long entityId, long orderId, String reason);
+
+    /** Amends an unshipped line while preserving its prior commercial and quantity snapshot. */
+    void amendLine(Actor actor, long entityId, long orderId, int lineNumber,
+                   BigDecimal newOrderedQuantity, BigDecimal newUnitPrice, String reason);
+
+    /** Reserves an exact order-line quantity in Inventory using a stable retry key. */
+    long reserveLine(Actor actor, long entityId, long orderId, int lineNumber, String requestKey,
+                     BigDecimal quantity, LocalDate reservedOn, String lotCode, String serialCode);
+
+    /** Releases an active line reservation and restores the quantity to sales backlog. */
+    void releaseReservation(Actor actor, long entityId, long reservationId, String reason);
+
+    /** Fulfills an active reservation through Inventory and atomically records shipped quantity. */
+    long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey);
+
+    /** Cancels all remaining order quantity, releasing active reservations and never cancelling shipped units. */
+    void cancelRemaining(Actor actor, long entityId, long orderId, String reason);
+
+    /** Creates an idempotent return request bounded by shipped quantity less existing authorizations. */
+    long requestReturn(Actor actor, long entityId, long orderId, String reference, String sourceKey,
+                       String reason, List<SalesReturnLineRequest> lines);
+
+    /** Approves or rejects a requested return with an explicit decision reason. */
+    void decideReturn(Actor actor, long entityId, long returnId, boolean approve, String reason);
+
+    /** Reads one return authorization and its item quantities. */
+    SalesReturnAuthorization returnAuthorization(Actor actor, long entityId, long returnId);
+
+    /** Searches return requests by literal reference or order reference and optional state. */
+    SalesPage<SalesReturnAuthorization> searchReturns(Actor actor, long entityId, String text,
+                                                       SalesReturnStatus status, int page, int size);
+
+    /** Lists one order's reservation and fulfillment history. */
+    List<SalesReservation> reservations(Actor actor, long entityId, long orderId);
+
+    /** Reads append-only order lifecycle and amendment events. */
+    List<SalesHistory> history(Actor actor, long entityId, long orderId);
+
+    /** Reads append-only return-authorization lifecycle events. */
+    List<SalesHistory> returnHistory(Actor actor, long entityId, long returnId);
+
+    /** Searches non-posting commission estimates by order or representative. */
+    SalesPage<SalesCommission> commissions(Actor actor, long entityId, String text, int page, int size);
+
+    /** Lists shipped quantities available for Receivables billing. */
+    SalesPage<SalesBillingLine> billingCandidates(Actor actor, long entityId, String text, int page, int size);
+
+    /** Records an idempotent billing allocation against already-shipped quantity. */
+    void recordInvoicedQuantity(Actor actor, long entityId, String sourceKey, long orderId,
+                                int lineNumber, BigDecimal quantity);
+}

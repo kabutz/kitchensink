@@ -223,3 +223,24 @@ Quotations tables are created by V08001 and owned by `erp-quotations`:
 Quotations writes only its owned tables and uses public Platform, CRM,
 Catalog and Pricing contracts. It does not write Inventory, Accounting or
 Sales tables; conversion eligibility is a safe intermediate workflow.
+
+Sales tables are created by V09001 and owned by `erp-sales`:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `sales_settings` | `entity_id`, `commission_rate DECIMAL(7,3)`, updater and time | One entity row; estimate rate is 0–30% and defaults to 5%. |
+| `sales_order` | `id`, `entity_id`, `reference`, payload hash, account ID/reference/name snapshot, status, currency, date, price book ID, source type, optional quote/revision/conversion IDs, credit status/hold reason, representative, commission rate/estimate, creator and time | Reference is entity-unique; quote conversion can be used once; all foreign business records are read through public APIs. Status is derived from credit and line quantities. |
+| `sales_order_line` | entity/order/line key, SKU ID/code/description/unit snapshot, original and current ordered quantities, reserved/shipped/cancelled/returned/invoiced quantities, unit price, subtotal/discount/net/tax/gross, tax category/rate/inclusive flag, price source/reason and optional quote-line number | Quantity checks enforce reserved + shipped + cancelled ≤ ordered, returned ≤ shipped, invoiced ≤ shipped. Values are order-time commercial snapshots. |
+| `sales_order_amendment` | `id`, entity/order/line, prior/new quantity, unit price, net and tax snapshots, reason, actor and time | Append-only history of permitted pre-shipment amendments. |
+| `sales_order_reservation` | `id`, entity/order/line, request key/hash, Inventory reservation ID, quantity, status, fulfillment key/movement ID and time | Entity/request and Inventory reservation are unique. Hash binds retry to order, line, quantity, date, lot and serial. Fulfilled rows require a unique key and Inventory movement ID. |
+| `sales_return_authorization` | `id`, entity/order, reference, source key/payload hash, status, reason/decision reason, creator and time | Entity/reference and source key are unique; status is REQUESTED, APPROVED or REJECTED. Approval has no stock or financial effect. |
+| `sales_return_line` | entity/return/order/line keys, authorized and previously authorized quantities | Positive quantity; composite foreign keys bind the authorization and source order line. |
+| `sales_order_history` | `id`, entity/order, from/to status, note, actor and time | Append-only order lifecycle and amendment event log, indexed by entity/order/ID. |
+| `sales_return_history` | `id`, entity/return, from/to status, note, actor and time | Append-only return lifecycle event log, indexed by entity/return/ID. |
+| `sales_invoice_allocation` | `id`, entity, Receivables source key, order/line, quantity, allocator and time | Entity/source/order/line unique; allocated quantity cannot exceed shipped less already invoiced through the service. It is an allocation record, not an invoice. |
+
+Sales writes only its owned tables. Customer, Catalog SKU, Pricing and accepted
+quotation snapshots are obtained through public module APIs. Inventory owns
+reservations and stock movements; Sales persists the cross-reference and
+reconciles order quantities in the same local transaction. No Sales table
+posts to Accounting or replaces a Receivables invoice.

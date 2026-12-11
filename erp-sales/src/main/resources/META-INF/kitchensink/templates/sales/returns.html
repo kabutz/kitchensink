@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Sales returns</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1>Return authorizations</h1><p><a th:href="@{/sales}">Sales orders</a></p>
+  <form method="get" th:action="@{/sales/returns}" class="row g-2">
+    <div class="col"><label for="text">Return or order reference</label>
+      <input class="form-control" id="text" name="text" th:value="${text}"></div>
+    <div class="col"><label for="status">Status</label><select class="form-select" id="status" name="status">
+      <option value="">All</option><option th:each="candidate : ${statuses}" th:value="${candidate}"
+        th:selected="${candidate == status}" th:text="${candidate}"></option></select></div>
+    <div class="col-auto align-self-end"><button class="btn btn-secondary">Search</button></div>
+  </form>
+  <p th:if="${returns.total() == 0}">No return authorizations match.</p>
+  <table class="table"><thead><tr><th>Return</th><th>Order</th><th>Status</th><th>Reason</th><th>Lines</th></tr></thead>
+    <tbody><tr th:each="authorization : ${returns.entries()}">
+      <td><a th:href="@{/sales/returns/{id}(id=${authorization.id()})}"
+             th:text="${authorization.reference()}"></a></td><td th:text="${authorization.orderId()}"></td>
+      <td th:text="${authorization.status()}"></td><td th:text="${authorization.reason()}"></td>
+      <td th:text="${authorization.lines().size()}"></td>
+    </tr></tbody></table>
+  <nav><a th:if="${page > 0}" th:href="@{/sales/returns(text=${text},status=${status},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${returns.hasNext()}" th:href="@{/sales/returns(text=${text},status=${status},page=${page + 1})}">Next</a></nav>
+</main></body></html>

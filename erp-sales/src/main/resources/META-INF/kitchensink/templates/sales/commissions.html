@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Sales commissions</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1>Commission estimates</h1><p><a th:href="@{/sales}">Sales orders</a></p>
+  <p>Commission is estimated as order net amount × captured rate, rounded HALF_UP to cents.
+    No payroll or ledger posting occurs.</p>
+  <form method="get" th:action="@{/sales/commissions}">
+    <label for="text">Order, representative or customer</label>
+    <input class="form-control" id="text" name="text" th:value="${text}">
+    <button class="btn btn-secondary mt-2">Search</button>
+  </form>
+  <p th:if="${commissions.total() == 0}">No commission estimates match.</p>
+  <table class="table"><thead><tr><th>Order</th><th>Representative</th><th>Date</th>
+    <th>Net</th><th>Rate</th><th>Estimate</th></tr></thead>
+    <tbody><tr th:each="commission : ${commissions.entries()}">
+      <td><a th:href="@{/sales/orders/{id}(id=${commission.orderId()})}"
+             th:text="${commission.orderReference()}"></a></td>
+      <td th:text="${commission.salesRepId()}"></td><td th:text="${commission.orderDate()}"></td>
+      <td th:text="${commission.currency() + ' ' + commission.netAmount()}"></td>
+      <td th:text="${commission.commissionRate() + '%'}"></td>
+      <td th:text="${commission.currency() + ' ' + commission.commissionEstimate()}"></td>
+    </tr></tbody></table>
+</main></body></html>

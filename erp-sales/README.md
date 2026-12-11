@@ -1,0 +1,87 @@
+# Sales
+
+AI-generated educational example. Not production software.
+
+`erp-sales` owns direct and quote-backed sales orders, credit decisions,
+commercial amendments, order-linked Inventory reservations and issues, return
+authorizations, commission estimates and shipped-quantity billing allocations.
+Its only business-module dependencies are the public APIs of Platform, CRM,
+Catalog, Pricing, Inventory and Quotations. Sales does not write tables owned
+by those modules.
+
+## Order creation and credit
+
+Direct orders snapshot customer identity from CRM, SKU identity and units from
+Catalog, and dated price, discount, tax and currency values from Pricing.
+Negotiated prices are allowed only with a reason and are marked separately
+from catalog pricing. An accepted quote can be converted only for eligible
+accepted quantities; conversion eligibility and the Sales order are recorded
+in the same local transaction. Unique entity-scoped references and exact
+normalized payloads make creation retries idempotent.
+
+Draft orders become OPEN when submitted against an APPROVED CRM credit status;
+otherwise submission records an ON_HOLD order. Releasing a hold checks current
+CRM credit again. No order changes CRM credit, creates a receivable or posts a
+ledger entry.
+
+## Quantities and lifecycle
+
+Each line tracks ordered, reserved, shipped, cancelled, returned and invoiced
+quantities independently. The database enforces
+`reserved + shipped + cancelled <= ordered`,
+`returned <= shipped`, and `invoiced <= shipped`. A reservation is for a
+specific line quantity and delegates stock allocation to Inventory. Releasing
+an active reservation restores backlog quantity; fulfillment issues stock
+through Inventory and atomically transfers the quantity from reserved to
+shipped. Stable request hashes reject changed retries. Split reservations and
+partial shipments are supported.
+
+Orders transition from DRAFT to ON_HOLD or OPEN, then through PARTIALLY_RESERVED,
+READY_TO_FULFILL, PARTIALLY_FULFILLED, FULFILLED, PARTIALLY_CANCELLED or
+CANCELLED as their quantities change. A hold can only be released after CRM
+approval. Shipped quantities cannot be cancelled; cancelling remaining
+quantities releases active reservations and preserves the shipped history.
+Lifecycle events, amendment snapshots and Platform audit events are recorded
+transactionally.
+
+Returns follow REQUESTED → APPROVED or REJECTED. Pending and approved
+authorizations both consume the available return allowance, so requests cannot
+exceed shipped quantity less existing authorizations. Approval rechecks the
+limit under the order lock. This is an authorization only: it does not receive
+stock, create a credit note or refund money. Those downstream effects belong
+to Workflow prompt 23.
+
+## Calculations
+
+Money uses EUR or the selected Pricing book currency, two decimal places and
+HALF_UP rounding. Quantities use six decimal places. For negotiated
+tax-exclusive pricing, `extended = round(quantity × unit price, 2)`,
+`tax = round(extended × tax rate, 2)` and `gross = extended + tax`. For
+tax-inclusive pricing, gross is the rounded extension,
+`net = round(gross / (1 + tax rate), 2)`, and `tax = gross - net`.
+
+For 2 units at EUR 80.123 with 19% exclusive tax, extended/net rounds from
+EUR 160.246 to EUR 160.25; tax rounds from EUR 30.4475 to EUR 30.45; gross is
+EUR 190.70. Amending to 3 units recalculates from unit price rather than
+scaling the already-rounded old total: net EUR 240.37, tax EUR 45.67 and gross
+EUR 286.04. At a 5% commission estimate rate, commission is
+`round(net × rate / 100, 2)` = EUR 12.02. Commission is an estimate only and
+is reduced proportionally for cancelled quantities; it has no payroll or
+Accounting effect.
+
+## Operator workflow and verification
+
+The local Sales pages provide multi-line direct and accepted-quote order entry,
+order search/detail and timeline, credit holds, backlog, return decisions,
+commission estimates and billing candidates. Billing candidates include
+shipped quantity less prior allocations. The public billing API records
+idempotent allocations; it does not create invoices. All routes are local,
+entity-scoped and use the repository's persona model; personas are not
+production authentication.
+
+Migration V09001 owns the Sales schema. SA-001 through SA-011 in
+`docs/business-rules.md` link the rules to service/database, MVC and packaged
+distribution tests. Schema and ownership are listed in
+`docs/data-dictionary.md` and `docs/data-ownership.md`; the integration
+boundaries and operator steps are in `docs/financial-postings.md`,
+`docs/module-dependencies.md` and `docs/user-guide.md`.

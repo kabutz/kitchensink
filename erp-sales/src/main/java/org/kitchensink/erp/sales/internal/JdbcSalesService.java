@@ -1,0 +1,1364 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.sales.internal;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.kitchensink.erp.catalog.api.CatalogLifecycle;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.CatalogSku;
+import org.kitchensink.erp.crm.api.CrmAccount;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.crm.api.CreditStatus;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingPriceBook;
+import org.kitchensink.erp.pricing.api.PricingQuoteLine;
+import org.kitchensink.erp.pricing.api.PricingQuoteLineRequest;
+import org.kitchensink.erp.pricing.api.PricingQuoteRequest;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.pricing.api.PricingTaxRule;
+import org.kitchensink.erp.quotations.api.Quotation;
+import org.kitchensink.erp.quotations.api.QuotationConversion;
+import org.kitchensink.erp.quotations.api.QuotationConversionLine;
+import org.kitchensink.erp.quotations.api.QuotationConversionLineRequest;
+import org.kitchensink.erp.quotations.api.QuotationLine;
+import org.kitchensink.erp.quotations.api.QuotationRevision;
+import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.quotations.api.QuotationStatus;
+import org.kitchensink.erp.sales.api.SalesBillingLine;
+import org.kitchensink.erp.sales.api.SalesBacklogLine;
+import org.kitchensink.erp.sales.api.SalesCommission;
+import org.kitchensink.erp.sales.api.SalesHistory;
+import org.kitchensink.erp.sales.api.SalesOrder;
+import org.kitchensink.erp.sales.api.SalesOrderLine;
+import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesPage;
+import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
+import org.kitchensink.erp.sales.api.SalesReservation;
+import org.kitchensink.erp.sales.api.SalesReturnAuthorization;
+import org.kitchensink.erp.sales.api.SalesReturnLine;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
+import org.kitchensink.erp.sales.api.SalesService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * JDBC implementation for entity-scoped Sales records and coordinated local inventory effects.
+ * All quantity-bearing commands lock the legal entity and affected order before checking
+ * reconciliation invariants; cross-module service calls join the caller's transaction.
+ */
+public final class JdbcSalesService implements SalesService {
+    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+    private static final BigDecimal DEFAULT_COMMISSION = new BigDecimal("5.000");
+    private static final int MAX_PAGE = 1000;
+    private static final int MAX_SIZE = 100;
+
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final CrmService crm;
+    private final CatalogService catalog;
+    private final PricingService pricing;
+    private final InventoryService inventory;
+    private final QuotationService quotations;
+    private final Clock clock;
+
+    /**
+     * Creates the JDBC service with public contracts for all cross-module operations.
+     * @param jdbc transaction-aware SQL access
+     * @param platform entity authorization and shared audit
+     * @param crm customer identity and credit review
+     * @param catalog sellable SKU identity
+     * @param pricing order-time commercial and tax snapshots
+     * @param inventory order-linked stock reservations and issues
+     * @param quotations accepted quotation conversion eligibility
+     * @param clock deterministic local business dates
+     */
+    public JdbcSalesService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
+                            CatalogService catalog, PricingService pricing, InventoryService inventory,
+                            QuotationService quotations, Clock clock) {
+        this.jdbc = jdbc;
+        this.platform = platform;
+        this.crm = crm;
+        this.catalog = catalog;
+        this.pricing = pricing;
+        this.inventory = inventory;
+        this.quotations = quotations;
+        this.clock = clock;
+    }
+
+    @Override
+    public BigDecimal commissionRate(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return configuredCommissionRate(entityId);
+    }
+
+    @Override
+    @Transactional
+    public void configureCommissionRate(Actor actor, long entityId, BigDecimal ratePercent) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        BigDecimal rate = percent(ratePercent, "commission rate", new BigDecimal("30"));
+        if (configuredCommissionRate(entityId).compareTo(rate) == 0) {
+            return;
+        }
+        jdbc.update("MERGE INTO sales_settings (entity_id, commission_rate, changed_by, changed_at) "
+                        + "KEY (entity_id) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                entityId, rate, actor.id());
+        audit(actor, "Sales commission estimate rate changed for entity " + entityId);
+    }
+
+    @Override
+    @Transactional
+    public long createOrder(Actor actor, long entityId, String reference, long accountId, long priceBookId,
+                            LocalDate orderDate, String countryCode, List<SalesOrderLineRequest> requestedLines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, 40, "sales order reference");
+        LocalDate date = requiredDate(orderDate, "order date");
+        String country = country(countryCode);
+        List<SalesOrderLineRequest> lines = directLines(requestedLines);
+        String hash = payloadHash("DIRECT|" + accountId + "|" + priceBookId + "|" + date + "|" + country
+                + "|" + lines.stream().map(line -> line.skuId() + ":" + decimal(line.quantity()) + ":"
+                + decimal(line.negotiatedUnitPrice()) + ":" + optionalText(line.negotiationReason())).toList());
+        Long existing = existingOrderId(entityId, ref, hash, "DIRECT");
+        if (existing != null) {
+            return existing;
+        }
+        CrmAccount account = customer(actor, entityId, accountId);
+        PricingPriceBook book = pricing.priceBook(actor, entityId, priceBookId);
+        if (book.customerAccountId() != null && book.customerAccountId() != accountId) {
+            throw new IllegalArgumentException("The selected price book belongs to another customer.");
+        }
+        List<PricingQuoteLineRequest> priceRequests = new ArrayList<>();
+        for (SalesOrderLineRequest line : lines) {
+            CatalogSku sku = sellableSku(actor, entityId, line.skuId());
+            priceRequests.add(new PricingQuoteLineRequest(sku.id(), line.quantity()));
+        }
+        var result = pricing.simulate(actor, entityId, new PricingQuoteRequest(priceBookId, accountId,
+                priceRequests, null, book.currency(), country, date));
+        Map<Long, PricingQuoteLine> pricedBySku = new HashMap<>();
+        for (PricingQuoteLine priced : result.lines()) {
+            pricedBySku.put(priced.skuId(), priced);
+        }
+        long orderId = createHeader(actor, entityId, ref, hash, account, book.currency(), date, priceBookId,
+                "DIRECT", null, null, null, lines.size());
+        int lineNumber = 0;
+        for (SalesOrderLineRequest request : lines) {
+            CatalogSku sku = sellableSku(actor, entityId, request.skuId());
+            PricingQuoteLine price = pricedBySku.get(request.skuId());
+            if (price == null) {
+                throw new IllegalStateException("Pricing did not return a requested SKU.");
+            }
+            PricingTaxRule taxRule = pricing.taxRule(actor, entityId, price.taxCategory(), date);
+            if (taxRule == null) {
+                throw new IllegalArgumentException("No effective tax rule exists for " + price.taxCategory() + ".");
+            }
+            LineAmounts amounts;
+            String source;
+            String reason = null;
+            BigDecimal unitPrice;
+            if (request.negotiatedUnitPrice() == null) {
+                amounts = new LineAmounts(price.subtotal(), price.discount(), price.netAmount(),
+                        price.taxAmount(), price.grossAmount());
+                unitPrice = price.effectiveUnitPrice();
+                source = "PRICING";
+            } else {
+                unitPrice = nonNegative(request.negotiatedUnitPrice(), "negotiated unit price");
+                reason = required(request.negotiationReason(), 240, "negotiation reason");
+                amounts = negotiatedAmounts(request.quantity(), unitPrice,
+                        taxRule.ratePercent(), taxRule.inclusive());
+                source = "NEGOTIATED";
+            }
+            insertLine(entityId, orderId, ++lineNumber, sku, request.quantity(), request.quantity(),
+                    unitPrice, amounts, price.taxCategory(), taxRule.ratePercent(), taxRule.inclusive(),
+                    source, reason, null);
+        }
+        recalculateCommission(entityId, orderId);
+        audit(actor, "Sales order draft created: " + ref);
+        appendOrderHistory(actor, entityId, orderId, null, SalesOrderStatus.DRAFT,
+                "Direct order draft created.");
+        return orderId;
+    }
+
+    @Override
+    @Transactional
+    public long createOrderFromQuote(Actor actor, long entityId, String reference, long quotationId,
+                                    LocalDate orderDate, List<SalesQuoteLineRequest> requestedLines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, 30, "sales order reference");
+        LocalDate date = requiredDate(orderDate, "order date");
+        List<SalesQuoteLineRequest> lines = quoteLines(requestedLines);
+        String hash = payloadHash("QUOTE|" + quotationId + "|" + date + "|"
+                + lines.stream().map(line -> line.lineNumber() + ":" + decimal(line.quantity())).toList());
+        Long existing = existingOrderId(entityId, ref, hash, "QUOTE");
+        if (existing != null) {
+            return existing;
+        }
+        Quotation quote = quotations.quote(actor, entityId, quotationId);
+        if (quote.status() != QuotationStatus.ACCEPTED) {
+            throw new IllegalArgumentException("Only an accepted quotation can create a sales order.");
+        }
+        QuotationRevision revision = quotations.revision(actor, entityId, quotationId, quote.currentRevision());
+        List<QuotationLine> quoteLines = quotations.lines(actor, entityId, quotationId, quote.currentRevision());
+        Map<Integer, QuotationLine> snapshots = new HashMap<>();
+        quoteLines.forEach(line -> snapshots.put(line.lineNumber(), line));
+        Map<Integer, QuotationConversionLine> accepted = new HashMap<>();
+        quotations.acceptedLines(actor, entityId, quotationId).forEach(line -> accepted.put(line.lineNumber(), line));
+        for (SalesQuoteLineRequest line : lines) {
+            QuotationConversionLine acceptedLine = accepted.get(line.lineNumber());
+            if (acceptedLine == null || line.quantity().compareTo(acceptedLine.quantity()) > 0) {
+                throw new IllegalArgumentException("Requested order quantity exceeds the accepted quotation line.");
+            }
+        }
+        List<QuotationConversionLineRequest> conversionRequests = lines.stream()
+                .map(line -> new QuotationConversionLineRequest(line.lineNumber(), line.quantity())).toList();
+        QuotationConversion conversion = quotations.recordConversion(actor, entityId, quotationId,
+                "SO-" + ref, conversionRequests);
+        CrmAccount account = customer(actor, entityId, quote.accountId());
+        long orderId = createHeader(actor, entityId, ref, hash, account, revision.currency(), date,
+                revision.priceBookId(), "QUOTE", quotationId, quote.currentRevision(), conversion.id(),
+                conversion.lines().size());
+        int lineNumber = 0;
+        for (QuotationConversionLine converted : conversion.lines()) {
+            QuotationLine snapshot = snapshots.get(converted.lineNumber());
+            QuotationConversionLine acceptedLine = accepted.get(converted.lineNumber());
+            if (snapshot == null || acceptedLine == null) {
+                throw new IllegalStateException("Accepted quotation line snapshots are incomplete.");
+            }
+            CatalogSku sku = catalog.sku(actor, entityId, snapshot.skuId());
+            BigDecimal fraction = converted.quantity().divide(acceptedLine.quantity(), MathContext.DECIMAL128);
+            BigDecimal subtotal = money(snapshot.subtotal().multiply(fraction));
+            BigDecimal discount = money(snapshot.discount().multiply(fraction));
+            BigDecimal net = money(snapshot.netAmount().multiply(fraction));
+            BigDecimal gross = money(converted.grossAmount());
+            BigDecimal tax = gross.subtract(net).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal rate = derivedTaxRate(net, tax);
+            insertLine(entityId, orderId, ++lineNumber, sku, acceptedLine.quantity(), converted.quantity(),
+                    converted.unitPrice(), new LineAmounts(subtotal, discount, net, tax, gross),
+                    snapshot.taxCategory(), rate, snapshot.taxInclusive(), "QUOTE", null,
+                    converted.lineNumber());
+        }
+        recalculateCommission(entityId, orderId);
+        audit(actor, "Sales order draft created from quotation: " + ref);
+        appendOrderHistory(actor, entityId, orderId, null, SalesOrderStatus.DRAFT,
+                "Accepted quotation conversion " + conversion.reference() + " recorded.");
+        return orderId;
+    }
+
+    @Override
+    public SalesOrder order(Actor actor, long entityId, long orderId) {
+        authorizeRead(actor, entityId);
+        OrderHeader header = header(entityId, orderId);
+        List<SalesOrderLine> lines = jdbc.query("SELECT * FROM sales_order_line WHERE entity_id = ? "
+                        + "AND order_id = ? ORDER BY line_number",
+                (rs, row) -> lineRow(rs), entityId, orderId);
+        BigDecimal net = sum(lines, SalesOrderLine::netAmount);
+        BigDecimal tax = sum(lines, SalesOrderLine::taxAmount);
+        BigDecimal gross = sum(lines, SalesOrderLine::grossAmount);
+        return new SalesOrder(header.id(), header.entityId(), header.reference(), header.accountId(),
+                header.accountName(), header.status(), header.currency(), header.orderDate(),
+                header.priceBookId(), header.quotationId(), header.quotationRevision(),
+                header.quotationConversionId(), header.creditStatus(), header.holdReason(), header.salesRepId(),
+                header.commissionRate(), header.commissionEstimate(), net, tax, gross, header.createdAt(), lines);
+    }
+
+    @Override
+    public SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text,
+                                               SalesOrderStatus status, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String term = text == null ? "" : text.trim();
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order o WHERE o.entity_id = ? "
+                        + "AND (? IS NULL OR o.status = ?) AND (LOCATE(LOWER(?), LOWER(o.reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(o.account_name)) > 0 OR EXISTS (SELECT 1 "
+                        + "FROM sales_order_line l WHERE l.entity_id = o.entity_id AND l.order_id = o.id "
+                        + "AND LOCATE(LOWER(?), LOWER(l.sku_code)) > 0))",
+                Long.class, entityId, status == null ? null : status.name(),
+                status == null ? null : status.name(), term, term, term);
+        List<Long> ids = jdbc.queryForList("SELECT o.id FROM sales_order o WHERE o.entity_id = ? "
+                        + "AND (? IS NULL OR o.status = ?) AND (LOCATE(LOWER(?), LOWER(o.reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(o.account_name)) > 0 OR EXISTS (SELECT 1 "
+                        + "FROM sales_order_line l WHERE l.entity_id = o.entity_id AND l.order_id = o.id "
+                        + "AND LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)) ORDER BY o.created_at DESC, o.id DESC "
+                        + "LIMIT ? OFFSET ?",
+                Long.class, entityId, status == null ? null : status.name(),
+                status == null ? null : status.name(), term, term, term, size + 1, (long) page * size);
+        return orderPage(actor, entityId, ids, total == null ? 0 : total, page, size);
+    }
+
+    @Override
+    public SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size) {
+        return searchOrders(actor, entityId, text, SalesOrderStatus.ON_HOLD, page, size);
+    }
+
+    @Override
+    public SalesPage<SalesBacklogLine> backlog(Actor actor, long entityId, String text, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String term = text == null ? "" : text.trim();
+        String filter = " FROM sales_order_line l JOIN sales_order o ON o.entity_id = l.entity_id "
+                + "AND o.id = l.order_id WHERE l.entity_id = ? AND o.status NOT IN "
+                + "('DRAFT', 'ON_HOLD', 'CANCELLED', 'FULFILLED', 'PARTIALLY_CANCELLED') "
+                + "AND l.ordered_quantity > l.reserved_quantity + l.shipped_quantity + l.cancelled_quantity "
+                + "AND (LOCATE(LOWER(?), LOWER(o.reference)) > 0 OR LOCATE(LOWER(?), LOWER(o.account_name)) > 0 "
+                + "OR LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)";
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + filter, Long.class,
+                entityId, term, term, term);
+        List<SalesBacklogLine> entries = jdbc.query("SELECT o.id AS order_id, o.reference AS order_reference, "
+                        + "o.account_name AS account_name, l.*" + filter
+                        + " ORDER BY o.order_date, o.id, l.line_number LIMIT ? OFFSET ?",
+                (rs, row) -> new SalesBacklogLine(rs.getLong("order_id"), rs.getString("order_reference"),
+                        rs.getString("account_name"), lineRow(rs)),
+                entityId, term, term, term, size + 1, (long) page * size);
+        return new SalesPage<>(entries.subList(0, Math.min(size, entries.size())),
+                total == null ? 0 : total, entries.size() > size && page < MAX_PAGE);
+    }
+
+    @Override
+    @Transactional
+    public void submitOrder(Actor actor, long entityId, long orderId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        OrderHeader order = header(entityId, orderId);
+        if (order.status() != SalesOrderStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft sales order can be submitted.");
+        }
+        CrmAccount account = customer(actor, entityId, order.accountId());
+        SalesOrderStatus next = account.creditStatus() == CreditStatus.APPROVED
+                ? SalesOrderStatus.OPEN : SalesOrderStatus.ON_HOLD;
+        String reason = next == SalesOrderStatus.ON_HOLD
+                ? "CRM credit status is " + account.creditStatus() + "." : null;
+        jdbc.update("UPDATE sales_order SET status = ?, credit_status = ?, hold_reason = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                next.name(), account.creditStatus().name(), reason, entityId, orderId);
+        appendOrderHistory(actor, entityId, orderId, SalesOrderStatus.DRAFT, next,
+                reason == null ? "Order submitted; CRM credit approved." : reason);
+        audit(actor, "Sales order submitted: " + order.reference() + " (" + next + ")");
+    }
+
+    @Override
+    @Transactional
+    public void releaseCreditHold(Actor actor, long entityId, long orderId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        OrderHeader order = header(entityId, orderId);
+        if (order.status() != SalesOrderStatus.ON_HOLD) {
+            throw new IllegalArgumentException("Only a credit-held order can be released.");
+        }
+        String note = required(reason, 240, "credit release reason");
+        CrmAccount account = customer(actor, entityId, order.accountId());
+        if (account.creditStatus() != CreditStatus.APPROVED) {
+            throw new IllegalArgumentException("CRM credit must be APPROVED before releasing this order.");
+        }
+        jdbc.update("UPDATE sales_order SET status = 'OPEN', credit_status = 'APPROVED', hold_reason = NULL, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ?", entityId, orderId);
+        appendOrderHistory(actor, entityId, orderId, SalesOrderStatus.ON_HOLD, SalesOrderStatus.OPEN, note);
+        audit(actor, "Sales credit hold released: " + order.reference());
+    }
+
+    @Override
+    @Transactional
+    public void amendLine(Actor actor, long entityId, long orderId, int lineNumber,
+                         BigDecimal newOrderedQuantity, BigDecimal newUnitPrice, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        OrderHeader order = header(entityId, orderId);
+        if (Set.of(SalesOrderStatus.FULFILLED, SalesOrderStatus.CANCELLED,
+                SalesOrderStatus.PARTIALLY_CANCELLED).contains(order.status())) {
+            throw new IllegalArgumentException("A completed or cancelled order cannot be amended.");
+        }
+        SalesOrderLine line = requireLine(entityId, orderId, lineNumber);
+        BigDecimal quantity = positiveQuantity(newOrderedQuantity, "amended order quantity");
+        BigDecimal price = newUnitPrice == null ? line.unitPrice()
+                : nonNegative(newUnitPrice, "amended unit price");
+        String note = required(reason, 240, "amendment reason");
+        if (quantity.compareTo(line.reservedQuantity().add(line.shippedQuantity())
+                .add(line.cancelledQuantity())) < 0) {
+            throw new IllegalArgumentException("Amended quantity cannot be below reserved, shipped or cancelled units.");
+        }
+        if (order.quotationId() != null
+                && (quantity.compareTo(line.originalQuantity()) > 0 || price.compareTo(line.unitPrice()) != 0)) {
+            throw new IllegalArgumentException("Quote-based orders cannot exceed accepted quantity or change quoted price.");
+        }
+        if (line.shippedQuantity().signum() > 0 || line.invoicedQuantity().signum() > 0) {
+            if (price.compareTo(line.unitPrice()) != 0) {
+                throw new IllegalArgumentException("A shipped or invoiced line's price snapshot is immutable.");
+            }
+        }
+        if (quantity.compareTo(line.orderedQuantity()) == 0 && price.compareTo(line.unitPrice()) == 0) {
+            return;
+        }
+        String source = line.priceSource();
+        String negotiationReason = line.negotiationReason();
+        LineAmounts amounts;
+        if (price.compareTo(line.unitPrice()) != 0 || line.priceSource().equals("NEGOTIATED")) {
+            source = "NEGOTIATED";
+            if (price.compareTo(line.unitPrice()) != 0) {
+                negotiationReason = note;
+            }
+            amounts = negotiatedAmounts(quantity, price, line.taxRate(), line.taxInclusive());
+        } else {
+            BigDecimal factor = quantity.divide(line.orderedQuantity(), MathContext.DECIMAL128);
+            BigDecimal subtotal = money(line.subtotal().multiply(factor));
+            BigDecimal discount = money(line.discount().multiply(factor));
+            BigDecimal net = money(line.netAmount().multiply(factor));
+            BigDecimal tax = money(line.taxAmount().multiply(factor));
+            amounts = new LineAmounts(subtotal, discount, net, tax, net.add(tax).setScale(2));
+        }
+        jdbc.update("INSERT INTO sales_order_amendment (entity_id, order_id, line_number, prior_quantity, "
+                        + "new_quantity, prior_unit_price, new_unit_price, prior_net, new_net, prior_tax, new_tax, "
+                        + "reason, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, lineNumber, line.orderedQuantity(), quantity, line.unitPrice(), price,
+                line.netAmount(), amounts.net(), line.taxAmount(), amounts.tax(), note, actor.id());
+        jdbc.update("UPDATE sales_order_line SET ordered_quantity = ?, unit_price = ?, subtotal = ?, discount = ?, "
+                        + "net_amount = ?, tax_amount = ?, gross_amount = ?, price_source = ?, "
+                        + "negotiation_reason = ? WHERE entity_id = ? AND order_id = ? AND line_number = ?",
+                quantity, price, amounts.subtotal(), amounts.discount(), amounts.net(), amounts.tax(),
+                amounts.gross(), source, negotiationReason, entityId, orderId, lineNumber);
+        recalculateCommission(entityId, orderId);
+        SalesOrderStatus next = refreshStatus(actor, entityId, orderId);
+        appendOrderHistory(actor, entityId, orderId, order.status(), next,
+                "Line " + lineNumber + " amended: " + note);
+        audit(actor, "Sales order line amended: " + order.reference() + " line " + lineNumber);
+    }
+
+    @Override
+    @Transactional
+    public long reserveLine(Actor actor, long entityId, long orderId, int lineNumber, String requestKey,
+                            BigDecimal requestedQuantity, LocalDate reservedOn, String lotCode, String serialCode) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(requestKey, 60, "reservation retry key");
+        BigDecimal quantity = positiveQuantity(requestedQuantity, "reservation quantity");
+        LocalDate date = requiredDate(reservedOn, "reservation date");
+        String normalizedLot = optionalText(lotCode).toUpperCase(Locale.ROOT);
+        String normalizedSerial = optionalText(serialCode);
+        String requestHash = payloadHash(orderId + "|" + lineNumber + "|" + decimal(quantity) + "|" + date
+                + "|" + normalizedLot + "|" + normalizedSerial);
+        Long existingId = jdbc.query("SELECT id FROM sales_order_reservation WHERE entity_id = ? AND request_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        SalesOrder order = order(actor, entityId, orderId);
+        if (existingId != null) {
+            SalesReservation existing = reservationRow(entityId, existingId);
+            String existingHash = jdbc.queryForObject("SELECT request_hash FROM sales_order_reservation "
+                    + "WHERE entity_id = ? AND id = ?", String.class, entityId, existingId);
+            if (requestHash.equals(existingHash)) {
+                return existing.id();
+            }
+            throw new IllegalArgumentException("Reservation retry key already belongs to another request.");
+        }
+        if (order.status() == SalesOrderStatus.DRAFT || order.status() == SalesOrderStatus.ON_HOLD
+                || order.status() == SalesOrderStatus.CANCELLED || order.status() == SalesOrderStatus.FULFILLED
+                || order.status() == SalesOrderStatus.PARTIALLY_CANCELLED) {
+            throw new IllegalArgumentException("This order is not eligible for stock reservation.");
+        }
+        SalesOrderLine line = requireLine(entityId, orderId, lineNumber);
+        BigDecimal outstanding = line.orderedQuantity().subtract(line.reservedQuantity())
+                .subtract(line.shippedQuantity()).subtract(line.cancelledQuantity());
+        if (quantity.compareTo(outstanding) > 0) {
+            throw new IllegalArgumentException("Reservation quantity exceeds the order line's backorder quantity.");
+        }
+        String inventoryReference = "SO-" + payloadHash(entityId + "|" + orderId + "|" + lineNumber + "|" + key)
+                .substring(0, 13);
+        long inventoryId = inventory.reserve(actor, entityId, inventoryReference, line.skuId(), quantity,
+                line.unitCode(), date, normalizedLot.isEmpty() ? null : normalizedLot,
+                normalizedSerial.isEmpty() ? null : normalizedSerial);
+        long id = insertId("INSERT INTO sales_order_reservation (entity_id, order_id, line_number, request_key, "
+                        + "request_hash, inventory_reservation_id, quantity, status) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE')",
+                entityId, orderId, lineNumber, key, requestHash, inventoryId, quantity);
+        jdbc.update("UPDATE sales_order_line SET reserved_quantity = reserved_quantity + ? "
+                        + "WHERE entity_id = ? AND order_id = ? AND line_number = ?",
+                quantity, entityId, orderId, lineNumber);
+        SalesOrderStatus next = refreshStatus(actor, entityId, orderId);
+        appendOrderHistory(actor, entityId, orderId, order.status(), next,
+                "Reserved " + quantity.toPlainString() + " " + line.unitCode() + " on line " + lineNumber + ".");
+        audit(actor, "Sales order stock reserved: " + order.reference() + " line " + lineNumber);
+        return id;
+    }
+
+    @Override
+    @Transactional
+    public void releaseReservation(Actor actor, long entityId, long reservationId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        SalesReservation reservation = reservationRow(entityId, reservationId);
+        lockOrder(entityId, reservation.orderId());
+        OrderHeader order = header(entityId, reservation.orderId());
+        releaseReservationLocked(actor, entityId, reservation, required(reason, 240, "release reason"));
+        SalesOrderLine line = requireLine(entityId, reservation.orderId(), reservation.lineNumber());
+        jdbc.update("UPDATE sales_order_line SET reserved_quantity = reserved_quantity - ? "
+                        + "WHERE entity_id = ? AND order_id = ? AND line_number = ? AND reserved_quantity >= ?",
+                reservation.quantity(), entityId, reservation.orderId(), reservation.lineNumber(),
+                reservation.quantity());
+        SalesOrderStatus next = refreshStatus(actor, entityId, reservation.orderId());
+        appendOrderHistory(actor, entityId, reservation.orderId(), order.status(), next,
+                "Released reservation for line " + reservation.lineNumber() + ": " + reason);
+        audit(actor, "Sales order reservation released: " + order.reference() + " line " + line.lineNumber());
+    }
+
+    @Override
+    @Transactional
+    public long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String key = code(fulfillmentKey, 60, "fulfillment retry key");
+        Long prior = jdbc.query("SELECT id FROM sales_order_reservation WHERE entity_id = ? AND fulfillment_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        if (prior != null) {
+            SalesReservation completed = reservationRow(entityId, prior);
+            if (completed.id() == reservationId) {
+                return completed.inventoryMovementId();
+            }
+            throw new IllegalArgumentException("Fulfillment retry key already belongs to another reservation.");
+        }
+        SalesReservation reservation = reservationRow(entityId, reservationId);
+        lockOrder(entityId, reservation.orderId());
+        OrderHeader order = header(entityId, reservation.orderId());
+        if (reservation.status().equals("FULFILLED")) {
+            if (key.equals(reservation.fulfillmentKey())) {
+                return reservation.inventoryMovementId();
+            }
+            throw new IllegalArgumentException("Reservation was already fulfilled with another retry key.");
+        }
+        if (!reservation.status().equals("ACTIVE")) {
+            throw new IllegalArgumentException("Only an active order reservation can be fulfilled.");
+        }
+        if (order.status() == SalesOrderStatus.ON_HOLD || order.status() == SalesOrderStatus.DRAFT
+                || order.status() == SalesOrderStatus.CANCELLED) {
+            throw new IllegalArgumentException("Credit-held or inactive orders cannot be fulfilled.");
+        }
+        SalesOrderLine line = requireLine(entityId, reservation.orderId(), reservation.lineNumber());
+        long movementId = inventory.fulfillReservation(actor, entityId, reservation.inventoryReservationId());
+        jdbc.update("UPDATE sales_order_reservation SET status = 'FULFILLED', fulfillment_key = ?, "
+                        + "inventory_movement_id = ? WHERE entity_id = ? AND id = ? AND status = 'ACTIVE'",
+                key, movementId, entityId, reservationId);
+        jdbc.update("UPDATE sales_order_line SET reserved_quantity = reserved_quantity - ?, "
+                        + "shipped_quantity = shipped_quantity + ? WHERE entity_id = ? AND order_id = ? "
+                        + "AND line_number = ? AND reserved_quantity >= ? "
+                        + "AND shipped_quantity + ? + cancelled_quantity <= ordered_quantity",
+                reservation.quantity(), reservation.quantity(), entityId, reservation.orderId(),
+                reservation.lineNumber(), reservation.quantity(), reservation.quantity());
+        SalesOrderStatus next = refreshStatus(actor, entityId, reservation.orderId());
+        appendOrderHistory(actor, entityId, reservation.orderId(), order.status(), next,
+                "Fulfilled " + reservation.quantity().toPlainString() + " " + line.unitCode()
+                        + " from Inventory movement " + movementId + ".");
+        audit(actor, "Sales order quantity fulfilled: " + order.reference() + " line " + line.lineNumber());
+        return movementId;
+    }
+
+    @Override
+    @Transactional
+    public void cancelRemaining(Actor actor, long entityId, long orderId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        OrderHeader order = header(entityId, orderId);
+        if (Set.of(SalesOrderStatus.FULFILLED, SalesOrderStatus.CANCELLED,
+                SalesOrderStatus.PARTIALLY_CANCELLED).contains(order.status())) {
+            throw new IllegalArgumentException("Completed or cancelled order quantity cannot be cancelled again.");
+        }
+        String note = required(reason, 240, "cancellation reason");
+        List<SalesReservation> active = reservations(actor, entityId, orderId).stream()
+                .filter(reservation -> reservation.status().equals("ACTIVE")).toList();
+        for (SalesReservation reservation : active) {
+            releaseReservationLocked(actor, entityId, reservation, note);
+        }
+        List<SalesOrderLine> lines = order(actor, entityId, orderId).lines();
+        for (SalesOrderLine line : lines) {
+            BigDecimal remaining = line.orderedQuantity().subtract(line.shippedQuantity())
+                    .subtract(line.cancelledQuantity());
+            if (remaining.signum() > 0) {
+                jdbc.update("UPDATE sales_order_line SET reserved_quantity = 0, cancelled_quantity = "
+                                + "cancelled_quantity + ? WHERE entity_id = ? AND order_id = ? AND line_number = ?",
+                        remaining, entityId, orderId, line.lineNumber());
+            }
+        }
+        recalculateCommission(entityId, orderId);
+        SalesOrderStatus next = refreshStatus(actor, entityId, orderId);
+        appendOrderHistory(actor, entityId, orderId, order.status(), next, note);
+        audit(actor, "Sales order remaining quantity cancelled: " + order.reference());
+    }
+
+    @Override
+    @Transactional
+    public long requestReturn(Actor actor, long entityId, long orderId, String reference, String sourceKey,
+                              String reason, List<SalesReturnLineRequest> requestedLines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String ref = code(reference, 40, "return reference");
+        String key = code(sourceKey, 60, "return retry key");
+        String note = required(reason, 240, "return reason");
+        List<SalesReturnLineRequest> lines = returnLines(requestedLines);
+        String hash = payloadHash(orderId + "|" + ref + "|" + note + "|" + lines.stream()
+                .map(line -> line.lineNumber() + ":" + decimal(line.quantity())).toList());
+        Long existing = jdbc.query("SELECT id FROM sales_return_authorization WHERE entity_id = ? AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        if (existing != null) {
+            String existingHash = jdbc.queryForObject("SELECT payload_hash FROM sales_return_authorization "
+                    + "WHERE entity_id = ? AND id = ?", String.class, entityId, existing);
+            if (hash.equals(existingHash)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Return retry key already belongs to another request.");
+        }
+        SalesOrder order = order(actor, entityId, orderId);
+        if (order.status() == SalesOrderStatus.DRAFT) {
+            throw new IllegalArgumentException("Returns require an order that has shipped quantity.");
+        }
+        List<ReturnAmount> amounts = new ArrayList<>();
+        for (SalesReturnLineRequest requested : lines) {
+            SalesOrderLine line = requireLine(entityId, orderId, requested.lineNumber());
+            BigDecimal prior = authorizedReturns(entityId, orderId, requested.lineNumber());
+            BigDecimal available = line.shippedQuantity().subtract(prior);
+            if (requested.quantity().compareTo(available) > 0) {
+                throw new IllegalArgumentException("Return quantity exceeds delivered quantity less prior authorizations.");
+            }
+            amounts.add(new ReturnAmount(line, requested.quantity(), prior));
+        }
+        long returnId = insertId("INSERT INTO sales_return_authorization (entity_id, order_id, reference, "
+                        + "source_key, payload_hash, status, reason, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, 'REQUESTED', ?, ?)",
+                entityId, orderId, ref, key, hash, note, actor.id());
+        for (ReturnAmount amount : amounts) {
+            jdbc.update("INSERT INTO sales_return_line (entity_id, return_id, order_id, line_number, "
+                            + "authorized_quantity, previously_authorized_quantity) VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, returnId, orderId, amount.line().lineNumber(), amount.quantity(), amount.prior());
+        }
+        appendReturnHistory(actor, entityId, returnId, null, SalesReturnStatus.REQUESTED, note);
+        appendOrderHistory(actor, entityId, orderId, order.status(), order.status(),
+                "Return " + ref + " requested for shipped lines.");
+        audit(actor, "Sales return authorization requested: " + ref);
+        return returnId;
+    }
+
+    @Override
+    @Transactional
+    public void decideReturn(Actor actor, long entityId, long returnId, boolean approve, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        ReturnHeader header = returnHeader(entityId, returnId);
+        lockOrder(entityId, header.orderId());
+        String note = required(reason, 240, "return decision reason");
+        SalesReturnStatus target = approve ? SalesReturnStatus.APPROVED : SalesReturnStatus.REJECTED;
+        if (header.status() == target && note.equals(header.decisionReason())) {
+            return;
+        }
+        if (header.status() != SalesReturnStatus.REQUESTED) {
+            throw new IllegalArgumentException("Only a requested return can be decided.");
+        }
+        if (approve) {
+            for (SalesReturnLine line : returnAuthorization(actor, entityId, returnId).lines()) {
+                SalesOrderLine orderLine = requireLine(entityId, header.orderId(), line.lineNumber());
+                BigDecimal prior = authorizedReturnsExcluding(entityId, header.orderId(),
+                        line.lineNumber(), returnId);
+                if (line.authorizedQuantity().compareTo(orderLine.shippedQuantity().subtract(prior)) > 0) {
+                    throw new IllegalArgumentException("Return approval exceeds shipped quantity less prior returns.");
+                }
+            }
+        }
+        jdbc.update("UPDATE sales_return_authorization SET status = ?, decision_reason = ? "
+                        + "WHERE entity_id = ? AND id = ?",
+                target.name(), note, entityId, returnId);
+        appendReturnHistory(actor, entityId, returnId, SalesReturnStatus.REQUESTED, target, note);
+        audit(actor, "Sales return authorization " + target.name().toLowerCase(Locale.ROOT) + ": "
+                + header.reference());
+    }
+
+    @Override
+    public SalesReturnAuthorization returnAuthorization(Actor actor, long entityId, long returnId) {
+        authorizeRead(actor, entityId);
+        ReturnHeader header = returnHeader(entityId, returnId);
+        List<SalesReturnLine> lines = jdbc.query("SELECT rl.line_number, l.sku_code, l.description, "
+                        + "rl.authorized_quantity, l.shipped_quantity, rl.previously_authorized_quantity "
+                        + "FROM sales_return_line rl JOIN sales_order_line l ON l.entity_id = rl.entity_id "
+                        + "AND l.order_id = rl.order_id AND l.line_number = rl.line_number "
+                        + "WHERE rl.entity_id = ? AND rl.return_id = ? ORDER BY rl.line_number",
+                (rs, row) -> new SalesReturnLine(rs.getInt("line_number"), rs.getString("sku_code"),
+                        rs.getString("description"), rs.getBigDecimal("authorized_quantity"),
+                        rs.getBigDecimal("shipped_quantity"), rs.getBigDecimal("previously_authorized_quantity")),
+                entityId, returnId);
+        return new SalesReturnAuthorization(header.id(), header.orderId(), header.reference(), header.sourceKey(),
+                header.status(), header.reason(), header.createdAt(), lines);
+    }
+
+    @Override
+    public SalesPage<SalesReturnAuthorization> searchReturns(Actor actor, long entityId, String text,
+                                                              SalesReturnStatus status, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String term = text == null ? "" : text.trim();
+        String base = " FROM sales_return_authorization r JOIN sales_order o ON o.entity_id = r.entity_id "
+                + "AND o.id = r.order_id WHERE r.entity_id = ? "
+                + "AND (? IS NULL OR r.status = ?) AND (LOCATE(LOWER(?), LOWER(r.reference)) > 0 "
+                + "OR LOCATE(LOWER(?), LOWER(o.reference)) > 0)";
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + base, Long.class, entityId,
+                status == null ? null : status.name(), status == null ? null : status.name(), term, term);
+        List<Long> ids = jdbc.queryForList("SELECT r.id" + base
+                        + " ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+                Long.class, entityId, status == null ? null : status.name(),
+                status == null ? null : status.name(), term, term, size + 1, (long) page * size);
+        boolean hasNext = ids.size() > size && page < MAX_PAGE;
+        List<SalesReturnAuthorization> entries = ids.subList(0, Math.min(size, ids.size())).stream()
+                .map(id -> returnAuthorization(actor, entityId, id)).toList();
+        return new SalesPage<>(entries, total == null ? 0 : total, hasNext);
+    }
+
+    @Override
+    public List<SalesReservation> reservations(Actor actor, long entityId, long orderId) {
+        authorizeRead(actor, entityId);
+        order(actor, entityId, orderId);
+        return List.copyOf(jdbc.query("SELECT id FROM sales_order_reservation WHERE entity_id = ? "
+                        + "AND order_id = ? ORDER BY created_at, id",
+                (rs, row) -> reservationRow(entityId, rs.getLong(1)), entityId, orderId));
+    }
+
+    @Override
+    public List<SalesHistory> history(Actor actor, long entityId, long orderId) {
+        authorizeRead(actor, entityId);
+        order(actor, entityId, orderId);
+        return List.copyOf(jdbc.query("SELECT 'ORDER' AS document_type, order_id AS document_id, "
+                        + "from_status, to_status, note, changed_by, changed_at FROM sales_order_history "
+                        + "WHERE entity_id = ? AND order_id = ? ORDER BY id",
+                (rs, row) -> new SalesHistory(rs.getString("document_type"), rs.getLong("document_id"),
+                        rs.getString("from_status"), rs.getString("to_status"), rs.getString("note"),
+                        rs.getString("changed_by"), rs.getTimestamp("changed_at").toInstant()),
+                entityId, orderId));
+    }
+
+    @Override
+    public List<SalesHistory> returnHistory(Actor actor, long entityId, long returnId) {
+        authorizeRead(actor, entityId);
+        returnHeader(entityId, returnId);
+        return List.copyOf(jdbc.query("SELECT 'RETURN' AS document_type, return_id AS document_id, "
+                        + "from_status, to_status, note, changed_by, changed_at FROM sales_return_history "
+                        + "WHERE entity_id = ? AND return_id = ? ORDER BY id",
+                (rs, row) -> new SalesHistory(rs.getString("document_type"), rs.getLong("document_id"),
+                        rs.getString("from_status"), rs.getString("to_status"), rs.getString("note"),
+                        rs.getString("changed_by"), rs.getTimestamp("changed_at").toInstant()),
+                entityId, returnId));
+    }
+
+    @Override
+    public SalesPage<SalesCommission> commissions(Actor actor, long entityId, String text, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String term = text == null ? "" : text.trim();
+        String base = " FROM sales_order o WHERE o.entity_id = ? AND "
+                + "(LOCATE(LOWER(?), LOWER(o.reference)) > 0 OR LOCATE(LOWER(?), LOWER(o.sales_rep_id)) > 0 "
+                + "OR LOCATE(LOWER(?), LOWER(o.account_name)) > 0)";
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + base, Long.class, entityId, term, term, term);
+        List<SalesCommission> entries = jdbc.query("SELECT o.id, o.reference, o.sales_rep_id, o.order_date, "
+                        + "o.currency, o.commission_rate, o.commission_estimate, "
+                        + "COALESCE((SELECT SUM(l.net_amount * (l.ordered_quantity - l.cancelled_quantity) "
+                        + "/ l.ordered_quantity) FROM sales_order_line l "
+                        + "WHERE l.entity_id = o.entity_id AND l.order_id = o.id), 0) AS net_amount"
+                        + base + " ORDER BY o.order_date DESC, o.id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> new SalesCommission(rs.getLong("id"), rs.getString("reference"),
+                        rs.getString("sales_rep_id"), rs.getDate("order_date").toLocalDate(),
+                        rs.getString("currency"), money(rs.getBigDecimal("net_amount")),
+                        rs.getBigDecimal("commission_rate"), rs.getBigDecimal("commission_estimate")),
+                entityId, term, term, term, size, (long) page * size);
+        return new SalesPage<>(entries, total == null ? 0 : total,
+                total != null && (long) (page + 1) * size < total && page < MAX_PAGE);
+    }
+
+    @Override
+    public SalesPage<SalesBillingLine> billingCandidates(Actor actor, long entityId, String text,
+                                                          int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        String term = text == null ? "" : text.trim();
+        String base = " FROM sales_order_line l JOIN sales_order o ON o.entity_id = l.entity_id "
+                + "AND o.id = l.order_id WHERE l.entity_id = ? AND l.shipped_quantity > l.invoiced_quantity "
+                + "AND (LOCATE(LOWER(?), LOWER(o.reference)) > 0 OR LOCATE(LOWER(?), LOWER(o.account_name)) > 0 "
+                + "OR LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)";
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + base, Long.class, entityId, term, term, term);
+        List<SalesBillingLine> entries = jdbc.query("SELECT o.id AS order_id, o.reference, o.account_id, "
+                        + "o.account_name, l.line_number, l.sku_id, l.sku_code, l.shipped_quantity, "
+                        + "l.invoiced_quantity, l.ordered_quantity, l.cancelled_quantity, l.unit_price, o.currency"
+                        + base + " ORDER BY o.order_date, o.id, l.line_number LIMIT ? OFFSET ?",
+                (rs, row) -> new SalesBillingLine(rs.getLong("order_id"), rs.getString("reference"),
+                        rs.getLong("account_id"), rs.getString("account_name"), rs.getInt("line_number"),
+                        rs.getLong("sku_id"), rs.getString("sku_code"), rs.getBigDecimal("shipped_quantity"),
+                        rs.getBigDecimal("invoiced_quantity"),
+                        rs.getBigDecimal("shipped_quantity").subtract(rs.getBigDecimal("invoiced_quantity")),
+                        rs.getBigDecimal("unit_price"), rs.getString("currency")),
+                entityId, term, term, term, size + 1, (long) page * size);
+        boolean hasNext = entries.size() > size && page < MAX_PAGE;
+        return new SalesPage<>(entries.subList(0, Math.min(size, entries.size())),
+                total == null ? 0 : total, hasNext);
+    }
+
+    @Override
+    @Transactional
+    public void recordInvoicedQuantity(Actor actor, long entityId, String sourceKey, long orderId,
+                                       int lineNumber, BigDecimal requestedQuantity) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(sourceKey, 60, "invoice retry key");
+        BigDecimal quantity = positiveQuantity(requestedQuantity, "invoiced quantity");
+        Long prior = jdbc.query("SELECT id FROM sales_invoice_allocation WHERE entity_id = ? "
+                        + "AND source_key = ? AND order_id = ? AND line_number = ?",
+                (rs, row) -> rs.getLong(1), entityId, key, orderId, lineNumber).stream().findFirst().orElse(null);
+        if (prior != null) {
+            BigDecimal oldQuantity = jdbc.queryForObject("SELECT quantity FROM sales_invoice_allocation "
+                    + "WHERE entity_id = ? AND id = ?", BigDecimal.class, entityId, prior);
+            if (oldQuantity.compareTo(quantity) == 0) {
+                return;
+            }
+            throw new IllegalArgumentException("Invoice retry key already records a different quantity.");
+        }
+        SalesOrder order = order(actor, entityId, orderId);
+        SalesOrderLine line = requireLine(entityId, orderId, lineNumber);
+        BigDecimal billable = line.shippedQuantity().subtract(line.invoicedQuantity());
+        if (quantity.compareTo(billable) > 0) {
+            throw new IllegalArgumentException("Invoice quantity exceeds shipped, unbilled quantity.");
+        }
+        insertId("INSERT INTO sales_invoice_allocation (entity_id, source_key, order_id, line_number, "
+                        + "quantity, allocated_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, key, orderId, lineNumber, quantity, actor.id());
+        jdbc.update("UPDATE sales_order_line SET invoiced_quantity = invoiced_quantity + ? "
+                        + "WHERE entity_id = ? AND order_id = ? AND line_number = ?",
+                quantity, entityId, orderId, lineNumber);
+        appendOrderHistory(actor, entityId, orderId, order.status(), order.status(),
+                "Receivables invoiced " + quantity.toPlainString() + " units of line " + lineNumber + ".");
+        audit(actor, "Sales billing quantity recorded: " + order.reference() + " line " + lineNumber);
+    }
+
+    private long createHeader(Actor actor, long entityId, String reference, String hash, CrmAccount account,
+                              String currency, LocalDate orderDate, long priceBookId, String sourceType,
+                              Long quotationId, Integer quotationRevision, Long conversionId, int lineCount) {
+        if (lineCount < 1 || lineCount > 40) {
+            throw new IllegalArgumentException("A sales order must contain 1–40 lines.");
+        }
+        BigDecimal rate = configuredCommissionRate(entityId);
+        return insertId("INSERT INTO sales_order (entity_id, reference, payload_hash, account_id, "
+                        + "account_reference, account_name, status, currency, order_date, price_book_id, "
+                        + "source_type, quotation_id, quotation_revision, quotation_conversion_id, "
+                        + "credit_status, sales_rep_id, commission_rate, commission_estimate, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                entityId, reference, hash, account.id(), account.reference(), account.name(), currency,
+                orderDate, priceBookId, sourceType, quotationId, quotationRevision, conversionId,
+                account.creditStatus().name(), actor.id(), rate, actor.id());
+    }
+
+    private void insertLine(long entityId, long orderId, int lineNumber, CatalogSku sku,
+                            BigDecimal originalQuantity, BigDecimal orderedQuantity, BigDecimal unitPrice,
+                            LineAmounts amounts, String taxCategory, BigDecimal taxRate, boolean taxInclusive,
+                            String priceSource, String negotiationReason, Integer quotationLineNumber) {
+        jdbc.update("INSERT INTO sales_order_line (entity_id, order_id, line_number, sku_id, sku_code, "
+                        + "description, unit_code, original_quantity, ordered_quantity, unit_price, subtotal, "
+                        + "discount, net_amount, tax_amount, gross_amount, tax_category, tax_rate, tax_inclusive, "
+                        + "price_source, negotiation_reason, quotation_line_number) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, lineNumber, sku.id(), sku.sku(), sku.name(), sku.unitCode(),
+                originalQuantity, orderedQuantity, unitPrice, amounts.subtotal(), amounts.discount(),
+                amounts.net(), amounts.tax(), amounts.gross(), taxCategory, taxRate, taxInclusive,
+                priceSource, negotiationReason, quotationLineNumber);
+    }
+
+    private Long existingOrderId(long entityId, String reference, String hash, String sourceType) {
+        List<Long> matches = jdbc.query("SELECT id FROM sales_order WHERE entity_id = ? AND reference = ? "
+                        + "AND payload_hash = ? AND source_type = ?",
+                (rs, row) -> rs.getLong(1), entityId, reference, hash, sourceType);
+        if (!matches.isEmpty()) {
+            return matches.getFirst();
+        }
+        boolean occupied = Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM sales_order "
+                + "WHERE entity_id = ? AND reference = ?)", Boolean.class, entityId, reference));
+        if (occupied) {
+            throw new IllegalArgumentException("Sales order reference already belongs to a different request.");
+        }
+        return null;
+    }
+
+    private OrderHeader header(long entityId, long orderId) {
+        return jdbc.query("SELECT * FROM sales_order WHERE entity_id = ? AND id = ?",
+                        (rs, row) -> new OrderHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                                rs.getString("reference"), rs.getLong("account_id"), rs.getString("account_name"),
+                                SalesOrderStatus.valueOf(rs.getString("status")), rs.getString("currency"),
+                                rs.getDate("order_date").toLocalDate(), rs.getLong("price_book_id"),
+                                nullableLong(rs, "quotation_id"), nullableInteger(rs, "quotation_revision"),
+                                nullableLong(rs, "quotation_conversion_id"), rs.getString("credit_status"),
+                                rs.getString("hold_reason"), rs.getString("sales_rep_id"),
+                                rs.getBigDecimal("commission_rate"), rs.getBigDecimal("commission_estimate"),
+                                rs.getTimestamp("created_at").toInstant()),
+                        entityId, orderId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Sales order not found."));
+    }
+
+    private SalesOrderLine requireLine(long entityId, long orderId, int lineNumber) {
+        if (lineNumber < 1) {
+            throw new IllegalArgumentException("Sales order line number must be positive.");
+        }
+        return jdbc.query("SELECT * FROM sales_order_line WHERE entity_id = ? AND order_id = ? "
+                        + "AND line_number = ?",
+                (rs, row) -> lineRow(rs), entityId, orderId, lineNumber).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Sales order line not found."));
+    }
+
+    private SalesOrderLine lineRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        BigDecimal ordered = rs.getBigDecimal("ordered_quantity");
+        BigDecimal reserved = rs.getBigDecimal("reserved_quantity");
+        BigDecimal shipped = rs.getBigDecimal("shipped_quantity");
+        BigDecimal cancelled = rs.getBigDecimal("cancelled_quantity");
+        BigDecimal backorder = ordered.subtract(reserved).subtract(shipped).subtract(cancelled);
+        return new SalesOrderLine(rs.getInt("line_number"), rs.getLong("sku_id"), rs.getString("sku_code"),
+                rs.getString("description"), rs.getString("unit_code"), rs.getBigDecimal("original_quantity"),
+                ordered, reserved, shipped, cancelled, rs.getBigDecimal("returned_quantity"),
+                rs.getBigDecimal("invoiced_quantity"), backorder.max(BigDecimal.ZERO),
+                rs.getBigDecimal("unit_price"), rs.getBigDecimal("subtotal"), rs.getBigDecimal("discount"),
+                rs.getBigDecimal("net_amount"), rs.getBigDecimal("tax_amount"), rs.getBigDecimal("gross_amount"),
+                rs.getString("tax_category"), rs.getBigDecimal("tax_rate"), rs.getBoolean("tax_inclusive"),
+                rs.getString("price_source"), rs.getString("negotiation_reason"),
+                nullableInteger(rs, "quotation_line_number"));
+    }
+
+    private SalesPage<SalesOrder> orderPage(Actor actor, long entityId, List<Long> ids,
+                                             long total, int page, int size) {
+        boolean hasNext = ids.size() > size && page < MAX_PAGE;
+        List<SalesOrder> entries = ids.subList(0, Math.min(size, ids.size())).stream()
+                .map(id -> order(actor, entityId, id)).toList();
+        return new SalesPage<>(entries, total, hasNext);
+    }
+
+    private SalesReservation reservationRow(long entityId, long reservationId) {
+        return jdbc.query("SELECT * FROM sales_order_reservation WHERE entity_id = ? AND id = ?",
+                        (rs, row) -> new SalesReservation(rs.getLong("id"), rs.getLong("order_id"),
+                                rs.getInt("line_number"), rs.getLong("inventory_reservation_id"),
+                                rs.getString("request_key"), rs.getBigDecimal("quantity"), rs.getString("status"),
+                                rs.getString("fulfillment_key"), nullableLong(rs, "inventory_movement_id"),
+                                rs.getTimestamp("created_at").toInstant()),
+                        entityId, reservationId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Sales reservation not found."));
+    }
+
+    private void releaseReservationLocked(Actor actor, long entityId, SalesReservation reservation, String reason) {
+        if (!reservation.status().equals("ACTIVE")) {
+            throw new IllegalArgumentException("Only an active sales reservation can be released.");
+        }
+        inventory.releaseReservation(actor, entityId, reservation.inventoryReservationId(), reason);
+        int updated = jdbc.update("UPDATE sales_order_line SET reserved_quantity = reserved_quantity - ? "
+                        + "WHERE entity_id = ? AND order_id = ? AND line_number = ? AND reserved_quantity >= ?",
+                reservation.quantity(), entityId, reservation.orderId(), reservation.lineNumber(),
+                reservation.quantity());
+        if (updated != 1) {
+            throw new IllegalStateException("Sales reservation quantity no longer reconciles with its order line.");
+        }
+        jdbc.update("UPDATE sales_order_reservation SET status = 'RELEASED' "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'ACTIVE'",
+                entityId, reservation.id());
+    }
+
+    private SalesOrderStatus refreshStatus(Actor actor, long entityId, long orderId) {
+        OrderHeader header = header(entityId, orderId);
+        if (header.status() == SalesOrderStatus.DRAFT || header.status() == SalesOrderStatus.ON_HOLD) {
+            return header.status();
+        }
+        List<SalesOrderLine> lines = jdbc.query("SELECT * FROM sales_order_line WHERE entity_id = ? "
+                        + "AND order_id = ? ORDER BY line_number",
+                (rs, row) -> lineRow(rs), entityId, orderId);
+        BigDecimal ordered = sum(lines, SalesOrderLine::orderedQuantity);
+        BigDecimal reserved = sum(lines, SalesOrderLine::reservedQuantity);
+        BigDecimal shipped = sum(lines, SalesOrderLine::shippedQuantity);
+        BigDecimal cancelled = sum(lines, SalesOrderLine::cancelledQuantity);
+        BigDecimal remaining = ordered.subtract(shipped).subtract(cancelled);
+        SalesOrderStatus target;
+        if (remaining.signum() == 0) {
+            target = shipped.signum() == 0 ? SalesOrderStatus.CANCELLED
+                    : cancelled.signum() == 0 ? SalesOrderStatus.FULFILLED
+                    : SalesOrderStatus.PARTIALLY_CANCELLED;
+        } else if (shipped.signum() > 0) {
+            target = SalesOrderStatus.PARTIALLY_FULFILLED;
+        } else if (reserved.signum() == 0) {
+            target = SalesOrderStatus.OPEN;
+        } else if (reserved.compareTo(remaining) == 0) {
+            target = SalesOrderStatus.READY_TO_FULFILL;
+        } else {
+            target = SalesOrderStatus.PARTIALLY_RESERVED;
+        }
+        if (target != header.status()) {
+            jdbc.update("UPDATE sales_order SET status = ?, version = version + 1 WHERE entity_id = ? AND id = ?",
+                    target.name(), entityId, orderId);
+        }
+        return target;
+    }
+
+    private void recalculateCommission(long entityId, long orderId) {
+        OrderHeader header = header(entityId, orderId);
+        BigDecimal net = commissionNet(entityId, orderId);
+        BigDecimal estimate = money(net.multiply(header.commissionRate())
+                .divide(new BigDecimal("100"), MathContext.DECIMAL128));
+        jdbc.update("UPDATE sales_order SET commission_estimate = ? WHERE entity_id = ? AND id = ?",
+                estimate, entityId, orderId);
+    }
+
+    private BigDecimal commissionNet(long entityId, long orderId) {
+        List<SalesOrderLine> lines = jdbc.query("SELECT * FROM sales_order_line WHERE entity_id = ? "
+                        + "AND order_id = ? ORDER BY line_number",
+                (rs, row) -> lineRow(rs), entityId, orderId);
+        BigDecimal net = BigDecimal.ZERO;
+        for (SalesOrderLine line : lines) {
+            BigDecimal active = line.orderedQuantity().subtract(line.cancelledQuantity())
+                    .divide(line.orderedQuantity(), MathContext.DECIMAL128);
+            net = net.add(line.netAmount().multiply(active));
+        }
+        return net;
+    }
+
+    private BigDecimal configuredCommissionRate(long entityId) {
+        return jdbc.query("SELECT commission_rate FROM sales_settings WHERE entity_id = ?",
+                (rs, row) -> rs.getBigDecimal(1), entityId).stream().findFirst().orElse(DEFAULT_COMMISSION);
+    }
+
+    private ReturnHeader returnHeader(long entityId, long returnId) {
+        return jdbc.query("SELECT * FROM sales_return_authorization WHERE entity_id = ? AND id = ?",
+                        (rs, row) -> new ReturnHeader(rs.getLong("id"), rs.getLong("order_id"),
+                                rs.getString("reference"), rs.getString("source_key"),
+                                SalesReturnStatus.valueOf(rs.getString("status")), rs.getString("reason"),
+                                rs.getString("decision_reason"), rs.getTimestamp("created_at").toInstant()),
+                        entityId, returnId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Sales return authorization not found."));
+    }
+
+    private BigDecimal authorizedReturns(long entityId, long orderId, int lineNumber) {
+        BigDecimal amount = jdbc.queryForObject("SELECT COALESCE(SUM(rl.authorized_quantity), 0) "
+                        + "FROM sales_return_line rl JOIN sales_return_authorization r "
+                        + "ON r.entity_id = rl.entity_id AND r.id = rl.return_id "
+                        + "WHERE rl.entity_id = ? AND rl.order_id = ? AND rl.line_number = ? "
+                        + "AND r.status IN ('REQUESTED', 'APPROVED')",
+                BigDecimal.class, entityId, orderId, lineNumber);
+        return amount == null ? BigDecimal.ZERO : amount;
+    }
+
+    private BigDecimal authorizedReturnsExcluding(long entityId, long orderId, int lineNumber, long returnId) {
+        BigDecimal amount = jdbc.queryForObject("SELECT COALESCE(SUM(rl.authorized_quantity), 0) "
+                        + "FROM sales_return_line rl JOIN sales_return_authorization r "
+                        + "ON r.entity_id = rl.entity_id AND r.id = rl.return_id "
+                        + "WHERE rl.entity_id = ? AND rl.order_id = ? AND rl.line_number = ? "
+                        + "AND r.id <> ? AND r.status IN ('REQUESTED', 'APPROVED')",
+                BigDecimal.class, entityId, orderId, lineNumber, returnId);
+        return amount == null ? BigDecimal.ZERO : amount;
+    }
+
+    private void appendOrderHistory(Actor actor, long entityId, long orderId,
+                                    SalesOrderStatus from, SalesOrderStatus to, String note) {
+        jdbc.update("INSERT INTO sales_order_history (entity_id, order_id, from_status, to_status, note, changed_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, orderId, from == null ? null : from.name(), to.name(), note, actor.id());
+    }
+
+    private void appendReturnHistory(Actor actor, long entityId, long returnId,
+                                     SalesReturnStatus from, SalesReturnStatus to, String note) {
+        jdbc.update("INSERT INTO sales_return_history (entity_id, return_id, from_status, to_status, note, changed_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, returnId, from == null ? null : from.name(), to.name(), note, actor.id());
+    }
+
+    private void audit(Actor actor, String message) {
+        platform.recordAuditEvent(actor, message);
+    }
+
+    private CrmAccount customer(Actor actor, long entityId, long accountId) {
+        CrmAccount account = crm.account(actor, entityId, accountId);
+        if (account.customerIdentifier() == null || account.mergedIntoAccountId() != null) {
+            throw new IllegalArgumentException("A current CRM customer account is required.");
+        }
+        return account;
+    }
+
+    private CatalogSku sellableSku(Actor actor, long entityId, long skuId) {
+        CatalogSku sku = catalog.sku(actor, entityId, skuId);
+        if (sku.lifecycle() != CatalogLifecycle.ACTIVE) {
+            throw new IllegalArgumentException("Only active Catalog SKUs can be ordered.");
+        }
+        return sku;
+    }
+
+    private void authorizeRead(Actor actor, long entityId) {
+        if (actor == null || entityId < 1) {
+            throw new IllegalArgumentException("Actor and legal entity are required.");
+        }
+        platform.legalEntity(actor, entityId);
+    }
+
+    private void authorizeWrite(Actor actor, long entityId) {
+        if (actor == null) {
+            throw new IllegalArgumentException("Actor is required.");
+        }
+        if (actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may change sales records.");
+        }
+        authorizeRead(actor, entityId);
+    }
+
+    private void lockEntity(long entityId) {
+        List<Long> ids = jdbc.query("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Legal entity not found.");
+        }
+    }
+
+    private void lockOrder(long entityId, long orderId) {
+        List<Long> ids = jdbc.query("SELECT id FROM sales_order WHERE entity_id = ? AND id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, orderId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Sales order not found.");
+        }
+    }
+
+    private void validateSearch(String text, int page, int size) {
+        if (text != null && text.length() > 100) {
+            throw new IllegalArgumentException("Search text must be at most 100 characters.");
+        }
+        if (page < 0 || page > MAX_PAGE || size < 1 || size > MAX_SIZE) {
+            throw new IllegalArgumentException("Page must be 0–1000 and size must be 1–100.");
+        }
+    }
+
+    private List<SalesOrderLineRequest> directLines(List<SalesOrderLineRequest> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("A direct order needs 1–40 lines.");
+        }
+        Set<Long> skuIds = new HashSet<>();
+        List<SalesOrderLineRequest> normalized = new ArrayList<>();
+        for (SalesOrderLineRequest line : lines) {
+            if (line == null || line.skuId() < 1 || !skuIds.add(line.skuId())) {
+                throw new IllegalArgumentException("Order lines need distinct positive SKU identifiers.");
+            }
+            BigDecimal quantity = positiveQuantity(line.quantity(), "order quantity");
+            if (line.negotiatedUnitPrice() == null) {
+                if (line.negotiationReason() != null && !line.negotiationReason().isBlank()) {
+                    throw new IllegalArgumentException("A negotiation reason requires a negotiated unit price.");
+                }
+                normalized.add(new SalesOrderLineRequest(line.skuId(), quantity, null, null));
+            } else {
+                normalized.add(new SalesOrderLineRequest(line.skuId(), quantity,
+                        nonNegative(line.negotiatedUnitPrice(), "negotiated unit price"),
+                        required(line.negotiationReason(), 240, "negotiation reason")));
+            }
+        }
+        return List.copyOf(normalized);
+    }
+
+    private List<SalesQuoteLineRequest> quoteLines(List<SalesQuoteLineRequest> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("A quote conversion needs 1–40 lines.");
+        }
+        Set<Integer> lineNumbers = new HashSet<>();
+        List<SalesQuoteLineRequest> normalized = new ArrayList<>();
+        for (SalesQuoteLineRequest line : lines) {
+            if (line == null || line.lineNumber() < 1 || !lineNumbers.add(line.lineNumber())) {
+                throw new IllegalArgumentException("Quote conversion line numbers must be positive and distinct.");
+            }
+            normalized.add(new SalesQuoteLineRequest(line.lineNumber(),
+                    positiveQuantity(line.quantity(), "quote conversion quantity")));
+        }
+        normalized.sort((left, right) -> Integer.compare(left.lineNumber(), right.lineNumber()));
+        return List.copyOf(normalized);
+    }
+
+    private List<SalesReturnLineRequest> returnLines(List<SalesReturnLineRequest> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("A return request needs 1–40 lines.");
+        }
+        Set<Integer> lineNumbers = new HashSet<>();
+        List<SalesReturnLineRequest> normalized = new ArrayList<>();
+        for (SalesReturnLineRequest line : lines) {
+            if (line == null || line.lineNumber() < 1 || !lineNumbers.add(line.lineNumber())) {
+                throw new IllegalArgumentException("Return line numbers must be positive and distinct.");
+            }
+            normalized.add(new SalesReturnLineRequest(line.lineNumber(),
+                    positiveQuantity(line.quantity(), "return quantity")));
+        }
+        normalized.sort((left, right) -> Integer.compare(left.lineNumber(), right.lineNumber()));
+        return List.copyOf(normalized);
+    }
+
+    private BigDecimal positiveQuantity(BigDecimal value, String label) {
+        BigDecimal normalized = quantity(value, label);
+        if (normalized.signum() <= 0) {
+            throw new IllegalArgumentException(label + " must be positive.");
+        }
+        return normalized;
+    }
+
+    private BigDecimal quantity(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0 || value.precision() > 19
+                || value.stripTrailingZeros().scale() > 6) {
+            throw new IllegalArgumentException(label + " must be a non-negative quantity with at most six decimals.");
+        }
+        return value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal nonNegative(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0 || value.precision() > 19
+                || value.stripTrailingZeros().scale() > 6) {
+            throw new IllegalArgumentException(label + " must be non-negative with at most six decimals.");
+        }
+        return value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal percent(BigDecimal value, String label, BigDecimal maximum) {
+        if (value == null || value.compareTo(BigDecimal.ZERO) < 0 || value.compareTo(maximum) > 0
+                || value.scale() > 3) {
+            throw new IllegalArgumentException(label + " must be 0–" + maximum + " with at most three decimals.");
+        }
+        return value.setScale(3, RoundingMode.UNNECESSARY);
+    }
+
+    private String code(String value, int maxLength, String label) {
+        String normalized = required(value, maxLength, label).toUpperCase(Locale.ROOT);
+        if (!normalized.matches("[A-Z0-9][A-Z0-9-]*")) {
+            throw new IllegalArgumentException(label + " must contain only letters, digits and hyphens.");
+        }
+        return normalized;
+    }
+
+    private String required(String value, int maxLength, String label) {
+        if (value == null) {
+            throw new IllegalArgumentException(label + " is required.");
+        }
+        String normalized = value.trim();
+        if (normalized.isEmpty() || normalized.length() > maxLength) {
+            throw new IllegalArgumentException(label + " must contain 1–" + maxLength + " characters.");
+        }
+        return normalized;
+    }
+
+    private String country(String value) {
+        String normalized = required(value, 2, "country code").toUpperCase(Locale.ROOT);
+        if (!normalized.matches("[A-Z]{2}")) {
+            throw new IllegalArgumentException("Country code must use two letters.");
+        }
+        return normalized;
+    }
+
+    private String optionalText(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private LocalDate requiredDate(LocalDate value, String label) {
+        if (value == null) {
+            throw new IllegalArgumentException(label + " is required.");
+        }
+        return value;
+    }
+
+    private LineAmounts negotiatedAmounts(BigDecimal quantity, BigDecimal unitPrice,
+                                           BigDecimal taxRate, boolean inclusive) {
+        BigDecimal extended = money(quantity.multiply(unitPrice));
+        BigDecimal fraction = taxRate.divide(new BigDecimal("100"), MathContext.DECIMAL128);
+        if (inclusive) {
+            BigDecimal net = money(extended.divide(BigDecimal.ONE.add(fraction), MathContext.DECIMAL128));
+            BigDecimal tax = extended.subtract(net).setScale(2, RoundingMode.HALF_UP);
+            return new LineAmounts(extended, ZERO, net, tax, extended);
+        }
+        BigDecimal tax = money(extended.multiply(fraction));
+        return new LineAmounts(extended, ZERO, extended, tax, extended.add(tax).setScale(2));
+    }
+
+    private BigDecimal derivedTaxRate(BigDecimal net, BigDecimal tax) {
+        if (net.signum() == 0) {
+            return BigDecimal.ZERO.setScale(4);
+        }
+        return tax.multiply(new BigDecimal("100")).divide(net, 4, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal money(BigDecimal value) {
+        return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private String decimal(BigDecimal value) {
+        return value == null ? "" : value.stripTrailingZeros().toPlainString();
+    }
+
+    private String payloadHash(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is required by the Java runtime.", ex);
+        }
+    }
+
+    private String shortHash(String value) {
+        return payloadHash(value).substring(0, 32);
+    }
+
+    private BigDecimal sum(List<SalesOrderLine> lines,
+                           java.util.function.Function<SalesOrderLine, BigDecimal> amount) {
+        return lines.stream().map(amount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private Long nullableLong(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
+        Number value = (Number) rs.getObject(column);
+        return value == null ? null : value.longValue();
+    }
+
+    private Integer nullableInteger(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
+        Number value = (Number) rs.getObject(column);
+        return value == null ? null : value.intValue();
+    }
+
+    private long insertId(String sql, Object... values) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(sql, new String[]{"id"});
+            for (int index = 0; index < values.length; index++) {
+                statement.setObject(index + 1, values[index]);
+            }
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("Database did not return a generated identifier.");
+        }
+        return key.longValue();
+    }
+
+    private record OrderHeader(long id, long entityId, String reference, long accountId, String accountName,
+                               SalesOrderStatus status, String currency, LocalDate orderDate, long priceBookId,
+                               Long quotationId, Integer quotationRevision, Long quotationConversionId,
+                               String creditStatus, String holdReason, String salesRepId,
+                               BigDecimal commissionRate, BigDecimal commissionEstimate, Instant createdAt) {}
+
+    private record ReturnHeader(long id, long orderId, String reference, String sourceKey,
+                                SalesReturnStatus status, String reason, String decisionReason, Instant createdAt) {}
+
+    private record ReturnAmount(SalesOrderLine line, BigDecimal quantity, BigDecimal prior) {}
+
+    private record LineAmounts(BigDecimal subtotal, BigDecimal discount, BigDecimal net,
+                               BigDecimal tax, BigDecimal gross) {}
+}

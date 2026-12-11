@@ -37,3 +37,13 @@ they do not reserve Inventory, create receivables or post Accounting entries.
 The eventual Sales/Workflow integration must preserve the accepted snapshot,
 use stable source references, and coordinate stock and financial effects in
 the owning modules.
+
+Sales snapshots quote/Pricing amounts and customer-credit state, records
+estimated representative commissions, and allocates already-shipped quantity
+to a future billing source. None of these operations creates an invoice,
+receivable, commission payable, tax journal or other Accounting entry. Sales
+reservation and fulfillment call Inventory, the sole owner of physical stock
+and issue movements. Return authorization only reserves the permitted return
+quantity against shipped units; approval does not receive stock, refund cash
+or post a credit. Workflow prompt 23 is the integration boundary for Sales
+returns, Receivables invoicing and coordinated financial/stock effects.

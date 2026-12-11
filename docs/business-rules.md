@@ -337,3 +337,53 @@ gross EUR 59.50 increases the accepted total by EUR 59.50. Converting one of
 the two required units allocates `59.50 × 1 / 2 = EUR 29.75` of accepted
 gross, rounded per conversion line. Currency and tax examples are educational,
 not tax advice.
+
+## Sales rules
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| SA-001 | Orders and dependent records are entity-scoped; reads require entity access and mutations require ADMIN. Direct-order references are unique per entity and an exact normalized reference/payload retry returns the prior draft; changed payloads fail. Pricing, tax, currency, customer and SKU identity are order-time snapshots. | `SalesServiceTest.directOrderPricingCreditHoldAndSearch`, `SalesControllerTest.rendersSalesQueuesAndValidatesRequests`, `DistributionIT.salesOrderPersistsAcrossRestart` |
+| SA-002 | Quote orders require accepted eligible conversion and positive quantities for distinct accepted line numbers. Cumulative conversion quantity cannot exceed the accepted quantity. Conversion and Sales document creation share one transaction; exact retry is idempotent and changed payload/reference reuse is rejected. Accepted price/tax snapshots are retained. | `SalesServiceTest.quoteConversionIsBoundedAndIdempotent`, `DistributionIT.salesOrderPersistsAcrossRestart` |
+| SA-003 | Submitting a draft snapshots current CRM credit: APPROVED becomes OPEN; all other states become ON_HOLD. Held orders cannot reserve or fulfill. Release is allowed only after a fresh CRM APPROVED check; each decision is audited and recorded in order history. | `SalesServiceTest.directOrderPricingCreditHoldAndSearch`, `DistributionIT.salesOrderPersistsAcrossRestart` |
+| SA-004 | An amendment requires a reason and a positive six-decimal quantity not below reserved + shipped + cancelled quantities. A quote order cannot exceed its accepted quantity or change quoted unit price. Shipped/invoiced price snapshots cannot change. Permitted changes preserve prior and new quantity, price, net and tax; negotiated lines recalculate from unit price × new quantity, while other lines scale their original rounded pricing snapshot. | `SalesServiceTest.negotiatedPriceAmendmentCommissionAndValidation` |
+| SA-005 | Reservations are positive, line-scoped and bounded by ordered − reserved − shipped − cancelled quantity. A retry key is unique per entity and binds to an exact normalized order, line, quantity, date, lot and serial payload. Inventory owns allocation; Sales tracks the reservation and does not duplicate stock records. | `SalesServiceTest.reservationFulfillmentBillingAndCancellationReconcile`, `SalesServiceTest.directOrderPricingCreditHoldAndSearch` |
+| SA-006 | Fulfillment only issues an ACTIVE reservation for an eligible order. Exact fulfillment-key retry returns the existing Inventory movement. Successful issue atomically moves quantity from reserved to shipped. Split reservations and partial shipments are supported. Cancellation releases active reservations and cancels only remaining units; shipped, fulfilled and already-cancelled units cannot be cancelled. | `SalesServiceTest.reservationFulfillmentBillingAndCancellationReconcile`, `DistributionIT.salesOrderPersistsAcrossRestart` |
+| SA-007 | A return request requires a shipped order line and positive quantity no greater than shipped quantity less all REQUESTED or APPROVED authorizations. Approval rechecks the same bound under the order lock. Exact source-key retry is idempotent; changed reference/reason/lines are rejected. Decision transitions are REQUESTED→APPROVED or REJECTED, with append-only return history. Approval alone does not receive stock or issue a refund/credit. | `SalesServiceTest.returnsCannotExceedDeliveredLessPendingOrApprovedRequests`, `DistributionIT.salesOrderPersistsAcrossRestart` |
+| SA-008 | Commission estimate is `round(net amount × entity commission rate / 100, 2)` using HALF_UP; rate is entity-specific from 0.000% through 30.000%, defaults to 5.000%, and is snapshotted on each order. Cancelled quantity proportionally reduces the estimate. It is not payroll or an Accounting posting. | `SalesServiceTest.directOrderPricingCreditHoldAndSearch`, `SalesServiceTest.negotiatedPriceAmendmentCommissionAndValidation` |
+| SA-009 | Order, hold, backlog, return, commission and billing searches match literal case-insensitive substrings before zero-based paging; page size is 1–100 and page is 0–1000. Detail, reservation, order-history and return-history reads validate selected-entity access and document ownership. | `SalesServiceTest.directOrderPricingCreditHoldAndSearch`, `SalesServiceTest.quoteConversionIsBoundedAndIdempotent`, `SalesServiceTest.returnsCannotExceedDeliveredLessPendingOrApprovedRequests`, `SalesControllerTest.rendersSalesQueuesAndValidatesRequests` |
+| SA-010 | Billing candidates contain shipped − invoiced quantity only. Invoice allocation requires positive quantity no greater than billable units; each entity/source key/order line allocation is unique, and exact retries are no-ops while changed retries fail. This API records allocation only; Receivables owns invoice documents and Accounting owns postings. | `SalesServiceTest.reservationFulfillmentBillingAndCancellationReconcile` |
+| SA-011 | Order/return state changes, reservation and shipment reconciliation, idempotency records, history and Platform audit events use the local transaction. Validation failures do not leave partial Sales quantity changes. The executable scenario is draft→credit decision→split reservation→partial issue→invoice allocation→release/cancel remainder; recovery retries reservation, fulfillment and invoice keys and verifies no duplicate side effects. | `SalesServiceTest.directOrderPricingCreditHoldAndSearch`, `SalesServiceTest.reservationFulfillmentBillingAndCancellationReconcile`, `SalesServiceTest.returnsCannotExceedDeliveredLessPendingOrApprovedRequests`, `DistributionIT.salesOrderPersistsAcrossRestart` |
+
+### Sales feature-to-rule-to-test matrix
+
+| Feature | Rules | Test evidence |
+| --- | --- | --- |
+| Direct and accepted-quote multi-line entry; pricing/identity snapshots | SA-001–002 | `SalesServiceTest.directOrderPricingCreditHoldAndSearch`, `SalesServiceTest.quoteConversionIsBoundedAndIdempotent`, `SalesControllerTest.rendersSalesQueuesAndValidatesRequests` |
+| Credit submission, hold queue and release | SA-003 | `SalesServiceTest.directOrderPricingCreditHoldAndSearch` |
+| Amendments, negotiated prices and commissions | SA-004, SA-008 | `SalesServiceTest.negotiatedPriceAmendmentCommissionAndValidation` |
+| Reservation, split shipment, fulfillment, release and cancellation | SA-005–006 | `SalesServiceTest.reservationFulfillmentBillingAndCancellationReconcile` |
+| Return request, retry, authorization decision and lifecycle history | SA-007 | `SalesServiceTest.returnsCannotExceedDeliveredLessPendingOrApprovedRequests` |
+| Order/hold/backlog/return/commission/billing searches and document detail | SA-009–010 | `SalesServiceTest.directOrderPricingCreditHoldAndSearch`, `SalesServiceTest.quoteConversionIsBoundedAndIdempotent`, `SalesServiceTest.reservationFulfillmentBillingAndCancellationReconcile`, `SalesControllerTest.rendersSalesQueuesAndValidatesRequests` |
+| Packaged named-module persistence and recovery | SA-001–003, SA-006–011 | `DistributionIT.salesOrderPersistsAcrossRestart` |
+
+### Sales calculations and lifecycle
+
+For negotiated exclusive-tax pricing, first round `quantity × unit price` to
+cents, then round `net × tax rate` to cents, both HALF_UP; gross is their sum.
+For inclusive-tax pricing, the rounded extension is gross, net is
+`round(gross / (1 + tax rate), 2)`, and tax is gross − net. At 2 units ×
+EUR 80.123 and 19% exclusive tax, net is EUR 160.25, tax EUR 30.45 and gross
+EUR 190.70. Changing the quantity to 3 recalculates net EUR 240.37, tax EUR
+45.67 and gross EUR 286.04; a 5% commission estimate is EUR 12.02. Search and
+allocation quantities use six decimals.
+
+Order lifecycle is DRAFT→ON_HOLD or OPEN; approved holds may transition to
+OPEN. OPEN/PARTIALLY_RESERVED/READY_TO_FULFILL orders move as line quantities
+are reserved, issued or released. Completion resolves to FULFILLED when every
+unit shipped, CANCELLED when none shipped and all remaining units cancelled,
+or PARTIALLY_CANCELLED when shipped and cancelled quantities coexist. Returns
+transition REQUESTED→APPROVED or REJECTED. Other transitions and repeated
+conflicting decisions are rejected. Order and return history are append-only.
+
+Commission is an educational estimate, not a payroll promise. Return
+authorization is not proof of receipt or refund.

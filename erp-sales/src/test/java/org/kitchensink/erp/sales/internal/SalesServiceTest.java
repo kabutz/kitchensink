@@ -1,0 +1,354 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.sales.internal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.catalog.api.CatalogLifecycle;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.TrackingPolicy;
+import org.kitchensink.erp.crm.api.AccountType;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.crm.api.CreditStatus;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingChannel;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.pricing.api.PricingStatus;
+import org.kitchensink.erp.quotations.api.QuotationLineRequest;
+import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
+import org.kitchensink.erp.sales.api.SalesService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.Rollback;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Exercises Sales order, credit, conversion, stock, return and billing rules against H2/Flyway. */
+@SpringBootTest(classes = SalesTestApplication.class, properties = {
+        "spring.datasource.url=jdbc:h2:mem:sales_service;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa",
+        "spring.aop.proxy-target-class=false",
+        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
+                + "classpath:META-INF/kitchensink/crm/db/migration,"
+                + "classpath:META-INF/kitchensink/catalog/db/migration,"
+                + "classpath:META-INF/kitchensink/pricing/db/migration,"
+                + "classpath:META-INF/kitchensink/inventory/db/migration,"
+                + "classpath:META-INF/kitchensink/procurement/db/migration,"
+                + "classpath:META-INF/kitchensink/quotations/db/migration,"
+                + "classpath:META-INF/kitchensink/sales/db/migration"
+})
+@Transactional
+@Rollback
+class SalesServiceTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
+    private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
+    private static final AtomicInteger RUN = new AtomicInteger();
+
+    @Autowired private SalesService sales;
+    @Autowired private PlatformService platform;
+    @Autowired private CrmService crm;
+    @Autowired private CatalogService catalog;
+    @Autowired private PricingService pricing;
+    @Autowired private InventoryService inventory;
+    @Autowired private QuotationService quotations;
+    @Autowired private JdbcTemplate jdbc;
+
+    private String suffix;
+    private long accountId;
+    private long skuId;
+    private long priceBookId;
+
+    /** Creates an entity-one customer, active SKU and taxable active price book. */
+    @BeforeEach
+    void setUp() {
+        suffix = Integer.toString(RUN.incrementAndGet());
+        accountId = crm.createAccount(ADMIN, 1, "SA-CUST-" + suffix, "Sales Customer " + suffix,
+                AccountType.ORGANIZATION, null, "SA-CUSTOMER-" + suffix, null);
+        String family = "SA-FAM-" + suffix;
+        String category = "SA-CAT-" + suffix;
+        catalog.createFamily(ADMIN, 1, family, "Sales family " + suffix);
+        catalog.createCategory(ADMIN, 1, category, "Sales category " + suffix, null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        skuId = catalog.createProduct(ADMIN, 1, "SA-SKU-" + suffix, "Sales pump " + suffix,
+                family, category, "EA", TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        priceBookId = pricing.createPriceBook(ADMIN, 1, "SA-BOOK-" + suffix, "Sales book " + suffix,
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("100.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+    }
+
+    /** Checks pricing snapshots, idempotent reference, credit hold release, role scope and search bounds. */
+    @Test
+    void directOrderPricingCreditHoldAndSearch() {
+        var request = new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null);
+        long id = sales.createOrder(ADMIN, 1, "SA-DIRECT-" + suffix, accountId, priceBookId,
+                DATE, "DE", List.of(request));
+        assertEquals(id, sales.createOrder(ADMIN, 1, "SA-DIRECT-" + suffix, accountId, priceBookId,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, new BigDecimal("2.000000"), null, null))));
+        assertThrows(IllegalArgumentException.class, () -> sales.createOrder(ADMIN, 1,
+                "SA-DIRECT-" + suffix, accountId, priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, new BigDecimal("3"), null, null))));
+        var draft = sales.order(VIEWER, 1, id);
+        assertEquals(SalesOrderStatus.DRAFT, draft.status());
+        assertEquals(new BigDecimal("200.00"), draft.netAmount());
+        assertEquals(new BigDecimal("38.00"), draft.taxAmount());
+        assertEquals(new BigDecimal("238.00"), draft.grossAmount());
+        assertEquals(new BigDecimal("10.00"), draft.commissionEstimate());
+        assertEquals("PRICING", draft.lines().getFirst().priceSource());
+        sales.submitOrder(ADMIN, 1, id);
+        assertEquals(SalesOrderStatus.ON_HOLD, sales.order(ADMIN, 1, id).status());
+        assertEquals(id, sales.holdQueue(VIEWER, 1, "SA-DIRECT", 0, 10).entries().getFirst().id());
+        assertEquals(1, sales.holdQueue(VIEWER, 1, "SA-DIRECT", 0, 1).total());
+        assertThrows(IllegalArgumentException.class, () -> sales.reserveLine(ADMIN, 1, id, 1, "HOLD-RSV",
+                BigDecimal.ONE, DATE, null, null));
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        sales.releaseCreditHold(ADMIN, 1, id, "CRM approved the customer.");
+        assertEquals(SalesOrderStatus.OPEN, sales.order(ADMIN, 1, id).status());
+        assertTrue(sales.searchOrders(VIEWER, 1, "sa-direct", null, 0, 10).total() > 0);
+        assertEquals(0, sales.searchOrders(VIEWER, 1, "%", null, 0, 10).total());
+        assertEquals(1, sales.backlog(VIEWER, 1, "SA-DIRECT", 0, 10).total());
+        assertEquals(new BigDecimal("200.00"), sales.commissions(VIEWER, 1, "SA-DIRECT", 0, 10)
+                .entries().getFirst().netAmount());
+        assertThrows(IllegalArgumentException.class, () -> sales.searchOrders(ADMIN, 1, "", null, 0, 101));
+        assertThrows(IllegalArgumentException.class, () -> sales.order(VIEWER, 99999, id));
+        assertThrows(SecurityException.class, () -> sales.createOrder(VIEWER, 1, "SA-DENIED",
+                accountId, priceBookId, DATE, "DE", List.of(request)));
+        assertEquals(new BigDecimal("5.000"), sales.commissionRate(VIEWER, 1));
+        sales.configureCommissionRate(ADMIN, 1, new BigDecimal("3.125"));
+        assertEquals(new BigDecimal("3.125"), sales.commissionRate(ADMIN, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.configureCommissionRate(ADMIN, 1, new BigDecimal("30.001")));
+        assertThrows(SecurityException.class, () -> sales.configureCommissionRate(VIEWER, 1, BigDecimal.ONE));
+        assertNotEquals(0, sales.history(VIEWER, 1, id).size());
+    }
+
+    /** Checks multiple direct lines retain individual Pricing snapshots and exact aggregate totals. */
+    @Test
+    void directOrderSnapshotsMultipleLines() {
+        String secondSku = "SA-SKU-2-" + suffix;
+        long secondSkuId = catalog.createProduct(ADMIN, 1, secondSku, "Sales valve " + suffix,
+                "SA-FAM-" + suffix, "SA-CAT-" + suffix, "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, secondSkuId, CatalogLifecycle.ACTIVE);
+        long multiLineBook = pricing.createPriceBook(ADMIN, 1, "SA-MULTI-BOOK-" + suffix,
+                "Sales multi-line book " + suffix, PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, multiLineBook, skuId, new BigDecimal("100.00"), "STANDARD");
+        pricing.setBookItem(ADMIN, 1, multiLineBook, secondSkuId, new BigDecimal("50.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, multiLineBook, PricingStatus.ACTIVE);
+        List<SalesOrderLineRequest> lines = List.of(
+                new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null),
+                new SalesOrderLineRequest(secondSkuId, BigDecimal.ONE, null, null));
+        long orderId = sales.createOrder(ADMIN, 1, "SA-MULTI-" + suffix, accountId, multiLineBook,
+                DATE, "DE", lines);
+        assertEquals(orderId, sales.createOrder(ADMIN, 1, "SA-MULTI-" + suffix, accountId, multiLineBook,
+                DATE, "DE", lines));
+        var order = sales.order(VIEWER, 1, orderId);
+        assertEquals(2, order.lines().size());
+        assertEquals("SA-SKU-" + suffix, order.lines().get(0).skuCode());
+        assertEquals(secondSku, order.lines().get(1).skuCode());
+        assertEquals(new BigDecimal("250.00"), order.netAmount());
+        assertEquals(new BigDecimal("47.50"), order.taxAmount());
+        assertEquals(new BigDecimal("297.50"), order.grossAmount());
+        assertEquals(new BigDecimal("12.50"), order.commissionEstimate());
+        assertThrows(IllegalArgumentException.class, () -> sales.createOrder(ADMIN, 1,
+                "SA-MULTI-" + suffix, accountId, multiLineBook, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null))));
+    }
+
+    /** Checks accepted-quote conversion, exact price snapshot, retry and cumulative eligible limits. */
+    @Test
+    void quoteConversionIsBoundedAndIdempotent() {
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long quoteId = quotations.createQuote(ADMIN, 1, "SA-QUOTE-" + suffix, accountId, DATE,
+                priceBookId, "DE", "BASE",
+                List.of(new QuotationLineRequest("BASE", "Standard", skuId, new BigDecimal("3"),
+                        "EA", false, 1, new BigDecimal("30"))));
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        quotations.acceptRevision(ADMIN, 1, quoteId, 1, "BASE", List.of());
+        var requested = List.of(new SalesQuoteLineRequest(1, BigDecimal.ONE));
+        long first = sales.createOrderFromQuote(ADMIN, 1, "SA-QUOTE-ORDER-" + suffix,
+                quoteId, DATE, requested);
+        assertEquals(first, sales.createOrderFromQuote(ADMIN, 1, "SA-QUOTE-ORDER-" + suffix,
+                quoteId, DATE, requested));
+        var firstOrder = sales.order(ADMIN, 1, first);
+        assertEquals(quoteId, firstOrder.quotationId());
+        assertEquals(new BigDecimal("119.00"), firstOrder.grossAmount());
+        assertEquals("QUOTE", firstOrder.lines().getFirst().priceSource());
+        sales.createOrderFromQuote(ADMIN, 1, "SA-QUOTE-ORDER-2-" + suffix,
+                quoteId, DATE, List.of(new SalesQuoteLineRequest(1, new BigDecimal("2"))));
+        assertThrows(IllegalArgumentException.class, () -> sales.createOrderFromQuote(ADMIN, 1,
+                "SA-QUOTE-ORDER-3-" + suffix, quoteId, DATE, requested));
+        assertEquals(2, quotations.conversions(ADMIN, 1, quoteId).size());
+        assertThrows(IllegalArgumentException.class, () -> sales.createOrderFromQuote(ADMIN, 1,
+                "SA-QUOTE-ORDER-" + suffix, quoteId, DATE,
+                List.of(new SalesQuoteLineRequest(1, new BigDecimal("2")))));
+        assertEquals(2, sales.searchOrders(VIEWER, 1, "SA-QUOTE-ORDER", null, 0, 10).total());
+        assertTrue(sales.searchOrders(VIEWER, 1, "SA-QUOTE-ORDER", null, 0, 1).hasNext());
+    }
+
+    /** Checks split reservations, fulfillment, invoice retry, release and shipped/cancelled reconciliation. */
+    @Test
+    void reservationFulfillmentBillingAndCancellationReconcile() {
+        long bin = stockBin();
+        receive(bin, "5");
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-STOCK-" + suffix, accountId, priceBookId,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, new BigDecimal("4"), null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long firstReservation = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-RSV-1-" + suffix,
+                new BigDecimal("2"), DATE, null, null);
+        assertEquals(firstReservation, sales.reserveLine(ADMIN, 1, orderId, 1, "SA-RSV-1-" + suffix,
+                new BigDecimal("2.000000"), DATE, null, null));
+        assertEquals(1, sales.reservations(VIEWER, 1, orderId).size());
+        assertThrows(IllegalArgumentException.class, () -> sales.reserveLine(ADMIN, 1, orderId, 1,
+                "SA-RSV-1-" + suffix, new BigDecimal("3"), DATE, null, null));
+        assertThrows(IllegalArgumentException.class, () -> sales.reserveLine(ADMIN, 1, orderId, 1,
+                "SA-RSV-1-" + suffix, new BigDecimal("2"), DATE.plusDays(1), null, null));
+        long secondReservation = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-RSV-2-" + suffix,
+                new BigDecimal("2"), DATE, null, null);
+        assertEquals(SalesOrderStatus.READY_TO_FULFILL, sales.order(ADMIN, 1, orderId).status());
+        long movement = sales.fulfillReservation(ADMIN, 1, firstReservation, "SA-FUL-1-" + suffix);
+        assertTrue(movement > 0);
+        assertEquals(movement, sales.fulfillReservation(ADMIN, 1, firstReservation, "SA-FUL-1-" + suffix));
+        var partial = sales.order(ADMIN, 1, orderId);
+        assertEquals(SalesOrderStatus.PARTIALLY_FULFILLED, partial.status());
+        assertEquals(new BigDecimal("2.000000"), partial.lines().getFirst().shippedQuantity());
+        assertEquals(new BigDecimal("2.000000"), partial.lines().getFirst().reservedQuantity());
+        assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, orderId, 1,
+                new BigDecimal("4"), new BigDecimal("120"), "Cannot change shipped price."));
+        assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, orderId, 1,
+                new BigDecimal("1"), null, "Cannot remove shipped units."));
+        assertEquals(new BigDecimal("2.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
+                .entries().getFirst().billableQuantity());
+        sales.recordInvoicedQuantity(ADMIN, 1, "SA-INVOICE-1-" + suffix, orderId, 1, BigDecimal.ONE);
+        sales.recordInvoicedQuantity(ADMIN, 1, "SA-INVOICE-1-" + suffix, orderId, 1,
+                new BigDecimal("1.000000"));
+        assertThrows(IllegalArgumentException.class, () -> sales.recordInvoicedQuantity(ADMIN, 1,
+                "SA-INVOICE-1-" + suffix, orderId, 1, new BigDecimal("2")));
+        assertEquals(new BigDecimal("1.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
+                .entries().getFirst().billableQuantity());
+        sales.releaseReservation(ADMIN, 1, secondReservation, "Customer deferred the balance.");
+        sales.cancelRemaining(ADMIN, 1, orderId, "Customer cancelled remaining units.");
+        var closed = sales.order(ADMIN, 1, orderId);
+        assertEquals(SalesOrderStatus.PARTIALLY_CANCELLED, closed.status());
+        assertEquals(new BigDecimal("2.000000"), closed.lines().getFirst().shippedQuantity());
+        assertEquals(new BigDecimal("2.000000"), closed.lines().getFirst().cancelledQuantity());
+        assertEquals(new BigDecimal("0.000000"), closed.lines().getFirst().reservedQuantity());
+        assertEquals(new BigDecimal("10.00"), closed.commissionEstimate());
+        assertThrows(IllegalArgumentException.class, () -> sales.cancelRemaining(ADMIN, 1, orderId, "Again"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(1, inventory.searchMovements(VIEWER, 1, "RSV-SO-", 0, 100).entries().size());
+    }
+
+    /** Checks return-quantity caps, request retries and approval lifecycle. */
+    @Test
+    void returnsCannotExceedDeliveredLessPendingOrApprovedRequests() {
+        long bin = stockBin();
+        receive(bin, "2");
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-RETURN-ORDER-" + suffix, accountId, priceBookId,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservation = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-RETURN-RSV-" + suffix,
+                new BigDecimal("2"), DATE, null, null);
+        sales.fulfillReservation(ADMIN, 1, reservation, "SA-RETURN-FUL-" + suffix);
+        List<SalesReturnLineRequest> one = List.of(new SalesReturnLineRequest(1, BigDecimal.ONE));
+        long first = sales.requestReturn(ADMIN, 1, orderId, "SA-RET-1-" + suffix,
+                "SA-RET-KEY-1-" + suffix, "Damaged packaging.", one);
+        assertEquals(first, sales.requestReturn(ADMIN, 1, orderId, "SA-RET-1-" + suffix,
+                "SA-RET-KEY-1-" + suffix, "Damaged packaging.", one));
+        assertThrows(IllegalArgumentException.class, () -> sales.requestReturn(ADMIN, 1, orderId,
+                "SA-RET-DIFFERENT-" + suffix, "SA-RET-KEY-1-" + suffix, "Damaged packaging.", one));
+        assertThrows(IllegalArgumentException.class, () -> sales.requestReturn(ADMIN, 1, orderId,
+                "SA-RET-CHANGED-" + suffix, "SA-RET-KEY-1-" + suffix, "Changed", one));
+        assertThrows(IllegalArgumentException.class, () -> sales.requestReturn(ADMIN, 1, orderId,
+                "SA-RET-TOO-MANY-" + suffix, "SA-RET-KEY-2-" + suffix, "Too many",
+                List.of(new SalesReturnLineRequest(1, new BigDecimal("2")))));
+        sales.decideReturn(ADMIN, 1, first, true, "Return approved for inspection.");
+        assertEquals(SalesReturnStatus.APPROVED, sales.returnAuthorization(VIEWER, 1, first).status());
+        assertEquals(List.of(SalesReturnStatus.REQUESTED.name(), SalesReturnStatus.APPROVED.name()),
+                sales.returnHistory(VIEWER, 1, first).stream().map(event -> event.toStatus()).toList());
+        assertThrows(IllegalArgumentException.class, () -> sales.returnHistory(VIEWER, 99999, first));
+        assertEquals(new BigDecimal("0.000000"), sales.returnAuthorization(VIEWER, 1, first)
+                .lines().getFirst().previouslyAuthorizedQuantity());
+        long second = sales.requestReturn(ADMIN, 1, orderId, "SA-RET-2-" + suffix,
+                "SA-RET-KEY-3-" + suffix, "Remaining unit.", one);
+        sales.decideReturn(ADMIN, 1, second, false, "Customer withdrew the request.");
+        assertEquals(1, sales.searchReturns(VIEWER, 1, "SA-RETURN-ORDER", SalesReturnStatus.APPROVED, 0, 10)
+                .total());
+        assertEquals(2, sales.searchReturns(VIEWER, 1, "SA-RET", null, 0, 10).total());
+        assertTrue(sales.searchReturns(VIEWER, 1, "SA-RET", null, 0, 1).hasNext());
+        long third = sales.requestReturn(ADMIN, 1, orderId, "SA-RET-3-" + suffix,
+                "SA-RET-KEY-4-" + suffix, "Replacement request.", one);
+        assertEquals(new BigDecimal("1.000000"), sales.returnAuthorization(VIEWER, 1, third)
+                .lines().getFirst().previouslyAuthorizedQuantity());
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.decideReturn(ADMIN, 1, first, false, "Conflicting decision."));
+    }
+
+    /** Checks negotiated-price rounding, amendment snapshots and cancellation rollback on invalid states. */
+    @Test
+    void negotiatedPriceAmendmentCommissionAndValidation() {
+        long orderId = sales.createOrder(ADMIN, 1, "SA-AMEND-" + suffix, accountId, priceBookId,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, new BigDecimal("2"),
+                        new BigDecimal("80.123"), "Contract concession.")));
+        assertEquals(new BigDecimal("190.70"), sales.order(ADMIN, 1, orderId).grossAmount());
+        sales.amendLine(ADMIN, 1, orderId, 1, new BigDecimal("3"), null, "Customer increased quantity.");
+        var amended = sales.order(ADMIN, 1, orderId);
+        assertEquals(new BigDecimal("3.000000"), amended.lines().getFirst().orderedQuantity());
+        assertEquals(new BigDecimal("240.37"), amended.netAmount());
+        assertEquals(new BigDecimal("45.67"), amended.taxAmount());
+        assertEquals(new BigDecimal("286.04"), amended.grossAmount());
+        assertEquals(new BigDecimal("12.02"), amended.commissionEstimate());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        sales.amendLine(ADMIN, 1, orderId, 1, new BigDecimal("2"), null, "Customer reduced quantity.");
+        var reduced = sales.order(ADMIN, 1, orderId);
+        assertEquals(new BigDecimal("2.000000"), reduced.lines().getFirst().orderedQuantity());
+        assertEquals(new BigDecimal("160.25"), reduced.netAmount());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, orderId,
+                1, BigDecimal.ZERO, null, "Quantity must stay positive."));
+        assertThrows(IllegalArgumentException.class, () -> sales.createOrder(ADMIN, 1, "SA-NEG-INVALID",
+                accountId, priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, BigDecimal.TEN, ""))));
+    }
+
+    private long stockBin() {
+        long warehouse = inventory.createWarehouse(ADMIN, 1, "SA-WH-" + suffix,
+                "Sales test warehouse " + suffix, null);
+        return inventory.createBin(ADMIN, 1, warehouse, "MAIN", "Main bin");
+    }
+
+    private void receive(long binId, String quantity) {
+        long receipt = inventory.createReceipt(ADMIN, 1, "SA-RCV-" + suffix, binId, DATE,
+                "Sales test stock", List.of(new StockItemRequest(skuId, new BigDecimal(quantity),
+                        "EA", new BigDecimal("20.00"), null, null, List.of(), "Sales test stock")));
+        inventory.postReceipt(ADMIN, 1, receipt);
+    }
+}

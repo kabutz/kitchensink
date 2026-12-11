@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Sales order - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <p><a th:href="@{/sales}">Sales pipeline</a> · <a th:href="@{/sales/backlog}">Backlog</a> ·
+    <a th:href="@{/sales/billing}">Billing candidates</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <h1 th:text="${'Order ' + order.reference()}"></h1>
+  <dl class="row">
+    <dt class="col-sm-3">Customer</dt><dd class="col-sm-9" th:text="${order.accountName()}"></dd>
+    <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${order.status()}"></dd>
+    <dt class="col-sm-3">Order date</dt><dd class="col-sm-9" th:text="${order.orderDate()}"></dd>
+    <dt class="col-sm-3">Credit snapshot</dt><dd class="col-sm-9"
+        th:text="${order.creditStatus() + (order.holdReason() == null ? '' : ' — ' + order.holdReason())}"></dd>
+    <dt class="col-sm-3">Currency and totals</dt><dd class="col-sm-9"
+        th:text="${order.currency() + ' net ' + order.netAmount() + ', tax ' + order.taxAmount()
+          + ', gross ' + order.grossAmount()}"></dd>
+    <dt class="col-sm-3">Commission estimate</dt><dd class="col-sm-9"
+        th:text="${order.commissionEstimate() + ' ' + order.currency() + ' at ' + order.commissionRate() + '%'}"></dd>
+    <dt class="col-sm-3">Source</dt><dd class="col-sm-9"
+        th:text="${order.quotationId() == null ? 'Direct order' : 'Quotation ' + order.quotationId()
+          + ' revision ' + order.quotationRevision()}"></dd>
+  </dl>
+  <div class="d-flex gap-2 mb-3" th:if="${actor.role().name() == 'ADMIN'}">
+    <form th:if="${order.status().name() == 'DRAFT'}" method="post"
+          th:action="@{/sales/orders/{id}/submit(id=${order.id()})}">
+      <button class="btn btn-primary" type="submit">Submit for credit review</button>
+    </form>
+    <form th:if="${order.status().name() == 'ON_HOLD'}" method="post"
+          th:action="@{/sales/orders/{id}/release-hold(id=${order.id()})}">
+      <label for="holdReason">Credit review reason</label>
+      <input class="form-control" id="holdReason" name="reason" maxlength="240" required>
+      <button class="btn btn-warning mt-2" type="submit">Release credit hold</button>
+    </form>
+    <form th:if="${order.status().name() != 'FULFILLED' and order.status().name() != 'CANCELLED'
+      and order.status().name() != 'PARTIALLY_CANCELLED'}" method="post"
+          th:action="@{/sales/orders/{id}/cancel(id=${order.id()})}">
+      <label for="cancelReason">Cancellation reason</label>
+      <input class="form-control" id="cancelReason" name="reason" maxlength="240" required>
+      <button class="btn btn-outline-danger mt-2" type="submit">Cancel remaining quantity</button>
+    </form>
+  </div>
+  <h2>Line quantity reconciliation</h2>
+  <table class="table">
+    <thead><tr><th>SKU</th><th>Price source</th><th>Ordered</th><th>Reserved</th><th>Shipped</th>
+      <th>Backorder</th><th>Cancelled</th><th>Returned</th><th>Invoiced</th><th>Gross</th></tr></thead>
+    <tbody><tr th:each="line : ${order.lines()}">
+      <td th:text="${line.skuCode() + ' - ' + line.description()}"></td><td th:text="${line.priceSource()}"></td>
+      <td th:text="${line.orderedQuantity()}"></td><td th:text="${line.reservedQuantity()}"></td>
+      <td th:text="${line.shippedQuantity()}"></td><td th:text="${line.backorderQuantity()}"></td>
+      <td th:text="${line.cancelledQuantity()}"></td><td th:text="${line.returnedQuantity()}"></td>
+      <td th:text="${line.invoicedQuantity()}"></td>
+      <td th:text="${order.currency() + ' ' + line.grossAmount()}"></td>
+    </tr></tbody>
+  </table>
+  <section th:each="line : ${order.lines()}" class="card card-body mb-3">
+    <h3 th:text="${'Line ' + line.lineNumber() + ' — ' + line.skuCode()}"></h3>
+    <p th:text="${line.description() + ': unit price ' + line.unitPrice() + ', tax ' + line.taxAmount()
+      + ', source ' + line.priceSource()}"></p>
+    <p th:if="${line.negotiationReason() != null}" th:text="${'Negotiated: ' + line.negotiationReason()}"></p>
+    <form th:if="${actor.role().name() == 'ADMIN' and order.status().name() != 'ON_HOLD'
+      and order.status().name() != 'DRAFT' and line.backorderQuantity().signum() > 0}"
+          method="post" th:action="@{/sales/orders/{id}/lines/{line}/reserve(id=${order.id()},line=${line.lineNumber()})}">
+      <label th:for="${'reserveQty' + line.lineNumber()}">Reserve backorder quantity</label>
+      <input class="form-control" th:id="${'reserveQty' + line.lineNumber()}" name="quantity"
+             type="number" min="0.000001" step="0.000001" required>
+      <input type="hidden" name="requestKey" th:value="${reservationKey + '-' + line.lineNumber()}">
+      <button class="btn btn-secondary mt-2" type="submit">Reserve available stock</button>
+    </form>
+    <form th:if="${actor.role().name() == 'ADMIN' and order.status().name() != 'FULFILLED'
+      and order.status().name() != 'CANCELLED' and order.status().name() != 'PARTIALLY_CANCELLED'}"
+          method="post" th:action="@{/sales/orders/{id}/amend(id=${order.id()})}">
+      <input type="hidden" name="lineNumber" th:value="${line.lineNumber()}">
+      <label th:for="${'amendQty' + line.lineNumber()}">Amended ordered quantity</label>
+      <input class="form-control" th:id="${'amendQty' + line.lineNumber()}" name="orderedQuantity"
+             type="number" min="0.000001" step="0.000001" required th:value="${line.orderedQuantity()}">
+      <label th:for="${'amendPrice' + line.lineNumber()}">New negotiated unit price (optional)</label>
+      <input class="form-control" th:id="${'amendPrice' + line.lineNumber()}" name="unitPrice"
+             type="number" min="0" step="0.000001">
+      <label th:for="${'amendReason' + line.lineNumber()}">Amendment reason</label>
+      <input class="form-control" th:id="${'amendReason' + line.lineNumber()}" name="reason"
+             maxlength="240" required>
+      <button class="btn btn-outline-secondary mt-2" type="submit">Record amendment</button>
+    </form>
+    <form th:if="${actor.role().name() == 'ADMIN' and line.shippedQuantity().compareTo(line.returnedQuantity()) > 0}"
+          method="post" th:action="@{/sales/orders/{id}/returns(id=${order.id()})}">
+      <input type="hidden" name="reference" th:value="${'RET-' + order.id() + '-' + line.lineNumber()}">
+      <input type="hidden" name="sourceKey" th:value="${'RET-' + order.id() + '-' + line.lineNumber()}">
+      <input type="hidden" name="lineNumber" th:value="${line.lineNumber()}">
+      <label th:for="${'returnQty' + line.lineNumber()}">Return quantity</label>
+      <input class="form-control" th:id="${'returnQty' + line.lineNumber()}" name="quantity"
+             type="number" min="0.000001" step="0.000001" required>
+      <label th:for="${'returnReason' + line.lineNumber()}">Return reason</label>
+      <input class="form-control" th:id="${'returnReason' + line.lineNumber()}" name="reason"
+             maxlength="240" required>
+      <button class="btn btn-outline-warning mt-2" type="submit">Request return authorization</button>
+    </form>
+  </section>
+  <h2>Inventory reservations</h2>
+  <p th:if="${#lists.isEmpty(reservations)}">No stock has been reserved for this order.</p>
+  <table class="table" th:if="${!#lists.isEmpty(reservations)}">
+    <thead><tr><th>Reservation</th><th>Line</th><th>Quantity</th><th>Status</th><th>Inventory movement</th><th>Actions</th></tr></thead>
+    <tbody><tr th:each="reservation : ${reservations}">
+      <td th:text="${reservation.inventoryReservationId()}"></td><td th:text="${reservation.lineNumber()}"></td>
+      <td th:text="${reservation.quantity()}"></td><td th:text="${reservation.status()}"></td>
+      <td th:text="${reservation.inventoryMovementId()}"></td>
+      <td>
+        <form th:if="${actor.role().name() == 'ADMIN' and reservation.status() == 'ACTIVE'}" method="post"
+              th:action="@{/sales/reservations/{id}/release(id=${reservation.id()})}">
+          <input type="hidden" name="orderId" th:value="${order.id()}">
+          <input type="hidden" name="reason" value="Order reservation released by operator">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Release</button>
+        </form>
+        <form th:if="${actor.role().name() == 'ADMIN' and reservation.status() == 'ACTIVE'}" method="post"
+              th:action="@{/sales/reservations/{id}/fulfill(id=${reservation.id()})}">
+          <input type="hidden" name="orderId" th:value="${order.id()}">
+          <input type="hidden" name="fulfillmentKey" th:value="${fulfillmentKey + '-' + reservation.id()}">
+          <button class="btn btn-sm btn-primary" type="submit">Fulfill and ship</button>
+        </form>
+      </td>
+    </tr></tbody>
+  </table>
+  <h2>Order timeline</h2>
+  <ol><li th:each="event : ${history}"
+          th:text="${event.changedAt() + ' — ' + event.fromStatus() + ' → ' + event.toStatus()
+            + ' — ' + event.note() + ' (' + event.changedBy() + ')'}"></li></ol>
+</main>
+</body>
+</html>

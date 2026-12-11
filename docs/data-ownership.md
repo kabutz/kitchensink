@@ -329,3 +329,21 @@ Quotations does not write CRM, Catalog, Pricing, Inventory, Accounting or
 Sales-owned tables. Acceptance is not a Sales order; conversion previews do
 not reserve stock or post financial entries. Workflow prompt 23 is the future
 boundary for downstream order and fulfillment effects.
+
+Sales owns the `sales_*` order, line, amendment, reservation-link, return,
+history, commission-setting and invoice-allocation tables introduced by
+V09001. Each record is scoped to a legal entity. CRM customer details, Catalog
+SKU identity and unit, Pricing currency/price/discount/tax, and accepted quote
+line amounts are snapshots captured through public APIs; Sales does not
+re-write those modules' tables.
+
+Inventory exclusively owns reservation allocations, batch quantities and
+stock movements. Sales invokes Inventory reservation/release/fulfillment
+operations transactionally, stores the returned Inventory identifiers and
+reconciles reserved/shipped quantities in its own line rows. Return
+authorizations reserve no stock. Billing allocations are Sales-owned
+cross-references to already shipped quantities, not Receivables invoices.
+Sales does not write Accounting journals, CRM credit state, Inventory stock,
+or Receivables documents. Order/return changes and Platform audit/history are
+committed in one local database transaction; Workflow prompt 23 is the future
+boundary for coordinated return receipts, receivables and financial postings.

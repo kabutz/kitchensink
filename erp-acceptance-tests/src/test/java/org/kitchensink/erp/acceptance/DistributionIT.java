@@ -1918,6 +1918,136 @@ class DistributionIT {
         }
     }
 
+    /**
+     * Exercises direct-order entry, credit hold/release, entity session roles and restart persistence.
+     * @throws Exception if the named-module process or HTTP exchange fails
+     */
+    @Test
+    void salesOrderPersistsAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("sales-server.log");
+        Process server = start(port, log);
+        String customerId;
+        String orderId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Sales orders"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounts = get(client, base.resolve("/crm/accounts"));
+            HttpResponse<String> customerCreated = post(client, base.resolve("/crm/accounts/create"),
+                    "reference=SALES-ACCEPT-CUSTOMER&name=Sales+Acceptance+Customer"
+                            + "&type=ORGANIZATION&customerIdentifier=SALES-ACCEPT-CUST&_csrf="
+                            + csrf(accounts.body()));
+            assertEquals(302, customerCreated.statusCode());
+            URI customerUri = base.resolve(customerCreated.headers().firstValue("location").orElseThrow());
+            Matcher customerMatcher = Pattern.compile("/crm/accounts/(\\d+)$").matcher(customerUri.getPath());
+            assertTrue(customerMatcher.find());
+            customerId = customerMatcher.group(1);
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=SALES-ACCEPT&name=Sales+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=SALES-ACCEPT&name=Sales+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=SALES-ACCEPT-1&name=Sales+Acceptance+Pump&familyCode=SALES-ACCEPT"
+                            + "&categoryCode=SALES-ACCEPT&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=SALES-ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            String skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books"),
+                    "code=SALES-ACCEPT&name=Sales+Acceptance+Book&channel=B2C&currency=EUR"
+                            + "&markupPercent=0&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            Matcher bookMatcher = Pattern.compile("Draft price book created \\(ID (\\d+)\\)\\.")
+                    .matcher(pricingPage.body());
+            assertTrue(bookMatcher.find(), pricingPage.body());
+            String priceBookId = bookMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/pricing/books/item"),
+                    "priceBookId=" + priceBookId + "&skuId=" + skuId + "&unitPrice=80.123"
+                            + "&taxCategoryCode=STANDARD&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books/status"),
+                    "id=" + priceBookId + "&status=ACTIVE&_csrf=" + csrf(pricingPage.body())).statusCode());
+
+            HttpResponse<String> salesPage = get(client, base.resolve("/sales"));
+            HttpResponse<String> created = post(client, base.resolve("/sales/orders"),
+                    "reference=SALES-ACCEPT-ORDER&accountId=" + customerId + "&priceBookId=" + priceBookId
+                            + "&orderDate=2030-06-15&countryCode=DE&skuId=" + skuId + "&quantity=2"
+                            + "&negotiatedUnitPrice=&negotiationReason=&skuId=&quantity="
+                            + "&negotiatedUnitPrice=&negotiationReason=&skuId=&quantity="
+                            + "&negotiatedUnitPrice=&negotiationReason=&_csrf=" + csrf(salesPage.body()));
+            assertEquals(302, created.statusCode());
+            URI orderUri = base.resolve(created.headers().firstValue("location").orElseThrow());
+            Matcher orderMatcher = Pattern.compile("/sales/orders/(\\d+)$").matcher(orderUri.getPath());
+            assertTrue(orderMatcher.find());
+            orderId = orderMatcher.group(1);
+            HttpResponse<String> orderPage = get(client, orderUri);
+            assertTrue(orderPage.body().contains("190.69"), orderPage.body());
+            assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/submit"),
+                    "_csrf=" + csrf(orderPage.body())).statusCode());
+            orderPage = get(client, orderUri);
+            assertTrue(orderPage.body().contains("ON_HOLD"), orderPage.body());
+
+            HttpResponse<String> customerPage = get(client, customerUri);
+            assertEquals(302, post(client, base.resolve("/crm/accounts/credit"),
+                    "id=" + customerId + "&status=APPROVED&_csrf=" + csrf(customerPage.body())).statusCode());
+            orderPage = get(client, orderUri);
+            assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/release-hold"),
+                    "reason=CRM+credit+approved&_csrf=" + csrf(orderPage.body())).statusCode());
+            orderPage = get(client, orderUri);
+            assertTrue(orderPage.body().contains("OPEN"), orderPage.body());
+            assertTrue(orderPage.body().contains("CRM credit approved"), orderPage.body());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            orderPage = get(client, orderUri);
+            assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/cancel"),
+                    "reason=Viewer+must+not+cancel&_csrf=" + csrf(dashboard.body())).statusCode());
+            orderPage = get(client, orderUri);
+            assertTrue(orderPage.body().contains("OPEN"), orderPage.body());
+            assertTrue(orderPage.body().contains("Only administrators may change sales records."));
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> persisted = get(client, base.resolve("/sales/orders/" + orderId));
+            assertEquals(200, persisted.statusCode());
+            assertTrue(persisted.body().contains("SALES-ACCEPT-ORDER"));
+            assertTrue(persisted.body().contains("OPEN"));
+            assertTrue(persisted.body().contains("CRM credit approved"));
+            assertTrue(get(client, base.resolve("/sales?text=SALES-ACCEPT-ORDER"))
+                    .body().contains("SALES-ACCEPT-ORDER"));
+        } finally {
+            stop(server);
+        }
+    }
+
     private static void verifyCoverage() throws IOException {
         ExecFileLoader data = new ExecFileLoader();
         data.load(Path.of("..", "erp-app", "target", "jacoco.exec").toFile());
@@ -1927,8 +2057,9 @@ class DistributionIT {
         data.load(Path.of("..", "erp-catalog", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-pricing", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-accounting", "target", "jacoco.exec").toFile());
+        data.load(Path.of("..", "erp-sales", "target", "jacoco.exec").toFile());
         for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm",
-                "erp-catalog", "erp-pricing", "erp-accounting"}) {
+                "erp-catalog", "erp-pricing", "erp-accounting", "erp-sales"}) {
             Path jar = moduleJar(module);
             new Analyzer(data.getExecutionDataStore(), total).analyzeAll(jar.toFile());
         }

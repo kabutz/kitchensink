@@ -39,6 +39,45 @@ posted. Those cross-module effects are deferred to Workflow prompt 23. Only
 the local administrator can change quote records; local personas are not
 authentication.
 
+## Sales orders
+
+Open **Sales** to create a direct order or convert one or more eligible lines
+from an accepted quotation. Direct entry provides three line slots; leave an
+unused slot blank, and enter a reason whenever a negotiated unit price is
+provided. The service snapshots CRM customer, Catalog SKU/unit and current
+Pricing/tax data on creation. A reference retry is accepted only when the
+normalized order payload matches exactly. Quote conversions preserve accepted
+price snapshots and cannot exceed any accepted line's remaining eligible
+quantity.
+
+Submit an order to check current CRM credit. APPROVED orders become OPEN;
+other credit states create an ON_HOLD order. Release the hold only after CRM
+shows APPROVED. The order detail timeline reports credit, amendments,
+reservations, shipment and cancellation. The backlog and hold queues support
+literal text search and paging.
+
+Reserve partial quantities from an eligible order line; Inventory allocates
+physical stock and owns lot/serial batches. A stable reservation key can be
+retried only with the same order, line, quantity, date, lot and serial values.
+Release returns the quantity to backlog. Fulfill an active reservation to
+record an Inventory issue and shipped quantity. Split reservations and
+partial shipments are supported. Cancel remaining quantity to release active
+reservations and cancel only unshipped remainder; shipped units cannot be
+cancelled.
+
+Request a return only for shipped quantities. REQUESTED and APPROVED returns
+both count against the line's available shipped quantity; an administrator
+approves or rejects with a reason. Approval is not a physical return receipt,
+refund or credit note; those effects remain for Workflow prompt 23. The return
+detail page includes its lifecycle timeline.
+
+Commission pages show estimates using the entity rate (default 5.000%).
+Commission is `round(net × rate / 100, 2)` with HALF_UP; for EUR 240.37 net at
+5%, estimate is EUR 12.02. Cancellation proportionally reduces the estimate.
+Billing candidates show shipped quantity less prior allocations. Recording an
+allocation with a stable source key is idempotent and prevents overbilling,
+but does not create a Receivables invoice or Accounting entry.
+
 ## Procurement
 
 Open **Procurement and suppliers** to search supplier contracts/catalog
