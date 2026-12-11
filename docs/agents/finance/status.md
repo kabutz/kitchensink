@@ -25,7 +25,7 @@ AI-generated educational example. Not production software.
 
 | Module | State | Evidence / notes |
 | --- | --- | --- |
-| accounting (05) | DONE | Chart, journals, postBalanced, AccountRole mappings V05002, reports. Focused tests **9 passed**. |
+| accounting (05) | DONE | Chart, journals, postBalanced, AccountRole mappings V05002, reports. Focused tests **10 passed**. |
 | receivables (11) | **AVAILABLE** | Full vertical slice: sales/manual invoices, credits, payments/allocation/refund, aging, collections. GL via AccountRole. Sales billing on post. |
 | payables (12) | **AVAILABLE** | Supplier invoices, three-way match, tolerances, approval, credits, payments/allocation, schedules, aging. GL via AccountRole. Procurement owns receipts. |
 | treasury (13) | **AVAILABLE** | Simulated banks, CSV import, match/unmatch, bank charges, FX transfers, forecast, reconcile, payment batches. Never connects to a real bank. |
@@ -55,8 +55,14 @@ AI-generated educational example. Not production software.
 
 ## Commands run
 
-- Focused risk reactor tests: **8 passed** (see above).
+- Accounting focused: **10 passed** (`AccountingServiceTest` 9 + `AccountingWebTest` 1).
+- Receivables focused: **9 passed**.
+- Payables focused: **9 passed**.
+- Treasury focused: **6 passed**.
+- Risk focused: **8 passed**.
+- Packaged named-module launch on `127.0.0.1:8083` with worktree DB `data/finance-8083/`: all finance modules named; Flyway through `V22001`.
+- HTTP smoke (curl, no interactive browser tooling available): home links; `/accounting` (mappings), `/receivables`, `/payables`, `/treasury`, `/risk`, aging/forecast/reports all **200**; admin POST `/receivables/settings/terms` → 302 and terms **45** persisted; admin POST `/treasury/accounts` created **MAIN**; risk band rendered **LOW**. Server stopped after smoke.
 
 ## Next action
 
-None for finance-owned modules. Core reviews wiring commits. Integration owns e2e; Workflow owns cross-module receipt accrual+stock coupling.
+None for finance-owned modules. Core reviews wiring commits. Integration owns e2e; Workflow owns cross-module receipt accrual+stock coupling. Browser DevTools MCP was unavailable; UI verified via curl + module WebTests.
