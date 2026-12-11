@@ -9,6 +9,8 @@ AI-generated educational example. Not production software.
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
 | Base SHA | `6d3637693501071b6a5d90844419b0bf2c6fea34` (account mappings) |
+| Module SHA | `19b52286675f05e287a3005f150cd5065e50bf7a` (erp-receivables) |
+| Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
 

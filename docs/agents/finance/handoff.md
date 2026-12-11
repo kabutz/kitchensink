@@ -19,6 +19,8 @@ AI-generated educational example. Not production software.
 | Module | `erp-receivables` / `org.kitchensink.erp.receivables` |
 | Depends (module-info) | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
 | Migration | `V11001__receivables_ar.sql` (range V11001–V11999) |
+| SHA | `19b52286675f05e287a3005f150cd5065e50bf7a` |
+| Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
 | Tests | `./mvnw -pl erp-receivables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
 | Posting | On invoice/credit/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
 | Sales | Bills `billingCandidates` quantities; on post `recordInvoicedQuantity` with `INV-{invoiceId}-{lineNumber}`. |
@@ -58,6 +60,6 @@ Register `erp-receivables` in parent POM modules, `erp-app` dependency, `module-
 ## Review / merge order
 
 1. Accounting V05002 mappings (finance-owned) — **committed** `6d36376`.
-2. `erp-receivables` module (finance-owned) — **AVAILABLE** (this worktree).
-3. Root/app wiring commit (Core) — staged separately.
+2. `erp-receivables` module (finance-owned) — **AVAILABLE** `19b5228`.
+3. Root/app wiring commit (Core) — `ecb2fcc` (ready for review).
 4. `erp-payables` → treasury → risk.
