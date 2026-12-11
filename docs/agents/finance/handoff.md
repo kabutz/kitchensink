@@ -49,8 +49,8 @@ AI-generated educational example. Not production software.
 | Module | `erp-treasury` / `org.kitchensink.erp.treasury` |
 | Depends (module-info) | foundation, platform, accounting, receivables, payables |
 | Migration | `V13001__treasury.sql` (range V13001–V13999) |
-| SHA | *(filled after module commit)* |
-| Wiring SHA | *(filled after wiring commit; Core review)* |
+| SHA | `199e5e3e15910d708ec8c047ed0631d81b93dfc3` |
+| Wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
 | Tests | `./mvnw -pl erp-treasury -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **6 passed** |
 | Bank policy | Simulated accounts and CSV paste/upload only; **never** connects to a real bank |
 | Matching | Exact amount+currency, ±3 day value date, reference contains; one-to-many and many-to-one; unmatch with audit |
@@ -58,9 +58,9 @@ AI-generated educational example. Not production software.
 | Forecast | Illustrative opening + open AR/AP due from public APIs |
 | Payment batch | Settlement references to existing AP payment IDs; no GL re-post |
 
-### Root / app wiring — REQUESTED from Core
+### Root / app wiring — AVAILABLE for Core review
 
-Register `erp-treasury` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Prepared as a **separate commit** with only those wiring edits.
+Registered `erp-treasury` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Wiring SHA `9071e95f7596574848e8262be9a93ead96698a23`.
 
 ### Global docs
 
@@ -87,6 +87,6 @@ Register `erp-treasury` in parent POM modules, `erp-app` dependency, `module-inf
 3. Root/app wiring for receivables (Core) — `ecb2fcc`.
 4. `erp-payables` module (finance-owned) — **AVAILABLE** `6ee17ee`.
 5. Root/app wiring for payables (Core) — `47258fc`.
-6. `erp-treasury` module (finance-owned) — **AVAILABLE** (this commit).
-7. Root/app wiring for treasury (Core) — separate wiring commit.
+6. `erp-treasury` module (finance-owned) — **AVAILABLE** `199e5e3`.
+7. Root/app wiring for treasury (Core) — `9071e95`.
 8. `erp-risk` → next.

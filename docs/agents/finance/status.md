@@ -13,8 +13,8 @@ AI-generated educational example. Not production software.
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
 | Payables wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
-| Treasury module SHA | *(filled after commit)* |
-| Treasury wiring SHA | *(filled after commit; Core review)* |
+| Treasury module SHA | `199e5e3e15910d708ec8c047ed0631d81b93dfc3` |
+| Treasury wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
 
@@ -44,7 +44,7 @@ AI-generated educational example. Not production software.
 4. ~~Implement `erp-payables`~~ DONE.
 5. ~~Root/app wiring for payables~~ DONE (`47258fc`).
 6. ~~Implement `erp-treasury`~~ DONE (module + focused tests).
-7. Root/app wiring commit for treasury (Core review).
+7. ~~Root/app wiring for treasury~~ DONE (`9071e95`).
 8. Next: `erp-risk`.
 
 ## Commands run
@@ -53,4 +53,4 @@ AI-generated educational example. Not production software.
 
 ## Next action
 
-Land root/app wiring commit for Core; begin `erp-risk`.
+Begin `erp-risk` (AR/AP/treasury prerequisites available).
