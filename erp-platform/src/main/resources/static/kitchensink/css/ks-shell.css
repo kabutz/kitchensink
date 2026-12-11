@@ -558,10 +558,6 @@ body.ks-sidebar-collapsed .ks-nav-group > .ks-nav-link {
     padding-inline: 0.45rem;
   }
 
-  .ks-notification-link {
-    display: none;
-  }
-
   .ks-main {
     padding: 0.85rem;
   }

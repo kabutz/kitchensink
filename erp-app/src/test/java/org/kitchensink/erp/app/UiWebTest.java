@@ -31,6 +31,7 @@ class UiWebTest {
         assertFalse(response.body().contains("12,846,320"));
         assertTrue(response.body().contains("Skip to main content"));
         assertTrue(response.body().contains("aria-current=\"page\""));
+        assertTrue(response.body().contains("href=\"/notifications\""));
     }
 
     @Test
