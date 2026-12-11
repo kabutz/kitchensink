@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('About KitchenSink ERP', 'about', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><title>About KitchenSink ERP</title></head>
+<body>
+<div id="page-content">
+  <header th:replace="~{platform/fragments/components :: pageHeader('About KitchenSink ERP', 'A locally hosted teaching application with a friendly brand and serious boundaries.', 'About')}"></header>
+  <section class="ks-panel ks-page-section">
+    <div class="ks-brand-lockup">
+      <img class="ks-about-mark" src="/kitchensink/img/kitchensink-mark.svg" width="112" height="90"
+           alt="KitchenSink ERP smiling sink mark with business motifs">
+      <div>
+        <h2>KitchenSink <span class="text-primary">ERP</span></h2>
+        <p class="text-secondary">THE ALL-IN-ONE BUSINESS SUITE</p>
+      </div>
+    </div>
+    <p class="mt-4"><strong>AI-generated educational example for design patterns exercises. Not production software.</strong></p>
+    <p>This application is an educational design-patterns exercise for a fictional organization. Local personas are teaching identities, not authentication. Business functions are simulations and do not connect to external payment, email or analytics services unless an individual feature explicitly documents otherwise.</p>
+    <p>No endorsement by Apache OFBiz or any other software vendor is implied.</p>
+    <p><a th:href="@{/ui-gallery}">Open the UI component gallery</a></p>
+  </section>
+</div>
+</body>
+</html>

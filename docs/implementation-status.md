@@ -153,6 +153,23 @@ The per-module Javadoc output is in each module's
 The generated Apache Maven Wrapper scripts retain their upstream license
 notices; Bootstrap's MIT license accompanies the distribution.
 
+## UI implementation checkpoint
+
+The app has a shared dark shell, responsive navigation and reusable Thymeleaf
+fragments, with `/dashboard`, `/ui-gallery` and `/about` pages. The existing
+platform workspace remains available at `/`; its module links are retained for
+the distribution acceptance tests. Local branding assets and design tokens
+are served from the platform module. Dashboard data is limited to available
+platform context and notifications; reporting, tasks and storefront data are
+not available, and gallery samples are labeled educational examples.
+
+`UiWebTest` passes, and `./mvnw clean verify` passes with the UI changes. The
+packaged app was also launched with the `ui` profile: `/health`, `/dashboard`,
+`/ui-gallery`, `/about`, and the local CSS, logo and icon assets returned HTTP
+200, and the separate `data/kitchensink-ui.mv.db` file was created. Feature
+module pages have not yet been migrated to the shared shell. Browser-based
+responsive, keyboard, zoom, print and offline visual checks remain pending.
+
 ## Prompt 03 completion and integration boundary
 
 Catalog migration V03001 and the requested entity-scoped product-master and

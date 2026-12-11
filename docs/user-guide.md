@@ -2,6 +2,17 @@
 
 AI-generated educational example. Not production software.
 
+## UI shell and local preview
+
+After `./mvnw clean verify`, run the packaged application in the UI worktree
+with `SPRING_PROFILES_ACTIVE=ui ./scripts/run.sh`. The UI profile listens on
+`http://127.0.0.1:8081` and uses the separate `./data/kitchensink-ui` H2 file;
+the default application port and database are unchanged. Open `/dashboard` for
+the executive overview, `/` for the platform workspace, `/ui-gallery` for
+clearly labeled component examples, and `/about` for the educational notice.
+Dashboard metrics without a reporting contract are shown as unavailable, not
+filled with sample business values. Global search is not implemented yet.
+
 ## Quotations
 
 Open **Customer quotations** to search the quote pipeline by reference or

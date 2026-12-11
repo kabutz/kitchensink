@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('UI Component Gallery', 'dashboard', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><title>UI Component Gallery · KitchenSink ERP</title></head>
+<body>
+<div id="page-content">
+  <div class="ks-demo-banner" role="note">EDUCATIONAL EXAMPLES ONLY — this page contains sample visual states, not business records.</div>
+  <header th:replace="~{platform/fragments/components :: pageHeader('UI Component Gallery', 'Reusable controls and presentation patterns for the local educational application.', 'Design system')}"></header>
+
+  <div class="ks-dashboard-layout">
+    <section class="ks-panel ks-span-6" aria-labelledby="status-examples">
+      <div class="ks-panel-heading"><h2 id="status-examples">Status and actions</h2></div>
+      <p class="d-flex flex-wrap gap-2">
+        <span th:replace="~{platform/fragments/components :: statusBadge('Approved · example', 'success')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Pending · example', 'warning')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Overdue · example', 'danger')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('In progress · example', 'info')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Draft · example', 'neutral')}"></span>
+      </p>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="button" disabled>Primary example</button>
+        <button class="btn btn-outline-primary" type="button" disabled>Secondary example</button>
+        <button class="btn btn-outline-danger" type="button" disabled>Destructive example</button>
+      </div>
+      <p class="form-text mt-2">Buttons are disabled here to make clear that examples do not submit business actions.</p>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="metric-examples">
+      <div class="ks-panel-heading"><h2 id="metric-examples">Metric cards</h2></div>
+      <div class="ks-form-grid">
+        <div th:replace="~{platform/fragments/components :: metricCard('Sample revenue', 'EUR 12,480.00', 'Example only · +4.2% vs prior period', 'teal')}"></div>
+        <div th:replace="~{platform/fragments/components :: metricCard('Sample orders', '28', 'Example only · no live data', 'blue')}"></div>
+      </div>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="forms-title">
+      <div class="ks-panel-heading"><h2 id="forms-title">Form controls</h2></div>
+      <form class="ks-form-demo" aria-label="Non-submitting form examples">
+        <div class="ks-form-grid">
+          <div>
+            <label class="form-label" for="gallery-reference">Reference</label>
+            <input class="form-control" id="gallery-reference" value="EX-1042" readonly>
+            <div class="form-text">A visible label and help text example.</div>
+          </div>
+          <div>
+            <label class="form-label" for="gallery-status">Status</label>
+            <select class="form-select" id="gallery-status" disabled>
+              <option selected>Example: draft</option>
+            </select>
+          </div>
+          <div class="ks-span-12">
+            <label class="form-label" for="gallery-notes">Notes</label>
+            <textarea class="form-control" id="gallery-notes" rows="3" readonly>Fictional example content; no record is created.</textarea>
+          </div>
+        </div>
+        <button class="btn btn-primary mt-3" type="button" disabled>Save example</button>
+      </form>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="table-title">
+      <div class="ks-panel-heading">
+        <div><h2 id="table-title">Data table</h2><p>All values on this page are illustrative examples.</p></div>
+      </div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <caption class="visually-hidden">Example orders; not application data</caption>
+          <thead><tr><th scope="col">Date</th><th scope="col">Reference</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            <tr><td>2026-03-10</td><th scope="row">EX-1042</th><td class="text-end">EUR 240.00</td><td><span th:replace="~{platform/fragments/components :: statusBadge('Approved · example', 'success')}"></span></td></tr>
+            <tr><td>2026-03-09</td><th scope="row">EX-1041</th><td class="text-end">EUR 85.50</td><td><span th:replace="~{platform/fragments/components :: statusBadge('Pending · example', 'warning')}"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="ks-panel ks-span-8" aria-labelledby="chart-title">
+      <div class="ks-panel-heading">
+        <div><h2 id="chart-title">Chart and accessible equivalent</h2><p>Illustrative series only; no business data is queried.</p></div>
+      </div>
+      <figure class="mb-0">
+        <svg class="ks-demo-chart" viewBox="0 0 640 230" role="img" aria-labelledby="sample-chart-label sample-chart-description">
+          <title id="sample-chart-label">Example monthly totals</title>
+          <desc id="sample-chart-description">An illustrative line rises across four example months. Exact values are available in the table below.</desc>
+          <path d="M56 185H615M56 145H615M56 105H615M56 65H615M56 25H615" stroke="#233047" stroke-width="1"/>
+          <path d="M80 165 225 145 370 112 515 70" fill="none" stroke="#24e0c8" stroke-width="3"/>
+          <circle cx="80" cy="165" r="5" fill="#24e0c8"/><circle cx="225" cy="145" r="5" fill="#24e0c8"/>
+          <circle cx="370" cy="112" r="5" fill="#24e0c8"/><circle cx="515" cy="70" r="5" fill="#24e0c8"/>
+          <text x="60" y="215">Jan · example</text><text x="205" y="215">Feb · example</text>
+          <text x="350" y="215">Mar · example</text><text x="495" y="215">Apr · example</text>
+        </svg>
+        <figcaption class="text-secondary small mt-2">Demonstration only. Exact sample values are available to all users below.</figcaption>
+      </figure>
+      <details class="mt-2">
+        <summary>View example chart values</summary>
+        <table class="ks-example-table mt-2"><thead><tr><th scope="col">Period</th><th scope="col">Example total</th></tr></thead>
+          <tbody><tr><th scope="row">January</th><td>120</td></tr><tr><th scope="row">February</th><td>160</td></tr>
+          <tr><th scope="row">March</th><td>230</td></tr><tr><th scope="row">April</th><td>310</td></tr></tbody>
+        </table>
+      </details>
+    </section>
+
+    <section class="ks-panel ks-span-4" aria-labelledby="workflow-title">
+      <div class="ks-panel-heading"><h2 id="workflow-title">Workflow steps</h2></div>
+      <div class="ks-workflow" aria-label="Example workflow: draft, review, complete">
+        <div class="ks-workflow-step"><span class="ks-workflow-node">1</span><span>Draft · example</span></div>
+        <span class="ks-workflow-arrow" aria-hidden="true">→</span>
+        <div class="ks-workflow-step"><span class="ks-workflow-node">2</span><span>Review · example</span></div>
+        <span class="ks-workflow-arrow" aria-hidden="true">→</span>
+        <div class="ks-workflow-step"><span class="ks-workflow-node">3</span><span>Complete · example</span></div>
+      </div>
+      <div th:replace="~{platform/fragments/components :: emptyState('Empty state example', 'Nothing down the drain yet. This sample message is not a live system state.', null, null)}"></div>
+    </section>
+  </div>
+</div>
+</body>
+</html>

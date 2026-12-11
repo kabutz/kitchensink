@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<div xmlns:th="http://www.thymeleaf.org">
+  <header th:fragment="pageHeader(title, subtitle, eyebrow)" class="ks-page-header">
+    <div>
+      <p class="ks-eyebrow" th:if="${eyebrow != null and !#strings.isEmpty(eyebrow)}" th:text="${eyebrow}">Workspace</p>
+      <h1 th:text="${title}">Page title</h1>
+      <p class="ks-page-subtitle" th:if="${subtitle != null and !#strings.isEmpty(subtitle)}" th:text="${subtitle}">Page description</p>
+    </div>
+  </header>
+
+  <div th:fragment="alerts(error, message)" class="ks-alert-stack">
+    <div class="alert alert-danger" role="alert" th:if="${error}" th:text="${error}"></div>
+    <div class="alert alert-success" role="status" th:if="${message}" th:text="${message}"></div>
+  </div>
+
+  <span th:fragment="statusBadge(label, tone)" class="ks-status-badge"
+        th:classappend="${tone == 'success' ? ' ks-status-success' : tone == 'warning' ? ' ks-status-warning' : tone == 'danger' ? ' ks-status-danger' : tone == 'info' ? ' ks-status-info' : ' ks-status-neutral'}"
+        th:text="${label}">Status</span>
+
+  <article th:fragment="metricCard(title, value, description, tone)" class="ks-metric-card"
+           th:classappend="${tone == 'teal' ? ' ks-metric-teal' : tone == 'blue' ? ' ks-metric-blue' : tone == 'amber' ? ' ks-metric-amber' : tone == 'red' ? ' ks-metric-red' : tone == 'purple' ? ' ks-metric-purple' : ''}">
+    <p class="ks-metric-title" th:text="${title}">Metric</p>
+    <p class="ks-metric-value" th:text="${value}">Not available</p>
+    <p class="ks-metric-description" th:text="${description}">No reporting data connected.</p>
+  </article>
+
+  <section th:fragment="emptyState(title, message, actionUrl, actionLabel)" class="ks-empty-state">
+    <img src="/kitchensink/img/kitchensink-icon.svg" width="36" height="36" alt="">
+    <h3 th:text="${title}">Nothing to show</h3>
+    <p th:text="${message}">There is no data to display.</p>
+    <a class="btn btn-outline-primary btn-sm" th:if="${actionUrl != null and actionLabel != null}"
+       th:href="${actionUrl}" th:text="${actionLabel}">Open</a>
+  </section>
+</div>

@@ -7,3 +7,7 @@ provenance notice, ownership boundaries and allowed dependency graph. Check
 Do not expand features before the walking-skeleton module-path and build gates
 are genuinely satisfied. Run the relevant tests and `./mvnw clean verify`,
 and never claim unverified behavior.
+
+For UI work, follow `specs/30-ui-design.md`: shared shell fragments and assets
+belong to `erp-platform`, examples must be labeled as examples, and dashboard
+values must come from real public services or be shown as unavailable.

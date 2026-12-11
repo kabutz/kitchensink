@@ -86,6 +86,7 @@ public class HomeController {
             model.addAttribute("error", "The previously selected persona is no longer available; Viewer is selected.");
         }
         model.addAttribute("actor", actor);
+        model.addAttribute("currentPersona", platform.selectablePersona(actor.id()));
         var activePersonas = platform.searchSelectablePersonas("", 0, 10);
         var personaChoices = new ArrayList<>(activePersonas.entries());
         String actorId = actor.id();
@@ -126,7 +127,9 @@ public class HomeController {
         model.addAttribute("unitResults", unitResult.entries());
         model.addAttribute("unitHasNext", unitResult.hasNext());
         model.addAttribute("unitPage", unitPage);
-        model.addAttribute("inbox", platform.inbox(actor, entityId));
+        var inbox = platform.inbox(actor, entityId);
+        model.addAttribute("inbox", inbox);
+        model.addAttribute("unreadCount", inbox.stream().filter(notification -> notification.readAt() == null).count());
         var fiscalResult = platform.searchFiscalPeriods(actor, entityId, "", FiscalPeriodStatus.ALL, fiscalPage, entityPageSize);
         model.addAttribute("fiscalPeriods", fiscalResult.entries());
         model.addAttribute("fiscalHasNext", fiscalResult.hasNext());
