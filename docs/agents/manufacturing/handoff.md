@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 
 - Assigned branch/worktree: `feature/manufacturing` / `/Users/heinz/git/kitchensink-manufacturing`.
 - Base commit: `ccc574e6d41cd924357aff7666d1fe26145f0355`.
-- Implementation commit: to be recorded after the verified owned paths are committed.
+- Implementation commit: `e519393` (`feat(manufacturing): add pure BOM explosion`).
 - `docs/agents/manufacturing/contracts.md` is a PROPOSED contract, not an accepted or merged cross-module API.
 - Module migration range reserved by spec 14: `V14001`–`V14999`; no Manufacturing migration has been created.
 

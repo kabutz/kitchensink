@@ -6,6 +6,7 @@ AI-generated educational example. Not production software.
 
 - Branch: `feature/manufacturing`
 - Base commit: `ccc574e6d41cd924357aff7666d1fe26145f0355`
+- Verified BOM checkpoint commit: `e519393`
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
 - At the latest status check, `.idea/dataSources.xml` and `.idea/db-forest-config.xml` were staged; they were not edited by this work and must remain outside manufacturing commits.
