@@ -17,6 +17,24 @@ The current additive pure API is `BomExplosionCalculator.explode(BomExplosionReq
 
 For each BOM line, gross quantity is `parent requirement × quantity per ÷ (1 - expected scrap fraction)`. A nonzero scrap fraction rounds that line to 12 decimal places `HALF_UP`; zero-scrap multiplication and aggregation remain exact. No currency or cost is represented. The standalone calculator does not itself validate or convert Catalog units or enforce legal-entity authorization; a future persisted adapter must validate every referenced SKU and BOM in the same entity.
 
+## Proposed pure MRP netting API
+
+Status: PROPOSED; no MRP implementation or consumer adapter exists.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
+
+The proposed entry point is `MrpPlanner.plan(MrpPlanRequest) -> MrpPlan`, consuming immutable caller-built snapshots:
+
+- `MrpPlanRequest(LocalDate asOf, LocalDate through, List<MrpDemand> demands, List<MrpSupply> supplies, List<MrpPolicy> policies)` uses an inclusive planning horizon.
+- `MrpDemand(long skuId, String unitCode, BigDecimal quantity, LocalDate requiredOn, String sourceReference)` is a positive, unit-tagged gross requirement due within the horizon.
+- `MrpSupply(long skuId, String unitCode, BigDecimal quantity, LocalDate availableOn, MrpSupplyType type, String sourceReference)` represents already-available stock or a confirmed supply. `MrpSupplyType` is `ON_HAND`, `CONFIRMED_PURCHASE` or `FIRM_WORK_ORDER`.
+- `MrpPolicy(long skuId, String unitCode, MrpSourcingMethod sourcingMethod, int leadTimeDays, BigDecimal safetyStock, BigDecimal minimumOrderQuantity, BigDecimal orderMultiple)` provides one `MAKE`/`BUY` method and lot-sizing policy per referenced SKU.
+- `MrpPlan` returns SKU-sorted `MrpSkuPlan` rows (`openingAvailable`, confirmed horizon supply, gross demand, projected ending balance and suggestions). `MrpOrderSuggestion` includes SKU/unit, sourcing method, quantity, shortage before the suggestion, need/release dates, expedite flag and sorted source references.
+
+For each date in order, confirmed supply is added before demand is subtracted. If projected balance falls below safety stock, shortage is `safety stock - projected balance`; suggested quantity is the smallest positive multiple of `orderMultiple` at least `max(shortage, minimumOrderQuantity)`. Suggestions enter the projected balance for later dates but are not persisted. Release date is need date minus calendar `leadTimeDays`; it is expedited when earlier than `asOf`. All arithmetic is exact `BigDecimal` arithmetic with no quantity rounding; there is no currency or cost.
+
+Input must have one policy and one base unit per referenced SKU, unique source references per SKU and date-bounded demands/supplies. Missing policies, duplicate source references, inconsistent units and invalid horizons are errors. An `ON_HAND` quantity must be available on or before `asOf`. Callers are responsible for supplying only truly available quantities, excluding reservations, quarantine, expiry and other blocks, and for enforcing entity ownership. Identical input snapshots produce identical sorted plans; the calculator creates no purchase orders, work orders, inventory movements or journal entries. Connecting MRP to BOM, Inventory and Procurement remains blocked pending accepted owner/workflow contracts.
+
 ## Upstream contracts and integration gates
 
 - Catalog is present at this base. `CatalogService.sku(Actor, long entityId, long skuId)` returns an entity-scoped `CatalogSku` including SKU code and `unitCode`; `unit` and `convertQuantity` provide entity-owned conversions rounded once to six places `HALF_UP`. A future BOM editor must validate active Catalog SKUs, snapshot SKU identity and convert user quantities to base units at the documented boundary. No Catalog implementation is copied here.

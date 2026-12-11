@@ -39,6 +39,6 @@ AI-generated educational example. Not production software.
 
 1. Core: review and register the pure module in root `pom.xml`, app POM, app `module-info.java`, app composition/navigation and startup module-boundary check. No Core-owned files were changed here.
 2. Logistics: agree and publish work-order component reservation/partial issue/rollback semantics before stock integration.
-3. Continue Manufacturing: publish the pure MRP/routing/scheduling contract before implementing those deterministic calculations; later persist effective BOM revisions with Catalog validation and add a real page/work-order draft lifecycle.
+3. Continue Manufacturing: the pure MRP netting contract is now PROPOSED in `contracts.md`; implement only its deterministic snapshot calculation next, then publish routing/scheduling contracts before those calculations. Later persist effective BOM revisions with Catalog validation and add a real page/work-order draft lifecycle.
 4. Quality: confirm authoritative receipt, production and shipment/serial/lot lineage snapshots before enforcing quarantine/release and recall trace.
 5. Service: confirm customer, shipment and reservation/consumption ownership and hand billing contract before service parts or chargeable billing integration.

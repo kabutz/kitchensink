@@ -13,6 +13,7 @@ AI-generated educational example. Not production software.
 ## Available and requested contracts
 
 - Manufacturing's current public contract is a standalone, side-effect-free BOM explosion over caller-supplied Catalog SKU/base-unit and revision snapshots. Its API and exact semantics are documented in `contracts.md`; no persistence or Catalog adapter is implemented.
+- The next independent planning slice is the separately documented proposed `MrpPlanner.plan(MrpPlanRequest) -> MrpPlan`; it remains unimplemented and creates preview suggestions only.
 - Catalog is already registered and exposes `CatalogService.sku(Actor, long, long)`, `unit(Actor, long, String)` and `convertQuantity(Actor, long, BigDecimal, String, String)`. Conversion rounds to six decimal places `HALF_UP`. A BOM persistence/editor slice must validate entity ownership and active Catalog SKUs through those APIs.
 - Inventory owns quantities, reservations and FIFO cost layers. Its `fulfillReservation` consumes a whole reservation; it does not provide the accepted partial work-order issue and rollback boundary. Request Logistics to publish/accept that contract before Manufacturing stock effects are implemented.
 - Procurement's `recordReceipt` records supplier receipt documents but does not post Inventory stock. MRP output must remain a preview until a separately accepted orchestration flow exists.
