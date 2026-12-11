@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Verified source revision: `3da0aa868738ce79c277a22fc58042896c70fd42` on `feature/finance`; accounting coverage tests are committed.
-- The local tracking ref reports this branch 4 commits behind `origin/master` (the four commits are Inventory/Logistics changes). No fetch or merge was performed; owner authorization is required before syncing.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting now meets its JaCoCo floors; other finance modules remain below one or both thresholds, and the real cross-module numerical flow is absent. Previous focused Java 25 verification passed (148 tests / 33 reports) and packaged acceptance passed (220 tests / 42 reports, including 12 `DistributionIT` tests). See `status.md` for current coverage.
+- Latest verified code revision: `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` on `feature/finance`; stable refund-reference idempotency is committed and packaged acceptance passes.
+- After the documentation checkpoint, this branch is 6 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting and receivables meet their JaCoCo floors; payables, treasury and risk remain below one or both thresholds, and the real cross-module numerical flow is absent. The focused finance reactor passed 158 tests across 33 reports; the app reactor passed 218 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 230 tests across 43 reports, including 12 `DistributionIT` tests after `V11005`. See `status.md` for current coverage.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
@@ -38,17 +38,18 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-receivables` / `org.kitchensink.erp.receivables` |
 | Depends (module-info) | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
-| Migration | `V11001__receivables_ar.sql` + `V11002__receivables_writeoff_dunning_debit.sql` + `V11003__receivables_pro_forma.sql` (range V11001–V11999) |
-| SHA | `9be2babde05d37797f69366587c16b4146f9ddef` |
-| Latest verified source | `8572eddd2fa817fe92b97e9b37c47d1fdfb7be35` |
+| Migration | `V11001__receivables_ar.sql` + `V11002__receivables_writeoff_dunning_debit.sql` + `V11003__receivables_pro_forma.sql` + `V11004__receivables_payment_refunds.sql` + `V11005__receivables_refund_idempotency.sql` (range V11001–V11999) |
+| SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
+| Latest verified source | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b`; `erp-receivables -am verify` and packaged acceptance passed. |
 | Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
-| Tests | Java 25 focused reactor → **14 passed** for `erp-receivables` |
+| Tests / coverage | Java 25 `./mvnw -pl erp-receivables -am verify -B` → **21 passed**, 0 failures/errors/skips; module `83.8%` line / `79.9%` branch; internal `95.0%` / `85.5%`. |
 | Posting | On invoice/credit/debit/write-off/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
 | Sales | Bills `billingCandidates` quantities; on post `recordInvoicedQuantity` with `INV-{invoiceId}-{lineNumber}`. |
 | Fulfillment | Optional shipment reference check; does not invent shipped qty. |
 | Gap-fill | Write-offs (`CUSTOMER-WRITEOFF`), debit notes (`CUSTOMER-DEBIT`), dunning L1/L2/L3 simulation + persisted run, statement UI, invoice print, draft posting preview, pro forma invoices. |
 | Pro forma | `createProFormaInvoice(Actor, long, String, String, long, String, LocalDate, String, List<ManualInvoiceLineRequest>)` is idempotent on entity + `sourceKey` for identical payloads. `convertProForma(Actor, long, long)` changes a DRAFT pro forma to a normal DRAFT and records history; conversion is not posting, and posting is rejected until conversion. |
 | States | Invoice DRAFT → POSTED / CANCELLED; debit/credit DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post; write-off leaves invoice POSTED. |
+| Refund idempotency | `refundUnallocated(Actor, long, long, String refundReference, BigDecimal, String)` records an entity-unique refund reference; exact amount/reason retries are no-ops, changed payloads reject. Refunds preserve original `amount`; `allocatedAmount + remainingAmount + refundedAmount = amount`. `CUSTOMER-REFUND.sourceReference` is the refund reference. |
 
 ### Payables public contract — AVAILABLE
 
@@ -112,7 +113,7 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting coverage passes; Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting and receivables coverage pass; Payables is the next coverage task. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
 
 ### Global docs
 
@@ -128,7 +129,7 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all
 | Credit note | `CUSTOMER-CREDIT` | credit note reference | Dr REVENUE / Dr OUTPUT_VAT / Cr AR |
 | Debit note | `CUSTOMER-DEBIT` | debit note reference | Dr AR / Cr REVENUE / Cr OUTPUT_VAT |
 | Write-off | `CUSTOMER-WRITEOFF` | write-off business reference | Dr EXPENSE / Cr AR |
-| Customer refund | `CUSTOMER-REFUND` | payment business reference | Dr AR / Cr CASH |
+| Customer refund | `CUSTOMER-REFUND` | refund reference | Dr AR / Cr CASH |
 | Supplier invoice | `SUPPLIER-INVOICE` | AP invoice reference | Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / Cr AP (+ variance EXPENSE) |
 | Supplier expense invoice | `SUPPLIER-INVOICE` | expense invoice reference | Dr EXPENSE / Dr INPUT_VAT / Cr AP (no receipt accrual) |
 | Supplier credit | `SUPPLIER-CREDIT` | AP credit reference | Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT (+ variance) |
@@ -139,7 +140,7 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all
 ## Review / merge order
 
 1. Accounting V05002 mappings (finance-owned) — **committed** `6d36376`.
-2. `erp-receivables` module (finance-owned) — **AVAILABLE** `19b5228`.
+2. `erp-receivables` module (finance-owned) — **AVAILABLE** `8413ac5` (refund-reference idempotency; coverage floors pass).
 3. Root/app wiring for receivables (Core) — `ecb2fcc`.
 4. `erp-payables` module (finance-owned) — **AVAILABLE** `6ee17ee`.
 5. Root/app wiring for payables (Core) — `47258fc`.
@@ -149,4 +150,4 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
-12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting coverage floors pass; continue coverage work on receivables, payables, treasury and risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting and receivables coverage floors pass; continue with Payables, then Treasury and Risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
