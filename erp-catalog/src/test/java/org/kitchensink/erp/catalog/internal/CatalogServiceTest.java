@@ -42,7 +42,7 @@ class CatalogServiceTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
 
-    /** Checks family/category/unit setup, literal search, paging and exact dimensional conversion. */
+    /** CAT-003: checks dimensional conversion, including a six-decimal HALF_UP tie. */
     @Test
     void masterDataAndUnitConversion() {
         catalog.createFamily(ADMIN, 1, "mass-parts", "Mass parts");
@@ -52,6 +52,7 @@ class CatalogServiceTest {
         long kg = catalog.createUnit(ADMIN, 1, "kg", "Kilogram", "mass", new BigDecimal("1"));
         catalog.createUnit(ADMIN, 1, "g", "Gram", "mass", new BigDecimal("0.001"));
         catalog.createUnit(ADMIN, 1, "SIX", "Six base units", "mass", new BigDecimal("6"));
+        catalog.createUnit(ADMIN, 1, "HALF", "Two base units", "mass", new BigDecimal("2"));
         catalog.createUnit(ADMIN, 1, "EA-MASS", "Each", "count", BigDecimal.ONE);
 
         var firstFamilyPage = catalog.searchFamilies(VIEWER, 1, "mass", 0, 1);
@@ -65,6 +66,8 @@ class CatalogServiceTest {
                 catalog.convertQuantity(VIEWER, 1, new BigDecimal("2.5"), "KG", "G"));
         assertEquals(new BigDecimal("0.166667"),
                 catalog.convertQuantity(VIEWER, 1, BigDecimal.ONE, "KG", "SIX"));
+        assertEquals(new BigDecimal("0.000001"),
+                catalog.convertQuantity(VIEWER, 1, new BigDecimal("0.000001"), "KG", "HALF"));
         assertEquals(new BigDecimal("1.000000"),
                 catalog.convertQuantity(VIEWER, 1, BigDecimal.ONE, "KG", "KG").setScale(6));
         assertTrue(catalog.categories(VIEWER, 1).stream().anyMatch(item -> item.id() == child));

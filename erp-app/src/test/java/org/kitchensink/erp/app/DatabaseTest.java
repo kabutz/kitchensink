@@ -1786,6 +1786,34 @@ class DatabaseTest {
         assertThrows(IllegalArgumentException.class, () -> platform.allocateNumber(admin, 1, "X", "a".repeat(65)));
     }
 
+    /** PL-013/014: the final legal reference is allocated once before the series is exhausted. */
+    @Test
+    void numberSeriesAllocatesFinalLegalValueBeforeExhaustion() {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        int auditBefore = platform.audit(admin).size();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            platform.createNumberSeries(admin, 1, "MAX-LIMIT", "MAX-");
+            assertEquals(1, jdbc.update("UPDATE number_series SET next_value = ? WHERE entity_id = ? AND code = ?",
+                    999_999_999L, 1, "MAX-LIMIT"));
+
+            int beforeAllocation = platform.audit(admin).size();
+            assertEquals("MAX-999999999", platform.allocateNumber(admin, 1, "MAX-LIMIT", "last-number"));
+            assertEquals(1_000_000_000L, platform.numberSeries(admin, 1).stream()
+                    .filter(series -> series.code().equals("MAX-LIMIT")).findFirst().orElseThrow().nextValue());
+            int afterAllocation = platform.audit(admin).size();
+            assertEquals(beforeAllocation + 1, afterAllocation);
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> platform.allocateNumber(admin, 1, "MAX-LIMIT", "after-limit"));
+            assertEquals("MAX-999999999", platform.allocateNumber(admin, 1, "MAX-LIMIT", "last-number"));
+            assertEquals(afterAllocation, platform.audit(admin).size());
+            status.setRollbackOnly();
+        });
+
+        assertTrue(platform.numberSeries(admin, 1).stream().noneMatch(series -> series.code().equals("MAX-LIMIT")));
+        assertEquals(auditBefore, platform.audit(admin).size());
+    }
+
     /**
      * Fiscal ranges have inclusive boundaries and close only in the owning entity.
      */

@@ -217,10 +217,12 @@ class ProcurementServiceTest {
                 + "WHERE entity_id = 1 AND document_type = 'CONTRACT'", Integer.class));
     }
 
-    /** Verifies approval-limit FX conversion, read permissions, entity isolation and failed-transition rollback. */
+    /** PC-005/006/010: verifies effective FX date selection, inclusive approval limits and access boundaries. */
     @Test
     void approvalLimitsFxAndAccessBoundaries() {
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.minusDays(2), new BigDecimal("0.80000000"));
         pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.minusDays(1), new BigDecimal("0.90000000"));
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.plusDays(1), new BigDecimal("0.95000000"));
         procurement.configure(admin, 1, new BigDecimal("50.00"), new BigDecimal("5.00"));
         long requisition = procurement.createRequisition(admin, 1, "REQ-USD", TODAY.plusDays(5), "USD",
                 List.of(new ProcurementRequestLine(skuId, new BigDecimal("10"), "EA", new BigDecimal("10.00"))));
@@ -230,6 +232,14 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class, () -> procurement.approveRequisition(admin, 1,
                 requisition, "Too much"));
         assertEquals("SUBMITTED", procurement.requisition(admin, 1, requisition).status());
+
+        long requisitionAtLimit = procurement.createRequisition(admin, 1, "REQ-AT-LIMIT",
+                TODAY.plusDays(5), "EUR", List.of(new ProcurementRequestLine(skuId,
+                        new BigDecimal("5"), "EA", new BigDecimal("10.00"))));
+        procurement.submitRequisition(admin, 1, requisitionAtLimit);
+        procurement.approveRequisition(admin, 1, requisitionAtLimit, "Exactly within purchasing limit");
+        assertEquals("APPROVED", procurement.requisition(admin, 1, requisitionAtLimit).status());
+
         Actor viewer = platform.localActor("viewer");
         assertThrows(SecurityException.class, () -> procurement.createRequisition(viewer, 1, "REQ-VIEW", TODAY,
                 "EUR", List.of(new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", BigDecimal.ONE))));
@@ -237,6 +247,21 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class, () -> procurement.searchPurchaseOrders(admin, 1,
                 "", "OPEN", 0, 10));
         assertEquals(0, procurement.searchPurchaseOrders(admin, 1, "", "", 0, 10).total());
+
+        long orderAtLimit = procurement.createPurchaseOrder(admin, 1, "PO-AT-LIMIT", supplierOne,
+                "EUR", TODAY, List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("5"),
+                        "EA", new BigDecimal("10.00"), "Exactly at limit")));
+        procurement.submitPurchaseOrder(admin, 1, orderAtLimit);
+        procurement.approvePurchaseOrder(admin, 1, orderAtLimit, "Exactly within purchasing limit");
+        assertEquals("APPROVED", procurement.purchaseOrder(admin, 1, orderAtLimit).status());
+
+        long orderOverLimit = procurement.createPurchaseOrder(admin, 1, "PO-OVER-LIMIT", supplierOne,
+                "EUR", TODAY, List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE,
+                        "EA", new BigDecimal("50.01"), "One cent over limit")));
+        procurement.submitPurchaseOrder(admin, 1, orderOverLimit);
+        assertThrows(IllegalArgumentException.class, () -> procurement.approvePurchaseOrder(admin, 1,
+                orderOverLimit, "Above purchasing limit"));
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, orderOverLimit).status());
     }
 
     /** Verifies order quantity reconciliation, over-receipt boundary and source-key payload protection. */

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -30,15 +31,20 @@ import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Tests quote pricing, revision lifecycle, credit review and partial conversion eligibility. */
-@SpringBootTest(classes = QuotationTestApplication.class, properties = {
+@SpringBootTest(classes = {QuotationTestApplication.class, QuotationServiceTest.FixedClockConfiguration.class},
+        properties = {
         "spring.datasource.url=jdbc:h2:mem:quotations;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
         "spring.aop.proxy-target-class=false",
+        "spring.main.allow-bean-definition-overriding=true",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,"
@@ -52,7 +58,7 @@ import org.springframework.transaction.annotation.Transactional;
 class QuotationServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
-    private static final LocalDate TODAY = LocalDate.now(Clock.systemUTC());
+    private static final LocalDate TODAY = LocalDate.of(2025, 6, 15);
 
     @Autowired private QuotationService quotations;
     @Autowired private PlatformService platform;
@@ -142,6 +148,35 @@ class QuotationServiceTest {
                 .filter(event -> event.status() == QuotationStatus.ACCEPTED).count());
     }
 
+    /** QT-009/010: each one-third conversion allocation rounds the accepted gross independently. */
+    @Test
+    void partialConversionGrossAmountsRoundHalfUpPerConversion() {
+        long roundingBook = activeBookWithPrice("QUOTE-ROUNDING-BOOK", firstSku, new BigDecimal("0.28"));
+        long quoteId = quotations.createQuote(ADMIN, 1, "QT-ROUNDING", customerId, TODAY.plusDays(30),
+                roundingBook, "DE", "BASE",
+                List.of(line("BASE", "Rounding", firstSku, "3", false, "0.10")));
+        var revision = quotations.revision(ADMIN, 1, quoteId, 1);
+        assertEquals(new BigDecimal("0.84"), revision.netAmount());
+        assertEquals(new BigDecimal("0.16"), revision.taxAmount());
+        assertEquals(new BigDecimal("1.00"), revision.requiredTotal());
+
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        quotations.acceptRevision(ADMIN, 1, quoteId, 1, "BASE", List.of());
+
+        var first = quotations.recordConversion(ADMIN, 1, quoteId, "ROUND-1",
+                List.of(new QuotationConversionLineRequest(1, BigDecimal.ONE)));
+        var second = quotations.recordConversion(ADMIN, 1, quoteId, "ROUND-2",
+                List.of(new QuotationConversionLineRequest(1, BigDecimal.ONE)));
+        var third = quotations.recordConversion(ADMIN, 1, quoteId, "ROUND-3",
+                List.of(new QuotationConversionLineRequest(1, BigDecimal.ONE)));
+
+        assertEquals(new BigDecimal("0.33"), first.lines().getFirst().grossAmount());
+        assertEquals(new BigDecimal("0.33"), second.lines().getFirst().grossAmount());
+        assertEquals(new BigDecimal("0.33"), third.lines().getFirst().grossAmount());
+    }
+
     /** Checks discount/margin overrides, validity-date boundary and immutable rejected revisions. */
     @Test
     void discountMarginApprovalExpiryAndRevisionBoundaries() {
@@ -214,6 +249,22 @@ class QuotationServiceTest {
                 () -> quotations.approveRevision(ADMIN, 1, unassessed, 1, ""));
     }
 
+    /** QT-004: zero-valued alternatives have zero discount percent and a defined negative margin. */
+    @Test
+    void zeroNetAlternativeUsesDefinedPercentageBoundaries() {
+        long zeroValueBook = activeBookWithPrice("QUOTE-ZERO-BOOK", firstSku, BigDecimal.ZERO);
+        long quoteId = quotations.createQuote(ADMIN, 1, "QT-ZERO", customerId, TODAY,
+                zeroValueBook, "DE", "BASE",
+                List.of(line("BASE", "Zero value", firstSku, "1", false, "1.00")));
+
+        var revision = quotations.revision(ADMIN, 1, quoteId, 1);
+        assertEquals(new BigDecimal("0.00"), revision.subtotal());
+        assertEquals(new BigDecimal("0.00"), revision.discountPercent());
+        assertEquals(new BigDecimal("0.00"), revision.netAmount());
+        assertEquals(new BigDecimal("0.00"), revision.requiredTotal());
+        assertEquals(new BigDecimal("-100.00"), revision.marginPercent());
+    }
+
     /** Checks optional-line selection in the immutable acceptance and changed retry rejection. */
     @Test
     void acceptanceSnapshotsSelectedOptionalLinesOnce() {
@@ -263,9 +314,30 @@ class QuotationServiceTest {
         return id;
     }
 
+    /** Creates an active isolated book for a deterministic price-boundary scenario. */
+    private long activeBookWithPrice(String code, long sku, BigDecimal price) {
+        long book = pricing.createPriceBook(ADMIN, 1, code, code + " book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, book, sku, price, "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, book, PricingStatus.ACTIVE);
+        return book;
+    }
+
     private static QuotationLineRequest line(String alternative, String name, long sku, String quantity,
                                              boolean optional, String cost) {
         return new QuotationLineRequest(alternative, name, sku, new BigDecimal(quantity), "EA", optional,
                 14, new BigDecimal(cost));
+    }
+
+    /** Supplies a fixed business date to keep approval and expiration tests repeatable. */
+    /** Replaces the system clock with a stable business date for lifecycle tests. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FixedClockConfiguration {
+        /** Provides the fixed quotation clock under the production bean name. */
+        @Bean
+        @Primary
+        public Clock quotationClock() {
+            return Clock.fixed(Instant.parse("2025-06-15T12:00:00Z"), ZoneOffset.UTC);
+        }
     }
 }

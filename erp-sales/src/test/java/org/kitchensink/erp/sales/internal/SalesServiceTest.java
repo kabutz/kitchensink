@@ -250,6 +250,10 @@ class SalesServiceTest {
                 "SA-INVOICE-1-" + suffix, orderId, 1, new BigDecimal("2")));
         assertEquals(new BigDecimal("1.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
                 .entries().getFirst().billableQuantity());
+        assertThrows(IllegalArgumentException.class, () -> sales.recordInvoicedQuantity(ADMIN, 1,
+                "SA-INVOICE-OVER-" + suffix, orderId, 1, new BigDecimal("2")));
+        assertEquals(new BigDecimal("1.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
+                .entries().getFirst().billableQuantity());
         sales.releaseReservation(ADMIN, 1, secondReservation, "Customer deferred the balance.");
         sales.cancelRemaining(ADMIN, 1, orderId, "Customer cancelled remaining units.");
         var closed = sales.order(ADMIN, 1, orderId);
@@ -332,6 +336,16 @@ class SalesServiceTest {
         assertEquals(new BigDecimal("160.25"), reduced.netAmount());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+
+        long halfCentCommissionOrder = sales.createOrder(ADMIN, 1, "SA-COMMISSION-ROUND-" + suffix,
+                accountId, priceBookId, DATE, "DE", List.of(new SalesOrderLineRequest(skuId,
+                        new BigDecimal("2"), new BigDecimal("0.05"), "Half-cent commission boundary.")));
+        var halfCentOrder = sales.order(VIEWER, 1, halfCentCommissionOrder);
+        assertEquals(new BigDecimal("0.10"), halfCentOrder.netAmount());
+        assertEquals(new BigDecimal("0.02"), halfCentOrder.taxAmount());
+        assertEquals(new BigDecimal("0.12"), halfCentOrder.grossAmount());
+        assertEquals(new BigDecimal("0.01"), halfCentOrder.commissionEstimate());
+
         assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, orderId,
                 1, BigDecimal.ZERO, null, "Quantity must stay positive."));
         assertThrows(IllegalArgumentException.class, () -> sales.createOrder(ADMIN, 1, "SA-NEG-INVALID",
