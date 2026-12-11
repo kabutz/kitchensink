@@ -16,8 +16,11 @@ import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.AccountType;
+import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
@@ -27,7 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Checks concurrent exact order retries serialize to one Sales document. */
+/** Checks concurrent order retries and reservation limits against real H2 transactions. */
 @SpringBootTest(classes = SalesTestApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:sales_concurrency;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
@@ -48,6 +51,7 @@ class SalesConcurrencyTest {
     @Autowired private CrmService crm;
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
+    @Autowired private InventoryService inventory;
     @Autowired private JdbcTemplate jdbc;
 
     /** Serializes two concurrent identical reference/payload commands to one persisted order. */
@@ -86,6 +90,71 @@ class SalesConcurrencyTest {
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order "
                     + "WHERE entity_id = 1 AND reference = 'SA-CONCURRENT-ORDER'", Integer.class));
             assertEquals(new BigDecimal("59.50"), sales.order(ADMIN, 1, firstId).grossAmount());
+        }
+    }
+
+    /** Competing reservation keys cannot reserve more than the order's final unit of stock. */
+    @Test
+    void concurrentReservationsCannotExceedOrderOrAvailableStock() throws Exception {
+        long accountId = crm.createAccount(ADMIN, 1, "SA-RESERVE-CUSTOMER", "Reservation Race Customer",
+                AccountType.ORGANIZATION, null, "SA-RESERVE-CUSTOMER-ID", null);
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        catalog.createFamily(ADMIN, 1, "SA-RESERVE-FAMILY", "Reservation Race Family");
+        catalog.createCategory(ADMIN, 1, "SA-RESERVE-CATEGORY", "Reservation Race Category", null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long skuId = catalog.createProduct(ADMIN, 1, "SA-RESERVE-SKU", "Reservation Race SKU",
+                "SA-RESERVE-FAMILY", "SA-RESERVE-CATEGORY", "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "SA-RESERVE-BOOK", "Reservation Race Book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("25.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+
+        long warehouseId = inventory.createWarehouse(ADMIN, 1, "SA-RESERVE-WH", "Reservation Race Warehouse", null);
+        long binId = inventory.createBin(ADMIN, 1, warehouseId, "MAIN", "Main bin");
+        long receiptId = inventory.createReceipt(ADMIN, 1, "SA-RESERVE-RCV", binId,
+                LocalDate.of(2030, 6, 15), "One available unit",
+                List.of(new StockItemRequest(skuId, BigDecimal.ONE, "EA", new BigDecimal("10.00"),
+                        null, null, List.of(), "Race-test stock")));
+        inventory.postReceipt(ADMIN, 1, receiptId);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-RESERVE-ORDER", accountId, priceBookId,
+                LocalDate.of(2030, 6, 15), "DE",
+                List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> reserveAfterRelease(ready, start, orderId, "SA-RESERVE-KEY-A"));
+            var second = executor.submit(() -> reserveAfterRelease(ready, start, orderId, "SA-RESERVE-KEY-B"));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            int successful = (first.get(10, TimeUnit.SECONDS) ? 1 : 0)
+                    + (second.get(10, TimeUnit.SECONDS) ? 1 : 0);
+
+            assertEquals(1, successful);
+            assertEquals(1, sales.reservations(ADMIN, 1, orderId).size());
+            assertEquals(new BigDecimal("1.000000"),
+                    sales.order(ADMIN, 1, orderId).lines().getFirst().reservedQuantity());
+        }
+    }
+
+    private boolean reserveAfterRelease(CountDownLatch ready, CountDownLatch start,
+                                        long orderId, String requestKey) throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent Sales reservation was not released.");
+        }
+        try {
+            sales.reserveLine(ADMIN, 1, orderId, 1, requestKey, BigDecimal.ONE,
+                    LocalDate.of(2030, 6, 15), null, null);
+            return true;
+        } catch (IllegalArgumentException expected) {
+            return false;
         }
     }
 
