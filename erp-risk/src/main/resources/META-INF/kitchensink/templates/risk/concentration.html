@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Supplier concentration - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Supplier concentration</h1>
+  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+  <p>As of <span th:text="${concentration.asOf()}"></span> · Total
+    <strong th:text="${concentration.totalOpenFunctional()}"></strong>
+    <span th:text="${concentration.functionalCurrency()}"></span>
+    · HHI <span th:text="${concentration.herfindahlIndex()}"></span>
+    · Top-3 <span th:text="${concentration.top3SharePercent()}"></span>%</p>
+  <p class="alert alert-warning" th:if="${concentration.missingFx()}">Missing FX —
+    <span th:text="${concentration.missingFxCurrencies()}"></span></p>
+  <table class="table table-sm table-striped">
+    <thead><tr><th>Supplier</th><th>Open AP</th><th>Open PO</th><th>Total</th><th>Share %</th></tr></thead>
+    <tbody>
+      <tr th:each="s : ${concentration.shares()}">
+        <td th:text="${s.supplierReference() + ' — ' + s.supplierName()}"></td>
+        <td th:text="${s.openApFunctional()}"></td>
+        <td th:text="${s.openPoFunctional()}"></td>
+        <td th:text="${s.totalFunctional()}"></td>
+        <td th:text="${s.sharePercent()}"></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

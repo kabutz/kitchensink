@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Credit exposure - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Customer credit exposure</h1>
+  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p class="alert alert-warning" th:if="${exposure.missingFx()}">Missing FX rates —
+    <span th:text="${exposure.missingFxCurrencies()}"></span></p>
+  <dl class="row">
+    <dt class="col-sm-4">Account</dt>
+    <dd class="col-sm-8" th:text="${exposure.accountReference() + ' — ' + exposure.accountName()}"></dd>
+    <dt class="col-sm-4">CRM credit status</dt><dd class="col-sm-8" th:text="${exposure.creditStatus()}"></dd>
+    <dt class="col-sm-4">As of</dt><dd class="col-sm-8" th:text="${exposure.asOf()}"></dd>
+    <dt class="col-sm-4">Functional currency</dt><dd class="col-sm-8" th:text="${exposure.functionalCurrency()}"></dd>
+    <dt class="col-sm-4">Open AR</dt><dd class="col-sm-8" th:text="${exposure.openArFunctional()}"></dd>
+    <dt class="col-sm-4">Uninvoiced order net</dt><dd class="col-sm-8" th:text="${exposure.uninvoicedOrderNetFunctional()}"></dd>
+    <dt class="col-sm-4">Exposure</dt><dd class="col-sm-8"><strong th:text="${exposure.exposureFunctional()}"></strong></dd>
+    <dt class="col-sm-4">Credit limit</dt><dd class="col-sm-8" th:text="${exposure.creditLimitFunctional()}"></dd>
+    <dt class="col-sm-4">Over limit</dt><dd class="col-sm-8" th:text="${exposure.overLimit()}"></dd>
+  </dl>
+  <p class="small text-muted" th:text="${exposure.policyNote()}"></p>
+  <section class="card card-body" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Set credit limit</h2>
+    <form method="post" th:action="@{/risk/credit-limits}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input type="hidden" name="crmAccountId" th:value="${exposure.crmAccountId()}">
+      <div class="col-md-2"><input class="form-control" name="currency" th:value="${exposure.functionalCurrency()}" required maxlength="3"></div>
+      <div class="col-md-3"><input class="form-control" name="creditLimit" type="number" step="0.01" min="0" required></div>
+      <div class="col-md-2"><button class="btn btn-primary" type="submit">Save limit</button></div>
+    </form>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

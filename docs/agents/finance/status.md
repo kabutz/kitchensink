@@ -15,6 +15,8 @@ AI-generated educational example. Not production software.
 | Payables wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
 | Treasury module SHA | `199e5e3e15910d708ec8c047ed0631d81b93dfc3` |
 | Treasury wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
+| Risk module SHA | *(pending commit)* |
+| Risk wiring SHA | *(pending commit)* |
 | HTTP port | `8083` (local override; not yet committed in app defaults) |
 | DB path | worktree-local `./data/` under this checkout |
 
@@ -26,15 +28,16 @@ AI-generated educational example. Not production software.
 | receivables (11) | **AVAILABLE** | Full vertical slice: sales/manual invoices, credits, payments/allocation/refund, aging, collections. GL via AccountRole. Sales billing on post. |
 | payables (12) | **AVAILABLE** | Supplier invoices, three-way match, tolerances, approval, credits, payments/allocation, schedules, aging. GL via AccountRole. Procurement owns receipts. |
 | treasury (13) | **AVAILABLE** | Simulated banks, CSV import, match/unmatch, bank charges, FX transfers, forecast, reconcile, payment batches. Never connects to a real bank. |
-| risk (22) | NEXT | Needs AR/AP/treasury (all available after wiring). |
+| risk (22) | **AVAILABLE** | Register, credit exposure (no double-count), concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations, stress snapshots. Live public APIs only. |
 
-## Treasury evidence
+## Risk evidence
 
-- Command: `./mvnw -pl erp-treasury -am test -Dsurefire.failIfNoSpecifiedTests=false -B`
-- Result: **6 tests, 0 failures** (`TreasuryServiceTest` 5 + `TreasuryWebTest` 1)
-- Worked FX example: EUR 100 → USD 110 with functional 100/95 → FX loss **5.00** (Dr EXPENSE / Cr CASH); book balances −100 / +110
-- Migration: `V13001__treasury.sql`
-- Public API: `org.kitchensink.erp.treasury.api.TreasuryService`
+- Command: `./mvnw -pl erp-risk -am test -Dsurefire.failIfNoSpecifiedTests=false -B`
+- Result: **8 tests, 0 failures** (`RiskServiceTest` 7 + `RiskWebTest` 1)
+- Exposure policy: `openAR + uninvoicedOrderNet` (ordered−cancelled−invoiced)×unitPrice; worked partial bill 4/10 → AR 48 + uninvoiced 60 = 108
+- Migration: `V22001__risk.sql`
+- Public API: `org.kitchensink.erp.risk.api.RiskService`
+- Score bands: LOW &lt; 30, MEDIUM &lt; 60, HIGH &lt; 80, CRITICAL ≥ 80 (illustrative)
 
 ## Current slice
 
@@ -43,14 +46,15 @@ AI-generated educational example. Not production software.
 3. ~~Root/app wiring for receivables~~ DONE (`ecb2fcc`).
 4. ~~Implement `erp-payables`~~ DONE.
 5. ~~Root/app wiring for payables~~ DONE (`47258fc`).
-6. ~~Implement `erp-treasury`~~ DONE (module + focused tests).
+6. ~~Implement `erp-treasury`~~ DONE.
 7. ~~Root/app wiring for treasury~~ DONE (`9071e95`).
-8. Next: `erp-risk`.
+8. ~~Implement `erp-risk`~~ DONE (module + focused tests).
+9. Next: root/app wiring for risk, then READY_FOR_REVIEW.
 
 ## Commands run
 
-- Focused treasury reactor tests: **6 passed** (see above).
+- Focused risk reactor tests: **8 passed** (see above).
 
 ## Next action
 
-Begin `erp-risk` (AR/AP/treasury prerequisites available).
+Wire `erp-risk` into parent/app; then mark finance-owned modules READY_FOR_REVIEW. Workflow still owns cross-module receipt accrual+stock coupling; Integration owns e2e orchestration acceptance.

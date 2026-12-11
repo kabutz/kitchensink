@@ -58,9 +58,23 @@ AI-generated educational example. Not production software.
 | Forecast | Illustrative opening + open AR/AP due from public APIs |
 | Payment batch | Settlement references to existing AP payment IDs; no GL re-post |
 
+### Risk public contract — AVAILABLE
+
+| Item | Detail |
+| --- | --- |
+| Module | `erp-risk` / `org.kitchensink.erp.risk` |
+| Depends (module-info) | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
+| Migration | `V22001__risk.sql` (range V22001–V22999) |
+| SHA | *(pending commit)* |
+| Wiring SHA | *(pending commit)* |
+| Tests | `./mvnw -pl erp-risk -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **8 passed** |
+| Exposure | `openAR + uninvoicedOrderNet`; never double-count order+invoice; FX via Pricing; missing rates → `missingFx` |
+| Scoring | Weighted components 0–100; bands LOW/MEDIUM/HIGH/CRITICAL; illustrative only |
+| Stress | Persisted scenario snapshots with haircuts |
+
 ### Root / app wiring — AVAILABLE for Core review
 
-Registered `erp-treasury` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Wiring SHA `9071e95f7596574848e8262be9a93ead96698a23`.
+Registered `erp-treasury` in parent POM modules, `erp-app` dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway location, home navigation. Wiring SHA `9071e95f7596574848e8262be9a93ead96698a23`. Risk wiring pending.
 
 ### Global docs
 
@@ -89,4 +103,6 @@ Registered `erp-treasury` in parent POM modules, `erp-app` dependency, `module-i
 5. Root/app wiring for payables (Core) — `47258fc`.
 6. `erp-treasury` module (finance-owned) — **AVAILABLE** `199e5e3`.
 7. Root/app wiring for treasury (Core) — `9071e95`.
-8. `erp-risk` → next.
+8. `erp-risk` module (finance-owned) — **AVAILABLE** (pending SHA).
+9. Root/app wiring for risk (Core) — pending.
+10. Finance queue complete except Integration orchestration / e2e acceptance. Workflow owns receipt accrual+stock coupling.
