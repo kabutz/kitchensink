@@ -34,14 +34,15 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-payables` / `org.kitchensink.erp.payables` |
 | Depends (module-info) | foundation, platform, crm, pricing, accounting, procurement |
-| Migration | `V12001__payables_ap.sql` (range V12001–V12999) |
-| SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
+| Migration | `V12001` + `V12002__payables_dispute_proposal_expense.sql` (range V12001–V12999) |
+| SHA | `e21e53087a85d86e87acd01029681fd9d3c9b632` |
 | Wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
-| Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
+| Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **13 passed** |
 | Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit |
-| Posting | On post: Dr RECEIPT_ACCRUAL (qty×PO price), Dr INPUT_VAT, variance to EXPENSE, Cr AP. Paired receipt accrual creation remains Workflow's job; AP posts its clearing side. |
+| Posting | PO invoice: Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / variance EXPENSE / Cr AP. Expense invoice: Dr EXPENSE / Dr INPUT_VAT / Cr AP. Paired receipt accrual creation remains Workflow's job. |
+| Gap-fill | Disputes (block allocation), payment proposals (execute → payment+allocate), non-PO expenses, supplier statements |
 | Ownership | Procurement owns receipt quantities; Payables owns AP subledger and GL via Accounting |
-| States | DRAFT → MATCHED / EXCEPTION / APPROVED → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED |
+| States | DRAFT → MATCHED / EXCEPTION → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED; disputed flag independent |
 
 ### Treasury public contract — AVAILABLE
 
@@ -101,6 +102,7 @@ Finance-owned modules are **READY_FOR_REVIEW**. Workflow still owns cross-module
 | Write-off | `CUSTOMER-WRITEOFF` | write-off business reference | Dr EXPENSE / Cr AR |
 | Customer refund | `CUSTOMER-REFUND` | payment business reference | Dr AR / Cr CASH |
 | Supplier invoice | `SUPPLIER-INVOICE` | AP invoice reference | Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / Cr AP (+ variance EXPENSE) |
+| Supplier expense invoice | `SUPPLIER-INVOICE` | expense invoice reference | Dr EXPENSE / Dr INPUT_VAT / Cr AP (no receipt accrual) |
 | Supplier credit | `SUPPLIER-CREDIT` | AP credit reference | Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT (+ variance) |
 | Supplier payment | `SUPPLIER-PAYMENT` | AP payment reference | Dr AP / Cr CASH |
 | Bank charge | `BANK-CHARGE` | charge reference | Dr EXPENSE / Cr CASH |
