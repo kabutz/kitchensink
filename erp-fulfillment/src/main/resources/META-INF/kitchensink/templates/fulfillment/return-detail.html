@@ -6,6 +6,8 @@
 <body><main class="container py-4">
   <p><a th:href="@{/fulfillment}">Fulfillment</a></p>
   <h1 th:text="${'Quarantine receipt ' + returnDocument.reference()}"></h1>
+  <p class="alert alert-warning">Physical fulfillment only: shipment and return stock effects do not
+    post accounting journals. COGS and return accounting remain pending Workflow integration.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <p th:text="${returnDocument.status() + ' — Sales authorization ' + returnDocument.salesReturnReference()

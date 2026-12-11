@@ -13,6 +13,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableDebitLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
@@ -29,7 +30,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** Provides invoice, payment, aging and collections operator screens. */
+/** Provides invoice, payment, statement, dunning, aging and collections operator screens. */
 @Controller
 public class ReceivablesController {
     private final ReceivablesService receivables;
@@ -126,17 +127,38 @@ public class ReceivablesController {
         });
     }
 
-    /** Invoice detail with post/cancel and credit entry. */
+    /** Invoice detail with post/cancel, posting preview, credit/debit/write-off entry. */
     @GetMapping("/receivables/invoices/{id}")
     public String invoiceDetail(@PathVariable long id, HttpSession session, Model model) {
         try {
             Actor actor = actor(session);
             long entityId = entityId(session);
+            var invoice = receivables.invoice(actor, entityId, id);
             model.addAttribute("actor", actor);
-            model.addAttribute("invoice", receivables.invoice(actor, entityId, id));
+            model.addAttribute("invoice", invoice);
             model.addAttribute("history", receivables.invoiceHistory(actor, entityId, id));
             model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+            if (invoice.status() == ReceivableInvoiceStatus.DRAFT) {
+                model.addAttribute("postingPreview",
+                        receivables.previewInvoicePosting(actor, entityId, id));
+            }
             return "receivables/invoice";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Read-only printable invoice layout. */
+    @GetMapping("/receivables/invoices/{id}/print")
+    public String printInvoice(@PathVariable long id, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("actor", actor);
+            model.addAttribute("invoice", receivables.invoice(actor, entityId, id));
+            return "receivables/invoice-print";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -176,6 +198,61 @@ public class ReceivablesController {
                     id, creditDate, List.of(new ReceivableCreditLineRequest(invoiceLineNumber, quantity)));
             redirect.addFlashAttribute("message", "Credit note draft created.");
             return "redirect:/receivables/credits/" + creditId;
+        });
+    }
+
+    /** Creates a draft debit note against the invoice. */
+    @PostMapping("/receivables/invoices/{id}/debits")
+    public String createDebit(@PathVariable long id, @RequestParam String reference,
+                              @RequestParam String sourceKey, @RequestParam LocalDate debitDate,
+                              @RequestParam int invoiceLineNumber, @RequestParam BigDecimal quantity,
+                              HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            long debitId = receivables.createDebitNote(actor, entityId(session), reference, sourceKey,
+                    id, debitDate, List.of(new ReceivableDebitLineRequest(invoiceLineNumber, quantity)));
+            redirect.addFlashAttribute("message", "Debit note draft created.");
+            return "redirect:/receivables/debits/" + debitId;
+        });
+    }
+
+    /** Writes off part or all of a posted invoice open balance. */
+    @PostMapping("/receivables/invoices/{id}/write-offs")
+    public String writeOff(@PathVariable long id, @RequestParam String reference,
+                           @RequestParam String sourceKey, @RequestParam BigDecimal amount,
+                           @RequestParam LocalDate writeOffDate, @RequestParam String reason,
+                           HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            receivables.writeOffInvoice(actor, entityId(session), id, reference, sourceKey, amount,
+                    writeOffDate, reason);
+            redirect.addFlashAttribute("message", "Write-off posted.");
+            return "redirect:/receivables/invoices/" + id;
+        });
+    }
+
+    /** Debit note detail. */
+    @GetMapping("/receivables/debits/{id}")
+    public String debitDetail(@PathVariable long id, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("actor", actor);
+            model.addAttribute("debit", receivables.debitNote(actor, entityId, id));
+            model.addAttribute("history", receivables.debitHistory(actor, entityId, id));
+            return "receivables/debit";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Posts a draft debit note. */
+    @PostMapping("/receivables/debits/{id}/post")
+    public String postDebit(@PathVariable long id, HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            receivables.postDebitNote(actor, entityId(session), id);
+            redirect.addFlashAttribute("message", "Debit note posted.");
+            return "redirect:/receivables/debits/" + id;
         });
     }
 
@@ -333,6 +410,72 @@ public class ReceivablesController {
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         }
+    }
+
+    /** Customer statement form and rendered lines. */
+    @GetMapping("/receivables/statements")
+    public String statements(@RequestParam(required = false) Long accountId,
+                             @RequestParam(required = false) LocalDate from,
+                             @RequestParam(required = false) LocalDate to,
+                             HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            LocalDate businessDate = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+            LocalDate start = from == null ? businessDate.withDayOfYear(1) : from;
+            LocalDate end = to == null ? businessDate : to;
+            model.addAttribute("actor", actor);
+            model.addAttribute("accountId", accountId);
+            model.addAttribute("from", start);
+            model.addAttribute("to", end);
+            model.addAttribute("customers", crm.searchAccounts(actor, entityId, "", 0, 100).entries().stream()
+                    .filter(account -> account.customerIdentifier() != null
+                            && account.mergedIntoAccountId() == null).toList());
+            if (accountId != null) {
+                model.addAttribute("statement",
+                        receivables.customerStatement(actor, entityId, accountId, start, end));
+            }
+            return "receivables/statement";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Dunning simulation preview and persisted run entry. */
+    @GetMapping("/receivables/dunning")
+    public String dunning(@RequestParam(required = false) LocalDate asOf,
+                          @RequestParam(required = false) Long runId,
+                          HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            LocalDate date = asOf == null ? LocalDate.now(clock.withZone(ZoneOffset.UTC)) : asOf;
+            model.addAttribute("actor", actor);
+            model.addAttribute("asOf", date);
+            model.addAttribute("notices", receivables.simulateDunning(actor, entityId, date));
+            model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+            if (runId != null) {
+                model.addAttribute("run", receivables.dunningRun(actor, entityId, runId));
+            }
+            return "receivables/dunning";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Persists a non-posting dunning simulation run. */
+    @PostMapping("/receivables/dunning")
+    public String runDunning(@RequestParam LocalDate asOf, @RequestParam String sourceKey,
+                             HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            long runId = receivables.runDunningSimulation(actor, entityId(session), asOf, sourceKey);
+            redirect.addFlashAttribute("message", "Dunning simulation saved.");
+            return "redirect:/receivables/dunning?asOf=" + asOf + "&runId=" + runId;
+        });
     }
 
     private String mutate(HttpSession session, RedirectAttributes redirect, Mutator mutator) {

@@ -7,6 +7,7 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -259,6 +260,13 @@ public class JdbcInventoryService implements InventoryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         InventoryReceipt receipt = receipt(actor, entityId, receiptId);
+        if ("POSTED".equals(receipt.status())) {
+            InventoryMovement prior = findMovement(entityId, "RECEIPT", Long.toString(receiptId));
+            if (prior == null) {
+                throw new IllegalStateException("Posted receipt has no inventory movement.");
+            }
+            return prior.id();
+        }
         if (!"DRAFT".equals(receipt.status())) {
             throw new IllegalArgumentException("Only a draft receipt can be posted.");
         }
@@ -344,7 +352,7 @@ public class JdbcInventoryService implements InventoryService {
         List<ReceiptItem> items = stockItems(actor, entityId, lines, false);
         InventoryMovement prior = findMovement(entityId, "ISSUE", ref);
         if (prior != null) {
-            verifyIssueRetry(prior, binId, items);
+            verifyIssueRetry(prior, binId, movementDate, note, items);
             return prior;
         }
         long movementId = createMovement(actor, entityId, ref, "ISSUE", ref, movementDate, note);
@@ -1033,7 +1041,14 @@ public class JdbcInventoryService implements InventoryService {
         long movementId = createMovement(actor, entityId, ref, "RETURN", Long.toString(returnId),
                 returnDate, "Return against " + issueMovementId + ": " + note);
         CatalogSku sku = catalog.sku(actor, entityId, source.skuId());
-        BigDecimal value = restockable ? money(qty.multiply(source.unitCost())) : BigDecimal.ZERO;
+        // Allocate cents cumulatively from the original extended value, including quantities
+        // disposed as scrap. Independent unit-cost rounding could restore more than was issued.
+        BigDecimal allocatedBefore = source.value().multiply(returnedBefore)
+                .divide(source.quantity(), 2, RoundingMode.HALF_UP);
+        BigDecimal allocatedAfter = source.value().multiply(returnedBefore.add(qty))
+                .divide(source.quantity(), 2, RoundingMode.HALF_UP);
+        BigDecimal value = restockable ? allocatedAfter.subtract(allocatedBefore)
+                : BigDecimal.ZERO.setScale(2);
         if (restockable) {
             addBalance(entityId, destinationBinId, sku.id(), source.batchId(), qty, BigDecimal.ZERO);
             createLayerWithValue(entityId, destinationBinId, sku.id(), source.batchId(),
@@ -1212,7 +1227,14 @@ public class JdbcInventoryService implements InventoryService {
         return new InventoryPage<>(movements, hasNext);
     }
 
-    private InventoryMovement movement(Actor actor, long entityId, long movementId) {
+    @Override
+    public InventoryMovement movement(Actor actor, long entityId, long movementId) {
+        authorizeRead(actor, entityId);
+        return loadMovement(entityId, movementId);
+    }
+
+    /** Loads a movement after the enclosing public operation has checked entity access. */
+    private InventoryMovement loadMovement(long entityId, long movementId) {
         MovementHeader header = jdbc.query("SELECT * FROM inventory_movement WHERE entity_id = ? AND id = ?",
                 (rs, row) -> new MovementHeader(rs.getLong("id"), rs.getLong("entity_id"),
                         rs.getString("reference"), rs.getString("source_type"), rs.getString("source_reference"),
@@ -1545,7 +1567,10 @@ public class JdbcInventoryService implements InventoryService {
         StringBuilder sql = new StringBuilder("SELECT b.bin_id, b.batch_id, bt.batch_code, bt.serial_code, "
                 + "b.on_hand - b.reserved AS available, bt.expires_on FROM inventory_balance b "
                 + "JOIN inventory_batch bt ON bt.entity_id = b.entity_id AND bt.sku_id = b.sku_id "
-                + "AND bt.id = b.batch_id WHERE b.entity_id = ? AND b.sku_id = ? "
+                + "AND bt.id = b.batch_id JOIN inventory_bin bn ON bn.entity_id = b.entity_id "
+                + "AND bn.id = b.bin_id JOIN inventory_warehouse w ON w.entity_id = bn.entity_id "
+                + "AND w.id = bn.warehouse_id WHERE b.entity_id = ? AND b.sku_id = ? "
+                + "AND bn.active = TRUE AND w.active = TRUE "
                 + "AND b.on_hand > b.reserved AND (bt.expires_on IS NULL OR bt.expires_on >= ?)");
         List<Object> args = new ArrayList<>(List.of(entityId, skuId, date));
         if (binId != null) {
@@ -1644,21 +1669,41 @@ public class JdbcInventoryService implements InventoryService {
         Long id = jdbc.query("SELECT id FROM inventory_movement WHERE entity_id = ? AND source_type = ? "
                         + "AND source_reference = ?",
                 (rs, row) -> rs.getLong(1), entityId, sourceType, sourceReference).stream().findFirst().orElse(null);
-        return id == null ? null : movement(null, entityId, id);
+        return id == null ? null : loadMovement(entityId, id);
     }
 
-    private void verifyIssueRetry(InventoryMovement prior, long binId, List<ReceiptItem> items) {
+    /** Identifies an issued physical selection independently of FIFO layer splitting. */
+    private record IssueSelection(long skuId, String lotCode, String serialCode, String memo) {}
+
+    /** Rejects a reused issue key unless its normalized physical request matches the event. */
+    private void verifyIssueRetry(InventoryMovement prior, long binId, LocalDate date,
+                                  String description, List<ReceiptItem> items) {
+        Map<Long, TrackingPolicy> policies = new HashMap<>();
+        Map<IssueSelection, BigDecimal> expected = new HashMap<>();
+        Map<IssueSelection, BigDecimal> actual = new HashMap<>();
         for (ReceiptItem item : items) {
-            BigDecimal actual = prior.lines().stream()
-                    .filter(line -> line.skuId() == item.sku().id() && Objects.equals(line.fromBinId(), binId))
-                    .map(InventoryMovementLine::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal expected = item.baseQuantity();
-            if (actual.compareTo(expected) != 0) {
-                throw new IllegalArgumentException("Issue reference was already used for a different request.");
+            policies.put(item.sku().id(), item.sku().trackingPolicy());
+            if (item.sku().trackingPolicy() == TrackingPolicy.SERIAL) {
+                for (String serial : item.serials()) {
+                    expected.merge(new IssueSelection(item.sku().id(), null, serial, item.memo()),
+                            BigDecimal.ONE, BigDecimal::add);
+                }
+            } else {
+                expected.merge(new IssueSelection(item.sku().id(), item.lotCode(), null, item.memo()),
+                        item.baseQuantity(), BigDecimal::add);
             }
         }
-        if (prior.lines().stream().map(InventoryMovementLine::skuId).distinct().count()
-                != items.stream().map(ReceiptItem::sku).map(CatalogSku::id).distinct().count()) {
+        boolean matches = prior.movementDate().equals(date) && prior.description().equals(description);
+        for (InventoryMovementLine line : prior.lines()) {
+            TrackingPolicy policy = policies.get(line.skuId());
+            matches &= Objects.equals(line.fromBinId(), binId) && policy != null;
+            actual.merge(new IssueSelection(line.skuId(), policy == TrackingPolicy.LOT
+                            ? line.batchCode() : null, line.serialCode(), line.memo()),
+                    line.quantity(), BigDecimal::add);
+        }
+        if (!matches || !expected.keySet().equals(actual.keySet())
+                || expected.entrySet().stream().anyMatch(entry ->
+                entry.getValue().compareTo(actual.get(entry.getKey())) != 0)) {
             throw new IllegalArgumentException("Issue reference was already used for a different request.");
         }
     }

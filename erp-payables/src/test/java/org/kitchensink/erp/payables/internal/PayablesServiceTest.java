@@ -24,11 +24,16 @@ import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.payables.api.ExpenseLineRequest;
+import org.kitchensink.erp.payables.api.PayableDisputeStatus;
+import org.kitchensink.erp.payables.api.PayableInvoiceKind;
 import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablePaymentStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.payables.api.PaymentProposalStatus;
+import org.kitchensink.erp.payables.api.SupplierStatement;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
@@ -260,6 +265,97 @@ class PayablesServiceTest {
                         new BigDecimal("40.00"), taxCategory, null, null))));
     }
 
+    /** Dispute blocks allocation; resolve allows payment. */
+    @Test
+    void disputeBlocksAllocationUntilResolved() {
+        long invoiceId = postedMatchedInvoice(new BigDecimal("2"), new BigDecimal("40.00"));
+        long payId = payables.recordPayment(ADMIN, 1, "AP-DSP-PAY-" + suffix, "AP-DSP-PAY-KEY-" + suffix,
+                supplierId, new BigDecimal("96.00"), "EUR", DATE);
+        long disputeId = payables.openDispute(ADMIN, 1, invoiceId, "Quantity short delivery.");
+        assertTrue(payables.invoice(VIEWER, 1, invoiceId).disputed());
+        assertEquals(PayableDisputeStatus.OPEN, payables.dispute(VIEWER, 1, disputeId).status());
+        assertThrows(IllegalArgumentException.class,
+                () -> payables.allocatePayment(ADMIN, 1, payId, invoiceId, new BigDecimal("96.00")));
+        payables.resolveDispute(ADMIN, 1, disputeId, "Credit note agreed separately.", false);
+        assertEquals(false, payables.invoice(VIEWER, 1, invoiceId).disputed());
+        payables.allocatePayment(ADMIN, 1, payId, invoiceId, new BigDecimal("96.00"));
+        assertEquals(new BigDecimal("0.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+    }
+
+    /** Expense invoice posts Dr EXPENSE / Dr INPUT_VAT / Cr AP with balanced trial accounts. */
+    @Test
+    void expenseInvoicePostsExpenseVatAndAp() {
+        long invoiceId = payables.createExpenseInvoice(ADMIN, 1, "AP-EXP-" + suffix,
+                "AP-EXP-KEY-" + suffix, supplierId, DATE, "SUP-EXP-" + suffix, "EUR",
+                "Office supplies",
+                List.of(new ExpenseLineRequest("Stationery pack", new BigDecimal("100.00"), taxCategory)));
+        var draft = payables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(PayableInvoiceKind.EXPENSE, draft.invoiceKind());
+        assertEquals(PayableMatchStatus.MATCHED, draft.matchStatus());
+        assertEquals(new BigDecimal("100.00"), draft.netAmount());
+        assertEquals(new BigDecimal("20.00"), draft.taxAmount());
+        assertEquals(new BigDecimal("120.00"), draft.grossAmount());
+        assertEquals(invoiceId, payables.createExpenseInvoice(ADMIN, 1, "AP-EXP-" + suffix,
+                "AP-EXP-KEY-" + suffix, supplierId, DATE, "SUP-EXP-" + suffix, "EUR",
+                "Office supplies",
+                List.of(new ExpenseLineRequest("Stationery pack", new BigDecimal("100.00"), taxCategory))));
+        payables.submitForApproval(ADMIN, 1, invoiceId, null);
+        payables.approve(ADMIN, 1, invoiceId, "Expense approved");
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        assertEquals(PayableInvoiceStatus.POSTED, payables.invoice(VIEWER, 1, invoiceId).status());
+        TrialBalanceRow expense = accounting.trialBalance(VIEWER, 1, DATE).stream()
+                .filter(row -> row.accountCode().equals("6000")).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("100.00"), expense.debitBalance());
+        TrialBalanceRow vat = accounting.trialBalance(VIEWER, 1, DATE).stream()
+                .filter(row -> row.accountCode().equals("1300")).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("20.00"), vat.debitBalance());
+        TrialBalanceRow ap = accounting.trialBalance(VIEWER, 1, DATE).stream()
+                .filter(row -> row.accountCode().equals("2000")).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("120.00"), ap.creditBalance());
+    }
+
+    /** Payment proposal execute allocates fully; sourceKey idempotent; cancel draft works. */
+    @Test
+    void paymentProposalExecuteIdempotentAndCancel() {
+        long invoiceId = postedMatchedInvoice(new BigDecimal("5"), new BigDecimal("40.00"));
+        long proposalId = payables.createPaymentProposal(ADMIN, 1, "AP-PROP-" + suffix,
+                "AP-PROP-KEY-" + suffix, DATE, supplierId, List.of(invoiceId));
+        assertEquals(proposalId, payables.createPaymentProposal(ADMIN, 1, "AP-PROP-" + suffix,
+                "AP-PROP-KEY-" + suffix, DATE, supplierId, List.of(invoiceId)));
+        assertEquals(PaymentProposalStatus.DRAFT, payables.paymentProposal(VIEWER, 1, proposalId).status());
+        assertEquals(new BigDecimal("240.00"),
+                payables.paymentProposal(VIEWER, 1, proposalId).totalAmount());
+        long cancelled = payables.createPaymentProposal(ADMIN, 1, "AP-PROP-CAN-" + suffix,
+                "AP-PROP-CAN-KEY-" + suffix, DATE, supplierId, List.of(invoiceId));
+        payables.cancelPaymentProposal(ADMIN, 1, cancelled);
+        assertEquals(PaymentProposalStatus.CANCELLED,
+                payables.paymentProposal(VIEWER, 1, cancelled).status());
+        long paymentId = payables.executePaymentProposal(ADMIN, 1, proposalId,
+                "AP-PROP-PAY-" + suffix, "AP-PROP-PAY-KEY-" + suffix, DATE);
+        assertEquals(PaymentProposalStatus.EXECUTED,
+                payables.paymentProposal(VIEWER, 1, proposalId).status());
+        assertEquals(new BigDecimal("0.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals(PayablePaymentStatus.ALLOCATED, payables.payment(VIEWER, 1, paymentId).status());
+        assertThrows(IllegalArgumentException.class,
+                () -> payables.executePaymentProposal(ADMIN, 1, proposalId,
+                        "AP-PROP-PAY2-" + suffix, "AP-PROP-PAY2-KEY-" + suffix, DATE));
+    }
+
+    /** Supplier statement includes invoice and payment activity with running balance. */
+    @Test
+    void supplierStatementLines() {
+        long invoiceId = postedMatchedInvoice(new BigDecimal("1"), new BigDecimal("40.00"));
+        long payId = payables.recordPayment(ADMIN, 1, "AP-STMT-PAY-" + suffix,
+                "AP-STMT-PAY-KEY-" + suffix, supplierId, new BigDecimal("48.00"), "EUR", DATE);
+        payables.allocatePayment(ADMIN, 1, payId, invoiceId, new BigDecimal("48.00"));
+        SupplierStatement statement = payables.supplierStatement(VIEWER, 1, supplierId,
+                DATE.minusDays(1), DATE.plusDays(1));
+        assertEquals(new BigDecimal("0.00"), statement.openingBalance());
+        assertEquals(new BigDecimal("0.00"), statement.closingBalance());
+        assertTrue(statement.lines().stream().anyMatch(line -> "INVOICE".equals(line.documentType())));
+        assertTrue(statement.lines().stream().anyMatch(line -> "PAYMENT".equals(line.documentType())));
+    }
+
     /** Cancel draft works; posted invoices cannot be cancelled. */
     @Test
     void cancelDraftButNotPosted() {
@@ -278,6 +374,19 @@ class PayablesServiceTest {
         payables.postInvoice(ADMIN, 1, postedId);
         assertThrows(IllegalArgumentException.class,
                 () -> payables.cancelDraft(ADMIN, 1, postedId, "Too late."));
+    }
+
+    private long postedMatchedInvoice(BigDecimal quantity, BigDecimal unitPrice) {
+        long orderId = receivedOrder(quantity, unitPrice);
+        BigDecimal net = quantity.multiply(unitPrice).setScale(2);
+        postPriorReceiptAccrual(net);
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-POST-" + suffix + "-" + quantity,
+                "AP-POST-KEY-" + suffix + "-" + quantity, supplierId, orderId, DATE,
+                "SUP-POST-" + suffix + "-" + quantity,
+                List.of(new PayableInvoiceLineRequest(1, quantity, unitPrice, taxCategory, null, null)));
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        return invoiceId;
     }
 
     private long receivedOrder(BigDecimal quantity, BigDecimal unitPrice) {

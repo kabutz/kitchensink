@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 
 /** Immutable supplier invoice line with PO snapshots and match flags. */
 public record PayableInvoiceLine(int lineNumber, int purchaseOrderLineNumber, Long receiptId,
-                                 Integer receiptLineNumber, long skuId, String skuCode,
+                                 Integer receiptLineNumber, Long skuId, String skuCode,
                                  String description, String unitCode, BigDecimal quantity,
                                  BigDecimal invoiceUnitPrice, BigDecimal poUnitPrice,
                                  String taxCategory, BigDecimal taxRate, boolean taxInclusive,

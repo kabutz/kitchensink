@@ -40,11 +40,18 @@ import org.kitchensink.erp.receivables.api.AgingBucket;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.CustomerStatement;
 import org.kitchensink.erp.receivables.api.CustomerStatementLine;
+import org.kitchensink.erp.receivables.api.DunningLevel;
+import org.kitchensink.erp.receivables.api.DunningNotice;
+import org.kitchensink.erp.receivables.api.DunningRun;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLine;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditNote;
 import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
+import org.kitchensink.erp.receivables.api.ReceivableDebitLine;
+import org.kitchensink.erp.receivables.api.ReceivableDebitLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableDebitNote;
+import org.kitchensink.erp.receivables.api.ReceivableDebitStatus;
 import org.kitchensink.erp.receivables.api.ReceivableHistory;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceLine;
@@ -54,6 +61,8 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePayment;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentAllocation;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
+import org.kitchensink.erp.receivables.api.ReceivablePostingPreviewLine;
+import org.kitchensink.erp.receivables.api.ReceivableWriteOff;
 import org.kitchensink.erp.receivables.api.ReceivablesPage;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrder;
@@ -66,8 +75,9 @@ import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * JDBC implementation for entity-scoped AR invoices, credits, payments and aging.
- * Invoice and payment posts resolve ledger accounts through Accounting AccountRole mappings.
+ * JDBC implementation for entity-scoped AR invoices, credits, debits, write-offs,
+ * payments, dunning simulations and aging. Posts resolve ledger accounts through
+ * Accounting AccountRole mappings.
  */
 public final class JdbcReceivablesService implements ReceivablesService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
@@ -365,6 +375,33 @@ public final class JdbcReceivablesService implements ReceivablesService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<ReceivablePostingPreviewLine> previewInvoicePosting(Actor actor, long entityId,
+                                                                    long invoiceId) {
+        authorizeRead(actor, entityId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != ReceivableInvoiceStatus.DRAFT) {
+            throw new IllegalArgumentException("Posting preview is available for draft invoices only.");
+        }
+        AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.ACCOUNTS_RECEIVABLE);
+        AccountingAccount revenue = accounting.requireMappedAccount(actor, entityId, AccountRole.REVENUE);
+        AccountingAccount vat = accounting.requireMappedAccount(actor, entityId, AccountRole.OUTPUT_VAT);
+        List<ReceivablePostingPreviewLine> lines = new ArrayList<>();
+        lines.add(new ReceivablePostingPreviewLine(AccountRole.ACCOUNTS_RECEIVABLE.name(), ar.code(),
+                ar.name(), invoice.grossAmount(), ZERO, "Customer invoice " + invoice.reference()));
+        if (invoice.netAmount().signum() > 0) {
+            lines.add(new ReceivablePostingPreviewLine(AccountRole.REVENUE.name(), revenue.code(),
+                    revenue.name(), ZERO, invoice.netAmount(), "Revenue " + invoice.reference()));
+        }
+        if (invoice.taxAmount().signum() > 0) {
+            lines.add(new ReceivablePostingPreviewLine(AccountRole.OUTPUT_VAT.name(), vat.code(),
+                    vat.name(), ZERO, invoice.taxAmount(), "Output VAT " + invoice.reference()));
+        }
+        return List.copyOf(lines);
+    }
+
+    @Override
     @Transactional
     public void cancelDraft(Actor actor, long entityId, long invoiceId, String reason) {
         authorizeWrite(actor, entityId);
@@ -622,6 +659,243 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
     @Override
     @Transactional
+    public long createDebitNote(Actor actor, long entityId, String reference, String sourceKey,
+                                long invoiceId, LocalDate debitDate,
+                                List<ReceivableDebitLineRequest> requestedLines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        String ref = code(reference, 40, "debit note reference");
+        String key = code(sourceKey, 60, "debit note source key");
+        LocalDate date = requiredDate(debitDate, "debit date");
+        List<ReceivableDebitLineRequest> lines = debitLines(requestedLines);
+        String hash = payloadHash(invoiceId + "|" + date + "|"
+                + lines.stream().map(line -> line.invoiceLineNumber() + ":"
+                + decimal(line.quantity())).toList());
+        Long existing = jdbc.query("SELECT id FROM receivables_debit_note WHERE entity_id = ? "
+                        + "AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM receivables_debit_note WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (hash.equals(existingHash)) {
+                return existing;
+            }
+            throw new IllegalArgumentException(
+                    "Debit note source key already used with a different payload.");
+        }
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Debit notes require a posted invoice.");
+        }
+        List<BuiltCreditLine> built = new ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        int lineNumber = 0;
+        BigDecimal net = ZERO;
+        BigDecimal tax = ZERO;
+        BigDecimal gross = ZERO;
+        for (ReceivableDebitLineRequest request : lines) {
+            if (!seen.add(request.invoiceLineNumber())) {
+                throw new IllegalArgumentException("Duplicate invoice line number on debit note.");
+            }
+            ReceivableInvoiceLine invoiceLine = invoice.lines().stream()
+                    .filter(line -> line.lineNumber() == request.invoiceLineNumber())
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Invoice line " + request.invoiceLineNumber() + " was not found."));
+            BigDecimal quantity = positiveQuantity(request.quantity(), "debit quantity");
+            LineAmounts amounts = taxAmounts(quantity, invoiceLine.unitPrice(), invoiceLine.taxRate(),
+                    invoiceLine.taxInclusive());
+            built.add(new BuiltCreditLine(++lineNumber, request.invoiceLineNumber(),
+                    invoiceLine.skuId(), invoiceLine.skuCode(), invoiceLine.description(), quantity,
+                    invoiceLine.unitPrice(), invoiceLine.taxCategory(), invoiceLine.taxRate(),
+                    invoiceLine.taxInclusive(), amounts));
+            net = net.add(amounts.net());
+            tax = tax.add(amounts.tax());
+            gross = gross.add(amounts.gross());
+        }
+        long debitId = insertId("INSERT INTO receivables_debit_note (entity_id, reference, source_key, "
+                        + "payload_hash, invoice_id, account_id, account_reference, account_name, status, "
+                        + "currency, debit_date, net_amount, tax_amount, gross_amount, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)",
+                entityId, ref, key, hash, invoiceId, invoice.accountId(), invoice.accountReference(),
+                invoice.accountName(), invoice.currency(), date, money(net), money(tax), money(gross),
+                actor.id());
+        for (BuiltCreditLine line : built) {
+            jdbc.update("INSERT INTO receivables_debit_line (entity_id, debit_id, line_number, "
+                            + "invoice_line_number, sku_id, sku_code, description, quantity, unit_price, "
+                            + "tax_category, tax_rate, tax_inclusive, net_amount, tax_amount, gross_amount) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, debitId, line.lineNumber(), line.invoiceLineNumber(), line.skuId(),
+                    line.skuCode(), line.description(), line.quantity(), line.unitPrice(),
+                    line.taxCategory(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
+                    line.amounts().tax(), line.amounts().gross());
+        }
+        appendDebitHistory(actor, entityId, debitId, null, ReceivableDebitStatus.DRAFT.name(),
+                "Debit note draft created against invoice " + invoice.reference());
+        audit(actor, "Receivables debit note draft: " + ref);
+        return debitId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReceivableDebitNote debitNote(Actor actor, long entityId, long debitId) {
+        authorizeRead(actor, entityId);
+        return loadDebit(entityId, debitId);
+    }
+
+    @Override
+    @Transactional
+    public void postDebitNote(Actor actor, long entityId, long debitId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockDebit(entityId, debitId);
+        ReceivableDebitNote debit = loadDebit(entityId, debitId);
+        if (debit.status() != ReceivableDebitStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft debit note can be posted.");
+        }
+        lockInvoice(entityId, debit.invoiceId());
+        ReceivableInvoice invoice = loadInvoice(entityId, debit.invoiceId());
+        if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Debit notes require a posted invoice.");
+        }
+        AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.ACCOUNTS_RECEIVABLE);
+        AccountingAccount revenue = accounting.requireMappedAccount(actor, entityId, AccountRole.REVENUE);
+        AccountingAccount vat = accounting.requireMappedAccount(actor, entityId, AccountRole.OUTPUT_VAT);
+        List<JournalLineRequest> journalLines = new ArrayList<>();
+        journalLines.add(new JournalLineRequest(ar.id(), debit.grossAmount(), ZERO, null,
+                "Customer debit " + debit.reference()));
+        if (debit.netAmount().signum() > 0) {
+            journalLines.add(new JournalLineRequest(revenue.id(), ZERO, debit.netAmount(), null,
+                    "Debit revenue " + debit.reference()));
+        }
+        if (debit.taxAmount().signum() > 0) {
+            journalLines.add(new JournalLineRequest(vat.id(), ZERO, debit.taxAmount(), null,
+                    "Debit VAT " + debit.reference()));
+        }
+        long journalId = accounting.postBalanced(actor, entityId, journalCode("ARD", debit.id()),
+                "CUSTOMER-DEBIT", debit.reference(), debit.debitDate(),
+                "Customer debit " + debit.reference(), journalLines);
+        jdbc.update("UPDATE receivables_invoice SET open_balance = open_balance + ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                debit.grossAmount(), entityId, debit.invoiceId());
+        jdbc.update("UPDATE receivables_debit_note SET status = 'POSTED', journal_id = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                journalId, entityId, debitId);
+        appendDebitHistory(actor, entityId, debitId, ReceivableDebitStatus.DRAFT.name(),
+                ReceivableDebitStatus.POSTED.name(), "Debit note posted to GL journal " + journalId);
+        appendInvoiceHistory(actor, entityId, debit.invoiceId(), ReceivableInvoiceStatus.POSTED.name(),
+                ReceivableInvoiceStatus.POSTED.name(),
+                "Debit note " + debit.reference() + " increased open balance by "
+                        + debit.grossAmount().toPlainString());
+        audit(actor, "Receivables debit note posted: " + debit.reference());
+    }
+
+    @Override
+    @Transactional
+    public void cancelDebitDraft(Actor actor, long entityId, long debitId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockDebit(entityId, debitId);
+        ReceivableDebitNote debit = loadDebit(entityId, debitId);
+        if (debit.status() != ReceivableDebitStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft debit note can be cancelled.");
+        }
+        String note = required(reason, 240, "cancellation reason");
+        jdbc.update("UPDATE receivables_debit_note SET status = 'CANCELLED', cancel_reason = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                note, entityId, debitId);
+        appendDebitHistory(actor, entityId, debitId, ReceivableDebitStatus.DRAFT.name(),
+                ReceivableDebitStatus.CANCELLED.name(), note);
+        audit(actor, "Receivables debit note cancelled: " + debit.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReceivableHistory> debitHistory(Actor actor, long entityId, long debitId) {
+        authorizeRead(actor, entityId);
+        loadDebit(entityId, debitId);
+        return jdbc.query("SELECT * FROM receivables_debit_history WHERE entity_id = ? AND debit_id = ? "
+                        + "ORDER BY id",
+                (rs, row) -> history(rs), entityId, debitId);
+    }
+
+    @Override
+    @Transactional
+    public long writeOffInvoice(Actor actor, long entityId, long invoiceId, String reference,
+                                String sourceKey, BigDecimal amount, LocalDate writeOffDate,
+                                String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        String ref = code(reference, 40, "write-off reference");
+        String key = code(sourceKey, 60, "write-off source key");
+        LocalDate date = requiredDate(writeOffDate, "write-off date");
+        BigDecimal writeOffAmount = positiveMoney(amount, "write-off amount");
+        String note = required(reason, 240, "write-off reason");
+        String hash = payloadHash(invoiceId + "|" + ref + "|" + date + "|"
+                + decimal(writeOffAmount) + "|" + note);
+        Long existing = jdbc.query("SELECT id FROM receivables_write_off WHERE entity_id = ? "
+                        + "AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM receivables_write_off WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (hash.equals(existingHash)) {
+                return existing;
+            }
+            throw new IllegalArgumentException(
+                    "Write-off source key already used with a different payload.");
+        }
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Write-offs require a posted invoice.");
+        }
+        if (invoice.openBalance().signum() <= 0) {
+            throw new IllegalArgumentException("Invoice open balance must be greater than zero.");
+        }
+        if (writeOffAmount.compareTo(invoice.openBalance()) > 0) {
+            throw new IllegalArgumentException("Write-off amount exceeds invoice open balance.");
+        }
+        AccountingAccount expense = accounting.requireMappedAccount(actor, entityId, AccountRole.EXPENSE);
+        AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.ACCOUNTS_RECEIVABLE);
+        List<JournalLineRequest> journalLines = List.of(
+                new JournalLineRequest(expense.id(), writeOffAmount, ZERO, null,
+                        "Write-off expense " + ref),
+                new JournalLineRequest(ar.id(), ZERO, writeOffAmount, null,
+                        "Write-off AR " + ref));
+        long journalId = accounting.postBalanced(actor, entityId, journalCode("ARW", key),
+                "CUSTOMER-WRITEOFF", ref, date, note, journalLines);
+        long writeOffId = insertId("INSERT INTO receivables_write_off (entity_id, reference, source_key, "
+                        + "payload_hash, invoice_id, account_id, account_reference, account_name, currency, "
+                        + "write_off_date, amount, reason, journal_id, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, ref, key, hash, invoiceId, invoice.accountId(), invoice.accountReference(),
+                invoice.accountName(), invoice.currency(), date, writeOffAmount, note, journalId,
+                actor.id());
+        jdbc.update("UPDATE receivables_invoice SET open_balance = open_balance - ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                writeOffAmount, entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, ReceivableInvoiceStatus.POSTED.name(),
+                ReceivableInvoiceStatus.POSTED.name(),
+                "Write-off " + ref + " of " + writeOffAmount.toPlainString() + ": " + note);
+        audit(actor, "Receivables write-off: " + ref);
+        return writeOffId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReceivableWriteOff writeOff(Actor actor, long entityId, long writeOffId) {
+        authorizeRead(actor, entityId);
+        return loadWriteOff(entityId, writeOffId);
+    }
+
+    @Override
+    @Transactional
     public long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
                               long crmAccountId, BigDecimal amount, String currency,
                               LocalDate paymentDate) {
@@ -863,6 +1137,61 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<DunningNotice> simulateDunning(Actor actor, long entityId, LocalDate asOf) {
+        authorizeRead(actor, entityId);
+        LocalDate date = requiredDate(asOf, "dunning as-of date");
+        return buildDunningNotices(entityId, date);
+    }
+
+    @Override
+    @Transactional
+    public long runDunningSimulation(Actor actor, long entityId, LocalDate asOf, String sourceKey) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        LocalDate date = requiredDate(asOf, "dunning as-of date");
+        String key = code(sourceKey, 60, "dunning source key");
+        String hash = payloadHash(date.toString());
+        Long existing = jdbc.query("SELECT id FROM receivables_dunning_run WHERE entity_id = ? "
+                        + "AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
+        if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM receivables_dunning_run WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (hash.equals(existingHash)) {
+                return existing;
+            }
+            throw new IllegalArgumentException(
+                    "Dunning source key already used with a different as-of date.");
+        }
+        List<DunningNotice> notices = buildDunningNotices(entityId, date);
+        long runId = insertId("INSERT INTO receivables_dunning_run (entity_id, source_key, payload_hash, "
+                        + "as_of_date, notice_count, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, key, hash, date, notices.size(), actor.id());
+        int lineNumber = 0;
+        for (DunningNotice notice : notices) {
+            jdbc.update("INSERT INTO receivables_dunning_notice (entity_id, run_id, line_number, "
+                            + "invoice_id, invoice_reference, account_id, account_name, due_date, "
+                            + "days_overdue, dunning_level, open_balance, currency) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, runId, ++lineNumber, notice.invoiceId(), notice.invoiceReference(),
+                    notice.accountId(), notice.accountName(), notice.dueDate(), notice.daysOverdue(),
+                    notice.level().name(), notice.openBalance(), notice.currency());
+        }
+        audit(actor, "Receivables dunning simulation run " + runId + " as of " + date
+                + " with " + notices.size() + " notices");
+        return runId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DunningRun dunningRun(Actor actor, long entityId, long runId) {
+        authorizeRead(actor, entityId);
+        return loadDunningRun(entityId, runId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public CustomerStatement customerStatement(Actor actor, long entityId, long crmAccountId,
                                                LocalDate from, LocalDate to) {
         authorizeRead(actor, entityId);
@@ -874,14 +1203,24 @@ public final class JdbcReceivablesService implements ReceivablesService {
         CrmAccount account = customerAccount(actor, entityId, crmAccountId);
         BigDecimal opening = ZERO;
         opening = opening.add(sumPostedInvoicesBefore(entityId, crmAccountId, start));
+        opening = opening.add(sumPostedDebitsBefore(entityId, crmAccountId, start));
         opening = opening.subtract(sumPostedCreditsBefore(entityId, crmAccountId, start));
         opening = opening.subtract(sumAllocationsBefore(entityId, crmAccountId, start));
+        opening = opening.subtract(sumWriteOffsBefore(entityId, crmAccountId, start));
         List<CustomerStatementLine> activity = new ArrayList<>();
         jdbc.query("SELECT invoice_date, reference, gross_amount FROM receivables_invoice "
                         + "WHERE entity_id = ? AND account_id = ? AND status = 'POSTED' "
                         + "AND invoice_date >= ? AND invoice_date <= ?",
                 (RowCallbackHandler) rs -> activity.add(new CustomerStatementLine(
                         rs.getDate(1).toLocalDate(), "INVOICE",
+                        rs.getString(2), rs.getBigDecimal(3).setScale(2, RoundingMode.HALF_UP),
+                        ZERO, ZERO)),
+                entityId, crmAccountId, start, end);
+        jdbc.query("SELECT d.debit_date, d.reference, d.gross_amount FROM receivables_debit_note d "
+                        + "WHERE d.entity_id = ? AND d.account_id = ? AND d.status = 'POSTED' "
+                        + "AND d.debit_date >= ? AND d.debit_date <= ?",
+                (RowCallbackHandler) rs -> activity.add(new CustomerStatementLine(
+                        rs.getDate(1).toLocalDate(), "DEBIT",
                         rs.getString(2), rs.getBigDecimal(3).setScale(2, RoundingMode.HALF_UP),
                         ZERO, ZERO)),
                 entityId, crmAccountId, start, end);
@@ -899,6 +1238,14 @@ public final class JdbcReceivablesService implements ReceivablesService {
                         + "AND p.payment_date >= ? AND p.payment_date <= ?",
                 (RowCallbackHandler) rs -> activity.add(new CustomerStatementLine(
                         rs.getDate(1).toLocalDate(), "PAYMENT",
+                        rs.getString(2), ZERO,
+                        rs.getBigDecimal(3).setScale(2, RoundingMode.HALF_UP), ZERO)),
+                entityId, crmAccountId, start, end);
+        jdbc.query("SELECT w.write_off_date, w.reference, w.amount FROM receivables_write_off w "
+                        + "WHERE w.entity_id = ? AND w.account_id = ? "
+                        + "AND w.write_off_date >= ? AND w.write_off_date <= ?",
+                (RowCallbackHandler) rs -> activity.add(new CustomerStatementLine(
+                        rs.getDate(1).toLocalDate(), "WRITEOFF",
                         rs.getString(2), ZERO,
                         rs.getBigDecimal(3).setScale(2, RoundingMode.HALF_UP), ZERO)),
                 entityId, crmAccountId, start, end);
@@ -1121,6 +1468,22 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return money(value == null ? ZERO : value);
     }
 
+    private BigDecimal sumPostedDebitsBefore(long entityId, long accountId, LocalDate before) {
+        BigDecimal value = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(gross_amount), 0) FROM receivables_debit_note "
+                        + "WHERE entity_id = ? AND account_id = ? AND status = 'POSTED' AND debit_date < ?",
+                BigDecimal.class, entityId, accountId, before);
+        return money(value == null ? ZERO : value);
+    }
+
+    private BigDecimal sumWriteOffsBefore(long entityId, long accountId, LocalDate before) {
+        BigDecimal value = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0) FROM receivables_write_off "
+                        + "WHERE entity_id = ? AND account_id = ? AND write_off_date < ?",
+                BigDecimal.class, entityId, accountId, before);
+        return money(value == null ? ZERO : value);
+    }
+
     private BigDecimal sumAllocationsBefore(long entityId, long accountId, LocalDate before) {
         BigDecimal value = jdbc.queryForObject(
                 "SELECT COALESCE(SUM(a.amount), 0) FROM receivables_payment_allocation a "
@@ -1128,6 +1491,123 @@ public final class JdbcReceivablesService implements ReceivablesService {
                         + "WHERE a.entity_id = ? AND p.account_id = ? AND p.payment_date < ?",
                 BigDecimal.class, entityId, accountId, before);
         return money(value == null ? ZERO : value);
+    }
+
+    private List<DunningNotice> buildDunningNotices(long entityId, LocalDate asOf) {
+        List<DunningNotice> notices = new ArrayList<>();
+        jdbc.query("SELECT id, reference, account_id, account_name, due_date, open_balance, currency "
+                        + "FROM receivables_invoice WHERE entity_id = ? AND status = 'POSTED' "
+                        + "AND open_balance > 0 AND due_date < ?",
+                (RowCallbackHandler) rs -> {
+                    LocalDate due = rs.getDate("due_date").toLocalDate();
+                    int days = (int) java.time.temporal.ChronoUnit.DAYS.between(due, asOf);
+                    if (days < 1) {
+                        return;
+                    }
+                    DunningLevel level = dunningLevelFor(days);
+                    notices.add(new DunningNotice(rs.getLong("id"), rs.getString("reference"),
+                            rs.getLong("account_id"), rs.getString("account_name"), due, days, level,
+                            rs.getBigDecimal("open_balance").setScale(2, RoundingMode.HALF_UP),
+                            rs.getString("currency")));
+                }, entityId, asOf);
+        notices.sort(Comparator.comparing(DunningNotice::daysOverdue).reversed()
+                .thenComparing(DunningNotice::invoiceReference));
+        return notices;
+    }
+
+    private DunningLevel dunningLevelFor(int daysOverdue) {
+        if (daysOverdue >= 60) {
+            return DunningLevel.L3;
+        }
+        if (daysOverdue >= 30) {
+            return DunningLevel.L2;
+        }
+        return DunningLevel.L1;
+    }
+
+    private ReceivableDebitNote loadDebit(long entityId, long debitId) {
+        List<ReceivableDebitNote> headers = jdbc.query(
+                "SELECT * FROM receivables_debit_note WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new ReceivableDebitNote(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getString("source_key"), rs.getLong("invoice_id"),
+                        rs.getLong("account_id"), rs.getString("account_reference"),
+                        rs.getString("account_name"),
+                        ReceivableDebitStatus.valueOf(rs.getString("status")),
+                        rs.getString("currency"), rs.getDate("debit_date").toLocalDate(),
+                        rs.getBigDecimal("net_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("tax_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("gross_amount").setScale(2, RoundingMode.HALF_UP),
+                        (Long) rs.getObject("journal_id"), rs.getString("cancel_reason"),
+                        rs.getTimestamp("created_at").toInstant(), List.of()),
+                entityId, debitId);
+        if (headers.isEmpty()) {
+            throw new IllegalArgumentException("Receivable debit note not found.");
+        }
+        List<ReceivableDebitLine> lines = jdbc.query(
+                "SELECT * FROM receivables_debit_line WHERE entity_id = ? AND debit_id = ? "
+                        + "ORDER BY line_number",
+                (rs, row) -> new ReceivableDebitLine(rs.getInt("line_number"),
+                        rs.getInt("invoice_line_number"), (Long) rs.getObject("sku_id"),
+                        rs.getString("sku_code"), rs.getString("description"),
+                        rs.getBigDecimal("quantity").setScale(6, RoundingMode.UNNECESSARY),
+                        rs.getBigDecimal("unit_price").setScale(6, RoundingMode.UNNECESSARY),
+                        rs.getString("tax_category"),
+                        rs.getBigDecimal("tax_rate").setScale(4, RoundingMode.UNNECESSARY),
+                        rs.getBoolean("tax_inclusive"),
+                        rs.getBigDecimal("net_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("tax_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("gross_amount").setScale(2, RoundingMode.HALF_UP)),
+                entityId, debitId);
+        ReceivableDebitNote header = headers.getFirst();
+        return new ReceivableDebitNote(header.id(), header.entityId(), header.reference(),
+                header.sourceKey(), header.invoiceId(), header.accountId(), header.accountReference(),
+                header.accountName(), header.status(), header.currency(), header.debitDate(),
+                header.netAmount(), header.taxAmount(), header.grossAmount(), header.journalId(),
+                header.cancelReason(), header.createdAt(), lines);
+    }
+
+    private ReceivableWriteOff loadWriteOff(long entityId, long writeOffId) {
+        List<ReceivableWriteOff> rows = jdbc.query(
+                "SELECT * FROM receivables_write_off WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new ReceivableWriteOff(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("reference"), rs.getString("source_key"), rs.getLong("invoice_id"),
+                        rs.getLong("account_id"), rs.getString("account_reference"),
+                        rs.getString("account_name"), rs.getString("currency"),
+                        rs.getDate("write_off_date").toLocalDate(),
+                        rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getString("reason"), rs.getLong("journal_id"),
+                        rs.getTimestamp("created_at").toInstant()),
+                entityId, writeOffId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Receivable write-off not found.");
+        }
+        return rows.getFirst();
+    }
+
+    private DunningRun loadDunningRun(long entityId, long runId) {
+        List<DunningRun> headers = jdbc.query(
+                "SELECT * FROM receivables_dunning_run WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new DunningRun(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("source_key"), rs.getDate("as_of_date").toLocalDate(),
+                        rs.getInt("notice_count"), rs.getTimestamp("created_at").toInstant(),
+                        List.of()),
+                entityId, runId);
+        if (headers.isEmpty()) {
+            throw new IllegalArgumentException("Dunning simulation run not found.");
+        }
+        List<DunningNotice> notices = jdbc.query(
+                "SELECT * FROM receivables_dunning_notice WHERE entity_id = ? AND run_id = ? "
+                        + "ORDER BY line_number",
+                (rs, row) -> new DunningNotice(rs.getLong("invoice_id"), rs.getString("invoice_reference"),
+                        rs.getLong("account_id"), rs.getString("account_name"),
+                        rs.getDate("due_date").toLocalDate(), rs.getInt("days_overdue"),
+                        DunningLevel.valueOf(rs.getString("dunning_level")),
+                        rs.getBigDecimal("open_balance").setScale(2, RoundingMode.HALF_UP),
+                        rs.getString("currency")),
+                entityId, runId);
+        DunningRun header = headers.getFirst();
+        return new DunningRun(header.id(), header.entityId(), header.sourceKey(), header.asOf(),
+                header.noticeCount(), header.createdAt(), notices);
     }
 
     private AgingBucketCode bucketFor(LocalDate dueDate, LocalDate asOf) {
@@ -1217,6 +1697,13 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 entityId, creditId, from, to, note, actor.id());
     }
 
+    private void appendDebitHistory(Actor actor, long entityId, long debitId, String from,
+                                    String to, String note) {
+        jdbc.update("INSERT INTO receivables_debit_history (entity_id, debit_id, from_status, "
+                        + "to_status, note, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, debitId, from, to, note, actor.id());
+    }
+
     private void appendPaymentHistory(Actor actor, long entityId, long paymentId, String from,
                                       String to, String note) {
         jdbc.update("INSERT INTO receivables_payment_history (entity_id, payment_id, from_status, "
@@ -1247,6 +1734,13 @@ public final class JdbcReceivablesService implements ReceivablesService {
     private List<ReceivableCreditLineRequest> creditLines(List<ReceivableCreditLineRequest> lines) {
         if (lines == null || lines.isEmpty() || lines.size() > 40) {
             throw new IllegalArgumentException("A credit note must contain 1–40 lines.");
+        }
+        return List.copyOf(lines);
+    }
+
+    private List<ReceivableDebitLineRequest> debitLines(List<ReceivableDebitLineRequest> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("A debit note must contain 1–40 lines.");
         }
         return List.copyOf(lines);
     }
@@ -1291,6 +1785,15 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 (rs, row) -> rs.getLong(1), entityId, creditId);
         if (ids.isEmpty()) {
             throw new IllegalArgumentException("Receivable credit note not found.");
+        }
+    }
+
+    private void lockDebit(long entityId, long debitId) {
+        List<Long> ids = jdbc.query(
+                "SELECT id FROM receivables_debit_note WHERE entity_id = ? AND id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, debitId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Receivable debit note not found.");
         }
     }
 

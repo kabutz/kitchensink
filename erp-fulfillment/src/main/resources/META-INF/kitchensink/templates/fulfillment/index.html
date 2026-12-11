@@ -11,6 +11,8 @@
   <p><a th:href="@{/}">Home</a> · <a th:href="@{/sales}">Sales orders</a> ·
     <a th:href="@{/inventory}">Inventory</a></p>
   <h1>Warehouse fulfillment</h1>
+  <p class="alert alert-warning">Physical fulfillment only: shipment and return stock effects do not
+    post accounting journals. COGS and return accounting remain pending Workflow integration.</p>
   <p>Pick and pack reserved Sales quantities, simulate a local carrier, record delivery events, and inspect returns.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>

@@ -140,4 +140,65 @@ public interface PayablesService {
 
     /** Sum of open posted invoice balances for one supplier. */
     BigDecimal supplierOpenBalance(Actor actor, long entityId, long supplierAccountId);
+
+    /**
+     * Opens a dispute on a MATCHED / EXCEPTION / PENDING_APPROVAL / APPROVED / POSTED invoice.
+     * Sets the invoice {@code disputed} flag; disputed invoices cannot be allocated or paid.
+     */
+    long openDispute(Actor actor, long entityId, long invoiceId, String reason);
+
+    /**
+     * Resolves an open dispute and clears the invoice disputed flag when no other open disputes
+     * remain. When {@code clearExceptionToMatched} is true and the invoice is EXCEPTION, sets
+     * match MATCHED and status APPROVED when gross ≤ approval limit else PENDING_APPROVAL.
+     */
+    void resolveDispute(Actor actor, long entityId, long disputeId, String resolutionNote,
+                        boolean clearExceptionToMatched);
+
+    /** Reads one dispute. */
+    PayableDispute dispute(Actor actor, long entityId, long disputeId);
+
+    /** Searches disputes by optional invoice and status. */
+    PayablesPage<PayableDispute> searchDisputes(Actor actor, long entityId, Long invoiceId,
+                                                PayableDisputeStatus status, int page, int size);
+
+    /**
+     * Creates a non-PO expense invoice (DRAFT, match MATCHED). Lines are exclusive net amounts
+     * with Pricing tax. Post path: Dr EXPENSE / Dr INPUT_VAT / Cr AP (no receipt accrual).
+     * Idempotent on entity + sourceKey.
+     */
+    long createExpenseInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                              long supplierId, LocalDate invoiceDate, String supplierInvoiceNumber,
+                              String currency, String expenseAccountMemo,
+                              List<ExpenseLineRequest> lines);
+
+    /**
+     * Selects posted open non-disputed invoices into a DRAFT payment proposal.
+     * Amounts snapshot current open balances. Idempotent on sourceKey.
+     */
+    long createPaymentProposal(Actor actor, long entityId, String reference, String sourceKey,
+                               LocalDate asOf, Long supplierIdOrNull, List<Long> invoiceIds);
+
+    /** Cancels a DRAFT payment proposal. */
+    void cancelPaymentProposal(Actor actor, long entityId, long proposalId);
+
+    /**
+     * Executes a DRAFT proposal: recordPayment(s) for line totals and allocatePayment each line.
+     * Blocked when any invoice is disputed or open balance changed since proposal creation.
+     */
+    long executePaymentProposal(Actor actor, long entityId, long proposalId,
+                                String paymentReference, String paymentSourceKey,
+                                LocalDate paymentDate);
+
+    /** Reads one payment proposal with lines. */
+    PaymentProposal paymentProposal(Actor actor, long entityId, long proposalId);
+
+    /** Searches payment proposals by literal reference. */
+    PayablesPage<PaymentProposal> searchPaymentProposals(Actor actor, long entityId, String text,
+                                                         PaymentProposalStatus status,
+                                                         int page, int size);
+
+    /** Supplier statement for an inclusive date range (invoices, credits, payment allocations). */
+    SupplierStatement supplierStatement(Actor actor, long entityId, long supplierId,
+                                        LocalDate from, LocalDate to);
 }

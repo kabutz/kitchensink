@@ -8,6 +8,8 @@
     <a th:href="@{/fulfillment/waves/{id}(id=${wave.id()})}">Pick wave</a> ·
     <a th:href="@{/sales/orders/{id}(id=${shipment.salesOrderId()})}">Sales order</a></p>
   <h1 th:text="${'Shipment ' + shipment.reference()}"></h1>
+  <p class="alert alert-warning">Physical fulfillment only: shipment and return stock effects do not
+    post accounting journals. COGS and return accounting remain pending Workflow integration.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <p th:text="${shipment.status() + ' — ' + shipment.salesOrderReference() + ' — ' + shipment.recipient()

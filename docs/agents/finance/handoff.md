@@ -18,14 +18,15 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-receivables` / `org.kitchensink.erp.receivables` |
 | Depends (module-info) | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
-| Migration | `V11001__receivables_ar.sql` (range V11001–V11999) |
-| SHA | `19b52286675f05e287a3005f150cd5065e50bf7a` |
+| Migration | `V11001__receivables_ar.sql` + `V11002__receivables_writeoff_dunning_debit.sql` (range V11001–V11999) |
+| SHA | `9be2babde05d37797f69366587c16b4146f9ddef` |
 | Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
-| Tests | `./mvnw -pl erp-receivables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
-| Posting | On invoice/credit/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
+| Tests | `./mvnw -pl erp-receivables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **13 passed** |
+| Posting | On invoice/credit/debit/write-off/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
 | Sales | Bills `billingCandidates` quantities; on post `recordInvoicedQuantity` with `INV-{invoiceId}-{lineNumber}`. |
 | Fulfillment | Optional shipment reference check; does not invent shipped qty. |
-| States | Invoice DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post. |
+| Gap-fill | Write-offs (`CUSTOMER-WRITEOFF`), debit notes (`CUSTOMER-DEBIT`), dunning L1/L2/L3 simulation + persisted run, statement UI, invoice print, draft posting preview. |
+| States | Invoice DRAFT → POSTED / CANCELLED; debit/credit DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post; write-off leaves invoice POSTED. |
 
 ### Payables public contract — AVAILABLE
 
@@ -33,14 +34,15 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-payables` / `org.kitchensink.erp.payables` |
 | Depends (module-info) | foundation, platform, crm, pricing, accounting, procurement |
-| Migration | `V12001__payables_ap.sql` (range V12001–V12999) |
-| SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
+| Migration | `V12001` + `V12002__payables_dispute_proposal_expense.sql` (range V12001–V12999) |
+| SHA | `e21e53087a85d86e87acd01029681fd9d3c9b632` |
 | Wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
-| Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
+| Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **13 passed** |
 | Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit |
-| Posting | On post: Dr RECEIPT_ACCRUAL (qty×PO price), Dr INPUT_VAT, variance to EXPENSE, Cr AP. Paired receipt accrual creation remains Workflow's job; AP posts its clearing side. |
+| Posting | PO invoice: Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / variance EXPENSE / Cr AP. Expense invoice: Dr EXPENSE / Dr INPUT_VAT / Cr AP. Paired receipt accrual creation remains Workflow's job. |
+| Gap-fill | Disputes (block allocation), payment proposals (execute → payment+allocate), non-PO expenses, supplier statements |
 | Ownership | Procurement owns receipt quantities; Payables owns AP subledger and GL via Accounting |
-| States | DRAFT → MATCHED / EXCEPTION / APPROVED → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED |
+| States | DRAFT → MATCHED / EXCEPTION → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED; disputed flag independent |
 
 ### Treasury public contract — AVAILABLE
 
@@ -96,8 +98,11 @@ Finance-owned modules are **READY_FOR_REVIEW**. Workflow still owns cross-module
 | Customer invoice | `CUSTOMER-INVOICE` | invoice business reference | Dr AR / Cr REVENUE / Cr OUTPUT_VAT |
 | Customer payment | `CUSTOMER-PAYMENT` | payment business reference | Dr CASH / Cr AR |
 | Credit note | `CUSTOMER-CREDIT` | credit note reference | Dr REVENUE / Dr OUTPUT_VAT / Cr AR |
+| Debit note | `CUSTOMER-DEBIT` | debit note reference | Dr AR / Cr REVENUE / Cr OUTPUT_VAT |
+| Write-off | `CUSTOMER-WRITEOFF` | write-off business reference | Dr EXPENSE / Cr AR |
 | Customer refund | `CUSTOMER-REFUND` | payment business reference | Dr AR / Cr CASH |
 | Supplier invoice | `SUPPLIER-INVOICE` | AP invoice reference | Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / Cr AP (+ variance EXPENSE) |
+| Supplier expense invoice | `SUPPLIER-INVOICE` | expense invoice reference | Dr EXPENSE / Dr INPUT_VAT / Cr AP (no receipt accrual) |
 | Supplier credit | `SUPPLIER-CREDIT` | AP credit reference | Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT (+ variance) |
 | Supplier payment | `SUPPLIER-PAYMENT` | AP payment reference | Dr AP / Cr CASH |
 | Bank charge | `BANK-CHARGE` | charge reference | Dr EXPENSE / Cr CASH |

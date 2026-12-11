@@ -1,5 +1,5 @@
 // AI-generated educational example. Not production software.
-/** Customer invoices, credits, payments, aging and collections. */
+/** Customer invoices, credits, debits, write-offs, payments, dunning, aging and collections. */
 module org.kitchensink.erp.receivables {
     requires transitive org.kitchensink.erp.foundation;
     requires org.kitchensink.erp.platform;
