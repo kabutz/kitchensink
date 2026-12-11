@@ -3,12 +3,13 @@
 AI-generated QA record maintained by Junie Lite.
 
 As of 2026-12-11, no behavioral defects have been confirmed or suspected in the
-modules exercised during this review. The added Accounting, Pricing, Catalog,
-Inventory, Platform, CRM, Procurement, Quotations and Sales regressions pass against application revision
-`6c8680e3776b35ea2ff59ea6b056aecb6e276217`. Coverage gaps and the local JDK/JaCoCo
-instrumentation warning are recorded in `qa-progress.md`; they are not reported
-as behavioral defects.
+modules exercised during this review. The QA baseline is `ee8a2795eeae44dfa81492d8b4b428d8a9e6d30b`,
+including the Fulfillment implementation from `16edff5a74faaed8de5af7254879f4acc808d6e3`.
+The independent Fulfillment parcel-boundary regression passes; a passing test
+improvement is not a defect finding. The clean Java 25 verification passed all
+156 tests with no failures, errors or skips. Coverage gaps and scope limitations
+are recorded in `qa-progress.md`; they are not behavioral defects.
 
-No QA finding identifiers have been assigned yet. Findings will be appended
-here using the required permanent-ID lifecycle format and will not be deleted
-when resolved.
+No QA finding identifiers have been assigned because no confirmed or suspected
+defects were observed. Future findings will use stable permanent IDs and the
+required lifecycle format; resolved findings will not be deleted.
