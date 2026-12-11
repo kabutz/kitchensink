@@ -17,16 +17,18 @@
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
         <module name="erp-foundation" />
-        <module name="erp-pricing" />
         <module name="erp-inventory" />
-        <module name="erp-quotations" />
         <module name="erp-app" />
         <module name="erp-platform" />
         <module name="erp-crm" />
-        <module name="erp-catalog" />
-        <module name="erp-accounting" />
         <module name="erp-acceptance-tests" />
         <module name="erp-procurement" />
+        <module name="erp-sales" />
+        <module name="erp-pricing" />
+        <module name="erp-fulfillment" />
+        <module name="erp-quotations" />
+        <module name="erp-catalog" />
+        <module name="erp-accounting" />
       </profile>
     </annotationProcessing>
   </component>
@@ -38,11 +40,13 @@
       <module name="erp-catalog" options="-parameters" />
       <module name="erp-crm" options="-parameters" />
       <module name="erp-foundation" options="-parameters" />
+      <module name="erp-fulfillment" options="-parameters" />
       <module name="erp-inventory" options="-parameters" />
       <module name="erp-platform" options="-parameters" />
       <module name="erp-pricing" options="-parameters" />
       <module name="erp-procurement" options="-parameters" />
       <module name="erp-quotations" options="-parameters" />
+      <module name="erp-sales" options="-parameters" />
     </option>
   </component>
 </project>
