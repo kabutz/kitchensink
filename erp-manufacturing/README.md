@@ -25,6 +25,10 @@ Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, s
 
 Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10 per unit) and 8 minutes at work center 2 (2 setup + 3 per unit). With 25 free minutes on April 9 at center 1 and 8 free on its April 10 deadline at center 2, the backward preview schedules the first operation on April 9 and the second on April 10.
 
+## Descriptive work-order states (`MFG-WO-01`)
+
+`WorkOrderLifecycle` allows `DRAFT -> RELEASED -> IN_PROGRESS -> COMPLETED`, and cancellation from `DRAFT` or `RELEASED`. All skipped, repeated and terminal transitions fail. This pure rule only computes the next state: it does not reserve/issue components, start a transaction, write production history or receive finished goods. It cannot be exposed as an operational workflow until accepted Inventory/Workflow contracts make those coupled effects atomic.
+
 | Feature | Rule | Test evidence |
 | --- | --- | --- |
 | Revision selection | MFG-BOM-01 | `selectsRevisionOnInclusiveEffectiveDateBoundaries`, `rejectsOverlappingEffectiveRevisions`, `rejectsSubassemblyRevisionGapInsteadOfTreatingItAsPurchased` |
@@ -40,5 +44,6 @@ Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10
 | Split-day allocation and route precedence | MFG-ROUTE-02 | `splitsOperationAcrossDailyWindowsInLatestFirstAllocationOrder`, `enforcesRoutingSequenceDateDeadline` |
 | Capacity conflict priority and rollback | MFG-ROUTE-03 | `reportsCapacityAfterExistingCommitmentsAndOrdersByDueDate`, `releasesTentativeCapacityWhenAnEarlierOperationCannotFit` |
 | Route and calendar validation | MFG-ROUTE-04 | `rejectsInvalidRoutesWindowsAndScheduleSnapshots` |
+| Work-order transitions and duplicate completion | MFG-WO-01 | `allowsOnlyTheDocumentedDraftReleaseStartCompleteAndCancelTransitions`, `rejectsSkippedStepsRepeatedCompletionAndTransitionsFromTerminalStates`, `requiresAnExplicitCurrentStateAndCommand` |
 
 `./mvnw -f erp-manufacturing/pom.xml test` is a focused standalone-module check until Core registers this module in the root reactor and named-module application. This is not a complete implementation of specification 14.

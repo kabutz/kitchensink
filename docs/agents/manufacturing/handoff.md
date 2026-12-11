@@ -10,6 +10,7 @@ AI-generated educational example. Not production software.
 - MRP contract proposal commit: `5c94567`; verified MRP implementation commit: `50c510e`.
 - Capacity schedule contract proposal commit: `ee3ff6e`; verified implementation commit: `e9dafbd`.
 - Quality/Service pure-rule contract proposal commit: `5114d12`; verified implementation commit: `11ef323`.
+- Work-order transition rule proposal commit: `3a62f3a`; implementation commit pending.
 - `docs/agents/manufacturing/contracts.md` is a PROPOSED contract, not an accepted or merged cross-module API.
 - Module migration range reserved by spec 14: `V14001`–`V14999`; no Manufacturing migration has been created.
 
@@ -30,13 +31,14 @@ AI-generated educational example. Not production software.
 - `MFG-BOM-01` revision selection/effectivity, `MFG-BOM-02` nested explosion and path totals, `MFG-BOM-03` cycle rejection, `MFG-BOM-04` supplied-unit validation and immutable inputs, and `MFG-BOM-05` scrap precision/purchased leaves are mapped to named tests in `erp-manufacturing/README.md`.
 - A two-unit finished-good example was verified: 4 intermediate assemblies, 10 KG raw material and 6 fasteners, with path lineage and gross-up for 25% expected scrap.
 - `MFG-ROUTE-01` setup/run load, `MFG-ROUTE-02` date-level precedence, `MFG-ROUTE-03` capacity conflicts/rollback, and `MFG-ROUTE-04` route/calendar validation are mapped to tests in the module README.
+- `MFG-WO-01` allowed/terminal work-order state transitions and duplicate-completion rejection are mapped to `WorkOrderLifecycleTest`.
 - `QLT-SAMPLE-01` effective sample/full census, `QLT-SAMPLE-02` partial/acceptance state and `QLT-SAMPLE-03` rejection/input validation are mapped to Quality tests and README.
 - `SRV-WARRANTY-01` inclusive coverage/expiry, `SRV-WARRANTY-02` exclusions/ownership, `SRV-SLA-01` business calendar arithmetic and `SRV-SLA-02` exact boundary are mapped to Service tests and README.
 - `./mvnw -f erp-manufacturing/pom.xml clean verify javadoc:javadoc` passed: 23 tests, 0 failures/errors/skips; 568/572 lines (99.3%) and 290/316 branches (91.8%); Javadoc generated without warnings.
 
 ## Remaining work and owners
 
-- Manufacturing: BOM, MRP and routing/capacity previews are implemented as deterministic calculations. Next work is effective BOM/routing persistence, a real page and draft work-order lifecycle after Core registration and accepted Catalog/Logistics/Workflow contracts. Integrate stock only after Logistics/Workflow acceptance; cost, WIP and finished-goods posting remain with Inventory/Accounting/Workflow ownership.
+- Manufacturing: BOM, MRP, routing/capacity and descriptive work-order transition rules are deterministic calculations. Next work is effective BOM/routing persistence and a real page/work-order lifecycle after Core registration and accepted Catalog/Logistics/Workflow contracts. Integrate stock only after Logistics/Workflow acceptance; cost, WIP and finished-goods posting remain with Inventory/Accounting/Workflow ownership.
 - Quality: pure sampling is implemented. Needs actual Inventory receipt, manufacturing batch/serial and Fulfillment shipment lineage before persistent quarantine, release, CAPA and recall behavior can be implemented safely. Own migration range is `V15001`–`V15999`.
 - Service: pure warranty/SLA rules are implemented. Needs approved CRM, Fulfillment and Inventory references/reservation-consumption behavior, plus receivables or Workflow billing contract; no competing invoice generator will be created. Own migration range is `V16001`–`V16999`.
 - Do not claim the multilevel scenario as full end-to-end production: there is no persistence, UI, real stock movement/cost posting, Quality trace, Service lifecycle, or registered-app launch for this new module.

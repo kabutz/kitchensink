@@ -55,7 +55,7 @@ References and routing SKU/base unit must match; route sequences, work-order ref
 
 ## Proposed pure work-order transition rule
 
-Status: PROPOSED; no persisted work-order API, UI, inventory command or production lifecycle exists.
+Status: PROPOSED; the pure transition rule is implemented on this branch, but no persisted work-order API, UI, inventory command or production lifecycle exists.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`. The pure entry point is `WorkOrderLifecycle.transition(WorkOrderState current, WorkOrderCommand command) -> WorkOrderState`.
 
