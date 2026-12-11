@@ -9,6 +9,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
@@ -46,6 +47,36 @@ class AccountingServiceTest {
         if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
         }
+    }
+
+    /** Seeded role mappings resolve without hard-coded IDs and reject type mismatches. */
+    @Test
+    @Transactional
+    void accountMappingsResolveRolesWithoutHardCodedIds() {
+        assertEquals("1100", accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_RECEIVABLE).code());
+        assertEquals("4000", accounting.requireMappedAccount(VIEWER, 1, AccountRole.REVENUE).code());
+        assertEquals(10, accounting.accountMappings(VIEWER, 1).size());
+        long revenue = account("4000");
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.mapAccount(ADMIN, 1, AccountRole.CASH, revenue));
+        assertThrows(SecurityException.class,
+                () -> accounting.mapAccount(VIEWER, 1, AccountRole.CASH, account("1000")));
+        accounting.mapAccount(ADMIN, 1, AccountRole.CASH, account("1000"));
+        assertEquals("1000", accounting.requireMappedAccount(VIEWER, 1, AccountRole.CASH).code());
+        accounting.clearAccountMapping(ADMIN, 1, AccountRole.EXPENSE);
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.clearAccountMapping(ADMIN, 1, AccountRole.EXPENSE));
+        long expense = accounting.createAccount(ADMIN, 1, "MAP-EXP", "Mapped expense",
+                AccountType.EXPENSE, null);
+        accounting.mapAccount(ADMIN, 1, AccountRole.EXPENSE, expense);
+        assertEquals("MAP-EXP", accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE).code());
+        accounting.setAccountActive(ADMIN, 1, expense, false);
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.mapAccount(ADMIN, 1, AccountRole.EXPENSE, expense));
     }
 
     /** Checks balanced validation, idempotent posting, immutable lifecycle and exact reversal. */
@@ -165,15 +196,15 @@ class AccountingServiceTest {
     @Test
     @Transactional
     void referenceScenarioReconcilesSubledgerControlAccounts() {
-        long inventory = account("1200");
-        long accrual = account("2100");
-        long inputTax = account("1300");
-        long payable = account("2000");
-        long cash = account("1000");
-        long cogs = account("5000");
-        long receivable = account("1100");
-        long revenue = account("4000");
-        long outputTax = account("2200");
+        long inventory = accounting.requireMappedAccount(ADMIN, 1, AccountRole.INVENTORY).id();
+        long accrual = accounting.requireMappedAccount(ADMIN, 1, AccountRole.RECEIPT_ACCRUAL).id();
+        long inputTax = accounting.requireMappedAccount(ADMIN, 1, AccountRole.INPUT_VAT).id();
+        long payable = accounting.requireMappedAccount(ADMIN, 1, AccountRole.ACCOUNTS_PAYABLE).id();
+        long cash = accounting.requireMappedAccount(ADMIN, 1, AccountRole.CASH).id();
+        long cogs = accounting.requireMappedAccount(ADMIN, 1, AccountRole.COGS).id();
+        long receivable = accounting.requireMappedAccount(ADMIN, 1, AccountRole.ACCOUNTS_RECEIVABLE).id();
+        long revenue = accounting.requireMappedAccount(ADMIN, 1, AccountRole.REVENUE).id();
+        long outputTax = accounting.requireMappedAccount(ADMIN, 1, AccountRole.OUTPUT_VAT).id();
 
         accounting.postBalanced(ADMIN, 1, "RCV-1", "RECEIPT", "RECEIPT-1", DATE, "Receive ten units",
                 List.of(line(inventory, "400.00", "0", "10 at EUR 40"),

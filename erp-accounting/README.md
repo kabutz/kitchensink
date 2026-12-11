@@ -65,9 +65,16 @@ cancelled generated draft is not automatically re-created. Platform fiscal
 period closure remains irreversible; the accounting close overlay may be
 reopened with a reason.
 
-Cross-module source mappings and transaction orchestration are intentionally
-not wired yet. Until prompt 23, callers may use the public balanced-posting
-contract, while workflow-coupled stock and commercial screens remain out of
+Entity-scoped **account mappings** bind posting roles (`CASH`,
+`ACCOUNTS_RECEIVABLE`, `ACCOUNTS_PAYABLE`, `INVENTORY`, `RECEIPT_ACCRUAL`,
+`INPUT_VAT`, `OUTPUT_VAT`, `REVENUE`, `COGS`, `EXPENSE`) to active chart
+accounts. Consumers call `requireMappedAccount` instead of hard-coding account
+IDs. Entity 1 is seeded to the default chart codes; other entities must map
+roles before posting consumers can resolve accounts.
+
+Cross-module source orchestration is intentionally not wired yet. Until
+prompt 23, callers may use the public balanced-posting contract with mapped
+roles, while workflow-coupled stock and commercial screens remain out of
 scope. Consolidation worksheets are snapshots, not official group reports.
 This module simulates accounting for education and is not production software.
 

@@ -40,6 +40,29 @@
       <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Add</button></div>
     </form>
   </section>
+  <section class="mt-4"><h2>Account mappings</h2>
+    <p>Downstream modules resolve ledger accounts by role. Seeded entity 1 mappings use the default chart codes.</p>
+    <table class="table table-sm table-striped"><thead><tr><th>Role</th><th>Account</th><th>Type</th><th></th></tr></thead>
+      <tbody><tr th:each="mapping : ${accountMappings}"><td th:text="${mapping.role()}"></td>
+        <td th:text="${mapping.accountCode() + ' — ' + mapping.accountName() + ' (#' + mapping.accountId() + ')'}"></td>
+        <td th:text="${mapping.accountType()}"></td>
+        <td><form method="post" th:action="@{/accounting/mappings/{role}/clear(role=${mapping.role()})}">
+          <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+          <button class="btn btn-sm btn-outline-danger" type="submit"
+                  th:disabled="${actor.role().name() != 'ADMIN'}">Clear</button></form></td></tr>
+      <tr th:if="${#lists.isEmpty(accountMappings)}"><td colspan="4">No role mappings configured for this entity.</td></tr>
+      </tbody></table>
+    <form class="row g-2" method="post" th:action="@{/accounting/mappings}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-4"><label class="form-label" for="mappingRole">Role</label>
+        <select id="mappingRole" class="form-select" name="role" required>
+          <option th:each="option : ${accountRoles}" th:value="${option}" th:text="${option}"></option></select></div>
+      <div class="col-md-4"><label class="form-label" for="mappingAccount">Account ID</label>
+        <input id="mappingAccount" class="form-control" name="accountId" type="number" min="1" required></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit"
+              th:disabled="${actor.role().name() != 'ADMIN'}">Save mapping</button></div>
+    </form>
+  </section>
   <section class="mt-4"><h2>Cost centers</h2>
     <table class="table table-sm"><thead><tr><th>Code</th><th>Name</th><th>Status</th><th></th></tr></thead><tbody>
       <tr th:each="center : ${costCenters}"><td th:text="${center.code()}"></td><td th:text="${center.name()}"></td>

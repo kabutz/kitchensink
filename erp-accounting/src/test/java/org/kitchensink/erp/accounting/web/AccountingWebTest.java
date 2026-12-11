@@ -35,7 +35,9 @@ class AccountingWebTest {
         mvc.perform(get("/accounting").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("General ledger")))
-                .andExpect(content().string(containsString("Cash")));
+                .andExpect(content().string(containsString("Cash")))
+                .andExpect(content().string(containsString("Account mappings")))
+                .andExpect(content().string(containsString("ACCOUNTS_RECEIVABLE")));
         mvc.perform(get("/accounting/reports").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Financial statements")));
