@@ -33,6 +33,9 @@
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-workforce</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-assets</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-inventory</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
