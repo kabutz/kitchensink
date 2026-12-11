@@ -19,7 +19,7 @@ is not a production security boundary or an ERP feature baseline.
 
 | Module | Current scope and test status |
 | --- | --- |
-| foundation | Actor contract; exercised by application and acceptance tests |
+| foundation | Actor, entity ID, exact money and quantity, bounded page, and audit contracts. Four focused contract tests pass. Existing module signatures retain their established primitive IDs and paging DTOs. |
 | platform | Basic organization and units, audit search, legal entities, display time zones, locations, notifications, number series, fiscal calendar, configuration snapshots, readiness checks, monitored job failure history and local attachments; role, validation, transaction and concurrency checks |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search, comparison and atomic CSV dry-run/import. Ten service/database and two MVC tests plus packaged module-path/restart coverage; service coverage is 96.0% lines and 85.2% branches. Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
@@ -32,7 +32,8 @@ is not a production security boundary or an ERP feature baseline.
 | procurement | Prompt 07 complete: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit; documented policy, MVC and packaged restart coverage |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
-| fulfillment, receivables, payables, treasury | Not started |
+| fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present; five module tests and packaged module-path acceptance pass. The existing status entry had called it not started; its scope and remaining requirements need confirmation by its owner. No Fulfillment source was changed in this checkpoint. |
+| receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
 
@@ -40,9 +41,9 @@ is not a production security boundary or an ERP feature baseline.
 
 ### Latest verification
 
-With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc
-javadoc:aggregate` passed: 131 Surefire unit, database, MVC, concurrency and
-contract tests and 10 packaged Failsafe acceptance tests; no
+With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B -q clean verify
+javadoc:javadoc javadoc:aggregate` passed: 140 Surefire unit, database, MVC,
+concurrency and contract tests and 11 packaged Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
