@@ -24,12 +24,14 @@ and the owning modules; do not add placeholder production values or routes.
 - Earlier verified UI shell fix: `acae8ceac8b921b4fc9e000bab4990b00a607634`.
 - Standalone-page styling and fragment adoption were committed as `3a033f2`; the current `feature/ui` branch integration point is `7eeb962`.
 - `JAVA_HOME` set to Amazon Corretto 25.0.4.1 for `./mvnw -B clean verify`: 205 Surefire and 12 Failsafe tests passed, with no failures, errors or skips.
-- Browser visual checks and screenshots remain pending; see `docs/agents/ui/status.md`.
+- Responsive screenshots are captured in `docs/screenshots/`; the remaining interaction, zoom, print and offline checks are listed in `docs/ui-testing.md`.
 - Worktree: `/Users/heinz/git/kitchensink-ui`, branch `feature/ui`.
 - Test/build evidence and browser-check limitation: `docs/agents/ui/status.md`.
 - The standalone styling changes do not alter domain logic, module routes,
   authorization or feature forms. The full entity/persona shell remains
   unavailable to those controllers because they do not publish its context.
-- Dashboard reporting values remain blocked on published contracts. Browser
-  acceptance remains the next UI verification step; see `docs/ui-testing.md`
-  for its checklist and the tooling limitation recorded in `status.md`.
+- Dashboard reporting values remain blocked on published contracts. The
+  existing UI-profile H2 database also needs Core/Integration triage: Flyway
+  validation reports unapplied resolved migration `05002`. It was preserved;
+  browser checks used a separate fresh database. See `docs/ui-testing.md` and
+  `docs/agents/ui/status.md` for exact verification and remaining acceptance.

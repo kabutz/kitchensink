@@ -35,11 +35,26 @@ The UI profile listens at `http://127.0.0.1:8081` and stores H2 data in
 ## Manual checks
 
 The supplied reference PNGs are design references, not captured application
-screenshots. Browser-based visual, keyboard, zoom, print and offline acceptance
-has not been performed for this update. The available Chrome DevTools CLI cannot
-start with the installed Node.js 18.17.0 runtime because its `/v` regular
-expression flag is unsupported. For manual review, check the dashboard and
-representative feature pages at 360, 768, 1024, 1440 and 1920 CSS-pixel
-viewports,
-keyboard-only navigation, 200% zoom, shell offcanvas focus return, browser print
-and operation with external network access disabled.
+screenshots. Actual screenshots of the packaged application are saved in
+`docs/screenshots/`: dashboard at 360, 768, 1024, 1440 and 1920 CSS-pixel
+viewports, and CRM accounts at 1440. These were captured with headless Chrome
+158.0.8127.108 against the Java 25 UI profile. Chrome DevTools viewport
+emulation confirmed no horizontal overflow at those widths; the 360px document
+and body widths were both 360px.
+
+The CRM accounts route and its shared brand header rendered at HTTP 200.
+Bootstrap CSS/JS, theme and print CSS, compact logo and SVG sprite all returned
+HTTP 200 from local resources. Keyboard smoke checks confirmed Tab focuses the
+skip link and then the mobile navigation control with a visible focus outline;
+opening the mobile navigation and pressing Escape closes it and restores focus
+to its toggle.
+
+The pre-existing `data/kitchensink-ui.mv.db` could not start because Flyway
+validation detected unapplied resolved migration `05002`. It was preserved; the
+visual run used a separate fresh database inside the worktree and removed that
+temporary database afterward.
+
+Still pending: Enter/Space activation of controls, full keyboard/focus review,
+200% zoom, form validation/retained-value workflows, representative print
+documents, and offline/no-JavaScript checks. The saved screenshots are visual
+evidence, not a substitute for these interaction checks.
