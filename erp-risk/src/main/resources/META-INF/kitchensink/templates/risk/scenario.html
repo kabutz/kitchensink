@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Scenario detail - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1 th:text="${scenario.name()}"></h1>
+  <nav class="mb-3"><a th:href="@{/risk/scenarios}">Scenarios</a> · <a th:href="@{/risk}">Risk</a></nav>
+  <p>Base <strong th:text="${scenario.baseScore()}"></strong> → stressed
+    <strong th:text="${scenario.stressedScore()}"></strong>
+    (<span th:text="${scenario.band()}"></span>)</p>
+  <p>FX shock <span th:text="${scenario.fxShock()}"></span>% ·
+    overdue haircut <span th:text="${scenario.overdueHaircut()}"></span>% ·
+    obsolete haircut <span th:text="${scenario.obsoleteHaircut()}"></span>%</p>
+  <table class="table table-sm">
+    <thead><tr><th>Component</th><th>Base</th><th>Stressed</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr th:each="l : ${scenario.lines()}">
+        <td th:text="${l.componentCode()}"></td>
+        <td th:text="${l.baseValue()}"></td>
+        <td th:text="${l.stressedValue()}"></td>
+        <td th:text="${l.note()}"></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

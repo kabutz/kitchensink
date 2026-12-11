@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Stress scenarios - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Scenario stress testing</h1>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+  <table class="table table-sm table-striped">
+    <thead><tr><th>Name</th><th>As of</th><th>Base</th><th>Stressed</th><th>Band</th></tr></thead>
+    <tbody>
+      <tr th:each="s : ${scenarios.entries()}">
+        <td><a th:href="@{/risk/scenarios/{id}(id=${s.id()})}" th:text="${s.name()}"></a></td>
+        <td th:text="${s.asOf()}"></td>
+        <td th:text="${s.baseScore()}"></td>
+        <td th:text="${s.stressedScore()}"></td>
+        <td th:text="${s.band()}"></td>
+      </tr>
+    </tbody>
+  </table>
+  <section class="card card-body" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Run stress scenario</h2>
+    <form method="post" th:action="@{/risk/scenarios}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><input class="form-control" name="name" placeholder="Name" required maxlength="120"></div>
+      <div class="col-md-2"><input class="form-control" type="date" name="asOf" th:value="${businessDate}" required></div>
+      <div class="col-md-2"><input class="form-control" name="fxShock" type="number" step="0.0001" value="10" required></div>
+      <div class="col-md-2"><input class="form-control" name="overdueHaircut" type="number" step="0.0001" value="20" required></div>
+      <div class="col-md-2"><input class="form-control" name="obsoleteHaircut" type="number" step="0.0001" value="30" required></div>
+      <div class="col-md-1"><button class="btn btn-primary" type="submit">Run</button></div>
+    </form>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

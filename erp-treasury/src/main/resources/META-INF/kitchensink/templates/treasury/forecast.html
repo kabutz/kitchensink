@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Cash forecast - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Cash forecast</h1>
+  <p class="alert alert-warning" th:text="${forecast.disclaimer()}"></p>
+  <nav class="mb-3"><a th:href="@{/treasury}">Treasury</a> · <a th:href="@{/}">Home</a></nav>
+  <form class="row g-2 mb-4" method="get" th:action="@{/treasury/forecast}">
+    <div class="col-md-3"><label class="form-label" for="from">From</label>
+      <input class="form-control" id="from" name="from" type="date" th:value="${from}"></div>
+    <div class="col-md-2"><label class="form-label" for="days">Days</label>
+      <input class="form-control" id="days" name="days" type="number" min="1" max="365" th:value="${days}"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Refresh</button></div>
+  </form>
+  <dl class="row">
+    <dt class="col-sm-3">Opening</dt><dd class="col-sm-9" th:text="${forecast.openingBalance()}"></dd>
+    <dt class="col-sm-3">AR inflows</dt><dd class="col-sm-9" th:text="${forecast.projectedArInflows()}"></dd>
+    <dt class="col-sm-3">AP outflows</dt><dd class="col-sm-9" th:text="${forecast.projectedApOutflows()}"></dd>
+    <dt class="col-sm-3">Projected closing</dt><dd class="col-sm-9" th:text="${forecast.projectedClosing()}"></dd>
+  </dl>
+  <table class="table table-sm table-striped">
+    <thead><tr><th>Date</th><th>Source</th><th>Reference</th><th>Amount</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr th:each="line : ${forecast.lines()}">
+        <td th:text="${line.date()}"></td>
+        <td th:text="${line.sourceType()}"></td>
+        <td th:text="${line.reference()}"></td>
+        <td th:text="${line.amount()}"></td>
+        <td th:text="${line.note()}"></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

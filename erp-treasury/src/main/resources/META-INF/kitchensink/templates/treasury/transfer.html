@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Transfer - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1 th:text="${'Transfer ' + transfer.reference()}"></h1>
+  <nav class="mb-3"><a th:href="@{/treasury/transfers}">Transfers</a> · <a th:href="@{/treasury}">Treasury</a></nav>
+  <dl class="row">
+    <dt class="col-sm-3">From account</dt><dd class="col-sm-9" th:text="${transfer.fromBankAccountId()}"></dd>
+    <dt class="col-sm-3">To account</dt><dd class="col-sm-9" th:text="${transfer.toBankAccountId()}"></dd>
+    <dt class="col-sm-3">From amount</dt><dd class="col-sm-9"
+        th:text="${transfer.fromAmount() + ' ' + transfer.fromCurrency()}"></dd>
+    <dt class="col-sm-3">To amount</dt><dd class="col-sm-9"
+        th:text="${transfer.toAmount() + ' ' + transfer.toCurrency()}"></dd>
+    <dt class="col-sm-3">Functional from/to</dt>
+    <dd class="col-sm-9" th:text="${transfer.functionalFrom() + ' / ' + transfer.functionalTo()}"></dd>
+    <dt class="col-sm-3">FX difference</dt><dd class="col-sm-9" th:text="${transfer.fxDifference()}"></dd>
+    <dt class="col-sm-3">FX journal</dt><dd class="col-sm-9" th:text="${transfer.fxJournalId()}"></dd>
+    <dt class="col-sm-3">Date</dt><dd class="col-sm-9" th:text="${transfer.transferDate()}"></dd>
+  </dl>
+</main>
+</body>
+</html>

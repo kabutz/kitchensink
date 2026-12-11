@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
 import java.util.HashSet;
+import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
@@ -66,6 +67,8 @@ public class AccountingController {
             model.addAttribute("accountResults", accounting.searchAccounts(actor, entityId, accountText,
                     accountType, activeAccountsOnly, accountPage, 20));
             model.addAttribute("costCenters", accounting.costCenters(actor, entityId));
+            model.addAttribute("accountMappings", accounting.accountMappings(actor, entityId));
+            model.addAttribute("accountRoles", AccountRole.values());
             model.addAttribute("journals", accounting.searchJournals(actor, entityId, text, status, page, 20));
             model.addAttribute("periods", platform.fiscalPeriods(actor, entityId));
             Set<Long> closedPeriodIds = new HashSet<>();
@@ -104,6 +107,22 @@ public class AccountingController {
                                 HttpSession session, RedirectAttributes redirect) {
         return update(() -> accounting.createAccount(actor(session), entityId(session), code, name, type, parentId),
                 "Ledger account created.", redirect, "/accounting");
+    }
+
+    /** Maps a posting role to an active ledger account for the selected entity. */
+    @PostMapping("/accounting/mappings")
+    public String mapAccount(@RequestParam AccountRole role, @RequestParam long accountId,
+                             HttpSession session, RedirectAttributes redirect) {
+        return update(() -> accounting.mapAccount(actor(session), entityId(session), role, accountId),
+                "Account mapping saved.", redirect, "/accounting");
+    }
+
+    /** Clears a posting-role mapping so consumers fail closed until remapped. */
+    @PostMapping("/accounting/mappings/{role}/clear")
+    public String clearMapping(@PathVariable AccountRole role, HttpSession session,
+                               RedirectAttributes redirect) {
+        return update(() -> accounting.clearAccountMapping(actor(session), entityId(session), role),
+                "Account mapping cleared.", redirect, "/accounting");
     }
 
     /** Changes account availability for new journals without changing historic snapshots. */

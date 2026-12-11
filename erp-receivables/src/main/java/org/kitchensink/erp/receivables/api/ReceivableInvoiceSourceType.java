@@ -1,0 +1,10 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.receivables.api;
+
+/** Origin of an invoice document. */
+public enum ReceivableInvoiceSourceType {
+    /** Billed from a Sales order billable quantity. */
+    SALES,
+    /** Manual / milestone / pro forma style invoice. */
+    MANUAL
+}

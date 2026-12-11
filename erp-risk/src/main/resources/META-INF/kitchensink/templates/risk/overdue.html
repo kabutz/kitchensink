@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Overdue balances - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Overdue balances</h1>
+  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+  <p>As of <span th:text="${asOf}"></span> from Receivables and Payables aging APIs.</p>
+  <table class="table table-sm table-striped">
+    <thead><tr><th>Ledger</th><th>Bucket</th><th>Amount</th><th>Documents</th></tr></thead>
+    <tbody>
+      <tr th:each="b : ${overdue}">
+        <td th:text="${b.ledger()}"></td>
+        <td th:text="${b.bucketCode()}"></td>
+        <td th:text="${b.amount()}"></td>
+        <td th:text="${b.documentCount()}"></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

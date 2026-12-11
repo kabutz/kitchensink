@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.kitchensink.erp.accounting.api.AccountMapping;
+import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingPage;
@@ -624,6 +626,102 @@ public class JdbcAccountingService implements AccountingService {
                         + "account_name, debit, credit, elimination, memo) VALUES (?, ?, ?, ?, ?, ?, 0, ?, TRUE, ?)",
                 ownerEntityId, worksheetId, next, ownerEntityId, creditAccount.code(), creditAccount.name(), value, note);
         audit(actor, "Accounting consolidation elimination added to worksheet " + worksheetId);
+    }
+
+    @Override
+    @Transactional
+    public void mapAccount(Actor actor, long entityId, AccountRole role, long accountId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        if (role == null) {
+            throw new IllegalArgumentException("Account role is required.");
+        }
+        AccountingAccount account = requireAccount(actor, entityId, accountId, false);
+        if (!account.active()) {
+            throw new IllegalArgumentException("Inactive accounts cannot be mapped for posting.");
+        }
+        validateRoleType(role, account.type());
+        int updated = jdbc.update("UPDATE accounting_account_mapping SET account_id = ?, changed_by = ?, "
+                        + "changed_at = CURRENT_TIMESTAMP WHERE entity_id = ? AND role = ?",
+                accountId, actor.id(), entityId, role.name());
+        if (updated == 0) {
+            jdbc.update("INSERT INTO accounting_account_mapping (entity_id, role, account_id, changed_by) "
+                            + "VALUES (?, ?, ?, ?)",
+                    entityId, role.name(), accountId, actor.id());
+        }
+        audit(actor, "Accounting mapped " + role.name() + " to " + account.code()
+                + " for entity " + entityId);
+    }
+
+    @Override
+    @Transactional
+    public void clearAccountMapping(Actor actor, long entityId, AccountRole role) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        if (role == null) {
+            throw new IllegalArgumentException("Account role is required.");
+        }
+        int removed = jdbc.update("DELETE FROM accounting_account_mapping WHERE entity_id = ? AND role = ?",
+                entityId, role.name());
+        if (removed == 0) {
+            throw new IllegalArgumentException("Account mapping not found for role " + role.name() + ".");
+        }
+        audit(actor, "Accounting cleared mapping " + role.name() + " for entity " + entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountMapping> accountMappings(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return jdbc.query("SELECT m.entity_id, m.role, m.account_id, a.code, a.name, a.account_type "
+                        + "FROM accounting_account_mapping m "
+                        + "JOIN accounting_account a ON a.entity_id = m.entity_id AND a.id = m.account_id "
+                        + "WHERE m.entity_id = ? ORDER BY m.role",
+                (rs, row) -> new AccountMapping(rs.getLong("entity_id"),
+                        AccountRole.valueOf(rs.getString("role")), rs.getLong("account_id"),
+                        rs.getString("code"), rs.getString("name"),
+                        AccountType.valueOf(rs.getString("account_type"))), entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AccountingAccount requireMappedAccount(Actor actor, long entityId, AccountRole role) {
+        authorizeRead(actor, entityId);
+        if (role == null) {
+            throw new IllegalArgumentException("Account role is required.");
+        }
+        Long accountId = jdbc.query("SELECT account_id FROM accounting_account_mapping "
+                        + "WHERE entity_id = ? AND role = ?",
+                (rs, row) -> rs.getLong("account_id"), entityId, role.name()).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No account mapping configured for role " + role.name() + "."));
+        AccountingAccount account = requireAccount(actor, entityId, accountId, false);
+        if (!account.active()) {
+            throw new IllegalArgumentException("Mapped account for role " + role.name() + " is inactive.");
+        }
+        return account;
+    }
+
+    private static void validateRoleType(AccountRole role, AccountType type) {
+        boolean ok = switch (role) {
+            case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT -> type == AccountType.ASSET;
+            case ACCOUNTS_PAYABLE, RECEIPT_ACCRUAL, OUTPUT_VAT -> type == AccountType.LIABILITY;
+            case REVENUE -> type == AccountType.REVENUE;
+            case COGS, EXPENSE -> type == AccountType.EXPENSE;
+        };
+        if (!ok) {
+            throw new IllegalArgumentException("Role " + role.name() + " requires a " + expectedType(role)
+                    + " account.");
+        }
+    }
+
+    private static AccountType expectedType(AccountRole role) {
+        return switch (role) {
+            case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT -> AccountType.ASSET;
+            case ACCOUNTS_PAYABLE, RECEIPT_ACCRUAL, OUTPUT_VAT -> AccountType.LIABILITY;
+            case REVENUE -> AccountType.REVENUE;
+            case COGS, EXPENSE -> AccountType.EXPENSE;
+        };
     }
 
     private long createJournal(Actor actor, long entityId, String reference, String sourceType,

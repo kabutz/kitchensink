@@ -1,0 +1,20 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.receivables.api;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+/** Posted customer payment receipt with allocation state. */
+public record ReceivablePayment(long id, long entityId, String reference, String sourceKey,
+                                long accountId, String accountReference, String accountName,
+                                ReceivablePaymentStatus status, String currency, LocalDate paymentDate,
+                                BigDecimal amount, BigDecimal allocatedAmount, BigDecimal remainingAmount,
+                                Long journalId, Instant createdAt,
+                                List<ReceivablePaymentAllocation> allocations) {
+    /** Defensively copies allocation snapshots. */
+    public ReceivablePayment {
+        allocations = List.copyOf(allocations);
+    }
+}

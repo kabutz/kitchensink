@@ -1,0 +1,118 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.treasury.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/**
+ * Public treasury commands and queries for simulated bank accounts and reconciliation.
+ * Never connects to a real bank; statement imports are local CSV paste/upload only.
+ * GL cash uses Accounting {@code AccountRole.CASH}; FX policy is documented on
+ * {@link #createTransfer}.
+ */
+public interface TreasuryService {
+    /**
+     * Creates a simulated bank account with a fictional IBAN-like string.
+     * Book balance starts at zero; GL cash uses the mapped CASH role.
+     */
+    long createBankAccount(Actor actor, long entityId, String code, String name,
+                           String currency, String ibanSimulated);
+
+    /** Reads one bank account. */
+    BankAccount bankAccount(Actor actor, long entityId, long bankAccountId);
+
+    /** Searches bank accounts by code/name/IBAN with optional active filter. */
+    TreasuryPage<BankAccount> searchBankAccounts(Actor actor, long entityId, String text,
+                                                 Boolean active, int page, int size);
+
+    /** Enables or disables a bank account for new statements and transfers. */
+    void setBankAccountActive(Actor actor, long entityId, long bankAccountId, boolean active);
+
+    /**
+     * Imports a simulated bank statement from CSV.
+     * CSV header required: {@code bookingDate,valueDate,amount,currency,counterparty,reference,externalId}.
+     * Rejects duplicate {@code externalId} within the entity and duplicate statement {@code sourceKey}.
+     * Validates {@code opening + sum(amounts) == closing} at scale 2. Status becomes IMPORTED.
+     */
+    long importStatement(Actor actor, long entityId, long bankAccountId, String statementReference,
+                         LocalDate statementDate, BigDecimal openingBalance, BigDecimal closingBalance,
+                         String csvContent, String sourceKey);
+
+    /** Reads one imported statement with lines. */
+    BankStatement statement(Actor actor, long entityId, long statementId);
+
+    /** Searches statements by reference for a bank account (or all when bankAccountId is null). */
+    TreasuryPage<BankStatement> searchStatements(Actor actor, long entityId, Long bankAccountId,
+                                                 String text, int page, int size);
+
+    /** Suggests AR/AP payments and treasury open items for a statement line. */
+    List<MatchSuggestion> suggestMatches(Actor actor, long entityId, long statementLineId);
+
+    /**
+     * Matches one statement line to one or more targets when absolute amounts sum exactly
+     * to the unmatched remainder of the line.
+     */
+    void matchLines(Actor actor, long entityId, long statementLineId, List<MatchTarget> targets);
+
+    /**
+     * Matches many unmatched statement lines to one target when absolute line remainders
+     * sum exactly to the target amount.
+     */
+    void matchManyToOne(Actor actor, long entityId, List<Long> statementLineIds, MatchTarget target);
+
+    /** Unmatches an ACTIVE group, reopens lines and records an audit reason. */
+    void unmatch(Actor actor, long entityId, long matchGroupId, String reason);
+
+    /**
+     * Posts a manual bank charge: Dr EXPENSE / Cr CASH and creates an OPEN treasury item
+     * that can be matched to a statement outflow.
+     */
+    long recordBankCharge(Actor actor, long entityId, long bankAccountId, String reference,
+                          String sourceKey, BigDecimal amount, LocalDate chargeDate);
+
+    /** Reads one bank charge. */
+    BankCharge bankCharge(Actor actor, long entityId, long chargeId);
+
+    /**
+     * Transfers cash between simulated bank accounts.
+     * <p>Educational FX policy: {@code fromAmount}/{@code toAmount} are in each account's
+     * currency. {@code functionalFrom}/{@code functionalTo} are the same movements in the
+     * entity functional currency. Same-currency transfers require equal amounts and equal
+     * functional amounts and do not post to the GL (cash remains in the company). Cross-currency
+     * or unequal functional amounts post the difference only: loss Dr EXPENSE / Cr CASH when
+     * {@code functionalFrom > functionalTo}; gain Dr CASH / Cr REVENUE when
+     * {@code functionalTo > functionalFrom}. Book balances move by from/to amounts.
+     */
+    long createTransfer(Actor actor, long entityId, String reference, String sourceKey,
+                        long fromBankAccountId, long toBankAccountId,
+                        BigDecimal fromAmount, BigDecimal toAmount,
+                        BigDecimal functionalFrom, BigDecimal functionalTo, LocalDate transferDate);
+
+    /** Reads one transfer. */
+    BankTransfer transfer(Actor actor, long entityId, long transferId);
+
+    /**
+     * Illustrative cash forecast: opening from latest statement closing for active accounts
+     * (fallback: mapped CASH trial-balance debit) plus open AR invoices and open AP invoices
+     * due in the window, read from Receivables/Payables public APIs.
+     */
+    CashForecast forecast(Actor actor, long entityId, LocalDate from, int days);
+
+    /**
+     * Bank reconciliation: statement closing vs mapped CASH book balance, unmatched statement
+     * lines and unmatched AR/AP payments / treasury open items for the account currency.
+     */
+    BankReconciliation reconcileReport(Actor actor, long entityId, long bankAccountId, LocalDate asOf);
+
+    /**
+     * Records a settlement batch linking already-posted AP payment IDs for reconciliation
+     * reference only. Does not re-post GL; Payables already owns supplier payment journals.
+     */
+    long createPaymentBatch(Actor actor, long entityId, String reference, String sourceKey,
+                            List<Long> payablePaymentIds);
+
+    /** Reads one payment batch with linked AP payment IDs. */
+    PaymentBatch paymentBatch(Actor actor, long entityId, long batchId);
+}

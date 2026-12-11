@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Bank account - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1 th:text="${'Bank account ' + account.code()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3"><a th:href="@{/treasury}">Treasury</a> · <a th:href="@{/}">Home</a></nav>
+  <dl class="row">
+    <dt class="col-sm-3">Name</dt><dd class="col-sm-9" th:text="${account.name()}"></dd>
+    <dt class="col-sm-3">Currency</dt><dd class="col-sm-9" th:text="${account.currency()}"></dd>
+    <dt class="col-sm-3">Simulated IBAN</dt><dd class="col-sm-9" th:text="${account.ibanSimulated()}"></dd>
+    <dt class="col-sm-3">Book balance</dt><dd class="col-sm-9" th:text="${account.bookBalance()}"></dd>
+    <dt class="col-sm-3">Active</dt><dd class="col-sm-9" th:text="${account.active()}"></dd>
+  </dl>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post"
+        th:action="@{/treasury/accounts/{id}/active(id=${account.id()})}" class="mb-4">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="active" th:value="${!account.active()}">
+    <button class="btn btn-secondary" type="submit"
+            th:text="${account.active() ? 'Deactivate' : 'Activate'}"></button>
+  </form>
+  <p>
+    <a th:href="@{/treasury/reconcile(bankAccountId=${account.id()},asOf=${businessDate})}">Reconciliation report</a>
+  </p>
+  <h2>Statements</h2>
+  <ul>
+    <li th:each="statement : ${statements.entries()}">
+      <a th:href="@{/treasury/statements/{id}(id=${statement.id()})}"
+         th:text="${statement.statementReference() + ' ' + statement.statementDate()}"></a>
+    </li>
+  </ul>
+</main>
+</body>
+</html>

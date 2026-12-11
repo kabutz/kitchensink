@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Receivables payments - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/receivables}">Receivables</a> · <a th:href="@{/receivables/aging}">Aging</a> · <a th:href="@{/}">Home</a></nav>
+  <h1>Customer payments</h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <form class="row g-2 mb-3" method="get" th:action="@{/receivables/payments}">
+    <div class="col-md-4"><input class="form-control" name="text" th:value="${text}" placeholder="Search"></div>
+    <div class="col-md-3">
+      <select class="form-select" name="status">
+        <option value="">All statuses</option>
+        <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == status}" th:text="${option}"></option>
+      </select>
+    </div>
+    <div class="col-md-2"><button class="btn btn-primary" type="submit">Search</button></div>
+  </form>
+  <div class="table-responsive mb-4">
+    <table class="table table-sm table-striped">
+      <thead><tr><th>Reference</th><th>Customer</th><th>Status</th><th>Amount</th><th>Remaining</th><th>Date</th></tr></thead>
+      <tbody>
+        <tr th:each="payment : ${payments.entries()}">
+          <td><a th:href="@{/receivables/payments/{id}(id=${payment.id()})}" th:text="${payment.reference()}"></a></td>
+          <td th:text="${payment.accountName()}"></td>
+          <td th:text="${payment.status()}"></td>
+          <td th:text="${payment.amount()}"></td>
+          <td th:text="${payment.remainingAmount()}"></td>
+          <td th:text="${payment.paymentDate()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <section class="card card-body">
+    <h2>Record payment</h2>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/receivables/payments}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="reference">Reference</label>
+      <input class="form-control" id="reference" name="reference" maxlength="40" required>
+      <label for="sourceKey">Source key</label>
+      <input class="form-control" id="sourceKey" name="sourceKey" maxlength="60" required>
+      <label for="accountId">Customer</label>
+      <select class="form-select" id="accountId" name="accountId" required>
+        <option value="">Choose customer</option>
+        <option th:each="customer : ${customers}" th:value="${customer.id()}"
+                th:text="${customer.reference() + ' - ' + customer.name()}"></option>
+      </select>
+      <label for="amount">Amount</label>
+      <input class="form-control" id="amount" name="amount" type="number" min="0.01" step="0.01" required>
+      <label for="currency">Currency</label>
+      <input class="form-control" id="currency" name="currency" maxlength="3" th:value="${entityCurrency}" required>
+      <label for="paymentDate">Payment date</label>
+      <input class="form-control" id="paymentDate" name="paymentDate" type="date" th:value="${businessDate}" required>
+      <button class="btn btn-primary mt-2" type="submit">Record and post payment</button>
+    </form>
+    <p th:if="${actor.role().name() != 'ADMIN'}">Viewer personas cannot record payments.</p>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

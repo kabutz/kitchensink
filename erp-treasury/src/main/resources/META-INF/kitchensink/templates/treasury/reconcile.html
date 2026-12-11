@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Bank reconciliation - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Bank reconciliation</h1>
+  <nav class="mb-3"><a th:href="@{/treasury}">Treasury</a> · <a th:href="@{/}">Home</a></nav>
+  <form class="row g-2 mb-4" method="get" th:action="@{/treasury/reconcile}">
+    <div class="col-md-4"><label class="form-label" for="bankAccountId">Bank account</label>
+      <select class="form-select" id="bankAccountId" name="bankAccountId" required>
+        <option th:each="account : ${accounts.entries()}" th:value="${account.id()}"
+                th:selected="${account.id() == bankAccountId}" th:text="${account.code()}"></option>
+      </select></div>
+    <div class="col-md-3"><label class="form-label" for="asOf">As of</label>
+      <input class="form-control" id="asOf" name="asOf" type="date" th:value="${asOf}"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Run</button></div>
+  </form>
+  <dl class="row">
+    <dt class="col-sm-3">Statement balance</dt><dd class="col-sm-9" th:text="${report.statementBalance()}"></dd>
+    <dt class="col-sm-3">Book (CASH TB)</dt><dd class="col-sm-9" th:text="${report.bookBalance()}"></dd>
+    <dt class="col-sm-3">Difference</dt><dd class="col-sm-9" th:text="${report.difference()}"></dd>
+  </dl>
+  <h2>Unmatched statement lines</h2>
+  <ul>
+    <li th:each="line : ${report.unmatchedStatementLines()}"
+        th:text="${line.valueDate() + ' ' + line.amount() + ' ' + line.reference()}"></li>
+  </ul>
+  <h2>Unmatched book items</h2>
+  <ul>
+    <li th:each="item : ${report.unmatchedBookItems()}"
+        th:text="${item.type() + ' #' + item.id() + ' ' + item.amount() + ' ' + item.reference()}"></li>
+  </ul>
+</main>
+</body>
+</html>

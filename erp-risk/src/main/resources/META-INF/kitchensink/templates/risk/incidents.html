@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Incidents - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Operational incidents</h1>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+  <table class="table table-sm table-striped">
+    <thead><tr><th>ID</th><th>Title</th><th>Severity</th><th>Occurred</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+      <tr th:each="i : ${incidents.entries()}">
+        <td th:text="${i.id()}"></td>
+        <td th:text="${i.title()}"></td>
+        <td th:text="${i.severity()}"></td>
+        <td th:text="${i.occurredOn()}"></td>
+        <td th:text="${i.status()}"></td>
+        <td th:if="${actor.role().name() == 'ADMIN' and i.status() == 'OPEN'}">
+          <form method="post" th:action="@{/risk/incidents/{id}/close(id=${i.id()})}">
+            <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+            <button class="btn btn-sm btn-secondary" type="submit">Close</button>
+          </form>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <section class="card card-body" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Record incident</h2>
+    <form method="post" th:action="@{/risk/incidents}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><input class="form-control" name="title" placeholder="Title" required maxlength="160"></div>
+      <div class="col-md-3"><input class="form-control" name="description" placeholder="Description" required maxlength="2000"></div>
+      <div class="col-md-1"><input class="form-control" name="severity" type="number" min="0" max="100" value="50" required></div>
+      <div class="col-md-2"><input class="form-control" type="date" name="occurredOn" th:value="${businessDate}" required></div>
+      <div class="col-md-2"><input class="form-control" name="riskItemId" type="number" placeholder="Risk item (opt)"></div>
+      <div class="col-md-1"><button class="btn btn-primary" type="submit">Save</button></div>
+    </form>
+  </section>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>
