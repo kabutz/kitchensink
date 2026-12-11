@@ -7,6 +7,7 @@ AI-generated educational example. Not production software.
 - Branch: `feature/manufacturing`
 - Base commit: `ccc574e6d41cd924357aff7666d1fe26145f0355`
 - Verified BOM checkpoint commit: `e519393`
+- Verified MRP checkpoint commit: `50c510e`; contract proposal: `5c94567`
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
 - At the latest status check, `.idea/dataSources.xml` and `.idea/db-forest-config.xml` were staged; they were not edited by this work and must remain outside manufacturing commits.
@@ -40,6 +41,6 @@ AI-generated educational example. Not production software.
 
 1. Core: review and register the pure module in root `pom.xml`, app POM, app `module-info.java`, app composition/navigation and startup module-boundary check. No Core-owned files were changed here.
 2. Logistics: agree and publish work-order component reservation/partial issue/rollback semantics before stock integration.
-3. Continue Manufacturing: pure MRP netting is implemented against its PROPOSED snapshot contract; next publish routing/work-center capacity and scheduling contracts before implementing those calculations. Later persist effective BOM revisions with Catalog validation and add a real page/work-order draft lifecycle.
+3. Continue Manufacturing: MRP preview is implemented against its PROPOSED snapshot contract; a pure routing/work-center capacity API is proposed in `contracts.md`, ready for date-level scheduler implementation. Later persist effective BOM revisions with Catalog validation and add a real page/work-order draft lifecycle.
 4. Quality: confirm authoritative receipt, production and shipment/serial/lot lineage snapshots before enforcing quarantine/release and recall trace.
 5. Service: confirm customer, shipment and reservation/consumption ownership and hand billing contract before service parts or chargeable billing integration.

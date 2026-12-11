@@ -35,6 +35,24 @@ For each date in order, confirmed supply is added before demand is subtracted. I
 
 Input must have one policy and one base unit per referenced SKU, unique source references per SKU and date-bounded demands/supplies. Missing policies, duplicate source references, inconsistent units and invalid horizons are errors. Callers are responsible for supplying only truly available quantities, excluding reservations, quarantine, expiry and other blocks, and for enforcing entity ownership. Identical input snapshots produce identical sorted plans; the calculator creates no purchase orders, work orders, inventory movements or journal entries. Connecting MRP to BOM, Inventory and Procurement remains blocked pending accepted owner/workflow contracts.
 
+## Proposed routing and capacity schedule API
+
+Status: PROPOSED; no scheduler, work-center persistence or work-order lifecycle exists.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
+
+The proposed entry point is `CapacityScheduler.schedule(CapacityPlanRequest) -> CapacityPlan`, a pure backward capacity preview over caller-selected routing and calendar snapshots:
+
+- `RoutingSnapshot(long skuId, String outputUnitCode, String revisionCode, List<RoutingOperation> operations)` is the selected immutable route for a SKU. `RoutingOperation(int sequence, long workCenterId, BigDecimal setupMinutes, BigDecimal runMinutesPerUnit)` has a unique positive sequence, non-negative one-time setup and positive per-unit run minutes.
+- `CapacityWorkOrder(String workOrderReference, long skuId, String unitCode, BigDecimal quantity, LocalDate dueDate, RoutingSnapshot routing)` supplies a stable reference, positive quantity and already-selected route snapshot.
+- `WorkCenterCapacity(long workCenterId, LocalDate operatingDate, BigDecimal capacityMinutes, BigDecimal committedMinutes)` supplies total capacity and already-booked minutes for one work-center/day; a pair is unique, and dates before `asOf` are invalid.
+- `CapacityPlanRequest(LocalDate asOf, List<CapacityWorkOrder> workOrders, List<WorkCenterCapacity> capacities)` contains the proposed work and date windows. `CapacityPlan` returns work-order schedules with per-operation date/minute allocations or capacity conflicts.
+- `OperationAllocation` identifies sequence, work center, total required minutes, start/finish dates and daily allocations. `CapacityConflict` identifies the blocked sequence/work center plus required, available and shortage minutes. On any conflict, the work order is unscheduled, its operation allocation list is empty and all tentative allocations for that order are discarded.
+
+Requests are processed by ascending due date and then stable work-order reference. Each routing's operations are allocated in reverse sequence, using `setupMinutes + runMinutesPerUnit × quantity`; quantities and minutes remain exact `BigDecimal` values with no rounding. An operation may span daily windows, allocated latest-first no later than its successor's start date; same-day operation precedence is date-granular, not a claim about intra-day start times. Free capacity is `max(0, capacityMinutes - committedMinutes - previously scheduled minutes)`. A failed tentative order consumes no capacity for later requests. Scheduling dates use inclusive day windows from `asOf` through each due date; missing capacity for a needed work center/day is zero available capacity.
+
+References and routing SKU/base unit must match; route sequences, work-order references and work-center/day windows must be unique. Invalid input is rejected. This API does not create work orders, reserve capacity, persist routing/work-center master data, choose an effective routing revision, change stock or post cost. A future adapter must select the routing for the planned start date, validate entity ownership and persist/authorize the schedule under an accepted workflow contract.
+
 ## Upstream contracts and integration gates
 
 - Catalog is present at this base. `CatalogService.sku(Actor, long entityId, long skuId)` returns an entity-scoped `CatalogSku` including SKU code and `unitCode`; `unit` and `convertQuantity` provide entity-owned conversions rounded once to six places `HALF_UP`. A future BOM editor must validate active Catalog SKUs, snapshot SKU identity and convert user quantities to base units at the documented boundary. No Catalog implementation is copied here.
