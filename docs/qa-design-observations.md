@@ -14,6 +14,6 @@ No design patterns or refactorings are prescribed.
 ### DO-0002: Multi-purpose packaged distribution test
 
 - Relevant class: `DistributionIT`.
-- The 2,192-line test class launches the named-module application, drives many unrelated workflows over HTTP, validates restart persistence and contains custom cross-module JaCoCo analysis and thresholds.
+- The 2,221-line test class launches the named-module application, drives many unrelated workflows over HTTP, validates restart persistence and contains custom cross-module JaCoCo analysis and thresholds.
 - Test failures and coverage-gate changes therefore span process lifecycle, request setup, business scenarios and measurement logic in one file, which can make failures harder to localize and maintenance changes harder to isolate.
 - This is an instructor-facing observation only; the test structure is not being changed in this QA pass.
