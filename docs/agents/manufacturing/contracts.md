@@ -37,7 +37,7 @@ Input must have one policy and one base unit per referenced SKU, unique source r
 
 ## Proposed routing and capacity schedule API
 
-Status: PROPOSED; no scheduler, work-center persistence or work-order lifecycle exists.
+Status: PROPOSED; the pure schedule preview is implemented on this branch, but no scheduler persistence, work-center master data or work-order lifecycle exists.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
 

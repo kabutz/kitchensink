@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-This module currently contains deterministic BOM explosion and MRP netting calculations over caller-supplied snapshots. It does not persist revisions, look up Catalog or Inventory data, reserve or move stock, create work orders or purchase orders, or post accounting entries. Those integrations must use the owning modules' accepted public contracts.
+This module currently contains deterministic BOM explosion, MRP netting and date-level capacity scheduling calculations over caller-supplied snapshots. It does not persist revisions, look up Catalog or Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Those integrations must use the owning modules' accepted public contracts.
 
 ## BOM explosion policy (`MFG-BOM-01`)
 
@@ -19,6 +19,12 @@ Worked example: a requirement of 2 `EA` uses 1.5 `EA` subassemblies per finished
 
 Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, safety stock 1, minimum order 5, order multiple 4 and ten calendar days' lead time produce a shortage of 6, a preview suggestion of 8, projected ending balance 3 and release date 2026-03-26 (expedited). No order is persisted.
 
+## Routing capacity preview (`MFG-ROUTE-01`–`MFG-ROUTE-04`)
+
+`CapacityScheduler` accepts already-selected route and daily work-center capacity snapshots. Work orders are prioritized by due date then stable reference; each route is allocated backward by operation sequence, using `setup minutes + run minutes per unit × quantity` and exact minute arithmetic. Operations may span daily windows, with same-day sequence precedence only at date granularity. Existing commitments reduce available capacity. If any operation cannot fit, that entire work order is returned unscheduled with a capacity shortage and none of its tentative allocations are retained, so later requests can use those minutes. This is not a real-time schedule, reservation, routing revision selector or persisted work order.
+
+Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10 per unit) and 8 minutes at work center 2 (2 setup + 3 per unit). With 25 free minutes on April 9 at center 1 and 8 free on its April 10 deadline at center 2, the backward preview schedules the first operation on April 9 and the second on April 10.
+
 | Feature | Rule | Test evidence |
 | --- | --- | --- |
 | Revision selection | MFG-BOM-01 | `selectsRevisionOnInclusiveEffectiveDateBoundaries`, `rejectsOverlappingEffectiveRevisions`, `rejectsSubassemblyRevisionGapInsteadOfTreatingItAsPurchased` |
@@ -30,5 +36,9 @@ Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, s
 | Safety stock and minimum order multiples | MFG-MRP-02 | `suggestsSmallestLotMultipleToCoverSafetyShortageAndMarksExpedite`, `replenishesSafetyStockEvenWhenThereIsNoDatedDemand` |
 | Dated suggestions and lead-time boundary | MFG-MRP-03 | `exactLeadTimeBoundaryIsNotExpeditedAndRepeatedPlanningIsDeterministic`, `emitsDatedSuggestionsAndCarriesEarlierSuggestionsIntoLaterNetting` |
 | Exact arithmetic and input validation | MFG-MRP-04 | `preservesExactFractionalQuantitiesAndSortsSkuPlans`, `rejectsInvalidHorizonPoliciesReferencesUnitsAndUnavailableDates` |
+| Setup/run capacity calculation and backward operations | MFG-ROUTE-01 | `schedulesOperationsBackwardUsingSetupRunRateAndExistingCapacity`, `preservesExactFractionalMinuteArithmetic` |
+| Split-day allocation and route precedence | MFG-ROUTE-02 | `splitsOperationAcrossDailyWindowsInLatestFirstAllocationOrder`, `enforcesRoutingSequenceDateDeadline` |
+| Capacity conflict priority and rollback | MFG-ROUTE-03 | `reportsCapacityAfterExistingCommitmentsAndOrdersByDueDate`, `releasesTentativeCapacityWhenAnEarlierOperationCannotFit` |
+| Route and calendar validation | MFG-ROUTE-04 | `rejectsInvalidRoutesWindowsAndScheduleSnapshots` |
 
 `./mvnw -f erp-manufacturing/pom.xml test` is a focused standalone-module check until Core registers this module in the root reactor and named-module application. This is not a complete implementation of specification 14.
