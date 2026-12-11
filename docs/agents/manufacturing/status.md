@@ -9,7 +9,7 @@ AI-generated educational example. Not production software.
 - Verified BOM checkpoint commit: `e519393`
 - Verified MRP checkpoint commit: `50c510e`; contract proposal: `5c94567`
 - Verified capacity schedule checkpoint commit: `e9dafbd`; contract proposal: `ee3ff6e`
-- Quality and Service pure-rule implementations: pending commit; contracts proposed in `5114d12`.
+- Verified Quality/Service checkpoint commit: `11ef323`; contracts proposed in `5114d12`.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
 - At the latest status check, `.idea/dataSources.xml` and `.idea/db-forest-config.xml` were staged; they were not edited by this work and must remain outside manufacturing commits.
