@@ -1349,6 +1349,107 @@ class DistributionIT {
         }
     }
 
+    /**
+     * Exercises catalog-to-pricing integration, a precise non-posting quote and restart persistence.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void pricingQuotePersistsAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("pricing-server.log");
+        Process server = start(port, log);
+        String priceBookId;
+        String skuId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Pricing workbench"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=PRICE-ACCEPT&name=Pricing+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=PRICE-ACCEPT&name=Pricing+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=PRICE-ACCEPT-1&name=Priced+Pump&familyCode=PRICE-ACCEPT"
+                            + "&categoryCode=PRICE-ACCEPT&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=PRICE-ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(200, pricingPage.statusCode());
+            assertTrue(pricingPage.body().contains("STANDARD"));
+            assertEquals(302, post(client, base.resolve("/pricing/books"),
+                    "code=PRICE-ACCEPT&name=Acceptance+Price+Book&channel=B2C&currency=EUR"
+                            + "&markupPercent=0&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            Matcher bookMatcher = Pattern.compile("Draft price book created \\(ID (\\d+)\\)\\.")
+                    .matcher(pricingPage.body());
+            assertTrue(bookMatcher.find(), pricingPage.body());
+            priceBookId = bookMatcher.group(1);
+
+            assertEquals(302, post(client, base.resolve("/pricing/books/item"),
+                    "priceBookId=" + priceBookId + "&skuId=" + skuId + "&unitPrice=25"
+                            + "&taxCategoryCode=STANDARD&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books/status"),
+                    "id=" + priceBookId + "&status=ACTIVE&_csrf=" + csrf(pricingPage.body())).statusCode());
+            HttpResponse<String> quote = get(client, base.resolve("/pricing/simulate?priceBookId="
+                    + priceBookId + "&lines=" + skuId + "%3A1&targetCurrency=EUR&countryCode=DE&asOf=2025-06-15"));
+            assertEquals(200, quote.statusCode());
+            assertTrue(quote.body().contains("35.58"), quote.body());
+            assertTrue(quote.body().contains("Book unit price selected"));
+            assertTrue(get(client, base.resolve("/pricing/history?kind=book&id=" + priceBookId))
+                    .body().contains("ACTIVE"));
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books/status"),
+                    "id=" + priceBookId + "&status=CLOSED&_csrf=" + csrf(pricingPage.body())).statusCode());
+            assertTrue(get(client, base.resolve("/pricing"))
+                    .body().contains("Only administrators may change pricing records."));
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> pricingPage = get(client, base.resolve("/pricing?text=PRICE-ACCEPT"));
+            assertEquals(200, pricingPage.statusCode());
+            assertTrue(pricingPage.body().contains("Acceptance Price Book"));
+            assertTrue(get(client, base.resolve("/pricing/book?id=" + priceBookId))
+                    .body().contains("PRICE-ACCEPT-1"));
+            HttpResponse<String> quote = get(client, base.resolve("/pricing/simulate?priceBookId="
+                    + priceBookId + "&lines=" + skuId + "%3A1&targetCurrency=EUR&countryCode=DE&asOf=2025-06-15"));
+            assertEquals(200, quote.statusCode());
+            assertTrue(quote.body().contains("35.58"));
+        } finally {
+            stop(server);
+        }
+    }
+
     private static void verifyCoverage() throws IOException {
         ExecFileLoader data = new ExecFileLoader();
         data.load(Path.of("..", "erp-app", "target", "jacoco.exec").toFile());
@@ -1356,7 +1457,9 @@ class DistributionIT {
         CoverageBuilder total = new CoverageBuilder();
         data.load(Path.of("..", "erp-crm", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-catalog", "target", "jacoco.exec").toFile());
-        for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm", "erp-catalog"}) {
+        data.load(Path.of("..", "erp-pricing", "target", "jacoco.exec").toFile());
+        for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm",
+                "erp-catalog", "erp-pricing"}) {
             Path jar = moduleJar(module);
             new Analyzer(data.getExecutionDataStore(), total).analyzeAll(jar.toFile());
         }
@@ -1382,6 +1485,14 @@ class DistributionIT {
                 .findFirst().orElseThrow(() -> new AssertionError("Catalog service class was not measured"));
         assertCoverage(catalogService.getLineCounter(), 0.90, "Catalog service line");
         assertCoverage(catalogService.getBranchCounter(), 0.85, "Catalog service branch");
+
+        CoverageBuilder pricing = new CoverageBuilder();
+        new Analyzer(data.getExecutionDataStore(), pricing).analyzeAll(moduleJar("erp-pricing").toFile());
+        var pricingService = pricing.getClasses().stream()
+                .filter(type -> type.getName().equals("org/kitchensink/erp/pricing/internal/JdbcPricingService"))
+                .findFirst().orElseThrow(() -> new AssertionError("Pricing service class was not measured"));
+        assertCoverage(pricingService.getLineCounter(), 0.90, "Pricing service line");
+        assertCoverage(pricingService.getBranchCounter(), 0.85, "Pricing service branch");
     }
 
     private static HttpResponse<String> upload(HttpClient client, URI uri, String token,

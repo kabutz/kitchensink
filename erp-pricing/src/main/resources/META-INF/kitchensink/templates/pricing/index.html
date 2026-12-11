@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pricing | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/pricing/simulate}">Price simulator</a></nav>
+  <h1>Pricing workbench</h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+
+  <section id="books">
+    <h2>Price books</h2>
+    <form method="get" th:action="@{/pricing}" class="row g-2 mb-3">
+      <div class="col-md-4"><label class="form-label" for="bookText">Search code/name</label>
+        <input class="form-control" id="bookText" name="text" maxlength="100" th:value="${text}"></div>
+      <div class="col-md-3"><label class="form-label" for="bookChannel">Channel</label>
+        <select class="form-select" id="bookChannel" name="channel"><option value="">All</option>
+          <option th:each="option : ${channels}" th:value="${option}" th:selected="${option == channel}" th:text="${option}"></option></select></div>
+      <div class="col-md-3"><label class="form-label" for="bookStatus">Status</label>
+        <select class="form-select" id="bookStatus" name="status"><option value="">All</option>
+          <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == status}" th:text="${option}"></option></select></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search books</button></div>
+    </form>
+    <p th:if="${#lists.isEmpty(books.entries())}">No price books match.</p>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(books.entries())}">
+      <table class="table table-striped">
+        <thead><tr><th>Code</th><th>Name</th><th>Channel</th><th>Currency</th><th>Customer</th><th>Markup</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody><tr th:each="book : ${books.entries()}">
+          <td th:text="${book.code()}"></td><td th:text="${book.name()}"></td><td th:text="${book.channel()}"></td>
+          <td th:text="${book.currency()}"></td><td th:text="${book.customerAccountId() == null ? 'All customers' : book.customerAccountId()}"></td>
+          <td th:text="${book.markupPercent()}"></td><td th:text="${book.status()}"></td>
+          <td><a th:href="@{/pricing/book(id=${book.id()})}">Details</a> ·
+            <a th:href="@{/pricing/history(kind='book',id=${book.id()})}">History</a>
+            <form class="d-inline" method="post" th:action="@{/pricing/books/status}">
+              <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+              <input type="hidden" name="id" th:value="${book.id()}">
+              <select aria-label="New book status" name="status" th:disabled="${actor.role().name() != 'ADMIN'}">
+                <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == book.status()}" th:text="${option}"></option>
+              </select><button class="btn btn-sm btn-outline-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Set</button>
+            </form>
+          </td>
+        </tr></tbody>
+      </table>
+    </div>
+    <nav aria-label="Price book pages">
+      <a th:if="${page > 0}" th:href="@{/pricing(text=${text},channel=${channel},status=${status},page=${page - 1})}">Previous</a>
+      <span th:text="${'Page ' + (page + 1)}"></span>
+      <a th:if="${books.hasNext()}" th:href="@{/pricing(text=${text},channel=${channel},status=${status},page=${page + 1})}">Next</a>
+    </nav>
+    <h3>Create a draft book</h3>
+    <form class="row g-2" method="post" th:action="@{/pricing/books}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="bookCode">Code</label><input class="form-control" id="bookCode" name="code" maxlength="30" required></div>
+      <div class="col-md-3"><label class="form-label" for="bookName">Name</label><input class="form-control" id="bookName" name="name" maxlength="120" required></div>
+      <div class="col-md-2"><label class="form-label" for="newBookChannel">Channel</label><select class="form-select" id="newBookChannel" name="channel" required>
+        <option th:each="option : ${channels}" th:value="${option}" th:text="${option}"></option></select></div>
+      <div class="col-md-1"><label class="form-label" for="bookCurrency">Currency</label><select class="form-select" id="bookCurrency" name="currency"><option>EUR</option><option>GBP</option><option>USD</option></select></div>
+      <div class="col-md-2"><label class="form-label" for="bookAccount">Customer account ID</label><input class="form-control" id="bookAccount" name="customerAccountId" type="number" min="1"></div>
+      <div class="col-md-1"><label class="form-label" for="bookMarkup">Markup %</label><input class="form-control" id="bookMarkup" name="markupPercent" type="number" min="0" max="500" step="0.01" value="0" required></div>
+      <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Create</button></div>
+    </form>
+    <h3 class="mt-4">Add a SKU price or volume tier</h3>
+    <div class="row g-3">
+      <form class="col-lg-6" method="post" th:action="@{/pricing/books/item}">
+        <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+        <label class="form-label" for="itemBookId">Draft book ID</label><input class="form-control" id="itemBookId" name="priceBookId" type="number" min="1" required>
+        <label class="form-label" for="itemSkuId">Catalog SKU ID</label><input class="form-control" id="itemSkuId" name="skuId" type="number" min="1" required>
+        <label class="form-label" for="itemUnitPrice">Unit price</label><input class="form-control" id="itemUnitPrice" name="unitPrice" type="number" min="0" step="0.0001" required>
+        <label class="form-label" for="itemTaxCode">Tax category</label><select class="form-select" id="itemTaxCode" name="taxCategoryCode" required>
+          <option th:each="tax : ${taxCategories}" th:value="${tax.code()}" th:text="${tax.code()}"></option></select>
+        <button class="btn btn-primary mt-2" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Save book item</button>
+      </form>
+      <form class="col-lg-6" method="post" th:action="@{/pricing/books/tier}">
+        <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+        <label class="form-label" for="tierBookId">Draft book ID</label><input class="form-control" id="tierBookId" name="priceBookId" type="number" min="1" required>
+        <label class="form-label" for="tierSkuId">Catalog SKU ID</label><input class="form-control" id="tierSkuId" name="skuId" type="number" min="1" required>
+        <label class="form-label" for="tierQuantity">Minimum quantity</label><input class="form-control" id="tierQuantity" name="minimumQuantity" type="number" min="0.000001" step="0.000001" required>
+        <label class="form-label" for="tierPrice">Tier unit price</label><input class="form-control" id="tierPrice" name="unitPrice" type="number" min="0" step="0.0001" required>
+        <button class="btn btn-primary mt-2" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Save volume tier</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="promotions" class="mt-5">
+    <h2>Promotion planner and coupons</h2>
+    <form method="get" th:action="@{/pricing}" class="row g-2">
+      <div class="col-md-4"><label class="form-label" for="promotionText">Search promotions</label><input class="form-control" id="promotionText" name="promotionText" th:value="${promotionText}" maxlength="100"></div>
+      <div class="col-md-3"><label class="form-label" for="promotionStatus">Promotion status</label><select class="form-select" id="promotionStatus" name="promotionStatus"><option value="">All</option>
+        <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == promotionStatus}" th:text="${option}"></option></select></div>
+      <div class="col-md-3"><label class="form-label" for="couponText">Search coupons</label><input class="form-control" id="couponText" name="couponText" th:value="${couponText}" maxlength="100"></div>
+      <div class="col-md-2"><label class="form-label" for="couponStatus">Coupon status</label><select class="form-select" id="couponStatus" name="couponStatus"><option value="">All</option>
+        <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == couponStatus}" th:text="${option}"></option></select></div>
+      <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
+    </form>
+    <h3 class="mt-3">Promotions</h3>
+    <div class="table-responsive"><table class="table table-sm table-striped">
+      <thead><tr><th>Code</th><th>Name</th><th>SKU ID</th><th>Discount</th><th>Priority</th><th>Stackable</th><th>Dates</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody><tr th:each="promotion : ${promotions.entries()}">
+        <td th:text="${promotion.code()}"></td><td th:text="${promotion.name()}"></td>
+        <td th:text="${promotion.skuId() == null ? 'All SKUs' : promotion.skuId()}"></td>
+        <td th:text="${promotion.discountValue() + ' ' + promotion.discountKind()}"></td>
+        <td th:text="${promotion.priority()}"></td><td th:text="${promotion.stackable()}"></td>
+        <td th:text="${promotion.startsOn() + ' - ' + promotion.endsOn()}"></td><td th:text="${promotion.status()}"></td>
+        <td><a th:href="@{/pricing/history(kind='promotion',id=${promotion.id()})}">History</a>
+          <form class="d-inline" method="post" th:action="@{/pricing/promotions/status}">
+            <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="id" th:value="${promotion.id()}">
+            <select aria-label="New promotion status" name="status" th:disabled="${actor.role().name() != 'ADMIN'}">
+              <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == promotion.status()}" th:text="${option}"></option>
+            </select><button class="btn btn-sm btn-outline-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Set</button>
+          </form>
+        </td>
+      </tr></tbody>
+    </table></div>
+    <nav aria-label="Promotion pages"><a th:if="${promotionPage > 0}" th:href="@{/pricing(promotionText=${promotionText},promotionStatus=${promotionStatus},promotionPage=${promotionPage - 1})}">Previous</a>
+      <span th:text="${'Page ' + (promotionPage + 1)}"></span><a th:if="${promotions.hasNext()}" th:href="@{/pricing(promotionText=${promotionText},promotionStatus=${promotionStatus},promotionPage=${promotionPage + 1})}">Next</a></nav>
+    <form class="row g-2 mt-3" method="post" th:action="@{/pricing/promotions}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="promotionCode">Code</label><input class="form-control" id="promotionCode" name="code" maxlength="30" required></div>
+      <div class="col-md-2"><label class="form-label" for="promotionName">Name</label><input class="form-control" id="promotionName" name="name" maxlength="120" required></div>
+      <div class="col-md-1"><label class="form-label" for="promotionSku">SKU ID (optional)</label><input class="form-control" id="promotionSku" name="skuId" type="number" min="1"></div>
+      <div class="col-md-2"><label class="form-label" for="promotionKind">Discount</label><select class="form-select" id="promotionKind" name="kind"><option th:each="option : ${discountKinds}" th:value="${option}" th:text="${option}"></option></select></div>
+      <div class="col-md-1"><label class="form-label" for="promotionValue">Value</label><input class="form-control" id="promotionValue" name="value" type="number" min="0" step="0.01" required></div>
+      <div class="col-md-1"><label class="form-label" for="promotionPriority">Priority</label><input class="form-control" id="promotionPriority" name="priority" type="number" min="0" value="0" required></div>
+      <div class="col-md-1"><label class="form-label" for="promotionStack">Stackable</label><input class="form-check-input d-block" id="promotionStack" name="stackable" type="checkbox" value="true"></div>
+      <div class="col-md-1"><label class="form-label" for="promotionStarts">Starts</label><input class="form-control" id="promotionStarts" name="startsOn" type="date" required></div>
+      <div class="col-md-1"><label class="form-label" for="promotionEnds">Ends</label><input class="form-control" id="promotionEnds" name="endsOn" type="date" required></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Create draft promotion</button></div>
+    </form>
+    <h3 class="mt-4">Coupons</h3>
+    <div class="table-responsive"><table class="table table-sm table-striped">
+      <thead><tr><th>Code</th><th>Name</th><th>Discount</th><th>Dates</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody><tr th:each="coupon : ${coupons.entries()}">
+        <td th:text="${coupon.code()}"></td><td th:text="${coupon.name()}"></td><td th:text="${coupon.discountValue() + ' ' + coupon.discountKind()}"></td>
+        <td th:text="${coupon.startsOn() + ' - ' + coupon.endsOn()}"></td><td th:text="${coupon.status()}"></td>
+        <td><a th:href="@{/pricing/history(kind='coupon',id=${coupon.id()})}">History</a>
+          <form class="d-inline" method="post" th:action="@{/pricing/coupons/status}">
+            <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input type="hidden" name="id" th:value="${coupon.id()}">
+            <select aria-label="New coupon status" name="status" th:disabled="${actor.role().name() != 'ADMIN'}">
+              <option th:each="option : ${statuses}" th:value="${option}" th:selected="${option == coupon.status()}" th:text="${option}"></option>
+            </select><button class="btn btn-sm btn-outline-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Set</button>
+          </form>
+        </td>
+      </tr></tbody>
+    </table></div>
+    <nav aria-label="Coupon pages"><a th:if="${couponPage > 0}" th:href="@{/pricing(couponText=${couponText},couponStatus=${couponStatus},couponPage=${couponPage - 1})}">Previous</a>
+      <span th:text="${'Page ' + (couponPage + 1)}"></span><a th:if="${coupons.hasNext()}" th:href="@{/pricing(couponText=${couponText},couponStatus=${couponStatus},couponPage=${couponPage + 1})}">Next</a></nav>
+    <form class="row g-2 mt-3" method="post" th:action="@{/pricing/coupons}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="couponCode">Code</label><input class="form-control" id="couponCode" name="code" maxlength="30" required></div>
+      <div class="col-md-3"><label class="form-label" for="couponName">Name</label><input class="form-control" id="couponName" name="name" maxlength="120" required></div>
+      <div class="col-md-2"><label class="form-label" for="couponKind">Discount</label><select class="form-select" id="couponKind" name="kind"><option th:each="option : ${discountKinds}" th:value="${option}" th:text="${option}"></option></select></div>
+      <div class="col-md-1"><label class="form-label" for="couponValue">Value</label><input class="form-control" id="couponValue" name="value" type="number" min="0" step="0.01" required></div>
+      <div class="col-md-1"><label class="form-label" for="couponStarts">Starts</label><input class="form-control" id="couponStarts" name="startsOn" type="date" required></div>
+      <div class="col-md-1"><label class="form-label" for="couponEnds">Ends</label><input class="form-control" id="couponEnds" name="endsOn" type="date" required></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Create draft coupon</button></div>
+    </form>
+  </section>
+
+  <section id="tax-fx" class="mt-5">
+    <h2>Tax, FX and shipping configuration</h2>
+    <h3>Tax categories</h3>
+    <table class="table table-sm"><thead><tr><th>Code</th><th>Name</th></tr></thead><tbody>
+      <tr th:each="tax : ${taxCategories}"><td th:text="${tax.code()}"></td><td th:text="${tax.name()}"></td></tr>
+    </tbody></table>
+    <form class="row g-2" method="post" th:action="@{/pricing/tax-categories}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="taxCode">New category code</label><input class="form-control" id="taxCode" name="code" maxlength="30" required></div>
+      <div class="col-md-4"><label class="form-label" for="taxName">Name</label><input class="form-control" id="taxName" name="name" maxlength="100" required></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Create category</button></div>
+    </form>
+    <h3 class="mt-3">Dated tax rules</h3>
+    <form class="row g-2" method="get" th:action="@{/pricing}">
+      <div class="col-md-3"><label class="form-label" for="taxFilter">Category code</label><input class="form-control" id="taxFilter" name="taxCategoryCode" th:value="${taxCategoryCode}"></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-outline-primary" type="submit">Filter tax rules</button></div>
+    </form>
+    <table class="table table-sm table-striped"><thead><tr><th>Category</th><th>Rate</th><th>Treatment</th><th>Effective</th></tr></thead><tbody>
+      <tr th:each="rule : ${taxRules.entries()}"><td th:text="${rule.categoryCode()}"></td><td th:text="${rule.ratePercent() + '%'}"></td>
+        <td th:text="${rule.inclusive() ? 'Inclusive' : 'Exclusive'}"></td><td th:text="${rule.startsOn() + ' - ' + rule.endsOn()}"></td></tr>
+    </tbody></table>
+    <nav aria-label="Tax rule pages"><a th:if="${taxPage > 0}" th:href="@{/pricing(taxCategoryCode=${taxCategoryCode},taxPage=${taxPage - 1})}">Previous</a>
+      <span th:text="${'Page ' + (taxPage + 1)}"></span><a th:if="${taxRules.hasNext()}" th:href="@{/pricing(taxCategoryCode=${taxCategoryCode},taxPage=${taxPage + 1})}">Next</a></nav>
+    <form class="row g-2 mt-2" method="post" th:action="@{/pricing/tax-rules}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="taxRuleCategory">Category</label><select class="form-select" id="taxRuleCategory" name="categoryCode" required>
+        <option th:each="tax : ${taxCategories}" th:value="${tax.code()}" th:text="${tax.code()}"></option></select></div>
+      <div class="col-md-2"><label class="form-label" for="taxRate">Rate %</label><input class="form-control" id="taxRate" name="ratePercent" type="number" min="0" max="100" step="0.0001" required></div>
+      <div class="col-md-1"><label class="form-label" for="taxInclusive">Inclusive</label><input class="form-check-input d-block" id="taxInclusive" name="inclusive" type="checkbox" value="true"></div>
+      <div class="col-md-2"><label class="form-label" for="taxStarts">Starts</label><input class="form-control" id="taxStarts" name="startsOn" type="date" required></div>
+      <div class="col-md-2"><label class="form-label" for="taxEnds">Ends</label><input class="form-control" id="taxEnds" name="endsOn" type="date" required></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Add tax rule</button></div>
+    </form>
+
+    <h3 class="mt-4">FX observations</h3>
+    <form class="row g-2" method="get" th:action="@{/pricing}">
+      <div class="col-md-2"><label class="form-label" for="fxSource">Source</label><input class="form-control" id="fxSource" name="fxSource" maxlength="3" th:value="${fxSource}"></div>
+      <div class="col-md-2"><label class="form-label" for="fxTarget">Target</label><input class="form-control" id="fxTarget" name="fxTarget" maxlength="3" th:value="${fxTarget}"></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-outline-primary" type="submit">Filter FX rates</button></div>
+    </form>
+    <table class="table table-sm table-striped"><thead><tr><th>Pair</th><th>Effective date</th><th>Rate</th></tr></thead><tbody>
+      <tr th:each="rate : ${fxRates.entries()}"><td th:text="${rate.sourceCurrency() + ' / ' + rate.targetCurrency()}"></td><td th:text="${rate.asOf()}"></td><td th:text="${rate.rate()}"></td></tr>
+    </tbody></table>
+    <nav aria-label="FX rate pages"><a th:if="${fxPage > 0}" th:href="@{/pricing(fxSource=${fxSource},fxTarget=${fxTarget},fxPage=${fxPage - 1})}">Previous</a>
+      <span th:text="${'Page ' + (fxPage + 1)}"></span><a th:if="${fxRates.hasNext()}" th:href="@{/pricing(fxSource=${fxSource},fxTarget=${fxTarget},fxPage=${fxPage + 1})}">Next</a></nav>
+    <form class="row g-2 mt-2" method="post" th:action="@{/pricing/fx}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="fxSourceNew">Source</label><select class="form-select" id="fxSourceNew" name="sourceCurrency"><option>EUR</option><option>GBP</option><option>USD</option></select></div>
+      <div class="col-md-2"><label class="form-label" for="fxTargetNew">Target</label><select class="form-select" id="fxTargetNew" name="targetCurrency"><option>USD</option><option>EUR</option><option>GBP</option></select></div>
+      <div class="col-md-2"><label class="form-label" for="fxDate">Effective date</label><input class="form-control" id="fxDate" name="asOf" type="date" required></div>
+      <div class="col-md-2"><label class="form-label" for="fxRateNew">Rate</label><input class="form-control" id="fxRateNew" name="rate" type="number" min="0.00000001" step="0.00000001" required></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Add FX observation</button></div>
+    </form>
+
+    <h3 class="mt-4">Shipping estimates</h3>
+    <table class="table table-sm table-striped"><thead><tr><th>Channel</th><th>Country</th><th>Currency</th><th>Flat</th><th>Per gram</th><th>Free over</th><th>Tax category</th></tr></thead><tbody>
+      <tr th:each="shipping : ${shippingRules}"><td th:text="${shipping.channel()}"></td><td th:text="${shipping.countryCode()}"></td>
+        <td th:text="${shipping.currency()}"></td><td th:text="${shipping.flatFee()}"></td><td th:text="${shipping.perGram()}"></td>
+        <td th:text="${shipping.freeOver() == null ? 'Never' : shipping.freeOver()}"></td><td th:text="${shipping.taxCategoryCode()}"></td></tr>
+    </tbody></table>
+    <form class="row g-2" method="post" th:action="@{/pricing/shipping}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="shippingChannel">Channel</label><select class="form-select" id="shippingChannel" name="channel"><option th:each="option : ${channels}" th:value="${option}" th:text="${option}"></option></select></div>
+      <div class="col-md-1"><label class="form-label" for="shippingCountry">Country</label><input class="form-control" id="shippingCountry" name="countryCode" value="DE" maxlength="2" required></div>
+      <div class="col-md-1"><label class="form-label" for="shippingCurrency">Currency</label><select class="form-select" id="shippingCurrency" name="currency"><option>EUR</option><option>GBP</option><option>USD</option></select></div>
+      <div class="col-md-2"><label class="form-label" for="shippingFlat">Flat fee</label><input class="form-control" id="shippingFlat" name="flatFee" type="number" min="0" step="0.01" required></div>
+      <div class="col-md-2"><label class="form-label" for="shippingGram">Per gram</label><input class="form-control" id="shippingGram" name="perGram" type="number" min="0" step="0.0001" required></div>
+      <div class="col-md-2"><label class="form-label" for="shippingFree">Free over (optional)</label><input class="form-control" id="shippingFree" name="freeOver" type="number" min="0" step="0.01"></div>
+      <div class="col-md-1"><label class="form-label" for="shippingTax">Tax</label><select class="form-select" id="shippingTax" name="taxCategoryCode"><option th:each="tax : ${taxCategories}" th:value="${tax.code()}" th:text="${tax.code()}"></option></select></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Save estimate</button></div>
+    </form>
+
+    <h3 class="mt-4">Contract price</h3>
+    <p>Contract prices take precedence over book prices and tiers for one customer/SKU/date range.</p>
+    <form class="row g-2 mb-3" method="get" th:action="@{/pricing}">
+      <div class="col-md-3"><label class="form-label" for="contractAccountFilter">Filter CRM account ID</label>
+        <input class="form-control" id="contractAccountFilter" name="contractAccountId" type="number" min="1" th:value="${contractAccountId}"></div>
+      <div class="col-md-3"><label class="form-label" for="contractSkuFilter">Filter Catalog SKU ID</label>
+        <input class="form-control" id="contractSkuFilter" name="contractSkuId" type="number" min="1" th:value="${contractSkuId}"></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-outline-primary" type="submit">Search contracts</button></div>
+    </form>
+    <div class="table-responsive"><table class="table table-sm table-striped">
+      <thead><tr><th>Contract</th><th>Customer</th><th>SKU</th><th>Unit price</th><th>Effective dates</th><th>Created by</th></tr></thead>
+      <tbody><tr th:each="contract : ${contractPrices.entries()}">
+        <td><a th:href="@{/pricing/contract(id=${contract.id()})}" th:text="${'#' + contract.id()}"></a></td>
+        <td th:text="${contract.accountReference() + ' - ' + contract.accountName()}"></td>
+        <td th:text="${contract.sku() + ' - ' + contract.skuName()}"></td><td th:text="${contract.unitPrice()}"></td>
+        <td th:text="${contract.startsOn() + ' - ' + contract.endsOn()}"></td><td th:text="${contract.createdBy()}"></td>
+      </tr></tbody>
+    </table></div>
+    <nav aria-label="Contract price pages"><a th:if="${contractPage > 0}" th:href="@{/pricing(contractAccountId=${contractAccountId},contractSkuId=${contractSkuId},contractPage=${contractPage - 1})}">Previous</a>
+      <span th:text="${'Page ' + (contractPage + 1)}"></span><a th:if="${contractPrices.hasNext()}" th:href="@{/pricing(contractAccountId=${contractAccountId},contractSkuId=${contractSkuId},contractPage=${contractPage + 1})}">Next</a></nav>
+    <form class="row g-2" method="post" th:action="@{/pricing/contracts}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="contractAccount">CRM account ID</label><input class="form-control" id="contractAccount" name="accountId" type="number" min="1" required></div>
+      <div class="col-md-2"><label class="form-label" for="contractSku">Catalog SKU ID</label><input class="form-control" id="contractSku" name="skuId" type="number" min="1" required></div>
+      <div class="col-md-2"><label class="form-label" for="contractPrice">Unit price</label><input class="form-control" id="contractPrice" name="unitPrice" type="number" min="0" step="0.0001" required></div>
+      <div class="col-md-2"><label class="form-label" for="contractStarts">Starts</label><input class="form-control" id="contractStarts" name="startsOn" type="date" required></div>
+      <div class="col-md-2"><label class="form-label" for="contractEnds">Ends</label><input class="form-control" id="contractEnds" name="endsOn" type="date" required></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Save contract price</button></div>
+    </form>
+  </section>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main>
+</body>
+</html>

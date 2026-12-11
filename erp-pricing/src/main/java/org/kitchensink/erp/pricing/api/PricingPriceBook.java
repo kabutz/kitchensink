@@ -1,0 +1,9 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.pricing.api;
+
+import java.math.BigDecimal;
+
+/** Entity-scoped channel price book and optional customer contract scope. */
+public record PricingPriceBook(long id, long entityId, String code, String name, PricingChannel channel,
+                               String currency, Long customerAccountId, BigDecimal markupPercent,
+                               PricingStatus status) {}

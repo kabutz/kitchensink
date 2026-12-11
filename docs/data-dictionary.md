@@ -94,3 +94,28 @@ tables. Optional barcodes are stored on packaging records so the generated
 enforced uniformly across package levels. The service also validates product
 variant keys, relationship cycles and lifecycle transitions; those rules are
 not fully expressible as SQL constraints.
+
+Pricing tables are created by V04001 and owned by `erp-pricing`:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `pricing_price_book` | `id`, `entity_id`, `code VARCHAR(30)`, `name VARCHAR(120)`, `channel`, `currency CHAR(3)`, nullable `customer_account_id`, `markup_percent DECIMAL(7,4)`, `status`, `created_by`, `created_at` | Code is unique per entity; channel is B2B/B2C/WHOLESALE/REPAIR; currency is EUR/GBP/USD; markup is 0–500%; state is DRAFT/ACTIVE/CLOSED. Optional customer ID is CRM-owned and checked through its API. |
+| `pricing_tax_category` | `id`, `entity_id`, `code VARCHAR(30)`, `name VARCHAR(100)` | Code is unique per entity. V04001 seeds STANDARD and ZERO categories for entity 1. |
+| `pricing_price_book_item` | `entity_id`, `price_book_id`, `sku_id`, `unit_price DECIMAL(19,4)`, `tax_category_id` | Composite key `(entity_id, price_book_id, sku_id)`; book and tax category are same-entity foreign keys. SKU ID is Catalog-owned and checked through its API. |
+| `pricing_volume_tier` | `entity_id`, `price_book_id`, `sku_id`, `minimum_quantity DECIMAL(19,6)`, `unit_price DECIMAL(19,4)` | Composite primary/foreign key requires an existing same-book item; minimum quantity is positive and unique for that SKU/book. |
+| `pricing_price_book_status_history` | `entity_id`, `price_book_id`, `revision`, nullable `from_status`, `to_status`, `changed_by`, `changed_at` | Composite key `(entity_id, price_book_id, revision)`; stores the initial DRAFT state and immutable transitions through the service. |
+| `pricing_promotion` | `id`, `entity_id`, `code VARCHAR(30)`, `name VARCHAR(120)`, nullable `sku_id`, `discount_kind`, `discount_value DECIMAL(19,4)`, `priority`, `stackable`, `starts_on`, `ends_on`, `status`, `created_by`, `created_at` | Code is unique per entity; optional SKU is a Catalog API reference. Effective dates are inclusive. Discount kind is PERCENT or FIXED; state is DRAFT/ACTIVE/CLOSED. |
+| `pricing_promotion_status_history` | `entity_id`, `promotion_id`, `revision`, nullable `from_status`, `to_status`, `changed_by`, `changed_at` | Composite key `(entity_id, promotion_id, revision)`; stores immutable lifecycle transitions. |
+| `pricing_coupon` | `id`, `entity_id`, `code VARCHAR(30)`, `name VARCHAR(120)`, `discount_kind`, `discount_value DECIMAL(19,4)`, `starts_on`, `ends_on`, `status`, `created_by`, `created_at` | Code is unique per entity; effective dates are inclusive; discount kind is PERCENT or FIXED and state is DRAFT/ACTIVE/CLOSED. |
+| `pricing_coupon_status_history` | `entity_id`, `coupon_id`, `revision`, nullable `from_status`, `to_status`, `changed_by`, `changed_at` | Composite key `(entity_id, coupon_id, revision)`; stores immutable lifecycle transitions. |
+| `pricing_contract_price` | `id`, `entity_id`, `account_id`, `sku_id`, `unit_price DECIMAL(19,4)`, `starts_on`, `ends_on`, `created_by`, `created_at` | Account/SKU IDs are public CRM/Catalog references. The service rejects overlapping ranges for the same account/SKU; each row is an immutable price snapshot. |
+| `pricing_tax_rule` | `id`, `entity_id`, `tax_category_id`, `rate_percent DECIMAL(7,4)`, `inclusive`, `starts_on`, `ends_on`, `created_by`, `created_at` | Rate is 0–100%; category foreign key is same-entity. Effective ranges may not overlap per category. |
+| `pricing_fx_rate` | `id`, `entity_id`, `source_currency CHAR(3)`, `target_currency CHAR(3)`, `as_of`, `rate DECIMAL(19,8)`, `created_by`, `created_at` | One explicit positive rate per entity/pair/date; supported currencies are EUR/GBP/USD and must differ. Rates are historical observations, not live provider data. |
+| `pricing_shipping_rule` | `id`, `entity_id`, `channel`, `country_code CHAR(2)`, `currency CHAR(3)`, `flat_fee DECIMAL(19,2)`, `per_gram DECIMAL(19,6)`, nullable `free_over DECIMAL(19,2)`, `tax_category_id` | Unique per entity/channel/country/currency; nonnegative amounts; tax category foreign key is same-entity. A save replaces the estimate for that scope. |
+
+Pricing is entity-scoped and writes only its owned tables. Customer, account and
+SKU references are validated through CRM and Catalog public APIs; pricing does
+not write those modules' records. Quote simulations are transient calculations:
+there is no quote table, lifecycle, stock or posting effect. Seeded FX and
+shipping values are illustrative only. Application validation and transaction
+rules are documented by PR-001–PR-010 in the business-rule matrix.

@@ -178,6 +178,30 @@ The local session stores the selected persona and entity. It is not persisted
 across restart and is not an authentication credential. Tests use isolated
 in-memory or temporary file databases, not the distribution demo database.
 
+Pricing owns `pricing_price_book`, `pricing_price_book_item`,
+`pricing_volume_tier`, their status history, promotion/coupon records and
+histories, `pricing_contract_price`, `pricing_tax_category`,
+`pricing_tax_rule`, `pricing_fx_rate` and `pricing_shipping_rule`, introduced
+by V04001. Every pricing row is scoped to a legal entity. Composite foreign
+keys constrain local book, tier, tax-category and history references to that
+entity. Account and SKU references are validated through CRM and Catalog
+public APIs; Pricing does not write their tables. Successful configuration
+mutations and platform audit events share a local transaction.
+
+Price books, promotions and coupons use DRAFT/ACTIVE/CLOSED lifecycles with
+append-only status snapshots. Contract prices are immutable, dated snapshots;
+the service prevents overlapping account/SKU periods. Tax rules are effective
+on inclusive dates and cannot overlap within a category. FX rates are explicit
+historical source-to-target values and are never fetched externally.
+
+Quote simulation is read-only and transient. It does not create quote records,
+reserve stock, send data to other systems, post accounting entries or create
+sales documents. Catalog bundle relationships are not expanded: a bundle
+requires an explicit book item and uses that item's tax category. V04001 seeds
+illustrative STANDARD/ZERO tax categories, a 19% standard rate, historical
+EUR/USD and EUR/GBP observations and a B2C/DE/EUR shipping estimate for entity
+1; none is a current or jurisdictionally valid commercial value.
+
 Catalog owns `catalog_unit`, `catalog_family`, `catalog_category`,
 `catalog_attribute_definition`, `catalog_product`, `catalog_sku`,
 `catalog_sku_attribute`, `catalog_sku_lifecycle_history`,

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Price book | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/pricing}">Pricing workbench</a> ·
+    <a th:href="@{/pricing/history(kind='book',id=${book.id()})}">Lifecycle history</a></nav>
+  <h1 th:text="${book.code() + ' - ' + book.name()}"></h1>
+  <dl class="row">
+    <dt class="col-sm-3">Channel / currency</dt><dd class="col-sm-9" th:text="${book.channel() + ' / ' + book.currency()}"></dd>
+    <dt class="col-sm-3">Customer account</dt><dd class="col-sm-9" th:text="${book.customerAccountId() == null ? 'All customers' : book.customerAccountId()}"></dd>
+    <dt class="col-sm-3">Markup</dt><dd class="col-sm-9" th:text="${book.markupPercent() + '%'}"></dd>
+    <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${book.status()}"></dd>
+  </dl>
+  <h2>SKU prices and volume tiers</h2>
+  <p th:if="${#lists.isEmpty(items)}">This draft has no SKU prices; add items from the pricing workbench.</p>
+  <table class="table table-striped" th:if="${!#lists.isEmpty(items)}">
+    <thead><tr><th>SKU</th><th>Name</th><th>Base unit price</th><th>Tax category</th><th>Volume tier schedule</th></tr></thead>
+    <tbody><tr th:each="item : ${items}">
+      <td th:text="${item.sku()}"></td><td th:text="${item.name()}"></td><td th:text="${item.unitPrice()}"></td>
+      <td th:text="${item.taxCategoryCode()}"></td><td>
+        <span th:if="${#lists.isEmpty(item.tiers())}">No volume tiers</span>
+        <ul th:if="${!#lists.isEmpty(item.tiers())}" class="mb-0">
+          <li th:each="tier : ${item.tiers()}" th:text="${'From ' + tier.minimumQuantity() + ' units: ' + tier.unitPrice()}"></li>
+        </ul>
+      </td>
+    </tr></tbody>
+  </table>
+  <h2>Lifecycle history</h2>
+  <table class="table table-sm"><thead><tr><th>From</th><th>To</th><th>Actor</th><th>Changed</th></tr></thead><tbody>
+    <tr th:each="event : ${history}"><td th:text="${event.fromStatus() == null ? 'Created' : event.fromStatus()}"></td>
+      <td th:text="${event.toStatus()}"></td><td th:text="${event.changedBy()}"></td><td th:text="${event.changedAt()}"></td></tr>
+  </tbody></table>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main>
+</body>
+</html>

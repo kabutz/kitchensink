@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Price simulator | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/pricing}">Pricing workbench</a></nav>
+  <h1>Non-posting price simulator</h1>
+  <p>This preview does not save a quote, reserve inventory, or post financial entries.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <form method="get" th:action="@{/pricing/simulate}" class="row g-3">
+    <div class="col-md-4"><label class="form-label" for="priceBookId">Active price book</label>
+      <select class="form-select" id="priceBookId" name="priceBookId" required>
+        <option value="">Select a book</option>
+        <option th:each="book : ${books}" th:value="${book.id()}" th:selected="${book.id() == priceBookId}"
+                th:text="${book.code() + ' - ' + book.name() + ' (' + book.currency() + ')'}"></option>
+      </select></div>
+    <div class="col-md-2"><label class="form-label" for="accountId">CRM account ID (optional)</label>
+      <input class="form-control" id="accountId" name="accountId" type="number" min="1" th:value="${accountId}"></div>
+    <div class="col-md-2"><label class="form-label" for="asOf">Quote date</label>
+      <input class="form-control" id="asOf" name="asOf" type="date" th:value="${asOf}" required></div>
+    <div class="col-md-2"><label class="form-label" for="countryCode">Destination (ISO country)</label>
+      <input class="form-control" id="countryCode" name="countryCode" maxlength="2" th:value="${countryCode}" required></div>
+    <div class="col-md-2"><label class="form-label" for="targetCurrency">Display currency</label>
+      <select class="form-select" id="targetCurrency" name="targetCurrency" required>
+        <option value="EUR" th:selected="${targetCurrency == 'EUR'}">EUR</option>
+        <option value="GBP" th:selected="${targetCurrency == 'GBP'}">GBP</option>
+        <option value="USD" th:selected="${targetCurrency == 'USD'}">USD</option>
+      </select></div>
+    <div class="col-12"><label class="form-label" for="lines">SKU lines</label>
+      <textarea class="form-control font-monospace" id="lines" name="lines" rows="3" maxlength="1000" required
+                placeholder="SKU-ID:quantity;SKU-ID:quantity" th:text="${lines}"></textarea>
+      <div class="form-text">Use Catalog SKU IDs and positive quantities; for example <code>1:2;2:0.5</code>.</div>
+    </div>
+    <div class="col-md-4"><label class="form-label" for="couponCode">Coupon code (optional)</label>
+      <input class="form-control" id="couponCode" name="couponCode" maxlength="30" th:value="${couponCode}"></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Calculate preview</button></div>
+  </form>
+
+  <section class="mt-5" th:if="${quote}">
+    <h2>Calculation result</h2>
+    <p th:text="${'Price book ' + quote.priceBookId() + ' · ' + quote.asOf() + ' · ' + quote.sourceCurrency()
+      + (quote.fxRate() == null ? '' : ' at FX ' + quote.fxRate() + ' to ' + quote.targetCurrency())}"></p>
+    <div class="table-responsive"><table class="table table-bordered table-sm">
+      <thead><tr><th>SKU</th><th>Qty</th><th>Book price</th><th>Applied unit</th><th>Subtotal</th><th>Promotion</th><th>Coupon</th><th>Discount</th><th>Net</th><th>Tax</th><th>Gross</th><th>Tax rule</th><th>Trace</th></tr></thead>
+      <tbody><tr th:each="line : ${quote.lines()}">
+        <td th:text="${line.sku() + ' - ' + line.name()}"></td><td th:text="${line.quantity()}"></td>
+        <td th:text="${line.baseUnitPrice()}"></td><td th:text="${line.effectiveUnitPrice()}"></td>
+        <td th:text="${line.subtotal()}"></td><td th:text="${line.promotionDiscount()}"></td>
+        <td th:text="${line.couponDiscount()}"></td><td th:text="${line.discount()}"></td>
+        <td th:text="${line.netAmount()}"></td><td th:text="${line.taxAmount()}"></td><td th:text="${line.grossAmount()}"></td>
+        <td th:text="${line.taxCategory() + (line.taxInclusive() ? ' inclusive' : ' exclusive')}"></td>
+        <td><ul class="mb-0"><li th:each="step : ${line.trace()}" th:text="${step}"></li></ul></td>
+      </tr></tbody>
+      <tfoot><tr><th colspan="4">Source currency totals</th><td th:text="${quote.subtotal()}"></td><td colspan="2"></td>
+        <td th:text="${quote.discount()}"></td><td th:text="${quote.merchandiseNet()}"></td>
+        <td th:text="${quote.merchandiseTax()}"></td><td th:text="${quote.merchandiseGross()}"></td><td colspan="2"></td></tr>
+      <tr><th colspan="8">Merchandise + shipping</th><td th:text="${quote.shippingNet()}"></td><td th:text="${quote.shippingTax()}"></td>
+        <td th:text="${quote.total()}"></td><td colspan="2"></td></tr></tfoot>
+    </table></div>
+    <h3>Shipping and converted totals</h3>
+    <dl class="row">
+      <dt class="col-sm-3">Shipping (net / tax / gross)</dt>
+      <dd class="col-sm-9" th:text="${quote.shippingNet() + ' / ' + quote.shippingTax() + ' / ' + quote.shippingGross()}"></dd>
+      <dt class="col-sm-3" th:if="${quote.fxRate() != null}">FX rate</dt>
+      <dd class="col-sm-9" th:if="${quote.fxRate() != null}" th:text="${quote.fxRate()}"></dd>
+      <dt class="col-sm-3" th:if="${quote.fxRate() != null}">Target subtotal / discount</dt>
+      <dd class="col-sm-9" th:if="${quote.fxRate() != null}" th:text="${quote.targetSubtotal() + ' / ' + quote.targetDiscount()}"></dd>
+      <dt class="col-sm-3" th:if="${quote.fxRate() != null}">Target merchandise net / tax / gross</dt>
+      <dd class="col-sm-9" th:if="${quote.fxRate() != null}" th:text="${quote.targetMerchandiseNet() + ' / ' + quote.targetMerchandiseTax() + ' / ' + quote.targetMerchandiseGross()}"></dd>
+      <dt class="col-sm-3" th:if="${quote.fxRate() != null}">Target shipping net / tax / gross</dt>
+      <dd class="col-sm-9" th:if="${quote.fxRate() != null}" th:text="${quote.targetShippingNet() + ' / ' + quote.targetShippingTax() + ' / ' + quote.targetShippingGross()}"></dd>
+      <dt class="col-sm-3" th:if="${quote.fxRate() != null}">Target total</dt>
+      <dd class="col-sm-9" th:if="${quote.fxRate() != null}" th:text="${quote.targetTotal() + ' ' + quote.targetCurrency()}"></dd>
+    </dl>
+    <h3>Quote-level trace</h3>
+    <ul><li th:each="step : ${quote.trace()}" th:text="${step}"></li></ul>
+  </section>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main>
+</body>
+</html>

@@ -64,6 +64,32 @@ does not reserve stock, calculate prices, make sales, post financial records
 or contact external channels. Those operations belong to future modules and
 the later workflow integration.
 
+## Pricing
+
+Open **Pricing workbench** to configure price books, contract prices,
+promotions, coupons, tax rules, FX observations and shipping estimates for the
+selected entity. Create and fill a DRAFT book with active Catalog SKUs, then
+activate it; ACTIVE books can be closed but not edited or reopened. A book may
+be restricted to one CRM account. Optional volume tiers use the greatest
+minimum quantity reached, while a matching account/SKU contract price takes
+precedence over the book price and markup.
+
+Promotions and coupons have inclusive effective dates and must be activated
+before use. The simulator accepts up to 50 distinct `SKU-ID:quantity` lines
+separated by semicolons, a quote date, destination country, target currency,
+optional CRM account and coupon code. It shows calculation traces, discounts,
+tax, shipping and converted totals. Tax and FX values are synthetic local
+configuration; FX requires an explicit source-to-target rate on or before the
+quote date. The seeded STANDARD tax rate is 19% exclusive, ZERO is 0%, and the
+illustrative EUR/USD and EUR/GBP rates and B2C/DE/EUR shipping estimate are
+not current or jurisdictionally valid values.
+
+Catalog bundle SKUs are priced from their own explicit book item; the simulator
+does not expand their component relationships or reserve stock. Quote
+simulation is not persisted and has no audit, sales, inventory, accounting,
+tax-filing or external-network side effects. These calculations are
+educational examples, not production pricing, accounting or tax software.
+
 Start the application as described in the root README. The first page shows
 the fictional organization. A new session starts as Viewer; select
 Administrator and submit the persona form to reveal the rename form and audit

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contract price | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/pricing}">Pricing workbench</a></nav>
+  <h1 th:text="${'Contract price #' + contract.id()}"></h1>
+  <dl class="row">
+    <dt class="col-sm-3">Customer account</dt><dd class="col-sm-9" th:text="${contract.accountReference() + ' - ' + contract.accountName()}"></dd>
+    <dt class="col-sm-3">Catalog SKU</dt><dd class="col-sm-9" th:text="${contract.sku() + ' - ' + contract.skuName()}"></dd>
+    <dt class="col-sm-3">Unit price</dt><dd class="col-sm-9" th:text="${contract.unitPrice()}"></dd>
+    <dt class="col-sm-3">Effective dates (inclusive)</dt><dd class="col-sm-9" th:text="${contract.startsOn() + ' - ' + contract.endsOn()}"></dd>
+    <dt class="col-sm-3">Created</dt><dd class="col-sm-9" th:text="${contract.createdAt() + ' by ' + contract.createdBy()}"></dd>
+    <dt class="col-sm-3">Entity</dt><dd class="col-sm-9" th:text="${contract.entityId()}"></dd>
+  </dl>
+  <p>Contract records are immutable and non-overlapping. Create a new date range for a future negotiated price.</p>
+  <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
+</main>
+</body>
+</html>

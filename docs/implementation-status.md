@@ -23,10 +23,11 @@ is not a production security boundary or an ERP feature baseline.
 | platform | Basic organization and units, audit search, legal entities, display time zones, locations, notifications, number series, fiscal calendar, configuration snapshots, readiness checks, monitored job failure history and local attachments; role, validation, transaction and concurrency checks |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search, comparison and atomic CSV dry-run/import. Ten service/database and two MVC tests plus packaged module-path/restart coverage; service coverage is 96.0% lines and 85.2% branches. Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
+| pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
 | app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
-| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM and Catalog service coverage gates |
+| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog and Pricing service coverage gates |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
-| pricing, accounting, inventory, procurement | Not started |
+| accounting, inventory, procurement | Not started |
 | quotations, sales, fulfillment, receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
@@ -35,9 +36,9 @@ is not a production security boundary or an ERP feature baseline.
 
 ### Latest verification
 
-With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc javadoc:aggregate`
-passed: 80 Surefire unit, database, MVC and contract tests and four packaged
-Failsafe acceptance tests; no
+With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc
+javadoc:aggregate` passed: 89 Surefire unit, database, MVC and contract tests
+and five packaged Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
@@ -50,7 +51,16 @@ completion, territory assignment, campaign consent snapshot, notes, and CRM
 workflow persistence across restart. The Catalog acceptance scenario also
 creates family/category/unit records and a product, activates its SKU, publishes
 it to a channel, checks viewer write denial and verifies publication/SKU
-persistence across restart. The 15 CRM service/database/MVC tests
+persistence across restart. The Pricing acceptance scenario configures and
+simulates a quote through the packaged module-path application, checks its
+expected total and verifies read-only behavior across restart. Eight Pricing
+service/database tests cover entity and role checks, book/volume-tier lifecycle,
+contract precedence and range boundaries, promotion/coupon selection and
+allocation, tax and FX boundaries, shipping calculation, quote validation,
+explicit bundle pricing, overlapping concurrent contract ranges and audit
+rollback; a MVC test checks rendering and post/redirect/get feedback. The
+Pricing service gate is 693/710 lines (97.6%) and 278/322 branches (86.3%).
+The 15 CRM service/database/MVC tests
 cover account scoping and paging, hierarchy, credit/consent transitions,
 contact validation, address snapshots, duplicate review and transfer of
 related records on merge, lead validation/conversion/rollback/concurrency,
@@ -79,16 +89,16 @@ Windows scripts were not executed on this macOS host.
 
 The aggregate JaCoCo report at
 `erp-acceptance-tests/target/site/jacoco-aggregate/` includes the application
-test and instrumented subprocesses: 1373/1432 lines (95.9%) and 622/671 branches
-(92.7%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
+test and instrumented subprocesses: 1379/1438 lines (95.9%) and 627/681 branches
+(92.1%) overall; platform 875/876 lines (99.9%) and 570/603 branches (94.5%).
 The Catalog module reports 850/994 lines (85.5%) and 310/390 branches (79.5%)
 overall; its `JdbcCatalogService` reports 695/724 lines (96.0%) and 300/352
 branches (85.2%). The acceptance test gates Catalog's service at 90% line /
 85% branch coverage, alongside CRM's module gate and the existing overall and
 platform thresholds. The aggregate JaCoCo HTML report does not include Catalog;
 its standalone report is in `erp-catalog/target/site/jacoco/`. The current
-runtime modules contain 9,538 physical Java lines, 35 screens, 88 documented
-rules and 84 Surefire/Failsafe tests. These
+runtime modules contain 11,653 physical Java lines, 40 screens, 98 documented
+rules and 94 Surefire/Failsafe tests. These
 figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
 
@@ -115,6 +125,24 @@ pending their owning modules and the workflow module in prompt 23. Images are
 bounded local database blobs; image content is not decoded or scanned. CSV
 imports create draft products with zero dimensions. Mutation testing and
 license review remain outstanding.
+
+## Prompt 04 completion and integration boundary
+
+Pricing migration V04001 and the entity-scoped pricing workbench are implemented,
+documented and verified. Price books, volume tiers, dated contract prices,
+promotion/coupon lifecycles, tax categories/rules, explicit FX rates and
+shipping estimates are owned by `erp-pricing`. Mutations are
+administrator-only, use public CRM/Catalog contracts for references, and append
+Platform audit events in the same local transaction. PR-001 through PR-010 link
+the feature rules to service, MVC and packaged tests; the Pricing service
+coverage gate passes.
+
+Quote simulation is intentionally transient and has no quote table, stock,
+sales, accounting, tax-filing or external-network effects. Synthetic tax, FX
+and shipping fixtures are educational values only. Catalog bundle relationships
+are not expanded: each priced bundle SKU needs an explicit price-book item.
+Fulfillment and cross-module orchestration remain for the owning modules and
+prompt 23. Dependency-license review and mutation testing remain outstanding.
 
 ## Prompt 02 completion and integration boundary
 

@@ -196,3 +196,28 @@ publication, checks channel visibility, then restarts the packaged process and
 checks the persisted result. A failure scenario in the service tests submits a
 valid CSV row alongside an invalid SKU and confirms no product from the batch
 is written.
+
+### Pricing feature-to-rule-to-test index
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| PR-001 | Pricing reads and writes are scoped to an accessible legal entity; only administrators may mutate. Pricing owns its configuration tables and appends platform audit events in the same local transaction. CRM accounts and Catalog SKUs are checked through their public APIs. | `PricingServiceTest.priceBooksTiersLifecycleAndSearch`, `PricingServiceTest.promotionCouponValidationAndRollback`, `PricingWebTest`, `DistributionIT.pricingQuotePersistsAcrossRestart` |
+| PR-002 | Price books are entity-unique, use EUR/GBP/USD and supported channels, and start DRAFT. Only active SKUs can be added; quantity tiers require an item. A book with at least one item may activate; ACTIVE may close and CLOSED is terminal. Same-state requests are no-ops; actual states are historized. | `PricingServiceTest.priceBooksTiersLifecycleAndSearch`, `PricingServiceTest.configurationValidationBoundaries` |
+| PR-003 | Book markup is 0–500%. The greatest tier minimum not exceeding quantity supplies the base unit price; absent a tier, the book item price applies. Contract prices for an account/SKU/date override book price, tiers and markup; contract date ranges cannot overlap, including concurrent creates. | `PricingServiceTest.quoteUsesTierPromotionCouponTaxShippingAndFxRules`, `PricingServiceTest.contractInclusiveTaxAndShippingCalculation`, `PricingServiceTest.configurationValidationBoundaries`, `PricingServiceTest.concurrentContractPriceRangesCannotOverlap` |
+| PR-004 | Promotions and coupons start DRAFT and use positive fixed or percentage values; percentages cannot exceed 100%. Effective dates are inclusive. At most one eligible automatic promotion applies per line, ordered by priority descending, then code and ID ascending. Fixed promotion values are per unit and both discount kinds are capped at line subtotal. | `PricingServiceTest.promotionCouponValidationAndRollback`, `PricingServiceTest.couponAndQuoteBranches` |
+| PR-005 | Coupon percentages apply after automatic promotion discounts. Fixed coupon value is distributed proportionally over eligible remaining line bases, with cents rounded HALF_UP and the final remainder assigned to the last eligible line. Stackable promotions combine with coupons; otherwise the larger line discount wins and ties favor the promotion. | `PricingServiceTest.quoteUsesTierPromotionCouponTaxShippingAndFxRules`, `PricingServiceTest.promotionCouponValidationAndRollback`, `PricingServiceTest.couponAndQuoteBranches` |
+| PR-006 | Tax rules are entity/category scoped, date-inclusive and non-overlapping per category. Exclusive tax adds `net × rate / 100`; inclusive tax extracts `gross × rate / (100 + rate)`. Each tax amount rounds to cents HALF_UP; quote simulation fails if merchandise or shipping has no effective tax rule. | `PricingServiceTest.quoteUsesTierPromotionCouponTaxShippingAndFxRules`, `PricingServiceTest.contractInclusiveTaxAndShippingCalculation`, `PricingServiceTest.configurationValidationBoundaries` |
+| PR-007 | FX rates are positive, explicit source-to-target observations. A quote selects the latest matching rate on or before its date; no inverse or external-provider lookup is attempted. Same-currency quotes use 1. Each displayed amount converts and rounds independently to cents HALF_UP. | `PricingServiceTest.quoteUsesTierPromotionCouponTaxShippingAndFxRules`, `PricingServiceTest.contractInclusiveTaxAndShippingCalculation`, `PricingServiceTest.configurationValidationBoundaries` |
+| PR-008 | Shipping is `flat fee + per-gram fee × quoted weight`, unless discounted merchandise net before tax reaches the configured free threshold. Shipping uses its own effective tax rule. A rule is selected by entity, channel, destination country and book currency. | `PricingServiceTest.quoteUsesTierPromotionCouponTaxShippingAndFxRules`, `PricingServiceTest.contractInclusiveTaxAndShippingCalculation`, `PricingServiceTest.couponAndQuoteBranches` |
+| PR-009 | Quotes require a dated request with 1–50 distinct positive-quantity active SKUs, an active book, matching optional customer, priced items, supported currencies/country, effective coupon/rules and a matching shipping estimate. Simulation is transient: it does not persist a quote, write audit, post tax, reserve stock or create sales documents. | `PricingServiceTest.quoteUsesTierPromotionCouponTaxShippingAndFxRules`, `PricingServiceTest.contractInclusiveTaxAndShippingCalculation`, `PricingServiceTest.couponAndQuoteBranches`, `DistributionIT.pricingQuotePersistsAcrossRestart` |
+| PR-010 | Catalog bundle relationships do not expand into component prices or tax lines. A bundle is priced as an explicitly configured standalone SKU; component fulfillment and inventory effects are deferred to their owning modules and prompt-23 orchestration. | `PricingServiceTest.bundleUsesItsExplicitPriceBookPrice` |
+
+### Pricing calculation example
+
+For quantity 5 at an EUR 80 tier price with 10% book markup, the effective
+unit price is EUR 88.00 and subtotal EUR 440.00. A stackable 10% promotion
+discounts EUR 44.00; an EUR 5 fixed coupon makes the total discount EUR 49.00.
+At 19% exclusive tax the EUR 391.00 net yields EUR 74.29 tax and EUR 465.29
+gross. The seeded free-shipping threshold is met. At the synthetic EUR/USD
+rate of 1.08, the displayed target total is USD 502.51. Seeded tax, FX and
+shipping data are teaching examples, not current jurisdictional rates.
