@@ -7,7 +7,7 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-11.
 - Application source revision reviewed: `6c8680e3776b35ea2ff59ea6b056aecb6e276217`; subsequent commits in `feature/junie-qa` contain QA tests and documentation only, not implementation changes.
 - Initial project guidance, README, architecture/business specifications, implementation status and module availability were reviewed; detailed module review is still in progress.
 - Baseline at the reviewed revision: 132 Surefire/Failsafe tests. The aggregate JaCoCo report covers app, Platform and Foundation only (1403/1453 lines, 648/723 branches: 96.6%/89.6%); functional-module reports are tracked separately below and in `docs/implementation-status.md`.
-- No confirmed or suspected behavioral defects in the nine sampled modules; specification ambiguities have not yet been cataloged.
+- No confirmed or suspected behavioral defects in the nine sampled modules; one specification ambiguity (QT-010) is recorded below.
 
 ## Modules
 
@@ -64,6 +64,10 @@ or Maven coverage configuration.
 - Confirmed defects: 0. Suspected defects: 0. No failing regression tests remain.
 - Owner follow-up: provide a Java 25 runtime for a trustworthy coverage rerun and decide whether the packaged coverage gate should measure all business modules. QA did not change application code or build/coverage infrastructure.
 
+## Outstanding specification ambiguity
+
+- QT-010 rounds each proportional conversion allocation independently. For an accepted gross of EUR 1.00 split into three equal one-unit conversions, each allocation is EUR 0.33 and the cumulative preview is EUR 0.99; the specification does not say how the remaining cent should be handled. The regression test follows the stated per-conversion HALF_UP formula. Clarify whether the residual is intentionally left unallocated or assigned to a conversion; this is not filed as a defect because conversions are eligibility previews and the cumulative rule is unspecified.
+
 ## Next task
 
-Continue strengthening Accounting, Inventory, Procurement, Quotations and Sales branch coverage; review remaining app/acceptance integration paths. Recheck coverage under Java 25 and coordinate any broader coverage-gate changes with the project owner.
+Continue strengthening Accounting, Inventory, Procurement, Quotations and Sales branch coverage; review remaining app/acceptance integration paths. Ask the owner to clarify QT-010, recheck coverage under Java 25, and coordinate any broader coverage-gate changes.
