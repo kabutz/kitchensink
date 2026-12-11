@@ -285,6 +285,25 @@ class CrmServiceTest {
         assertThrows(SecurityException.class, () -> crm.mergeAccounts(VIEWER, 1, target, another));
     }
 
+    /** CRM-009: merging applies restrictive consent and preserves the target's independent credit decision. */
+    @Test
+    @Transactional
+    void mergeUsesRestrictiveConsentAndPreservesTargetCredit() {
+        long source = crm.createAccount(ADMIN, 1, "CRM-MERGE-CONSENT-SOURCE", "Source Account",
+                AccountType.ORGANIZATION, null, null, null);
+        long target = crm.createAccount(ADMIN, 1, "CRM-MERGE-CONSENT-TARGET", "Target Account",
+                AccountType.ORGANIZATION, null, null, null);
+        crm.setAccountMarketingConsent(ADMIN, 1, target, true);
+        crm.setCreditStatus(ADMIN, 1, source, CreditStatus.REJECTED);
+        crm.setCreditStatus(ADMIN, 1, target, CreditStatus.ON_HOLD);
+
+        crm.mergeAccounts(ADMIN, 1, source, target);
+
+        assertFalse(crm.account(VIEWER, 1, target).marketingConsent());
+        assertEquals(CreditStatus.ON_HOLD, crm.account(VIEWER, 1, target).creditStatus());
+        assertEquals(CreditStatus.REJECTED, crm.account(VIEWER, 1, source).creditStatus());
+    }
+
     /** Confirms CRM writes and their platform audit events share the caller transaction. */
     @Test
     void accountAndAuditRollbackTogether() {
