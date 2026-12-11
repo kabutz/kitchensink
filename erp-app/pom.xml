@@ -54,6 +54,9 @@
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-risk</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-storefront</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-subscriptions</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
