@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 128" role="img" aria-labelledby="title">
+  <!-- AI-generated educational example. Not production software. -->
+  <title id="title">KitchenSink ERP: a smiling sink, a gear, a clipboard and a rising bar chart</title>
+  <defs>
+    <linearGradient id="steel" x1="0" y1="0" x2="0.8" y2="1"><stop stop-color="#f3f4f6"/><stop offset=".48" stop-color="#91a9bc"/><stop offset="1" stop-color="#536779"/></linearGradient>
+    <linearGradient id="water" x2="1" y2="1"><stop stop-color="#7eeaff"/><stop offset="1" stop-color="#24e0c8"/></linearGradient>
+  </defs>
+  <!-- Business gear, checklist and growth bars. -->
+  <g transform="translate(26 37)" fill="#24e0c8" stroke="#0b1220" stroke-width="2" stroke-linejoin="round">
+    <path d="M-5-17h10l2 5 5-2 7 7-2 5 5 2v10l-5 2 2 5-7 7-5-2-2 5h-10l-2-5-5 2-7-7 2-5-5-2V0l5-2-2-5 7-7 5 2z" transform="scale(.72)"/>
+    <circle cx="0" cy="4" r="5.5" fill="#0b1220" stroke="#c6fff7" stroke-width="1.5"/>
+  </g>
+  <g stroke="#0b1220" stroke-width="1.5" stroke-linejoin="round"><rect x="113" y="40" width="8" height="16" rx="1" fill="#24e0c8"/><rect x="124" y="29" width="8" height="27" rx="1" fill="#22c55e"/><rect x="135" y="18" width="8" height="38" rx="1" fill="#f59e0b"/><path d="M110 57h35" stroke="#bac7d5" stroke-width="2"/></g>
+  <g transform="translate(9 59) rotate(-17 13 19)"><rect x="1" y="0" width="26" height="38" rx="4" fill="#e6edf2" stroke="#172435" stroke-width="2.5"/><rect x="8" y="-3" width="12" height="7" rx="2" fill="#f59e0b" stroke="#172435" stroke-width="1.5"/><g fill="none" stroke="#15865e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 3 3 5-6m-8 13 3 3 5-6m-8 13 3 3 5-6"/></g><path d="M17 12h5m-5 10h5m-5 10h5" stroke="#536779" stroke-width="1.6" stroke-linecap="round"/></g>
+  <!-- Faucet. -->
+  <path d="M64 71V30a19 19 0 0 1 38 0v8" fill="none" stroke="#0b1220" stroke-width="13" stroke-linecap="round"/>
+  <path d="M64 71V30a19 19 0 0 1 38 0v8" fill="none" stroke="url(#steel)" stroke-width="9" stroke-linecap="round"/>
+  <path d="M61 68V30a17 17 0 0 1 34-4" fill="none" stroke="#f3f4f6" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M101 43v18m-6-10-4 9m15-9 4 9" stroke="#43dff4" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- Sink bowl and water. -->
+  <path d="M36 77h88l-9 34q-2 8-11 8H56q-9 0-11-8Z" fill="url(#steel)" stroke="#0b1220" stroke-width="3" stroke-linejoin="round"/>
+  <ellipse cx="80" cy="76" rx="48" ry="13" fill="#e0ecf4" stroke="#0b1220" stroke-width="3"/>
+  <ellipse cx="80" cy="76" rx="39" ry="8" fill="#203c4a"/>
+  <ellipse cx="80" cy="77" rx="35" ry="5" fill="url(#water)"/>
+  <path d="M80 76q-7-12-15-10m19 10q5-13 12-10" fill="none" stroke="#24e0c8" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="59" cy="62" r="2.2" fill="#7eeaff"/><circle cx="110" cy="65" r="2.2" fill="#7eeaff"/>
+  <!-- A cheerful face on the basin. -->
+  <path d="M62 94q4-5 8 0m20 0q4-5 8 0" fill="none" stroke="#152333" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M70 101q10 6 20 0-2 12-10 12t-10-12" fill="#172435" stroke="#172435" stroke-width="1.5" stroke-linejoin="round"/><path d="M75 109q5-4 10 0-5 5-10 0" fill="#fb7185"/>
+  <!-- Shipping carton. -->
+  <g stroke="#172435" stroke-width="2" stroke-linejoin="round"><path d="m123 78 13-6 14 6-14 7z" fill="#fcd34d"/><path d="M123 78v17l13 7V85z" fill="#d68b19"/><path d="M136 85v17l14-7V78z" fill="#f59e0b"/><path d="m130 75 13 7v7" fill="none" stroke="#fff0ad"/></g>
+  <path d="m18 18 2-5 2 5 5 2-5 2-2 5-2-5-5-2zm128 44 2-5 2 5 5 2-5 2-2 5-2-5-5-2z" fill="#f59e0b"/>
+</svg>

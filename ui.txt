@@ -1,0 +1,26 @@
+Read `specs/30-ui-design.md` in its entirety, together with the original architecture specification and the visual references in `specs/ui-reference/`.
+
+Implement the KitchenSink ERP user interface according to this specification.
+
+Use the supplied SVG branding assets in `specs/ui-assets/`. Follow the approved dashboard design as closely as reasonably possible using Thymeleaf, Bootstrap 5, CSS and vanilla JavaScript.
+
+Apply the design consistently throughout every ERP module, including the online storefront, accounting, invoicing, inventory, CRM, manufacturing and reporting.
+
+Important requirements:
+
+- Dark theme throughout.
+- All resources served locally.
+- Reusable Thymeleaf fragments and CSS design tokens.
+- Genuine database-backed functionality rather than hardcoded demonstration screens.
+- Responsive layouts and accessible components.
+- Preserve Java 25, Maven modularity and JPMS.
+- Preserve all existing business functionality and regression tests.
+- No unnecessary frontend frameworks or architectural abstractions.
+- Clearly identify the application as an AI-generated educational example.
+- Document all components and implementation decisions.
+
+Begin with Stage A of the UI specification. Implement and verify each subsequent stage incrementally.
+
+Execute the build and tests after each substantial change. Maintain the implementation status document so that subsequent Copilot sessions can continue where the previous session stopped.
+
+Do not merely describe the implementation. Write the actual working application code.
