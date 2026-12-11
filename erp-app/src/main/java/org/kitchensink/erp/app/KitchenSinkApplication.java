@@ -11,6 +11,8 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
+import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.projects.config.ProjectsConfiguration;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
 import org.kitchensink.erp.inventory.api.InventoryService;
@@ -44,7 +46,7 @@ import org.springframework.core.env.Environment;
  */
 @SpringBootApplication
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
-        PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
+        PricingConfiguration.class, ProjectsConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
         FulfillmentConfiguration.class, SubscriptionConfiguration.class,
         ReceivablesConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
@@ -75,7 +77,7 @@ public class KitchenSinkApplication {
         return args -> {
             for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, Actor.class,
                     PlatformService.class, CrmService.class, CatalogService.class,
-                    PricingService.class, AccountingService.class, InventoryService.class, ProcurementService.class,
+                    PricingService.class, ProjectsService.class, AccountingService.class, InventoryService.class, ProcurementService.class,
                     QuotationService.class, SalesService.class, FulfillmentService.class,
                     SubscriptionService.class, ReceivablesService.class, PayablesService.class,
                     TreasuryService.class, RiskService.class}) {
@@ -86,6 +88,7 @@ public class KitchenSinkApplication {
                 Module crm = CrmService.class.getModule();
                 Module catalog = CatalogService.class.getModule();
                 Module pricing = PricingService.class.getModule();
+                Module projects = ProjectsService.class.getModule();
                 Module accounting = AccountingService.class.getModule();
                 Module inventory = InventoryService.class.getModule();
                 Module procurement = ProcurementService.class.getModule();
@@ -109,6 +112,13 @@ public class KitchenSinkApplication {
                         || !pricing.canRead(CatalogService.class.getModule())
                         || !pricing.canRead(Actor.class.getModule())
                         || pricing.canRead(KitchenSinkApplication.class.getModule())
+                        || !projects.canRead(PlatformService.class.getModule())
+                        || !projects.canRead(CrmService.class.getModule())
+                        || !projects.canRead(CatalogService.class.getModule())
+                        || !projects.canRead(PricingService.class.getModule())
+                        || !projects.canRead(Actor.class.getModule())
+                        || projects.canRead(AccountingService.class.getModule())
+                        || projects.canRead(KitchenSinkApplication.class.getModule())
                         || !accounting.canRead(PlatformService.class.getModule())
                         || !accounting.canRead(Actor.class.getModule())
                         || accounting.canRead(CrmService.class.getModule())
