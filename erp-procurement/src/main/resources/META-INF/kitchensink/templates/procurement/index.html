@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Procurement | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Procurement</h1>
+  <p>Supplier sourcing and purchasing for entity <strong th:text="${entityId}"></strong>.
+    Recorded receipts and returns do not change inventory until Workflow integration is available.</p>
+  <p><a th:href="@{/}">Home</a> · <a th:href="@{/crm/accounts}">CRM suppliers</a> ·
+    <a th:href="@{/catalog}">Catalog</a> · <a th:href="@{/inventory}">Inventory</a></p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <form method="get" th:action="@{/procurement}" class="row g-2">
+    <div class="col"><label for="text">Search reference, supplier, SKU or description</label>
+      <input id="text" name="text" th:value="${text}" maxlength="100" class="form-control"></div>
+    <div class="col"><label for="requisitionStatus">Requisition status</label>
+      <select id="requisitionStatus" name="requisitionStatus" class="form-select">
+        <option value="">All</option>
+        <option th:each="value : ${ {'DRAFT','SUBMITTED','APPROVED','REJECTED','CANCELLED'} }"
+                th:value="${value}" th:text="${value}" th:selected="${requisitionStatus == value}"></option>
+      </select></div>
+    <div class="col"><label for="rfqStatus">RFQ status</label>
+      <select id="rfqStatus" name="rfqStatus" class="form-select">
+        <option value="">All</option>
+        <option th:each="value : ${ {'DRAFT','OPEN','AWARDED','CLOSED'} }"
+                th:value="${value}" th:text="${value}" th:selected="${rfqStatus == value}"></option>
+      </select></div>
+    <div class="col"><label for="orderStatus">Purchase-order status</label>
+      <select id="orderStatus" name="orderStatus" class="form-select">
+        <option value="">All</option>
+        <option th:each="value : ${ {'DRAFT','SUBMITTED','APPROVED','REJECTED','ACKNOWLEDGED','PARTIALLY_RECEIVED','RECEIVED','CANCELLED'} }"
+                th:value="${value}" th:text="${value}" th:selected="${orderStatus == value}"></option>
+      </select></div>
+    <div class="col-auto align-self-end"><button class="btn btn-primary">Search</button></div>
+  </form>
+
+  <section class="mt-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Entity purchasing policy</h2>
+    <form method="post" th:action="@{/procurement/settings}" class="row g-2">
+      <div class="col"><label for="approvalLimit">Maximum approval amount in functional currency</label>
+        <input id="approvalLimit" name="approvalLimit" type="number" min="0" step="0.01" value="1000.00" required class="form-control"></div>
+      <div class="col"><label for="overReceiptPercent">Over-receipt tolerance (%)</label>
+        <input id="overReceiptPercent" name="overReceiptPercent" type="number" min="0" max="100" step="0.01" value="5.00" required class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary">Save policy</button></div>
+    </form>
+  </section>
+
+  <section class="mt-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Supplier eligibility</h2>
+    <p>Blocked suppliers cannot receive new invitations, bids or purchase-order commitments. Already acknowledged orders can still be received and returned.</p>
+    <table class="table table-sm"><thead><tr><th>Supplier</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody><tr th:each="supplier : ${suppliers}">
+        <td><a th:href="@{/crm/accounts/{id}(id=${supplier.id()})}"
+               th:text="${supplier.reference() + ' — ' + supplier.name()}"></a></td>
+        <td th:text="${blockedSupplierIds.contains(supplier.id()) ? 'BLOCKED' : 'ACTIVE'}"></td>
+        <td><form method="post" th:action="@{/procurement/suppliers/{id}/block(id=${supplier.id()})}"
+                  class="d-flex gap-2">
+          <input name="reason" required maxlength="240" placeholder="Reason" class="form-control">
+          <input type="hidden" name="blocked" th:value="${!blockedSupplierIds.contains(supplier.id())}">
+          <button class="btn btn-sm"
+                  th:classappend="${blockedSupplierIds.contains(supplier.id()) ? 'btn-success' : 'btn-outline-danger'}"
+                  th:text="${blockedSupplierIds.contains(supplier.id()) ? 'Unblock' : 'Block'}"></button>
+        </form></td>
+      </tr></tbody></table>
+  </section>
+
+  <section class="mt-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Supplier contracts and catalog</h2>
+    <form method="post" th:action="@{/procurement/contracts}" class="row g-2">
+      <div class="col"><label for="contractSupplier">Supplier</label>
+        <select id="contractSupplier" name="supplierId" required class="form-select">
+          <option th:each="supplier : ${suppliers}" th:value="${supplier.id()}"
+                  th:text="${supplier.reference() + ' — ' + supplier.name()}"></option>
+        </select></div>
+      <div class="col"><label for="contractReference">Contract reference</label><input id="contractReference" name="reference" required maxlength="40" class="form-control"></div>
+      <div class="col"><label for="contractCurrency">Currency</label><select id="contractCurrency" name="currency" class="form-select"><option>EUR</option><option>USD</option><option>GBP</option></select></div>
+      <div class="col"><label for="startsOn">Starts</label><input id="startsOn" name="startsOn" type="date" required class="form-control"></div>
+      <div class="col"><label for="endsOn">Ends</label><input id="endsOn" name="endsOn" type="date" required class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Create contract</button></div>
+    </form>
+    <form method="post" th:action="@{/procurement/supplier-catalog}" class="row g-2 mt-2">
+      <div class="col"><label for="catalogSupplier">Supplier</label>
+        <select id="catalogSupplier" name="supplierId" required class="form-select">
+          <option th:each="supplier : ${suppliers}" th:value="${supplier.id()}"
+                  th:text="${supplier.reference() + ' — ' + supplier.name()}"></option>
+        </select></div>
+      <div class="col"><label for="catalogSku">SKU</label>
+        <select id="catalogSku" name="skuId" required class="form-select">
+          <option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' — ' + sku.name()}"></option>
+        </select></div>
+      <div class="col"><label for="supplierItemCode">Supplier item code</label><input id="supplierItemCode" name="supplierItemCode" required maxlength="60" class="form-control"></div>
+      <div class="col"><label for="supplierUnit">Unit</label><select id="supplierUnit" name="unitCode" class="form-select"><option th:each="sku : ${skus}" th:value="${sku.unitCode()}" th:text="${sku.unitCode()}"></option></select></div>
+      <div class="col"><label for="supplierPrice">Unit price</label><input id="supplierPrice" name="unitPrice" type="number" min="0" step="0.0001" required class="form-control"></div>
+      <div class="col"><label for="supplierCurrency">Currency</label><select id="supplierCurrency" name="currency" class="form-select"><option>EUR</option><option>USD</option><option>GBP</option></select></div>
+      <div class="col"><label for="leadDays">Lead days</label><input id="leadDays" name="leadDays" type="number" min="0" max="3650" value="0" required class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Save supplier item</button></div>
+    </form>
+    <h3 class="mt-3">Contracts</h3>
+    <p th:if="${#lists.isEmpty(contracts.entries())}">No matching supplier contracts.</p>
+    <table class="table table-sm"><thead><tr><th>Reference</th><th>Supplier</th><th>Currency</th><th>Effective dates</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody><tr th:each="contract : ${contracts.entries()}"><td th:text="${contract.reference()}"></td><td th:text="${contract.supplierName()}"></td>
+        <td th:text="${contract.currency()}"></td><td th:text="${contract.startsOn() + ' to ' + contract.endsOn()}"></td><td th:text="${contract.status()}"></td>
+        <td><form th:if="${contract.status() == 'DRAFT'}" method="post" th:action="@{/procurement/contracts/{id}/status(id=${contract.id()})}">
+          <input type="hidden" name="status" value="ACTIVE"><button class="btn btn-sm btn-secondary">Activate</button></form>
+          <form th:if="${contract.status() == 'ACTIVE'}" method="post" th:action="@{/procurement/contracts/{id}/status(id=${contract.id()})}">
+            <input type="hidden" name="status" value="CLOSED"><button class="btn btn-sm btn-secondary">Close</button></form></td></tr></tbody></table>
+    <h3>Supplier catalog</h3>
+    <p th:if="${#lists.isEmpty(supplierCatalog.entries())}">No matching supplier catalog items.</p>
+    <table class="table table-sm"><thead><tr><th>Supplier</th><th>Supplier item</th><th>SKU</th><th>Unit price</th><th>Lead days</th></tr></thead>
+      <tbody><tr th:each="item : ${supplierCatalog.entries()}"><td th:text="${item.supplierName()}"></td>
+        <td th:text="${item.supplierItemCode()}"></td><td th:text="${item.skuCode() + ' — ' + item.description()}"></td>
+        <td th:text="${item.unitPrice() + ' ' + item.currency() + ' / ' + item.unitCode()}"></td><td th:text="${item.leadDays()}"></td></tr></tbody></table>
+  </section>
+
+  <section class="mt-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Purchase requisition</h2>
+    <form method="post" th:action="@{/procurement/requisitions}" class="row g-2">
+      <div class="col"><label for="reqRef">Reference</label><input id="reqRef" name="reference" required maxlength="40" class="form-control"></div>
+      <div class="col"><label for="requiredBy">Required by</label><input id="requiredBy" name="requiredBy" type="date" required class="form-control"></div>
+      <div class="col"><label for="reqCurrency">Currency</label><select id="reqCurrency" name="currency" class="form-select"><option>EUR</option><option>USD</option><option>GBP</option></select></div>
+      <div class="col"><label for="reqSku">SKU</label><select id="reqSku" name="skuId" class="form-select"><option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' — ' + sku.name()}"></option></select></div>
+      <div class="col"><label for="reqQty">Quantity</label><input id="reqQty" name="quantity" type="number" min="0.000001" step="0.000001" required class="form-control"></div>
+      <div class="col"><label for="reqUnit">Unit</label><select id="reqUnit" name="unitCode" class="form-select"><option th:each="sku : ${skus}" th:value="${sku.unitCode()}" th:text="${sku.unitCode()}"></option></select></div>
+      <div class="col"><label for="estimatedUnitPrice">Estimated unit price</label><input id="estimatedUnitPrice" name="estimatedUnitPrice" type="number" min="0" step="0.0001" required class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Create draft</button></div>
+    </form>
+    <h3 class="mt-3">Requisitions</h3>
+    <p th:if="${#lists.isEmpty(requisitions.entries())}">No matching requisitions.</p>
+    <ul><li th:each="req : ${requisitions.entries()}">
+      <a th:href="@{/procurement/requisitions/{id}(id=${req.id()})}" th:text="${req.reference()}"></a>
+      <span th:text="${' — ' + req.status() + ', due ' + req.requiredBy() + ', ' + req.currency()}"></span>
+      <form th:if="${req.status() == 'DRAFT'}" method="post" th:action="@{/procurement/requisitions/{id}/submit(id=${req.id()})}">
+        <button class="btn btn-sm btn-secondary">Submit</button></form>
+      <form th:if="${req.status() == 'SUBMITTED'}" method="post" th:action="@{/procurement/requisitions/{id}/decision(id=${req.id()})}">
+        <label th:for="${'reqNote' + req.id()}">Decision note</label><input th:id="${'reqNote' + req.id()}" name="note" required class="form-control">
+        <button class="btn btn-sm btn-success" name="decision" value="APPROVE">Approve</button>
+        <button class="btn btn-sm btn-danger" name="decision" value="REJECT">Reject</button></form>
+      <form th:if="${req.status() == 'DRAFT' or req.status() == 'SUBMITTED'}" method="post" th:action="@{/procurement/requisitions/{id}/cancel(id=${req.id()})}">
+        <input name="reason" required placeholder="Cancellation reason" class="form-control"><button class="btn btn-sm btn-outline-danger">Cancel</button></form>
+    </li></ul>
+    <form method="post" th:action="@{/procurement/rfqs}" class="row g-2">
+      <h3>Create RFQ from an approved requisition</h3>
+      <div class="col"><label for="rfqRef">RFQ reference</label><input id="rfqRef" name="reference" required maxlength="40" class="form-control"></div>
+      <div class="col"><label for="rfqReq">Requisition ID</label><input id="rfqReq" name="requisitionId" type="number" min="1" required class="form-control"></div>
+      <div class="col"><label for="closesOn">Closes on</label><input id="closesOn" name="closesOn" type="date" required class="form-control"></div>
+      <div class="col"><label for="supplierIds">At least two supplier IDs, comma-separated</label><input id="supplierIds" name="supplierIds" required placeholder="ID, ID" class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Create RFQ</button></div>
+    </form>
+    <h3 class="mt-3">Requests for quote</h3>
+    <ul><li th:each="rfq : ${rfqs.entries()}">
+      <a th:href="@{/procurement/rfqs/{id}(id=${rfq.id()})}" th:text="${rfq.reference()}"></a>
+      <span th:text="${' — ' + rfq.status() + ', closes ' + rfq.closesOn()}"></span>
+      <form th:if="${rfq.status() == 'DRAFT'}" method="post" th:action="@{/procurement/rfqs/{id}/open(id=${rfq.id()})}">
+        <button class="btn btn-sm btn-secondary">Open for bids</button></form>
+    </li></ul>
+  </section>
+
+  <section class="mt-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Direct purchase order</h2>
+    <form method="post" th:action="@{/procurement/orders}" class="row g-2">
+      <div class="col"><label for="poRef">Reference</label><input id="poRef" name="reference" required maxlength="40" class="form-control"></div>
+      <div class="col"><label for="poSupplier">Supplier</label><select id="poSupplier" name="supplierId" class="form-select"><option th:each="supplier : ${suppliers}" th:value="${supplier.id()}" th:text="${supplier.reference() + ' — ' + supplier.name()}"></option></select></div>
+      <div class="col"><label for="poCurrency">Currency</label><select id="poCurrency" name="currency" class="form-select"><option>EUR</option><option>USD</option><option>GBP</option></select></div>
+      <div class="col"><label for="orderDate">Order date</label><input id="orderDate" name="orderDate" type="date" required class="form-control"></div>
+      <div class="col"><label for="poSku">SKU</label><select id="poSku" name="skuId" class="form-select"><option th:each="sku : ${skus}" th:value="${sku.id()}" th:text="${sku.sku() + ' — ' + sku.name()}"></option></select></div>
+      <div class="col"><label for="poQty">Quantity</label><input id="poQty" name="quantity" type="number" min="0.000001" step="0.000001" required class="form-control"></div>
+      <div class="col"><label for="poUnit">Unit</label><select id="poUnit" name="unitCode" class="form-select"><option th:each="sku : ${skus}" th:value="${sku.unitCode()}" th:text="${sku.unitCode()}"></option></select></div>
+      <div class="col"><label for="poPrice">Unit price</label><input id="poPrice" name="unitPrice" type="number" min="0" step="0.0001" required class="form-control"></div>
+      <div class="col"><label for="poDesc">Line description</label><input id="poDesc" name="description" maxlength="160" class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Create order draft</button></div>
+    </form>
+    <form method="post" th:action="@{/procurement/supplier-ratings}" class="row g-2 mt-2">
+      <h3>Supplier performance rating</h3>
+      <div class="col"><label for="ratingSupplier">Supplier</label><select id="ratingSupplier" name="supplierId" class="form-select"><option th:each="supplier : ${suppliers}" th:value="${supplier.id()}" th:text="${supplier.reference() + ' — ' + supplier.name()}"></option></select></div>
+      <div class="col"><label for="ratedOn">Date</label><input id="ratedOn" name="ratedOn" type="date" required class="form-control"></div>
+      <div class="col"><label for="deliveryScore">Delivery (1–5)</label><input id="deliveryScore" name="deliveryScore" type="number" min="1" max="5" required class="form-control"></div>
+      <div class="col"><label for="qualityScore">Quality (1–5)</label><input id="qualityScore" name="qualityScore" type="number" min="1" max="5" required class="form-control"></div>
+      <div class="col"><label for="serviceScore">Service (1–5)</label><input id="serviceScore" name="serviceScore" type="number" min="1" max="5" required class="form-control"></div>
+      <div class="col"><label for="ratingNote">Note</label><input id="ratingNote" name="note" maxlength="240" class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary">Record rating</button></div>
+    </form>
+    <form method="get" th:action="@{/procurement}" class="row g-2 mt-2">
+      <label for="ratingLookup">Average supplier performance</label>
+      <select id="ratingLookup" name="ratingSupplierId" class="form-select">
+        <option th:each="supplier : ${suppliers}" th:value="${supplier.id()}"
+                th:text="${supplier.reference() + ' — ' + supplier.name()}"
+                th:selected="${ratingSupplierId == supplier.id()}"></option>
+      </select>
+      <button class="btn btn-secondary">Show supplier score</button>
+    </form>
+    <p class="text-danger" th:if="${ratingError}" th:text="${ratingError}"></p>
+    <p th:if="${rating}" th:text="${rating.supplierName() + ': ' + rating.weightedScore() + '/5 from ' + rating.observationCount() + ' ratings'}"></p>
+    <h3 class="mt-3">Purchase orders</h3>
+    <ul><li th:each="order : ${orders.entries()}">
+      <a th:href="@{/procurement/orders/{id}(id=${order.id()})}" th:text="${order.reference()}"></a>
+      <span th:text="${' — ' + order.supplierName() + ', ' + order.status() + ', ' + order.total() + ' ' + order.currency()}"></span>
+      <form th:if="${order.status() == 'DRAFT'}" method="post" th:action="@{/procurement/orders/{id}/submit(id=${order.id()})}">
+        <button class="btn btn-sm btn-secondary">Submit for approval</button></form>
+      <form th:if="${order.status() == 'SUBMITTED'}" method="post" th:action="@{/procurement/orders/{id}/decision(id=${order.id()})}">
+        <input name="note" required placeholder="Decision note" class="form-control">
+        <button class="btn btn-sm btn-success" name="decision" value="APPROVE">Approve</button>
+        <button class="btn btn-sm btn-danger" name="decision" value="REJECT">Reject</button></form>
+    </li></ul>
+  </section>
+
+  <section class="mt-4">
+    <h2>Supplier receipts</h2>
+    <p>Receipts are recorded idempotently; inventory remains unchanged pending the Workflow module.</p>
+    <ul><li th:each="receipt : ${receipts.entries()}">
+      <a th:href="@{/procurement/receipts/{id}(id=${receipt.id()})}" th:text="${receipt.reference()}"></a>
+      <span th:text="${' — order ' + receipt.purchaseOrderId() + ', key ' + receipt.sourceKey() + ', ' + receipt.receivedOn()}"></span>
+    </li></ul>
+    <h2 class="mt-3">Vendor returns</h2>
+    <p>Returns are records only until Workflow posts the corresponding stock reversal.</p>
+    <ul><li th:each="supplierReturn : ${returns.entries()}" th:text="${supplierReturn.reference() + ' — receipt ' + supplierReturn.receiptId() + ', quantity ' + supplierReturn.quantity() + ', ' + supplierReturn.status()}"></li></ul>
+  </section>
+
+  <nav class="mt-4" aria-label="Procurement search pages">
+    <a th:if="${page > 0}" th:href="@{/procurement(text=${text},requisitionStatus=${requisitionStatus},rfqStatus=${rfqStatus},orderStatus=${orderStatus},page=${page - 1})}">Previous</a>
+    <span th:text="${'Page ' + (page + 1)}"></span>
+    <a th:if="${requisitions.hasNext() or rfqs.hasNext() or orders.hasNext() or contracts.hasNext()}"
+       th:href="@{/procurement(text=${text},requisitionStatus=${requisitionStatus},rfqStatus=${rfqStatus},orderStatus=${orderStatus},page=${page + 1})}">Next</a>
+  </nav>
+</main>
+</body>
+</html>

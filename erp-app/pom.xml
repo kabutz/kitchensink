@@ -30,6 +30,9 @@
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-inventory</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-procurement</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webmvc</artifactId>
     </dependency>

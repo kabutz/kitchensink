@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>RFQ | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1 th:text="${'Request for quote ' + rfq.reference()}"></h1>
+  <p th:text="${rfq.status() + ' — closes ' + rfq.closesOn() + ' — requisition ' + rfq.requisitionId()}"></p>
+  <h2>Invited suppliers</h2><p th:text="${rfq.invitedSupplierIds()}"></p>
+  <h2>Requested lines</h2><table class="table"><thead><tr><th>SKU</th><th>Quantity</th><th>Estimated unit price</th></tr></thead>
+    <tbody><tr th:each="line : ${rfq.lines()}"><td th:text="${line.skuCode() + ' — ' + line.description()}"></td>
+      <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td><td th:text="${line.estimatedUnitPrice()}"></td></tr></tbody></table>
+  <form th:if="${actor.role().name() == 'ADMIN' and rfq.status() == 'OPEN'}" method="post"
+        th:action="@{/procurement/rfqs/{id}/bids(id=${rfq.id()})}">
+    <h2>Record an invited supplier bid</h2>
+    <label for="supplierId">Supplier ID from invitation list</label><input id="supplierId" name="supplierId" type="number" min="1" required class="form-control">
+    <label for="currency">Currency</label><select id="currency" name="currency" class="form-select"><option>EUR</option><option>USD</option><option>GBP</option></select>
+    <label for="validThrough">Valid through</label><input id="validThrough" name="validThrough" type="date" required class="form-control">
+    <label for="unitPrices">One unit price per displayed RFQ line, comma-separated in listed order</label>
+    <input id="unitPrices" name="unitPrices" required placeholder="12.50, 8.00" class="form-control">
+    <button class="btn btn-primary mt-2">Record bid</button>
+  </form>
+  <h2 class="mt-4">Competing bids</h2>
+  <p th:if="${#lists.isEmpty(bids)}">No bids recorded yet.</p>
+  <table class="table"><thead><tr><th>Supplier</th><th>Total</th><th>Currency</th><th>Validity</th><th>Status</th><th>Decision</th></tr></thead>
+    <tbody><tr th:each="bid : ${bids}"><td th:text="${bid.supplierName()}"></td><td th:text="${bid.total()}"></td>
+      <td th:text="${bid.currency()}"></td><td th:text="${bid.validThrough()}"></td><td th:text="${bid.status()}"></td>
+      <td><form th:if="${actor.role().name() == 'ADMIN' and rfq.status() == 'OPEN' and bid.status() == 'SUBMITTED'}"
+                method="post" th:action="@{/procurement/rfqs/{id}/award(id=${rfq.id()})}">
+        <input type="hidden" name="bidId" th:value="${bid.id()}">
+        <label th:for="${'rationale' + bid.id()}">Sourcing rationale</label>
+        <input th:id="${'rationale' + bid.id()}" name="rationale" required maxlength="240" class="form-control">
+        <button class="btn btn-sm btn-success mt-1">Select bid</button></form>
+        <form th:if="${actor.role().name() == 'ADMIN' and rfq.status() == 'OPEN' and bid.status() == 'SUBMITTED'}"
+              method="post" th:action="@{/procurement/rfqs/{id}/bids/{bidId}/withdraw(id=${rfq.id()},bidId=${bid.id()})}">
+          <label th:for="${'withdrawReason' + bid.id()}">Withdrawal reason</label>
+          <input th:id="${'withdrawReason' + bid.id()}" name="reason" required maxlength="240" class="form-control">
+          <button class="btn btn-sm btn-outline-danger mt-1">Withdraw bid</button></form></td></tr></tbody></table>
+  <form th:if="${actor.role().name() == 'ADMIN' and rfq.status() == 'AWARDED'}" method="post"
+        th:action="@{/procurement/rfqs/{id}/orders(id=${rfq.id()})}">
+    <h2>Create order from award</h2>
+    <label for="orderReference">Purchase-order reference</label><input id="orderReference" name="reference" required maxlength="40" class="form-control">
+    <label for="orderDate">Order date</label><input id="orderDate" name="orderDate" type="date" required class="form-control">
+    <button class="btn btn-primary mt-2">Create draft purchase order</button>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN' and (rfq.status() == 'DRAFT' or rfq.status() == 'OPEN')}"
+        method="post" th:action="@{/procurement/rfqs/{id}/close(id=${rfq.id()})}">
+    <label for="closeReason">Close RFQ without award</label>
+    <input id="closeReason" name="reason" required maxlength="240" class="form-control">
+    <button class="btn btn-outline-danger mt-2">Close RFQ</button>
+  </form>
+  <h2 class="mt-4">Lifecycle history</h2><ol><li th:each="entry : ${history}" th:text="${entry.changedAt() + ' — ' + entry.status() + ' — ' + entry.note()}"></li></ol>
+  <a class="btn btn-secondary" th:href="@{/procurement}">Back to procurement</a>
+</main></body></html>

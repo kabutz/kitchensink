@@ -1,0 +1,9 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.procurement.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+/** Vendor-return record linked to a supplier delivery and purchase-order line. */
+public record SupplierReturn(long id, String reference, long receiptId, int lineNumber,
+                             BigDecimal quantity, LocalDate returnedOn, String reason, String status) {}

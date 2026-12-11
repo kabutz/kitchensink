@@ -15,6 +15,8 @@ import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.config.InventoryConfiguration;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.ApplicationRunner;
@@ -26,7 +28,8 @@ import org.springframework.core.env.Environment;
  */
 @SpringBootApplication
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
-        PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class})
+        PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
+        ProcurementConfiguration.class})
 public class KitchenSinkApplication {
     /**
      * Constructs the application configuration.
@@ -53,7 +56,7 @@ public class KitchenSinkApplication {
         return args -> {
             for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, Actor.class,
                     PlatformService.class, CrmService.class, CatalogService.class,
-                    PricingService.class, AccountingService.class, InventoryService.class}) {
+                    PricingService.class, AccountingService.class, InventoryService.class, ProcurementService.class}) {
                 if (!type.getModule().isNamed()) {
                     throw new IllegalStateException("Expected a named module for " + type.getName());
                 }
@@ -63,6 +66,7 @@ public class KitchenSinkApplication {
                 Module pricing = PricingService.class.getModule();
                 Module accounting = AccountingService.class.getModule();
                 Module inventory = InventoryService.class.getModule();
+                Module procurement = ProcurementService.class.getModule();
                 if (!platform.canRead(Actor.class.getModule()) || platform.canRead(KitchenSinkApplication.class.getModule())
                         || !crm.canRead(PlatformService.class.getModule())
                         || !crm.canRead(Actor.class.getModule()) || crm.canRead(KitchenSinkApplication.class.getModule())
@@ -87,7 +91,15 @@ public class KitchenSinkApplication {
                         || inventory.canRead(CrmService.class.getModule())
                         || inventory.canRead(PricingService.class.getModule())
                         || inventory.canRead(AccountingService.class.getModule())
-                        || inventory.canRead(KitchenSinkApplication.class.getModule())) {
+                        || inventory.canRead(KitchenSinkApplication.class.getModule())
+                        || !procurement.canRead(PlatformService.class.getModule())
+                        || !procurement.canRead(CrmService.class.getModule())
+                        || !procurement.canRead(CatalogService.class.getModule())
+                        || !procurement.canRead(PricingService.class.getModule())
+                        || !procurement.canRead(InventoryService.class.getModule())
+                        || !procurement.canRead(Actor.class.getModule())
+                        || procurement.canRead(AccountingService.class.getModule())
+                        || procurement.canRead(KitchenSinkApplication.class.getModule())) {
                     throw new IllegalStateException("Platform module dependency boundaries are invalid");
                 }
                 System.getLogger(KitchenSinkApplication.class.getName()).log(System.Logger.Level.INFO,

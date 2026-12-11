@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Supplier receipt | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1 th:text="${'Supplier receipt ' + receipt.reference()}"></h1>
+  <p th:text="${'Order ' + receipt.purchaseOrderId() + ' — ' + receipt.status() + ' — source key ' + receipt.sourceKey() + ' — ' + receipt.receivedOn()}"></p>
+  <p class="alert alert-warning">This is a procurement record only. Inventory on-hand and valuation are not changed until Workflow integration.</p>
+  <table class="table"><thead><tr><th>Receipt line</th><th>Order line</th><th>SKU</th><th>Quantity</th><th>Lot</th><th>Supplier serial</th></tr></thead>
+    <tbody><tr th:each="line : ${receipt.lines()}"><td th:text="${line.lineNumber()}"></td>
+      <td th:text="${line.orderLineNumber()}"></td><td th:text="${line.skuCode()}"></td>
+      <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td><td th:text="${line.lotCode()}"></td>
+      <td th:text="${line.supplierSerial()}"></td></tr></tbody></table>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post"
+        th:action="@{/procurement/receipts/{id}/returns(id=${receipt.id()})}">
+    <h2>Return to supplier</h2>
+    <label for="returnLine">Receipt line</label><select id="returnLine" name="lineNumber" class="form-select">
+      <option th:each="line : ${receipt.lines()}" th:value="${line.lineNumber()}"
+              th:text="${line.lineNumber() + ' — ' + line.skuCode() + ' (' + line.quantity() + ' received)'}"></option></select>
+    <label for="returnReference">Return reference</label><input id="returnReference" name="reference" required maxlength="40" class="form-control">
+    <label for="returnQuantity">Quantity</label><input id="returnQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required class="form-control">
+    <label for="returnedOn">Return date</label><input id="returnedOn" name="returnedOn" type="date" required class="form-control">
+    <label for="returnReason">Reason</label><input id="returnReason" name="reason" required maxlength="240" class="form-control">
+    <button class="btn btn-primary mt-2">Record vendor return</button>
+  </form>
+  <a class="btn btn-secondary mt-3" th:href="@{/procurement}">Back to procurement</a>
+</main></body></html>

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Purchase order | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1 th:text="${'Purchase order ' + order.reference()}"></h1>
+  <p th:text="${order.supplierName() + ' — ' + order.status() + ' — ' + order.total() + ' ' + order.currency()}"></p>
+  <table class="table"><thead><tr><th>Line</th><th>SKU</th><th>Ordered</th><th>Received</th><th>Returned</th><th>Cancelled</th><th>Outstanding</th><th>Unit price</th><th>Est. landed cost</th></tr></thead>
+    <tbody><tr th:each="line : ${order.lines()}"><td th:text="${line.lineNumber()}"></td>
+      <td th:text="${line.skuCode() + ' — ' + line.description()}"></td><td th:text="${line.orderedQuantity() + ' ' + line.unitCode()}"></td>
+      <td th:text="${line.receivedQuantity()}"></td><td th:text="${line.returnedQuantity()}"></td>
+      <td th:text="${line.cancelledQuantity()}"></td><td th:text="${line.outstandingQuantity()}"></td>
+      <td th:text="${line.unitPrice()}"></td><td th:text="${line.landedCostEstimate()}"></td></tr></tbody></table>
+  <form th:if="${actor.role().name() == 'ADMIN' and order.status() == 'APPROVED'}" method="post"
+        th:action="@{/procurement/orders/{id}/acknowledge(id=${order.id()})}">
+    <h2>Supplier acknowledgment</h2><label for="supplierReference">Supplier reference</label>
+    <input id="supplierReference" name="supplierReference" required maxlength="60" class="form-control">
+    <label for="acknowledgedOn">Date</label><input id="acknowledgedOn" name="acknowledgedOn" type="date" required class="form-control">
+    <button class="btn btn-primary mt-2">Record acknowledgment</button>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN' and (order.status() == 'ACKNOWLEDGED' or order.status() == 'PARTIALLY_RECEIVED')}"
+        method="post" th:action="@{/procurement/orders/{id}/receipts(id=${order.id()})}">
+    <h2>Partial supplier receipt</h2>
+    <label for="sourceKey">Unique delivery source key (retries must reuse it)</label><input id="sourceKey" name="sourceKey" required maxlength="80" class="form-control">
+    <label for="receiptReference">Receipt reference</label><input id="receiptReference" name="reference" required maxlength="40" class="form-control">
+    <label for="receivedOn">Received date</label><input id="receivedOn" name="receivedOn" type="date" required class="form-control">
+    <label for="orderLineNumber">Order line number</label><select id="orderLineNumber" name="orderLineNumber" class="form-select">
+      <option th:each="line : ${order.lines()}" th:value="${line.lineNumber()}" th:text="${line.lineNumber() + ' — ' + line.skuCode() + ' (' + line.outstandingQuantity() + ' open)'}"></option></select>
+    <label for="receiptQuantity">Received quantity</label><input id="receiptQuantity" name="quantity" type="number" min="0.000001" step="0.000001" required class="form-control">
+    <label for="receiptUnit">Unit</label><select id="receiptUnit" name="unitCode" class="form-select"><option th:each="line : ${order.lines()}" th:value="${line.unitCode()}" th:text="${line.unitCode()}"></option></select>
+    <label for="lotCode">Lot (optional)</label><input id="lotCode" name="lotCode" maxlength="60" class="form-control">
+    <label for="supplierSerial">Supplier serial (optional)</label><input id="supplierSerial" name="supplierSerial" maxlength="60" class="form-control">
+    <button class="btn btn-primary mt-2">Record delivery</button>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN' and (order.status() == 'ACKNOWLEDGED' or order.status() == 'PARTIALLY_RECEIVED')}"
+        method="post" th:action="@{/procurement/orders/{id}/amend(id=${order.id()})}">
+    <h2 class="mt-3">Amend order line</h2><label for="amendLine">Line</label><select id="amendLine" name="lineNumber" class="form-select">
+      <option th:each="line : ${order.lines()}" th:value="${line.lineNumber()}" th:text="${line.lineNumber() + ' — ' + line.skuCode()}"></option></select>
+    <label for="amendQty">New ordered quantity</label><input id="amendQty" name="quantity" type="number" min="0.000001" step="0.000001" required class="form-control">
+    <label for="amendPrice">New unit price</label><input id="amendPrice" name="unitPrice" type="number" min="0" step="0.0001" required class="form-control">
+    <label for="amendReason">Reason</label><input id="amendReason" name="reason" required maxlength="240" class="form-control">
+    <button class="btn btn-secondary mt-2">Save amendment</button>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN' and (order.status() == 'ACKNOWLEDGED' or order.status() == 'PARTIALLY_RECEIVED')}"
+        method="post" th:action="@{/procurement/orders/{id}/landed-cost(id=${order.id()})}">
+    <h2 class="mt-3">Landed-cost estimate</h2><label for="landedLine">Order line</label><select id="landedLine" name="lineNumber" class="form-select">
+      <option th:each="line : ${order.lines()}" th:value="${line.lineNumber()}" th:text="${line.lineNumber() + ' — ' + line.skuCode()}"></option></select>
+    <label for="landedAmount">Estimated additional cost in order currency</label><input id="landedAmount" name="amount" type="number" min="0" step="0.01" required class="form-control">
+    <label for="landedBasis">Basis</label><input id="landedBasis" name="basis" required maxlength="120" class="form-control">
+    <button class="btn btn-secondary mt-2">Save estimate</button>
+  </form>
+  <form th:if="${actor.role().name() == 'ADMIN' and (order.status() == 'ACKNOWLEDGED' or order.status() == 'PARTIALLY_RECEIVED')}"
+        method="post" th:action="@{/procurement/orders/{id}/cancel-open(id=${order.id()})}">
+    <label for="cancelReason">Cancel open quantities</label><input id="cancelReason" name="reason" required maxlength="240" class="form-control">
+    <button class="btn btn-outline-danger mt-2">Cancel remaining quantities</button>
+  </form>
+  <h2 class="mt-4">Lifecycle history</h2><ol><li th:each="entry : ${history}" th:text="${entry.changedAt() + ' — ' + entry.status() + ' — ' + entry.note()}"></li></ol>
+  <h2>Amendment history</h2><table class="table"><thead><tr><th>Changed</th><th>Line</th><th>Quantity</th><th>Unit price</th><th>Reason</th><th>Changed by</th></tr></thead>
+    <tbody><tr th:each="amendment : ${amendments}">
+      <td th:text="${amendment.changedAt()}"></td><td th:text="${amendment.lineNumber()}"></td>
+      <td th:text="${amendment.oldQuantity() + ' to ' + amendment.newQuantity()}"></td>
+      <td th:text="${amendment.oldUnitPrice() + ' to ' + amendment.newUnitPrice()}"></td>
+      <td th:text="${amendment.reason()}"></td><td th:text="${amendment.changedBy()}"></td>
+    </tr></tbody></table>
+  <a class="btn btn-secondary" th:href="@{/procurement}">Back to procurement</a>
+</main></body></html>

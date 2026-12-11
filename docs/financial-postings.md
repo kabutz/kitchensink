@@ -22,3 +22,11 @@ non-posting valuation from remaining FIFO-layer quantities and values. Any
 future posting must coordinate inventory and Accounting inside one local
 transaction, invoke the fiscal-period guard, and avoid duplicate journal
 effects on retries.
+
+Procurement purchase orders, acknowledgments, landed-cost estimates, receipts
+and vendor returns are purchasing records only. A receipt retry is idempotent
+within Procurement but does not create an Inventory movement or an Accounting
+journal; a vendor return likewise does not reverse stock or post a credit.
+Workflow prompt 23 must coordinate receipt stock, accrual, invoice/payment and
+return reversals in one local transaction using stable source keys before any
+of those effects are enabled.

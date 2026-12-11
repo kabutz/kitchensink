@@ -293,3 +293,22 @@ an issue line, enforces the remaining returnable quantity and restores the
 captured cost in the same local transaction. No receipt-accrual or shipment
 journal is created yet; Workflow prompt 23 is responsible for coordinating
 cross-module physical and financial effects.
+
+Procurement owns its `procurement_*` supplier controls, contracts, catalogs,
+requisitions, RFQs, bids, sourcing decisions, purchase orders, amendments,
+acknowledgments, receipts, supplier returns, ratings and history introduced by
+V07001. Composite foreign keys constrain its supplier and document references
+to the owning legal entity; CRM supplier and Catalog SKU identity and units
+are validated through public APIs and copied into local historical snapshots.
+Procurement uses Platform entity access, row serialization and audit APIs and
+Pricing's explicit historical FX observations. Blocking a supplier prevents
+new sourcing commitments but does not erase existing documents.
+
+Requisition/order approval snapshots the calculated functional amount and FX
+rate; receipts are idempotent by entity/source key and commit their source
+header, lines, order received quantities, history and audit atomically.
+Returns are capped cumulatively per receipt line and recorded independently
+from gross receipt history. Procurement does not write CRM, Catalog, Pricing,
+Inventory, Accounting or Platform-owned tables. Receiving and vendor returns
+do not post stock or financial effects; Workflow prompt 23 owns that future
+integration.

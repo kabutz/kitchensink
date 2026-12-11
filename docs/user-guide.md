@@ -2,6 +2,69 @@
 
 AI-generated educational example. Not production software.
 
+## Procurement
+
+Open **Procurement and suppliers** to search supplier contracts/catalog
+snapshots, requisitions, RFQs, purchase orders, receipts and vendor returns.
+Requisition, RFQ and order lifecycle filters are separate because each
+document has different valid statuses. All records and searches are scoped to
+the selected legal entity.
+
+Administrators can block a CRM supplier from new contracts, supplier-catalog
+entries, RFQ invitations, bids and purchase-order commitments. A block requires
+a reason and is audited; it does not erase previous work or prevent completion
+of an already acknowledged order. Unblock also requires a reason. Supplier
+accounts are created in CRM and must have a supplier identifier.
+
+Create a draft requisition with an active Catalog SKU, quantity, compatible
+unit, currency and estimated unit price. Submit it to snapshot the functional
+currency amount and explicit FX rate; the latest rate on or before the
+submission business date is used, or same-currency amounts use 1.00000000.
+The final functional amount is the source-currency line sum multiplied by FX,
+rounded once to cents HALF_UP. For example, 10 EA at USD 10.00 totals
+USD 100.00; at USD→EUR 0.90000000 its approval amount is EUR 90.00. Approve
+only within the configured entity limit, or reject/cancel with a reason.
+
+Create an RFQ only from an approved requisition and invite 2–20 distinct
+unblocked suppliers by CRM account ID. Open it for local bid entry. Each
+supplier may submit one bid in requisition currency, quoting every SKU at the
+exact requested quantity and unit. Bid totals round each line to cents
+HALF_UP and display lowest total first; the administrator explicitly selects
+a bid and records the rationale. Submitted bids may be withdrawn while the
+RFQ is open. Close an unawarded draft/open RFQ with a reason; remaining
+submitted bids become NOT_SELECTED. An award can create a purchase-order
+draft.
+
+Direct or awarded purchase orders are submitted for approval. Submission
+captures the dated FX rate and functional amount; approval above the entity
+limit is rejected. An acknowledged order line may be amended if the new
+quantity is not below already received plus cancelled quantities, and the
+amended functional total remains within the limit. The previous quantity and
+price are retained in amendment history. Cancelling open quantities records
+the remainder instead of deleting the order.
+
+Record receipts only against acknowledged open orders. Enter the unit shown
+on the selected order line. At the default 5% tolerance, an order for 10 units
+allows up to 10.500000 received; the policy permits a configured 0–100%.
+Every source key is entity-unique. Reusing the key with the exact same order,
+reference, date and line payload returns the original receipt; a changed retry
+is rejected. Receipt creation and received-quantity updates are atomic. Return
+quantities are capped by the unreturned quantity on that specific receipt
+line; gross received history remains unchanged and returned totals are
+separately recorded.
+
+Supplier performance ratings accept delivery, quality and service scores from
+1–5. The displayed weighted score is
+`delivery × 0.40 + quality × 0.40 + service × 0.20`, rounded to two places
+HALF_UP; 4, 5 and 3 produce 4.20. Landed cost is an explanatory estimate per
+order line and does not change purchase price or accounting.
+
+Procurement receipts and returns are local purchasing facts only. They do not
+change Inventory stock or post Accounting entries, and no supplier or
+external system is contacted. Workflow prompt 23 is the planned orchestration
+boundary for those effects. Local personas are a teaching convenience, not
+authentication.
+
 ## Inventory
 
 Select **Inventory and stock** to view on-hand, reserved, available and

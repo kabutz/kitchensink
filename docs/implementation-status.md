@@ -27,9 +27,9 @@ is not a production security boundary or an ERP feature baseline.
 | accounting | Prompt 05 general ledger: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Includes database, MVC, concurrency, numerical reference-case and packaged restart tests; see completion section below for verification evidence and pending cross-module orchestration. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
 | app | Composition, session, security, dashboard and controls for implemented platform features; tested via HTTP |
-| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting and Inventory integration coverage |
+| acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory and Procurement integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
-| procurement | Not started |
+| procurement | Prompt 07 complete: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit; documented policy, MVC and packaged restart coverage |
 | quotations, sales, fulfillment, receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions, storefront, risk, workflow, reporting, demo-data | Not started |
@@ -39,8 +39,8 @@ is not a production security boundary or an ERP feature baseline.
 ### Latest verification
 
 With Amazon Corretto 25.0.4.1, `./mvnw -B -q clean verify javadoc:javadoc
-javadoc:aggregate` passed: 106 Surefire unit, database, MVC and contract tests
-and seven packaged Failsafe acceptance tests; no
+javadoc:aggregate` passed: 116 Surefire unit, database, MVC and contract tests
+and eight packaged Failsafe acceptance tests; no
 failures, errors or skips. The subprocess runs the actual named-module application, verifies the
 named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
@@ -72,6 +72,15 @@ reorder and search paging, entity boundaries and concurrent issue attempts.
 Two MVC tests render the inventory screens and verify visible authorization
 feedback. The `JdbcInventoryService` report is 941/1088 lines (86.5%) and
 263/459 branches (57.3%); no Inventory coverage threshold is defined.
+The Procurement acceptance scenario creates CRM supplier and Catalog SKU
+fixtures through their public UIs, blocks/unblocks the supplier, creates and
+approves a purchase order, records and displays an amendment, receives the
+order, checks viewer write denial and verifies persistence across restart.
+Seven Procurement database/service tests and three MVC tests cover sourcing,
+limits, histories, pagination, receipt retries/rollback and failure recovery.
+The module reports 975/1173 lines (83.1%) and 227/397 branches (57.2%);
+`JdbcProcurementService` reports 881/966 lines (91.2%) and 224/371 branches
+(60.4%). Procurement has no numeric coverage gate.
 The 15 CRM service/database/MVC tests
 cover account scoping and paging, hierarchy, credit/consent transitions,
 contact validation, address snapshots, duplicate review and transfer of
@@ -102,7 +111,7 @@ Windows scripts were not executed on this macOS host.
 The aggregate JaCoCo report at
 `erp-acceptance-tests/target/site/jacoco-aggregate/` includes the application
 test and instrumented subprocesses for app, platform and foundation project
-classes: 1394/1453 lines (95.9%) and 640/707 branches (90.5%); platform
+classes: 1403/1453 lines (96.6%) and 648/723 branches (89.6%); platform
 875/876 lines (99.9%) and 570/603 branches (94.5%).
 The Catalog module reports 850/994 lines (85.5%) and 310/390 branches (79.5%)
 overall; its `JdbcCatalogService` reports 695/724 lines (96.0%) and 300/352
@@ -110,7 +119,7 @@ branches (85.2%). The acceptance test gates Catalog's service at 90% line /
 85% branch coverage, alongside CRM's module gate and the existing overall and
 platform thresholds. The aggregate JaCoCo HTML report does not include Catalog; its standalone
 report is in `erp-catalog/target/site/jacoco/`. The current runtime modules
-contain 16,137 physical Java lines, 55 screens, 124 documented rules and 113
+contain 18,698 physical Java lines, 60 screens, 139 documented rules and 124
 Surefire/Failsafe tests. These
 figures are far below the
 aspirational final scope and are not a measure of ERP completeness.
@@ -192,6 +201,38 @@ Accounting and tax rules remain illustrative rather than production-compliant.
 Mutation testing, dependency-license review and Windows distribution
 validation remain outstanding.
 
+## Prompt 07 completion and integration boundary
+
+Procurement migration V07001 and the entity-scoped supplier-to-receipt
+workflows are implemented in `erp-procurement`. Its named module directly
+depends only on foundation, platform, CRM, Catalog, Pricing and Inventory.
+The module owns its supplier controls, contract and catalog snapshots,
+requisitions, competing RFQs and bids, sourcing decisions, purchase orders,
+amendment snapshots, acknowledgments, partial receipts, bounded returns,
+landed-cost estimates, ratings, lifecycle history and audits. Commands use
+public cross-module contracts and local transactions; no module-owned
+inventory or accounting rows are written. PC-001 through PC-015 map the
+rules to database, MVC and packaged tests.
+
+The packaged module-path scenario creates fictional CRM and Catalog fixtures,
+exercises supplier blocking, purchase-order approval and amendment, receipt,
+viewer denial and persistence across restart. Service tests cover approval FX
+and limits, sourcing and award retry behavior, supplier controls, returns,
+over-receipt boundaries, duplicate receipt payloads, rollback/recovery,
+amendment snapshots, pagination and invalid transitions. The complete root
+verification passed with 116 Surefire and eight packaged Failsafe tests,
+without failures, errors or skips; Javadocs and aggregate Javadocs also
+generated. `JdbcProcurementService` coverage is 881/966 lines (91.2%) and
+224/371 branches (60.4%); no Procurement numeric coverage gate is defined.
+
+Receipts and returns are safe, auditable Procurement records only. Inventory
+movement and financial posting remain deferred to Workflow prompt 23; the
+coordinated sample dataset across modules belongs to prompt 25. Procurement's
+local UI supports deterministic work entry and search but does not supply
+external vendors, network integrations or production purchasing controls.
+Mutation testing, dependency-license review and Windows distribution
+validation remain outstanding.
+
 ## Prompt 02 completion and integration boundary
 
 CRM migrations V02001–V02002 and the requested local account and engagement
@@ -224,15 +265,15 @@ in-memory-only migration probe was moved into platform before any persistent
 demo database was created.
 
 The skeleton does not satisfy the final course baseline: some platform
-capabilities and all business modules remain, as do the financial reference
+capabilities and the remaining business modules remain, as do the financial reference
 case, extensive test matrix, full user/developer documentation and actual
 distribution dependency-license review. Mutation testing and a Windows run
 have not been performed. The current runtime graph check covers the initial
 first-party dependencies, not future modules. Document and test each new
 dependency edge and extend the coverage gate and acceptance suite as modules
 are implemented. Platform prompt 01 still has open requirements; do not treat
-its current slice as complete. Prompt 03 is complete; prompt 04 (Pricing) is
-the next business-module backlog. Entity
+its current slice as complete. Prompts 03 through 07 are complete; prompt 08
+(Quotations) is the next business-module backlog. Entity
 time-zone and page-size settings are implemented; other settings are not
 specified yet. The monitored runner covers the existing snapshot and readiness
 jobs only; background scheduling and other job types are not implemented.

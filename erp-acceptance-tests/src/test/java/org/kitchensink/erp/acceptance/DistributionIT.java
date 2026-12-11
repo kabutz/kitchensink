@@ -1548,6 +1548,137 @@ class DistributionIT {
     }
 
     /**
+     * Exercises supplier blocking, purchase approval, receipt, viewer denial and restart persistence.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void procurementReceiptPersistsAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("procurement-server.log");
+        Process server = start(port, log);
+        String orderId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Procurement and suppliers"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounts = get(client, base.resolve("/crm/accounts"));
+            assertEquals(302, post(client, base.resolve("/crm/accounts/create"),
+                    "reference=PROC-ACCEPT&name=Procurement+Supplier&type=ORGANIZATION"
+                            + "&supplierIdentifier=PROC-VENDOR&_csrf=" + csrf(accounts.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=PROC-ACCEPT&name=Procurement+Parts&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=PROC-ACCEPT&name=Procurement+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=PROC-ACCEPT-1&name=Procurement+Part&familyCode=PROC-ACCEPT"
+                            + "&categoryCode=PROC-ACCEPT&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=PROC-ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            String skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> procurementPage = get(client, base.resolve("/procurement"));
+            assertEquals(200, procurementPage.statusCode());
+            assertTrue(procurementPage.body().contains("Supplier eligibility"));
+            String supplierId = optionId(procurementPage.body(), "contractSupplier");
+            assertEquals(302, post(client, base.resolve("/procurement/suppliers/" + supplierId + "/block"),
+                    "blocked=true&reason=Acceptance+block&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement"));
+            assertTrue(procurementPage.body().contains("BLOCKED"));
+            assertEquals(302, post(client, base.resolve("/procurement/orders"),
+                    "reference=PROC-DENIED&supplierId=" + supplierId + "&currency=EUR&orderDate=2030-06-15"
+                            + "&skuId=" + skuId + "&quantity=2&unitCode=EA&unitPrice=4"
+                            + "&description=Acceptance&_csrf=" + csrf(procurementPage.body())).statusCode());
+            assertTrue(get(client, base.resolve("/procurement")).body()
+                    .contains("blocked from new procurement commitments"));
+            procurementPage = get(client, base.resolve("/procurement"));
+            assertEquals(302, post(client, base.resolve("/procurement/suppliers/" + supplierId + "/block"),
+                    "blocked=false&reason=Acceptance+unblock&_csrf=" + csrf(procurementPage.body())).statusCode());
+
+            procurementPage = get(client, base.resolve("/procurement"));
+            assertEquals(302, post(client, base.resolve("/procurement/orders"),
+                    "reference=PROC-PO-1&supplierId=" + supplierId + "&currency=EUR&orderDate=2030-06-15"
+                            + "&skuId=" + skuId + "&quantity=2&unitCode=EA&unitPrice=4"
+                            + "&description=Acceptance&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement"));
+            Matcher orderMatcher = Pattern.compile("href=\"/procurement/orders/(\\d+)\"")
+                    .matcher(procurementPage.body());
+            assertTrue(orderMatcher.find(), procurementPage.body());
+            orderId = orderMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/submit"),
+                    "_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement"));
+            assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/decision"),
+                    "decision=APPROVE&note=Acceptance+approval&_csrf="
+                            + csrf(procurementPage.body())).statusCode());
+            HttpResponse<String> orderPage = get(client, base.resolve("/procurement/orders/" + orderId));
+            assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/acknowledge"),
+                    "supplierReference=PROC-ACK&acknowledgedOn=2030-06-15&_csrf="
+                            + csrf(orderPage.body())).statusCode());
+            orderPage = get(client, base.resolve("/procurement/orders/" + orderId));
+            assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/amend"),
+                    "lineNumber=1&quantity=3&unitPrice=4&reason=Acceptance+adjustment&_csrf="
+                            + csrf(orderPage.body())).statusCode());
+            orderPage = get(client, base.resolve("/procurement/orders/" + orderId));
+            assertTrue(orderPage.body().contains("Acceptance adjustment"));
+            assertTrue(orderPage.body().contains("2.000000 to 3.000000"));
+            assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/receipts"),
+                    "sourceKey=PROC-DELIVERY-1&reference=PROC-RCV-1&receivedOn=2030-06-16"
+                            + "&orderLineNumber=1&quantity=3&unitCode=EA&_csrf="
+                            + csrf(orderPage.body())).statusCode());
+            orderPage = get(client, base.resolve("/procurement/orders/" + orderId));
+            assertTrue(orderPage.body().contains("RECEIVED"));
+            assertTrue(orderPage.body().contains("3.000000"));
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
+            assertTrue(procurementPage.body().contains("PROC-RCV-1"));
+            assertEquals(302, post(client, base.resolve("/procurement/suppliers/" + supplierId + "/block"),
+                    "blocked=true&reason=Viewer+must+not+block&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement"));
+            assertTrue(procurementPage.body().contains("ACTIVE"), procurementPage.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
+            assertEquals(200, procurementPage.statusCode());
+            assertTrue(procurementPage.body().contains("PROC-RCV-1"));
+            assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body().contains("RECEIVED"));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Exercises administrator draft review, viewer denial, posting, reports and persistence through
      * the packaged named-module application.
      * @throws Exception if the module-path process or HTTP exchange fails

@@ -1,0 +1,94 @@
+# Procurement
+
+AI-generated educational example. Not production software.
+
+`erp-procurement` owns entity-scoped supplier controls and contracts, supplier
+catalog snapshots, requisitions, RFQs and bids, sourcing decisions, purchase
+orders, acknowledgments, amendments, receipts, returns, landed-cost estimates,
+supplier ratings, lifecycle history and audit events. Direct first-party
+dependencies are foundation, platform, CRM, Catalog, Pricing and Inventory;
+the module does not write another module's tables. Inventory posting and
+accounting effects are deferred to Workflow in prompt 23.
+
+## Operating policy
+
+Only active, unmerged CRM accounts with a supplier identifier are eligible.
+An entity-scoped Procurement block prevents new contracts, supplier catalog
+entries, RFQ invitations, bids and purchase-order commitments. It does not
+erase existing documents or prevent receiving an already acknowledged order,
+recording a return, or rating the supplier. Each block/unblock transition
+requires a reason and is audited with its history.
+
+Requisition lines and purchase-order lines capture Catalog SKU, code,
+description, quantity, unit, currency, and price snapshots. Quantities are
+positive and stored at six decimal places; prices are nonnegative and stored
+at four places. A unit must convert through Catalog to the SKU's base unit.
+The estimated requisition total is the sum of each `quantity × estimated unit
+price`, each line rounded to cents HALF_UP. Submission snapshots the functional
+currency amount using the latest explicit Pricing FX rate on or before the
+document date; same-currency conversion uses 1.00000000. For example, 10 EA
+at EUR 10.00 totals EUR 100.00. At USD 10.00 per unit and an explicit
+USD→EUR rate of 0.90000000, the approval amount is EUR 90.00.
+
+Requisitions must be approved within the entity's configured approval limit
+before an RFQ can be created. RFQs invite 2–20 distinct eligible suppliers.
+Each invited supplier may submit one bid in requisition currency, quoting
+every line at the exact requested quantity and unit. Bid totals sum line
+amounts rounded to cents HALF_UP. Bids are shown in total-price order; an
+administrator makes and records the sourcing decision with a rationale rather
+than the application automatically awarding the lowest bid.
+
+Purchase-order submission snapshots its FX rate and functional amount.
+Approval is denied above the configured limit. An acknowledged order may be
+amended only if the new ordered quantity is at least received plus cancelled,
+and the amended functional total remains within the limit. Each amendment
+stores the old and new quantity/price. Open-quantity cancellation records the
+unfulfilled remainder; it does not delete the order.
+
+Receipts are accepted only for acknowledged open orders. An entity-scoped
+source key makes retries idempotent only when the order, reference, date and
+line payload match exactly. Over-receipt is bounded per order line by
+`ordered quantity × (1 + tolerance / 100)`. The default tolerance is 5%; an
+order of 10 permits at most 10.500000 units. Receipt headers, lines, order
+quantities, history and audit share one transaction. Returns are capped by
+the unreturned quantity on the specific receipt line and increment the
+order-line returned quantity; gross received quantity remains historical, and
+returned quantity does not reopen a cancelled or fulfilled commitment. These
+records do not post or reverse Inventory.
+
+Landed cost is a dated explanatory estimate per order line, not a supplier
+price or ledger posting. Supplier ratings use
+`delivery × 0.40 + quality × 0.40 + service × 0.20`, rounded to two decimal
+places HALF_UP, with each input in 1–5. Scores 4, 5 and 3 produce 4.20.
+Supplier summaries average each captured score and weighted total across all
+observations; they do not imply an external performance feed.
+
+## Document transitions
+
+| Document | Allowed transitions | Effect |
+| --- | --- | --- |
+| Supplier control | ACTIVE ↔ BLOCKED | Requires a reason; changes history and audit. A block prevents new commitments but does not erase existing work. |
+| Contract | DRAFT → ACTIVE or CLOSED; ACTIVE → CLOSED | CLOSED is terminal; status changes are historical and audited. |
+| Requisition | DRAFT → SUBMITTED → APPROVED or REJECTED; DRAFT/SUBMITTED → CANCELLED | Submission snapshots the estimate and FX; approval is limited by entity policy. |
+| RFQ | DRAFT → OPEN → AWARDED; DRAFT/OPEN → CLOSED | At least two distinct suppliers are invited; closing an open RFQ marks remaining submitted bids not selected. |
+| Bid | SUBMITTED → SELECTED or NOT_SELECTED; SUBMITTED → WITHDRAWN | One bid per invited supplier/RFQ; selected values are immutable snapshots. Closing without award resolves submitted bids as not selected. |
+| Purchase order | DRAFT → SUBMITTED → APPROVED or REJECTED → ACKNOWLEDGED → PARTIALLY_RECEIVED → RECEIVED | Order creation and supplier acknowledgment do not post stock or finance. |
+| Open order quantity | ACKNOWLEDGED/PARTIALLY_RECEIVED → RECEIVED or CANCELLED | Cancellation records the outstanding remainder; RECEIVED means all quantity is received or cancelled. |
+| Receipt | Recorded once; no edit/delete transition | Source-key retries must match the initial payload. Inventory posting is deferred to Workflow. |
+| Supplier return | Recorded once; no edit/delete transition | Return quantity is bounded by its receipt line; stock reversal is deferred to Workflow. |
+
+Only administrators mutate Procurement. Reads require access to the selected
+legal entity. Every mutation uses a local transaction and appends its Platform
+audit record in that transaction. Local personas are a teaching convenience,
+not production authentication.
+
+The schema is in `V07001__procurement_sourcing_and_orders.sql`. The
+feature-to-rule-to-test matrix is `PC-001` through `PC-015` in
+`docs/business-rules.md`; see `docs/data-dictionary.md`,
+`docs/data-ownership.md`, `docs/module-dependencies.md`, and
+`docs/financial-postings.md` for ownership and integration boundaries.
+
+The packaged acceptance scenario creates deterministic fictional CRM supplier
+and Catalog SKU fixtures, then exercises blocking, an approved and amended
+purchase order, receipt, viewer denial and persistence across restart. The
+coordinated sample dataset shared by business modules is part of prompt 25.

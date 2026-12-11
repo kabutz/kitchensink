@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Requisition | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <h1 th:text="${'Requisition ' + requisition.reference()}"></h1>
+  <p th:text="${requisition.status() + ' — required by ' + requisition.requiredBy() + ' — ' + requisition.currency()}"></p>
+  <p th:if="${!requisition.decisionNote().isBlank()}" th:text="${'Decision: ' + requisition.decisionNote()}"></p>
+  <table class="table"><thead><tr><th>Line</th><th>SKU</th><th>Requested</th><th>Estimate</th><th>Approved quantity</th></tr></thead>
+    <tbody><tr th:each="line : ${requisition.lines()}"><td th:text="${line.lineNumber()}"></td>
+      <td th:text="${line.skuCode() + ' — ' + line.description()}"></td>
+      <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td><td th:text="${line.estimatedUnitPrice()}"></td>
+      <td th:text="${line.approvedQuantity()}"></td></tr></tbody></table>
+  <h2>Lifecycle history</h2><ol><li th:each="entry : ${history}" th:text="${entry.changedAt() + ' — ' + entry.status() + ' — ' + entry.note()}"></li></ol>
+  <a class="btn btn-secondary" th:href="@{/procurement}">Back to procurement</a>
+</main></body></html>

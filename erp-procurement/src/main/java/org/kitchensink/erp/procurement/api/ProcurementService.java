@@ -1,0 +1,128 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.procurement.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Entity-scoped supplier sourcing and purchasing commands and queries. */
+public interface ProcurementService {
+    /** Sets the entity approval limit and over-receipt percentage; changes are audited. */
+    void configure(Actor actor, long entityId, BigDecimal approvalLimit, BigDecimal overReceiptPercent);
+    /** Blocks or unblocks a supplier for new sourcing commitments and records the reason. */
+    void setSupplierBlocked(Actor actor, long entityId, long supplierId, boolean blocked, String reason);
+    /** Reads whether an entity-scoped supplier is currently blocked. */
+    boolean supplierBlocked(Actor actor, long entityId, long supplierId);
+    /** Reads immutable lifecycle history for an entity-owned document type and identifier. */
+    List<ProcurementHistory> history(Actor actor, long entityId, String documentType, long documentId);
+
+    /** Creates a dated supplier contract snapshot. */
+    long createSupplierContract(Actor actor, long entityId, long supplierId, String reference,
+                                String currency, LocalDate startsOn, LocalDate endsOn);
+    /** Searches contracts by supplier name/reference and status. */
+    ProcurementPage<SupplierContract> searchSupplierContracts(Actor actor, long entityId, String text,
+                                                               String status, int page, int size);
+    /** Changes a contract from DRAFT to ACTIVE/CLOSED or ACTIVE to CLOSED. */
+    void changeSupplierContractStatus(Actor actor, long entityId, long contractId, String status);
+
+    /** Creates or replaces one supplier's catalog item price and lead-time snapshot. */
+    long setSupplierCatalogItem(Actor actor, long entityId, long supplierId, long skuId,
+                                String supplierItemCode, String unitCode, BigDecimal unitPrice,
+                                String currency, int leadDays);
+    /** Searches supplier catalog items by supplier, SKU and item code/name. */
+    ProcurementPage<SupplierCatalogItem> searchSupplierCatalog(Actor actor, long entityId,
+                                                                String text, Long supplierId,
+                                                                int page, int size);
+
+    /** Creates a draft requisition with Catalog snapshots and planning estimates. */
+    long createRequisition(Actor actor, long entityId, String reference, LocalDate requiredBy,
+                           String currency, List<ProcurementRequestLine> lines);
+    /** Reads one requisition and its lines. */
+    PurchaseRequisition requisition(Actor actor, long entityId, long requisitionId);
+    /** Searches requisitions by reference, SKU or status. */
+    ProcurementPage<PurchaseRequisition> searchRequisitions(Actor actor, long entityId, String text,
+                                                            String status, int page, int size);
+    /** Submits a draft for approval, snapshotting the calculated estimate. */
+    void submitRequisition(Actor actor, long entityId, long requisitionId);
+    /** Approves a submitted requisition if its estimate is within the configured limit. */
+    void approveRequisition(Actor actor, long entityId, long requisitionId, String note);
+    /** Rejects a submitted requisition with a required reason. */
+    void rejectRequisition(Actor actor, long entityId, long requisitionId, String reason);
+    /** Cancels a draft or submitted requisition. */
+    void cancelRequisition(Actor actor, long entityId, long requisitionId, String reason);
+
+    /** Opens a draft RFQ for an approved requisition and invited same-entity suppliers. */
+    long createRequestForQuote(Actor actor, long entityId, String reference, long requisitionId,
+                               LocalDate closesOn, List<Long> supplierIds);
+    /** Reads an RFQ with requested lines and supplier invitations. */
+    RequestForQuote requestForQuote(Actor actor, long entityId, long rfqId);
+    /** Searches RFQs by reference, status or supplier. */
+    ProcurementPage<RequestForQuote> searchRequestsForQuote(Actor actor, long entityId, String text,
+                                                            String status, int page, int size);
+    /** Opens an RFQ for bids; the close date must not be in the past. */
+    void openRequestForQuote(Actor actor, long entityId, long rfqId);
+    /** Closes an unawarded RFQ; still-submitted bids become not selected. */
+    void closeRequestForQuote(Actor actor, long entityId, long rfqId, String reason);
+    /** Records one invited supplier's bid with immutable SKU, quantity and price snapshots. */
+    long submitBid(Actor actor, long entityId, long rfqId, long supplierId, String currency,
+                   LocalDate validThrough, List<SupplierOfferLine> lines);
+    /** Withdraws a submitted bid while its RFQ is open. */
+    void withdrawBid(Actor actor, long entityId, long rfqId, long bidId, String reason);
+    /** Reads all bids for an RFQ in total-price order. */
+    List<SupplierBid> bids(Actor actor, long entityId, long rfqId);
+    /** Selects a valid bid, persists the decision and creates an approved award reference. */
+    SourcingDecision selectBid(Actor actor, long entityId, long rfqId, long bidId, String rationale);
+
+    /** Creates a draft purchase order for one eligible supplier and line set. */
+    long createPurchaseOrder(Actor actor, long entityId, String reference, long supplierId,
+                             String currency, LocalDate orderDate, List<PurchaseOrderLineRequest> lines);
+    /** Creates a draft purchase order from the selected RFQ bid. */
+    long createPurchaseOrderFromAward(Actor actor, long entityId, long rfqId, String reference,
+                                      LocalDate orderDate);
+    /** Reads one order and its current line snapshots. */
+    PurchaseOrder purchaseOrder(Actor actor, long entityId, long purchaseOrderId);
+    /** Reads immutable before/after amendment snapshots for one order. */
+    List<PurchaseOrderAmendment> purchaseOrderAmendments(Actor actor, long entityId, long purchaseOrderId);
+    /** Searches orders by reference, supplier, SKU or status. */
+    ProcurementPage<PurchaseOrder> searchPurchaseOrders(Actor actor, long entityId, String text,
+                                                        String status, int page, int size);
+    /** Submits an order, applying configured approval limit and approval state. */
+    void submitPurchaseOrder(Actor actor, long entityId, long purchaseOrderId);
+    /** Approves a submitted order within the configured amount limit. */
+    void approvePurchaseOrder(Actor actor, long entityId, long purchaseOrderId, String note);
+    /** Rejects a submitted order with a required reason. */
+    void rejectPurchaseOrder(Actor actor, long entityId, long purchaseOrderId, String reason);
+    /** Acknowledges an approved order with the supplier's confirmation reference and date. */
+    void acknowledgePurchaseOrder(Actor actor, long entityId, long purchaseOrderId,
+                                  String supplierReference, LocalDate acknowledgedOn);
+    /** Amends only the still-outstanding quantity or price and stores the prior snapshot. */
+    void amendPurchaseOrderLine(Actor actor, long entityId, long purchaseOrderId, int lineNumber,
+                                BigDecimal newQuantity, BigDecimal newUnitPrice, String reason);
+    /** Cancels the remaining open quantity of an acknowledged order. */
+    void cancelPurchaseOrderOpenQuantity(Actor actor, long entityId, long purchaseOrderId, String reason);
+
+    /** Records an idempotent partial supplier delivery without posting inventory. */
+    long recordReceipt(Actor actor, long entityId, long purchaseOrderId, String sourceKey,
+                       String reference, LocalDate receivedOn, List<PurchaseReceiptLineRequest> lines);
+    /** Reads a recorded receipt and its SKU snapshots. */
+    PurchaseReceipt receipt(Actor actor, long entityId, long receiptId);
+    /** Searches supplier receipts by reference, source key, order or status. */
+    ProcurementPage<PurchaseReceipt> searchReceipts(Actor actor, long entityId, String text,
+                                                     int page, int size);
+    /** Records a bounded vendor return against a previously received line. */
+    long returnToSupplier(Actor actor, long entityId, long receiptId, int lineNumber,
+                          String reference, BigDecimal quantity, LocalDate returnedOn, String reason);
+    /** Searches vendor returns by reference, receipt or status. */
+    ProcurementPage<SupplierReturn> searchSupplierReturns(Actor actor, long entityId, String text,
+                                                           int page, int size);
+
+    /** Adds a landed-cost estimate to one order line without changing its supplier price. */
+    void setLandedCostEstimate(Actor actor, long entityId, long purchaseOrderId, int lineNumber,
+                               BigDecimal amount, String basis);
+    /** Adds a dated supplier performance rating with three bounded component scores. */
+    long rateSupplier(Actor actor, long entityId, long supplierId, LocalDate ratedOn,
+                      int deliveryScore, int qualityScore, int serviceScore, String note);
+    /** Reads the average weighted supplier rating and observation count. */
+    SupplierRating supplierRating(Actor actor, long entityId, long supplierId);
+}

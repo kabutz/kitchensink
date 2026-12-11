@@ -28,6 +28,7 @@
     <module>erp-pricing</module>
     <module>erp-accounting</module>
     <module>erp-inventory</module>
+    <module>erp-procurement</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>

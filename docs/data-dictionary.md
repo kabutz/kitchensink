@@ -1,10 +1,11 @@
-# Platform, CRM, Catalog, Pricing, Accounting and Inventory data dictionary
+# Platform, CRM, Catalog, Pricing, Accounting, Inventory and Procurement data dictionary
 
 AI-generated educational example. Not production software.
 
 This describes the schema after platform migrations V01001–V01025, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
-Accounting migration V05001 and Inventory migration V06001. Each module owns and writes its listed tables;
+Accounting migration V05001, Inventory migration V06001 and Procurement
+migration V07001. Each module owns and writes its listed tables;
 other modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
@@ -172,3 +173,34 @@ valuation are independent from general-ledger posting; workflow prompt 23 is
 the future boundary for accounting and commercial source-document effects.
 All quantities are stored in the Catalog SKU base unit with six decimal
 places; per-layer value is rounded to cents HALF_UP.
+
+Procurement tables are created by V07001 and owned by `erp-procurement`:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `procurement_settings` | `entity_id`, `approval_limit DECIMAL(19,2)`, `over_receipt_percent DECIMAL(5,2)`, `updated_by`, `updated_at` | One row per entity; limits and tolerance are nonnegative and tolerance is at most 100. Defaults are applied by the service when no row exists. |
+| `procurement_supplier_control` | `entity_id`, `supplier_id`, `blocked BOOLEAN`, `reason VARCHAR(240)`, `updated_by`, `updated_at` | Composite primary/foreign key to the same-entity CRM account. Missing row means eligible; each actual block/unblock change has Procurement history and a Platform audit event. |
+| `procurement_supplier_contract` | `id`, `entity_id`, `supplier_id`, `supplier_name VARCHAR(120)`, `reference VARCHAR(40)`, `currency CHAR(3)`, `starts_on`, `ends_on`, `status`, `created_by`, `created_at` | Reference is unique per entity; supplier FK is entity-scoped; date order is checked; status is DRAFT/ACTIVE/CLOSED. Supplier name is a historical snapshot. |
+| `procurement_supplier_catalog` | `id`, `entity_id`, `supplier_id`, `supplier_name`, `sku_id`, `sku_code VARCHAR(40)`, `description VARCHAR(160)`, `supplier_item_code VARCHAR(60)`, `unit_code VARCHAR(20)`, `unit_price DECIMAL(19,4)`, `currency CHAR(3)`, `lead_days INTEGER`, creator and time | One row per entity/supplier/SKU; supplier item code is unique per supplier. CRM and Catalog references are validated through public contracts; identity labels are stored as snapshots. |
+| `procurement_requisition` | `id`, `entity_id`, `reference VARCHAR(40)`, `required_by`, `currency`, `functional_currency`, `functional_amount DECIMAL(19,2)`, `approval_fx_rate DECIMAL(19,8)`, `status`, `decision_note`, creator and time | Reference is entity-unique; amount is nonnegative, FX is positive, states are DRAFT/SUBMITTED/APPROVED/REJECTED/CANCELLED. Submission captures functional amount and FX. |
+| `procurement_requisition_line` | `entity_id`, `requisition_id`, `line_number`, `sku_id`, `sku_code`, `description`, `quantity DECIMAL(19,6)`, `unit_code`, `estimated_unit_price DECIMAL(19,4)`, `approved_quantity DECIMAL(19,6)` | Composite primary/foreign key binds line to its requisition; line number is positive, quantity positive, prices/approved quantity nonnegative. Catalog identity is captured as a snapshot. |
+| `procurement_rfq` | `id`, `entity_id`, `reference VARCHAR(40)`, `requisition_id`, `closes_on`, `status`, creator and time | Reference is entity-unique; requisition FK is entity-scoped; status is DRAFT/OPEN/AWARDED/CLOSED. |
+| `procurement_rfq_supplier` | `entity_id`, `rfq_id`, `supplier_id`, `supplier_name VARCHAR(120)` | Composite primary key permits one invitation per supplier/RFQ; composite FKs bind RFQ and supplier to the same entity. Name is an invitation-time snapshot. |
+| `procurement_bid` | `id`, `entity_id`, `rfq_id`, `supplier_id`, `supplier_name`, `currency`, `valid_through`, `status`, `total DECIMAL(19,2)`, submitter and time | One bid per invited supplier/RFQ; composite foreign key requires an invitation. Status is SUBMITTED/SELECTED/NOT_SELECTED/WITHDRAWN. |
+| `procurement_bid_line` | `entity_id`, `bid_id`, `line_number`, `sku_id`, `sku_code`, `quantity DECIMAL(19,6)`, `unit_code`, `unit_price DECIMAL(19,4)`, `line_total DECIMAL(19,2)` | Composite primary/foreign key binds lines to bid; quantity and price are positive/nonnegative. SKU, quantities, units and quoted prices are immutable bid snapshots. |
+| `procurement_sourcing_decision` | `id`, `entity_id`, `rfq_id`, `bid_id`, `supplier_id`, `supplier_name`, `quoted_total DECIMAL(19,2)`, `rationale`, decision actor and time | One award per RFQ; composite FKs constrain RFQ, bid and CRM supplier to the entity. The decision retains the selected supplier/price snapshot. |
+| `procurement_purchase_order` | `id`, `entity_id`, `reference VARCHAR(40)`, `supplier_id`, `supplier_name`, `currency`, `order_date`, nullable `requisition_id`/`rfq_id`/`bid_id`, `functional_currency`, `functional_amount DECIMAL(19,2)`, `approval_fx_rate DECIMAL(19,8)`, `status`, creator and time | Reference is entity-unique; optional source documents and supplier are entity-constrained. States are DRAFT/SUBMITTED/APPROVED/REJECTED/ACKNOWLEDGED/PARTIALLY_RECEIVED/RECEIVED/CANCELLED. |
+| `procurement_purchase_order_line` | `entity_id`, `purchase_order_id`, `line_number`, SKU/code/description snapshots, `ordered_quantity`, `received_quantity`, `returned_quantity`, `cancelled_quantity DECIMAL(19,6)`, `unit_code`, `unit_price DECIMAL(19,4)`, `landed_cost_estimate DECIMAL(19,2)`, `landed_cost_basis` | Composite primary/foreign key binds to order; quantities are nonnegative, ordered quantity positive, cancellation cannot exceed ordered quantity. `outstanding = ordered - received - cancelled`; returned quantity is separately tracked and does not reopen a commitment. |
+| `procurement_order_amendment` | `id`, `entity_id`, `purchase_order_id`, `line_number`, old/new quantity and unit price, `reason VARCHAR(240)`, actor and time | Composite foreign key binds to the amended order line; records each previous and replacement snapshot. |
+| `procurement_supplier_acknowledgment` | `entity_id`, `purchase_order_id`, `supplier_reference VARCHAR(60)`, `acknowledged_on`, `acknowledged_by` | One acknowledgment per order, keyed by entity/order. |
+| `procurement_receipt` | `id`, `entity_id`, `purchase_order_id`, `source_key VARCHAR(80)`, `reference VARCHAR(40)`, `received_on`, `status`, creator and time | Source key and reference are entity-unique; order FK is entity-scoped. The source key makes receipt retries idempotent when payloads match. |
+| `procurement_receipt_line` | `entity_id`, `receipt_id`, `purchase_order_id`, `line_number`, `order_line_number`, `sku_id`, `sku_code`, `quantity DECIMAL(19,6)`, `unit_code`, `lot_code`, `supplier_serial` | Composite keys bind to receipt, order and order line in the same entity. SKU and line identifiers are receipt-time snapshots. |
+| `procurement_supplier_return` | `id`, `entity_id`, `reference VARCHAR(40)`, `receipt_id`, `line_number`, `quantity DECIMAL(19,6)`, `returned_on`, `reason`, `status`, creator and time | Reference is entity-unique; composite FK binds return to a recorded receipt line. Service caps cumulative returns per receipt line. |
+| `procurement_supplier_rating` | `id`, `entity_id`, `supplier_id`, `rated_on`, delivery/quality/service scores, `weighted_score DECIMAL(4,2)`, `note`, `rated_by`, `created_at` | Same-entity CRM supplier FK; each score and weighted value is constrained to 1–5. Ratings are append-only observations. |
+| `procurement_history` | `id`, `entity_id`, `document_type VARCHAR(24)`, `document_id`, `status VARCHAR(20)`, `note VARCHAR(240)`, `changed_by`, `changed_at` | Indexed by entity/type/document/ID; stores append-only status and decision notes for supplier controls, contracts, requisitions, RFQs, bids, orders, receipts and returns. |
+
+Procurement writes only its owned tables and calls public Platform, CRM,
+Catalog and Pricing contracts for access, audit, supplier/SKU identity, unit
+conversion, entity currency and explicit FX observations. The receipt and
+return tables are purchasing facts only; neither table posts to Inventory or
+Accounting. Workflow prompt 23 is the integration boundary for those effects.
