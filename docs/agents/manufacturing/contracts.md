@@ -53,6 +53,16 @@ Requests are processed by ascending due date and then stable work-order referenc
 
 References and routing SKU/base unit must match; route sequences, work-order references and work-center/day windows must be unique. Invalid input is rejected. This API does not create work orders, reserve capacity, persist routing/work-center master data, choose an effective routing revision, change stock or post cost. A future adapter must select the routing for the planned start date, validate entity ownership and persist/authorize the schedule under an accepted workflow contract.
 
+## Proposed pure work-order transition rule
+
+Status: PROPOSED; no persisted work-order API, UI, inventory command or production lifecycle exists.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`. The pure entry point is `WorkOrderLifecycle.transition(WorkOrderState current, WorkOrderCommand command) -> WorkOrderState`.
+
+Allowed transitions are `DRAFT + RELEASE -> RELEASED`, `DRAFT + CANCEL -> CANCELLED`, `RELEASED + START -> IN_PROGRESS`, `RELEASED + CANCEL -> CANCELLED`, and `IN_PROGRESS + COMPLETE -> COMPLETED`. Every other pair throws `IllegalStateException`; `COMPLETED` and `CANCELLED` are terminal. Repeated completion is therefore rejected at the state-rule level, while cross-request idempotency remains a persistence/workflow responsibility.
+
+This status transition is descriptive only: `RELEASE` does not reserve components, `START` does not issue stock, `COMPLETE` does not receive finished goods or post WIP/cost, and `CANCEL` does not unwind prior operations. Production adapters must couple these changes to real Inventory/Accounting effects under the owner-approved transaction boundary before exposing them as operational lifecycle actions.
+
 ## Proposed Quality inspection sample API
 
 Status: PROPOSED; the pure sample calculator is implemented on this branch, but no inspection persistence, quarantine control, disposition workflow or trace adapter exists.

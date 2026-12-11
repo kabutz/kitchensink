@@ -48,6 +48,6 @@ AI-generated educational example. Not production software.
 
 1. Core: review and register the pure module in root `pom.xml`, app POM, app `module-info.java`, app composition/navigation and startup module-boundary check. No Core-owned files were changed here.
 2. Logistics: agree and publish work-order component reservation/partial issue/rollback semantics before stock integration.
-3. Continue Manufacturing: BOM explosion, MRP preview and date-level capacity preview are pure calculations against PROPOSED contracts. Persist effective BOM/routing revisions with Catalog validation and add real pages/work-order lifecycle only after Core registration and accepted stock/transaction boundaries.
+3. Continue Manufacturing: BOM, MRP and capacity previews are pure calculations; a pure work-order transition rule is proposed in `contracts.md`. Persist effective BOM/routing revisions, add real pages and expose lifecycle actions only after Core registration and accepted stock/transaction boundaries.
 4. Quality: pure sample-finding rules are implemented; actual receipt/production/shipment genealogy, immutable inspection history, quarantine/release, atomic stock blocking and recall remain blocked on source contracts and Inventory quarantine support.
 5. Service: pure warranty/SLA rules are implemented; ticket/asset persistence, validated CRM/Sales/Fulfillment references, parts rollback, duplicate completion and billing remain blocked on module registration and owning transaction contracts.
