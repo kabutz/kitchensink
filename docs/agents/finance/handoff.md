@@ -2,6 +2,14 @@
 
 AI-generated educational example. Not production software.
 
+## Current checkpoint (2026-12-12)
+
+- Verified source revision: `8572eddd2fa817fe92b97e9b37c47d1fdfb7be35` on `feature/finance`; worktree was clean before these handoff updates.
+- The local tracking ref reports this branch 4 commits behind `origin/master` (the four commits are Inventory/Logistics changes). No fetch or merge was performed; owner authorization is required before syncing.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: focused Java 25 verification passed (148 tests / 33 reports) and packaged acceptance passed (220 tests / 42 reports, including 12 `DistributionIT` tests), but assigned JaCoCo floors are not met and the real cross-module numerical flow is absent. See `status.md` for exact module coverage.
+- The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
+- Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
+
 ## Contract proposals
 
 ### Accounting account mappings — AVAILABLE
@@ -12,20 +20,34 @@ AI-generated educational example. Not production software.
 | SHA | `6d3637693501071b6a5d90844419b0bf2c6fea34` |
 | Migration | `V05002__accounting_account_mappings.sql` |
 
+### Accounting posting and query contract — AVAILABLE
+
+| Item | Detail |
+| --- | --- |
+| API | `org.kitchensink.erp.accounting.api.AccountingService` |
+| Posting signature | `long postBalanced(Actor, long entityId, String reference, String sourceType, String sourceReference, LocalDate date, String description, List<JournalLineRequest> lines)` |
+| Semantics | Entity-scoped; journal amount currency is the legal entity's functional currency. `entityId + sourceType + sourceReference` is the stable idempotency key: identical repeats return the original journal ID, conflicting payloads reject. Debits/credits must balance; posting and period close are transactional and entity-serialized. Posting checks accounting and platform periods. Posted entries are immutable; `reverseJournal` creates exact opposite lines and links the reversal. |
+| Queries | `journal`, `searchJournals`, `journalHistory`, `trialBalance`, `profitAndLoss`, `balanceSheet`, `periodCloses`, `accountMappings`, `requireMappedAccount` |
+| Mapping | Resolve `AccountRole` values (`CASH`, `ACCOUNTS_RECEIVABLE`, `ACCOUNTS_PAYABLE`, `INVENTORY`, `RECEIPT_ACCRUAL`, `INPUT_VAT`, `OUTPUT_VAT`, `REVENUE`, `COGS`, `EXPENSE`) to active same-entity accounts; consumers must not hard-code IDs/codes. |
+| Period and data ownership | Accounting owns journal/ledger tables. `postDraft` calls the platform fiscal-period guard in the caller's transaction; entity access and write authorization are enforced. |
+| Migration / tests | Mapping migration `V05002`; 12 accounting tests pass in the focused Java 25 reactor. Accounting internal coverage is `93.2%` line / `70.1%` branch; module total is `82.4%` / `67.2%`, below required branch/overall floors. |
+
 ### Receivables public contract — AVAILABLE
 
 | Item | Detail |
 | --- | --- |
 | Module | `erp-receivables` / `org.kitchensink.erp.receivables` |
 | Depends (module-info) | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
-| Migration | `V11001__receivables_ar.sql` + `V11002__receivables_writeoff_dunning_debit.sql` (range V11001–V11999) |
+| Migration | `V11001__receivables_ar.sql` + `V11002__receivables_writeoff_dunning_debit.sql` + `V11003__receivables_pro_forma.sql` (range V11001–V11999) |
 | SHA | `9be2babde05d37797f69366587c16b4146f9ddef` |
+| Latest verified source | `8572eddd2fa817fe92b97e9b37c47d1fdfb7be35` |
 | Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
-| Tests | `./mvnw -pl erp-receivables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **13 passed** |
+| Tests | Java 25 focused reactor → **14 passed** for `erp-receivables` |
 | Posting | On invoice/credit/debit/write-off/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
 | Sales | Bills `billingCandidates` quantities; on post `recordInvoicedQuantity` with `INV-{invoiceId}-{lineNumber}`. |
 | Fulfillment | Optional shipment reference check; does not invent shipped qty. |
-| Gap-fill | Write-offs (`CUSTOMER-WRITEOFF`), debit notes (`CUSTOMER-DEBIT`), dunning L1/L2/L3 simulation + persisted run, statement UI, invoice print, draft posting preview. |
+| Gap-fill | Write-offs (`CUSTOMER-WRITEOFF`), debit notes (`CUSTOMER-DEBIT`), dunning L1/L2/L3 simulation + persisted run, statement UI, invoice print, draft posting preview, pro forma invoices. |
+| Pro forma | `createProFormaInvoice(Actor, long, String, String, long, String, LocalDate, String, List<ManualInvoiceLineRequest>)` is idempotent on entity + `sourceKey` for identical payloads. `convertProForma(Actor, long, long)` changes a DRAFT pro forma to a normal DRAFT and records history; conversion is not posting, and posting is rejected until conversion. |
 | States | Invoice DRAFT → POSTED / CANCELLED; debit/credit DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post; write-off leaves invoice POSTED. |
 
 ### Payables public contract — AVAILABLE
@@ -54,8 +76,9 @@ AI-generated educational example. Not production software.
 | SHA | `199e5e3e15910d708ec8c047ed0631d81b93dfc3` |
 | Wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
 | Operator UI polish | charges/batches screens + `searchBankCharges` / `searchPaymentBatches` (`cd206c3`) |
-| Tests | `./mvnw -pl erp-treasury -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **6 passed** |
+| Tests | Java 25 focused reactor → **8 passed** for `erp-treasury` |
 | Bank policy | Simulated accounts and CSV paste/upload only; **never** connects to a real bank |
+| CSV preview | `StatementCsvPreview previewStatementCsv(Actor, long entityId, long bankAccountId, BigDecimal openingBalance, BigDecimal closingBalance, String csvContent)` validates header/rows, currency, duplicate `externalId` against existing entity lines and exact opening + line-sum = closing; VIEWER may call; no data is persisted. Result includes parsed line snapshots and validation problems. |
 | Matching | Exact amount+currency, ±3 day value date, reference contains; one-to-many and many-to-one; unmatch with audit |
 | FX policy | Same-currency: book only, no GL. Unequal functional amounts: loss Dr EXPENSE/Cr CASH or gain Dr CASH/Cr REVENUE |
 | Forecast | Illustrative opening + open AR/AP due from public APIs |
@@ -89,11 +112,12 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned modules are **READY_FOR_REVIEW**. Workflow still owns cross-module receipt accrual+stock coupling. Integration owns e2e orchestration acceptance.
+Finance-owned feature slices are implemented but **PARTIAL / NOT READY_FOR_REVIEW** until coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
 
 ### Global docs
 
 - Do **not** edit `docs/implementation-status.md` / `docs/financial-postings.md` from this agent (Core/Integration owners). Module README + `docs/agents/finance/` carry local evidence.
+- Handoff to the `docs/financial-postings.md` owner: its current statement that no posting path invokes `requireOpenFiscalPeriodForPosting` conflicts with `JdbcAccountingService.postDraft` calling `requirePostingPeriod` (which uses the platform guard). Please reconcile the global text; Finance has not edited the global document.
 
 ## Proposed posting source keys (for Integration)
 
@@ -125,4 +149,4 @@ Finance-owned modules are **READY_FOR_REVIEW**. Workflow still owns cross-module
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
-12. Finance queue **READY_FOR_REVIEW** except Integration orchestration / e2e acceptance ownership. Workflow owns receipt accrual+stock coupling.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: raise coverage to required floors; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
