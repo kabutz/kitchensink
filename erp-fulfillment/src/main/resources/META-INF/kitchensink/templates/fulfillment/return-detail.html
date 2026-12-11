@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Return inspection</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
+<body><main class="container py-4">
+  <p><a th:href="@{/fulfillment}">Fulfillment</a></p>
+  <h1 th:text="${'Quarantine receipt ' + returnDocument.reference()}"></h1>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:text="${returnDocument.status() + ' — Sales authorization ' + returnDocument.salesReturnReference()
+      + ' — ' + returnDocument.reason()}"></p>
+  <p>Received items are physically quarantined and are not available for reservation until inspection and disposition.</p>
+  <table class="table"><thead><tr><th>Receipt line</th><th>Sales line</th><th>SKU</th><th>Quantity</th><th>Inspection</th></tr></thead>
+    <tbody><tr th:each="line : ${returnDocument.lines()}">
+      <td th:text="${line.lineNumber()}"></td><td th:text="${line.salesLineNumber()}"></td>
+      <td th:text="${line.skuCode() + ' — ' + line.description()}"></td>
+      <td th:text="${line.quantity()}"></td><td>
+        <span th:text="${line.condition() + (line.inspectionNotes() == null ? '' : ' — ' + line.inspectionNotes())}"></span>
+        <form th:if="${returnDocument.status() == 'QUARANTINED' and line.condition().name() == 'PENDING'}"
+              method="post" th:action="@{/fulfillment/returns/{id}/inspect/{line}(id=${returnDocument.id()},line=${line.lineNumber()})}">
+          <select class="form-select" name="condition">
+            <option th:each="condition : ${conditions}" th:value="${condition}" th:text="${condition}"></option>
+          </select>
+          <input class="form-control mt-1" name="notes" maxlength="240" required placeholder="Inspection observations">
+          <button class="btn btn-secondary btn-sm mt-1" type="submit">Record inspection</button>
+        </form>
+      </td>
+    </tr></tbody>
+  </table>
+  <form th:if="${returnDocument.status() == 'INSPECTED'}" method="post"
+        th:action="@{/fulfillment/returns/{id}/post(id=${returnDocument.id()})}">
+    <label class="form-label" for="destinationBinId">Inventory destination (used for restockable lines)</label>
+    <select class="form-select" id="destinationBinId" name="destinationBinId" required>
+      <option th:each="bin : ${bins}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code() + ' — ' + bin.name()}"></option>
+    </select>
+    <label class="form-label mt-2" for="date">Movement date</label>
+    <input class="form-control" type="date" id="date" name="date" required th:value="${today}">
+    <button class="btn btn-danger mt-2" type="submit">Post inspected disposition</button>
+  </form>
+  <h2 class="h4 mt-4">Receipt history</h2>
+  <ul><li th:each="entry : ${returnDocument.history()}"
+          th:text="${entry.occurredAt() + ' — ' + entry.fromStatus() + ' → ' + entry.toStatus() + ' — ' + entry.detail()}"></li></ul>
+</main></body></html>

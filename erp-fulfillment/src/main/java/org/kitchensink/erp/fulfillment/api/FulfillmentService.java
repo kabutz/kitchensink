@@ -1,0 +1,281 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.fulfillment.api;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Public Fulfillment commands and queries; Inventory owns every physical stock effect. */
+public interface FulfillmentService {
+    /** Creates a draft wave from active reservations on one submitted Sales order.
+     * @param actor current local persona
+     * @param entityId owning legal entity
+     * @param reference entity-unique wave reference
+     * @param salesOrderId submitted Sales order
+     * @param salesReservationIds active Sales reservation identifiers
+     * @return existing or newly created wave identifier
+     */
+    long createPickWave(Actor actor, long entityId, String reference, long salesOrderId,
+                        List<Long> salesReservationIds);
+
+    /** Reads one entity-owned wave with its reservation and item snapshots.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param waveId wave identifier
+     * @return wave and lines
+     */
+    PickWave pickWave(Actor actor, long entityId, long waveId);
+
+    /** Searches waves by literal reference, order reference or SKU.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param text literal search text
+     * @param status optional lifecycle filter
+     * @param page zero-based page
+     * @param size bounded page size
+     * @return matching wave page
+     */
+    FulfillmentPage<PickWave> searchPickWaves(Actor actor, long entityId, String text,
+                                               PickWaveStatus status, int page, int size);
+
+    /** Releases a draft wave to the warehouse floor.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param waveId wave identifier
+     */
+    void releasePickWave(Actor actor, long entityId, long waveId);
+
+    /** Records the exact reserved quantity picked; over-picking and short confirmation are rejected.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param waveId wave identifier
+     * @param lineNumber wave line number
+     * @param quantity physically picked quantity in the SKU's base unit
+     */
+    void recordPick(Actor actor, long entityId, long waveId, int lineNumber, BigDecimal quantity);
+
+    /** Cancels an unpicked wave and releases its Sales reservations.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param waveId wave identifier
+     * @param reason cancellation reason
+     */
+    void cancelPickWave(Actor actor, long entityId, long waveId, String reason);
+
+    /** Opens a shipment draft and snapshots the destination supplied by the operator.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param reference entity-unique shipment reference
+     * @param waveId fully picked wave
+     * @param recipient delivery recipient
+     * @param address street address
+     * @param city destination city
+     * @param postalCode destination postal code
+     * @param countryCode two-letter destination country
+     * @return shipment identifier
+     */
+    long createShipment(Actor actor, long entityId, String reference, long waveId, String recipient,
+                        String address, String city, String postalCode, String countryCode);
+
+    /** Reads one shipment, parcels, rate history, tracking events and exceptions.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @return immutable shipment snapshot
+     */
+    Shipment shipment(Actor actor, long entityId, long shipmentId);
+
+    /** Searches shipments by reference, order, recipient or tracking number.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param text literal search text
+     * @param status optional shipment state
+     * @param page zero-based page
+     * @param size bounded page size
+     * @return matching shipments
+     */
+    FulfillmentPage<Shipment> searchShipments(Actor actor, long entityId, String text,
+                                               ShipmentStatus status, int page, int size);
+
+    /** Adds a package to an editable shipment.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param reference parcel reference, unique in the entity
+     * @param packaging packaging type
+     * @param weightKg positive gross weight in kilograms
+     * @param lengthCm positive outside length in centimetres
+     * @param widthCm positive outside width in centimetres
+     * @param heightCm positive outside height in centimetres
+     * @return parcel identifier
+     */
+    long createParcel(Actor actor, long entityId, long shipmentId, String reference, String packaging,
+                      BigDecimal weightKg, BigDecimal lengthCm, BigDecimal widthCm, BigDecimal heightCm);
+
+    /** Assigns picked quantity to a parcel without exceeding the wave-line quantity.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param parcelId parcel identifier
+     * @param waveLineNumber picked wave line
+     * @param quantity quantity to pack
+     */
+    void addParcelLine(Actor actor, long entityId, long shipmentId, long parcelId,
+                       int waveLineNumber, BigDecimal quantity);
+
+    /** Removes a line allocation before the packing slip is frozen.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param parcelId parcel identifier
+     * @param waveLineNumber picked wave line
+     */
+    void removeParcelLine(Actor actor, long entityId, long shipmentId, long parcelId, int waveLineNumber);
+
+    /** Creates deterministic local carrier-rate snapshots for the shipment's current package weights.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param requestKey idempotency key for this simulation request
+     * @return available local carrier rates
+     */
+    List<ShippingRate> simulateRates(Actor actor, long entityId, long shipmentId, String requestKey);
+
+    /** Selects a quote belonging to this shipment.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param rateId rate identifier
+     */
+    void selectRate(Actor actor, long entityId, long shipmentId, long rateId);
+
+    /** Freezes fully allocated parcels and the selected rate as a packing slip.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     */
+    void markPacked(Actor actor, long entityId, long shipmentId);
+
+    /** Reads the immutable packing-slip snapshot for a packed or confirmed shipment.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @return shipment contents and destination snapshot
+     */
+    Shipment packingSlip(Actor actor, long entityId, long shipmentId);
+
+    /** Issues each active reservation and updates Sales atomically, once per shipment.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId packed shipment identifier
+     */
+    void confirmShipment(Actor actor, long entityId, long shipmentId);
+
+    /** Hands a confirmed shipment to its locally simulated carrier.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     */
+    void dispatchShipment(Actor actor, long entityId, long shipmentId);
+
+    /** Records an idempotent simulated tracking milestone.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param carrierEventId carrier event idempotency key
+     * @param type simulated carrier milestone
+     * @param occurredAt carrier event time
+     * @param detail event detail
+     * @param recipientName required delivered-to recipient for DELIVERED
+     * @param proofReference required local proof reference for DELIVERED
+     * @return tracking event identifier
+     */
+    long recordTrackingEvent(Actor actor, long entityId, long shipmentId, String carrierEventId,
+                             TrackingEventType type, Instant occurredAt, String detail,
+                             String recipientName, String proofReference);
+
+    /** Opens a manually reported shipment exception.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param type exception category
+     * @param detail observed facts
+     * @return exception identifier
+     */
+    long openException(Actor actor, long entityId, long shipmentId, String type, String detail);
+
+    /** Resolves an open exception by redelivery or operator closure.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param exceptionId exception identifier
+     * @param resolution resolution action
+     * @param notes resolution notes
+     */
+    void resolveException(Actor actor, long entityId, long exceptionId,
+                         ExceptionResolution resolution, String notes);
+
+    /** Searches shipment exceptions in stable newest-first order.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param openOnly whether to include only open exceptions
+     * @param page zero-based page
+     * @param size bounded page size
+     * @return exception page
+     */
+    FulfillmentPage<ShipmentException> searchExceptions(Actor actor, long entityId,
+                                                          boolean openOnly, int page, int size);
+
+    /** Receives an approved Sales return into Fulfillment quarantine, allowing partial quantities.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param reference unique receipt reference
+     * @param salesReturnId approved Sales return authorization
+     * @param lines quantities received against its authorized Sales lines
+     * @return return receipt identifier
+     */
+    long receiveReturn(Actor actor, long entityId, String reference, long salesReturnId,
+                       List<ReturnLineRequest> lines);
+
+    /** Reads one quarantine receipt and its inspection history.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param returnId fulfillment return receipt identifier
+     * @return return receipt snapshot
+     */
+    FulfillmentReturn returnDocument(Actor actor, long entityId, long returnId);
+
+    /** Searches quarantine and inspected return receipts.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param text literal reference or Sales authorization search
+     * @param status optional return lifecycle filter
+     * @param page zero-based page
+     * @param size bounded page size
+     * @return matching receipt page
+     */
+    FulfillmentPage<FulfillmentReturn> searchReturns(Actor actor, long entityId, String text,
+                                                     String status, int page, int size);
+
+    /** Records a one-time inspection; DAMAGED goods remain unavailable in quarantine.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param returnId return receipt identifier
+     * @param lineNumber receipt line
+     * @param condition inspection outcome, excluding PENDING
+     * @param notes inspection observations
+     */
+    void inspectReturnLine(Actor actor, long entityId, long returnId, int lineNumber,
+                           ReturnCondition condition, String notes);
+
+    /** Posts inspected quantities to Inventory restock or scrap and closes quarantine custody.
+     * @param actor current persona
+     * @param entityId owning legal entity
+     * @param returnId inspected return receipt
+     * @param destinationBinId active Inventory bin for restockable lines
+     * @param date stock movement date
+     */
+    void postReturnDisposition(Actor actor, long entityId, long returnId,
+                               long destinationBinId, LocalDate date);
+}

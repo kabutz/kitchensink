@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Warehouse fulfillment</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <p><a th:href="@{/}">Home</a> · <a th:href="@{/sales}">Sales orders</a> ·
+    <a th:href="@{/inventory}">Inventory</a></p>
+  <h1>Warehouse fulfillment</h1>
+  <p>Pick and pack reserved Sales quantities, simulate a local carrier, record delivery events, and inspect returns.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+
+  <form method="get" th:action="@{/fulfillment}" class="row g-2 mb-4">
+    <div class="col-md-5"><label class="form-label" for="text">Search reference, order, SKU, recipient or tracking</label>
+      <input class="form-control" id="text" name="text" th:value="${text}"></div>
+    <div class="col-md-2"><label class="form-label" for="waveStatus">Wave</label>
+      <select class="form-select" id="waveStatus" name="waveStatus"><option value="">All</option>
+        <option th:each="state : ${waveStatuses}" th:value="${state}" th:selected="${state == waveStatus}"
+                th:text="${state}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="shipmentStatus">Shipment</label>
+      <select class="form-select" id="shipmentStatus" name="shipmentStatus"><option value="">All</option>
+        <option th:each="state : ${shipmentStatuses}" th:value="${state}" th:selected="${state == shipmentStatus}"
+                th:text="${state}"></option></select></div>
+    <div class="col-md-2"><label class="form-label" for="returnStatus">Return</label>
+      <select class="form-select" id="returnStatus" name="returnStatus">
+        <option value="">All</option><option value="QUARANTINED">QUARANTINED</option>
+        <option value="INSPECTED">INSPECTED</option><option value="POSTED">POSTED</option>
+      </select></div>
+    <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
+  </form>
+
+  <section class="mb-5">
+    <h2>Pick wave planning</h2>
+    <p>Only active reservations belonging to submitted orders are selectable. Each wave is limited to one order.</p>
+    <p th:if="${#lists.isEmpty(orderOptions)}">No active order reservations are ready for a pick wave.</p>
+    <div class="card mb-3" th:each="option : ${orderOptions}">
+      <div class="card-body">
+        <h3 class="h5" th:text="${option.order().reference() + ' — ' + option.order().accountName()}"></h3>
+        <form method="post" th:action="@{/fulfillment/waves}">
+          <input type="hidden" name="salesOrderId" th:value="${option.order().id()}">
+          <label class="form-label" th:for="${'waveRef' + option.order().id()}">Wave reference</label>
+          <input class="form-control mb-2" required maxlength="40" name="reference"
+                 th:id="${'waveRef' + option.order().id()}" th:value="${'PW-' + option.order().reference()}">
+          <div class="form-check" th:each="choice : ${option.reservations()}">
+            <input class="form-check-input" type="checkbox" name="reservationIds"
+                   th:id="${'reservation' + choice.reservation().id()}"
+                   th:value="${choice.reservation().id()}">
+            <label class="form-check-label" th:for="${'reservation' + choice.reservation().id()}"
+                   th:text="${choice.line().skuCode() + ' — ' + choice.reservation().quantity() + ' ' + choice.line().unitCode()
+                       + ' (Sales line ' + choice.reservation().lineNumber() + ', reservation ' + choice.reservation().id() + ')'}"></label>
+          </div>
+          <button class="btn btn-primary mt-2" type="submit">Create draft pick wave</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="mb-5">
+    <h2>Pick waves</h2>
+    <p th:if="${#lists.isEmpty(waves.entries())}">No pick waves match this search.</p>
+    <table class="table table-striped" th:unless="${#lists.isEmpty(waves.entries())}">
+      <thead><tr><th>Reference</th><th>Sales order</th><th>Status</th><th>Lines</th></tr></thead>
+      <tbody><tr th:each="wave : ${waves.entries()}">
+        <td><a th:href="@{/fulfillment/waves/{id}(id=${wave.id()})}" th:text="${wave.reference()}"></a></td>
+        <td th:text="${wave.salesOrderReference()}"></td><td th:text="${wave.status()}"></td>
+        <td th:text="${wave.lines().size()}"></td>
+      </tr></tbody>
+    </table>
+    <p th:if="${waves.hasNext()}"><a th:href="@{/fulfillment(text=${text},waveStatus=${waveStatus},shipmentStatus=${shipmentStatus},returnStatus=${returnStatus},page=${page + 1})}">Next wave page</a></p>
+  </section>
+
+  <section class="mb-5">
+    <h2>Dispatch and simulated tracking</h2>
+    <p th:if="${#lists.isEmpty(shipments.entries())}">No shipments match this search.</p>
+    <table class="table table-striped" th:unless="${#lists.isEmpty(shipments.entries())}">
+      <thead><tr><th>Shipment</th><th>Order</th><th>Recipient</th><th>Carrier</th><th>Tracking</th><th>Status</th></tr></thead>
+      <tbody><tr th:each="shipment : ${shipments.entries()}">
+        <td><a th:href="@{/fulfillment/shipments/{id}(id=${shipment.id()})}" th:text="${shipment.reference()}"></a></td>
+        <td th:text="${shipment.salesOrderReference()}"></td><td th:text="${shipment.recipient()}"></td>
+        <td th:text="${shipment.carrier() == null ? 'Not selected' : shipment.carrier() + ' / ' + shipment.service()}"></td>
+        <td th:text="${shipment.trackingNumber() == null ? 'Not dispatched' : shipment.trackingNumber()}"></td>
+        <td th:text="${shipment.status()}"></td>
+      </tr></tbody>
+    </table>
+    <p th:if="${shipments.hasNext()}"><a th:href="@{/fulfillment(text=${text},waveStatus=${waveStatus},shipmentStatus=${shipmentStatus},returnStatus=${returnStatus},page=${page + 1})}">Next shipment page</a></p>
+  </section>
+
+  <section class="mb-5">
+    <h2>Open delivery exceptions</h2>
+    <p th:if="${#lists.isEmpty(exceptions.entries())}">No open shipment exceptions.</p>
+    <table class="table table-striped" th:unless="${#lists.isEmpty(exceptions.entries())}">
+      <thead><tr><th>Type</th><th>Detail</th><th>Opened</th><th>Resolve</th></tr></thead>
+      <tbody><tr th:each="exception : ${exceptions.entries()}">
+        <td th:text="${exception.type()}"></td><td th:text="${exception.detail()}"></td>
+        <td th:text="${exception.openedAt()}"></td><td>
+          <form method="post" th:action="@{/fulfillment/exceptions/{id}/resolve(id=${exception.id()})}">
+            <select class="form-select" name="resolution">
+              <option value="REDELIVER">Resume local delivery</option><option value="CLOSE">Close after investigation</option>
+            </select>
+            <input class="form-control mt-1" name="notes" maxlength="240" required placeholder="Resolution notes">
+            <button class="btn btn-sm btn-warning mt-1" type="submit">Resolve</button>
+          </form>
+        </td>
+      </tr></tbody>
+    </table>
+  </section>
+
+  <section class="mb-5">
+    <h2>Approved returns and quarantine receipts</h2>
+    <p>Physical receipts remain unavailable in stock until inspection and disposition. Damaged goods are scrapped from quarantine, not restocked.</p>
+    <article class="card mb-3" th:each="authorization : ${approvedReturns}">
+      <div class="card-body">
+        <h3 class="h5" th:text="${authorization.reference() + ' — order ' + authorization.orderId()}"></h3>
+        <form method="post" th:action="@{/fulfillment/returns}">
+          <input type="hidden" name="salesReturnId" th:value="${authorization.id()}">
+          <label class="form-label">Receipt reference</label>
+          <input class="form-control mb-2" required maxlength="40" name="reference"
+                 th:value="${'RR-' + authorization.reference()}">
+          <div class="row g-2 align-items-end" th:each="line : ${authorization.lines()}">
+            <input type="hidden" name="salesLineNumber" th:value="${line.lineNumber()}">
+            <div class="col-md-8" th:text="${line.skuCode() + ' — ' + line.description()
+                + ' (authorized ' + line.authorizedQuantity() + ', previously authorized ' + line.previouslyAuthorizedQuantity() + ')'}"></div>
+            <div class="col-md-4"><label class="form-label" th:for="${'returnQty' + authorization.id() + '-' + line.lineNumber()}">Received quantity</label>
+              <input class="form-control" type="number" step="0.000001" min="0"
+                     name="quantity" th:id="${'returnQty' + authorization.id() + '-' + line.lineNumber()}"></div>
+          </div>
+          <button class="btn btn-primary mt-2" type="submit">Receive selected quantities into quarantine</button>
+        </form>
+      </div>
+    </article>
+    <p th:if="${#lists.isEmpty(approvedReturns)}">No approved Sales returns are awaiting physical receipt.</p>
+    <h3 class="h5 mt-4">Fulfillment receipts</h3>
+    <p th:if="${#lists.isEmpty(returns.entries())}">No return receipts match this search.</p>
+    <ul><li th:each="receipt : ${returns.entries()}">
+      <a th:href="@{/fulfillment/returns/{id}(id=${receipt.id()})}" th:text="${receipt.reference()}"></a>
+      <span th:text="${' — ' + receipt.salesReturnReference() + ' — ' + receipt.status()}"></span>
+    </li></ul>
+  </section>
+</main>
+</body>
+</html>
