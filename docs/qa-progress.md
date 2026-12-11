@@ -6,19 +6,20 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-11.
 
 - Application revision reviewed: `6c8680e3776b35ea2ff59ea6b056aecb6e276217` on branch `feature/junie-qa`.
 - Initial project guidance, README, architecture/business specifications, implementation status and module availability were reviewed; detailed module review is still in progress.
-- No confirmed or suspected behavioral defects in the four sampled modules; specification ambiguities have not yet been cataloged.
+- No confirmed or suspected behavioral defects in the five sampled modules; specification ambiguities have not yet been cataloged.
 
 ## Modules
 
-- Initial behavioral review and targeted test additions: Accounting, Pricing, Catalog and Inventory. These reviews are partial, not claims of exhaustive module verification.
-- Foundation and Platform were read for dependency/integration context but still need focused specification-to-test review.
-- Awaiting focused review: CRM, Procurement, Quotations, Sales, application/acceptance coverage, remaining modules and cross-module workflows. Further review also remains for the four modules already sampled.
+- Initial behavioral review and targeted test additions: Accounting, Pricing, Catalog, Inventory and Platform. These reviews are partial, not claims of exhaustive module verification.
+- Foundation's `Actor` contract was inspected; platform/application tests exercise its role values. No module-local Foundation tests exist, and no separate Foundation business behavior has been identified.
+- Platform's 57 documented rules were mapped to application database, concurrency, web and packaged tests. The service is already above both coverage targets; focused review may still reveal additional gaps.
+- Awaiting focused review: CRM, Procurement, Quotations, Sales, application/acceptance coverage, remaining modules and cross-module workflows. Further review also remains for the five modules already sampled.
 
 ## Regression tests and execution
 
-- Added passing tests: `AccountingServiceTest.journalAmountsRespectMaximumDecimalPrecision`, `PricingServiceTest.exclusiveTaxRoundsHalfCentUp`, `CatalogServiceTest.masterDataAndUnitConversion`, and `InventoryServiceTest.partialFifoIssuesConserveRoundedLayerValue`.
-- Focused service results: Accounting 9, Pricing 9, Catalog 10 and Inventory 7 tests; 35 total, with 0 failures, 0 errors and 0 skips.
-- `./mvnw -B -q verify`: passed; 136 total Surefire/Failsafe tests, including 10 packaged acceptance tests, with 0 failures and 0 skips.
+- Added passing tests: `AccountingServiceTest.journalAmountsRespectMaximumDecimalPrecision`, `PricingServiceTest.exclusiveTaxRoundsHalfCentUp`, `CatalogServiceTest.masterDataAndUnitConversion`, `InventoryServiceTest.partialFifoIssuesConserveRoundedLayerValue`, and `DatabaseTest.numberSeriesAllocatesFinalLegalValueBeforeExhaustion`.
+- Focused results: Accounting 9, Pricing 9, Catalog 10 and Inventory 7 tests; Platform boundary test 1. All 36 focused executions passed with 0 failures, errors or skips.
+- `./mvnw -B -q verify` passed before the Platform boundary addition: 136 total Surefire/Failsafe tests, including 10 packaged acceptance tests, with 0 failures and 0 skips. The added Platform test then passed with `./mvnw -B -q -pl erp-app -am -Dtest=DatabaseTest#numberSeriesAllocatesFinalLegalValueBeforeExhaustion -Dsurefire.failIfNoSpecifiedTests=false test` (1 run, 0 failures/errors/skips); rerun full verification at the next integration checkpoint.
 
 ## Coverage checkpoint
 
@@ -30,6 +31,7 @@ Latest module JaCoCo service-class reports after `verify`:
 | Pricing | 693/710 (97.6%) | 278/322 (86.3%) | Meets both targets |
 | Catalog | 693/722 (96.0%) | 300/352 (85.2%) | Meets both targets |
 | Inventory | 941/1088 (86.5%) | 263/459 (57.3%) | Below both targets |
+| Platform | 764/765 (99.9%) | 568/601 (94.5%) | Meets both targets |
 
 These are module service-class results, not a whole-project aggregate. The
 aggregate report at `erp-acceptance-tests/target/site/jacoco-aggregate/`
@@ -47,4 +49,4 @@ release measurement.
 
 ## Next task
 
-Complete focused Foundation and Platform reviews, then continue Accounting branch coverage and proceed to CRM in the requested module priority order. Keep passing improvements and any future known-failing defect regressions in separate commits.
+Proceed to CRM in the requested module priority order, then continue Procurement, Quotations and Sales. Revisit Accounting branch and Inventory line/branch gaps as additional testable invariants are identified; keep passing improvements and any future known-failing defect regressions in separate commits.
