@@ -259,6 +259,13 @@ public class JdbcInventoryService implements InventoryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         InventoryReceipt receipt = receipt(actor, entityId, receiptId);
+        if ("POSTED".equals(receipt.status())) {
+            InventoryMovement prior = findMovement(entityId, "RECEIPT", Long.toString(receiptId));
+            if (prior == null) {
+                throw new IllegalStateException("Posted receipt has no inventory movement.");
+            }
+            return prior.id();
+        }
         if (!"DRAFT".equals(receipt.status())) {
             throw new IllegalArgumentException("Only a draft receipt can be posted.");
         }

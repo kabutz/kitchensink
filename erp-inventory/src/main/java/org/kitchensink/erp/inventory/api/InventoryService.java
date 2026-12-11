@@ -29,7 +29,20 @@ public interface InventoryService {
     /** Searches receipt documents by reference, description or SKU, with an optional lifecycle filter. */
     InventoryPage<InventoryReceipt> searchReceipts(Actor actor, long entityId, String text, String status,
                                                     int page, int size);
-    /** Posts a receipt exactly once, creating batch balances, FIFO layers and movement history. */
+    /**
+     * Posts a draft receipt, creating batch balances, FIFO layers and movement history atomically.
+     * Repeating a successfully posted receipt returns its original movement identifier without
+     * changing stock, cost layers or audit history. Cancelled receipts cannot be posted.
+     * This physical-stock operation joins the caller transaction and writes no accounting journal.
+     *
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param receiptId immutable receipt identifier within that entity
+     * @return the stable inventory movement identifier, including on retries
+     * @throws IllegalArgumentException if the receipt is missing or cancelled
+     * @throws SecurityException if the actor cannot change inventory
+     * @throws IllegalStateException if a posted receipt has no corresponding movement
+     */
     long postReceipt(Actor actor, long entityId, long receiptId);
     /** Cancels an unposted receipt draft. */
     void cancelReceipt(Actor actor, long entityId, long receiptId, String reason);

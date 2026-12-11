@@ -1,0 +1,73 @@
+# Logistics contracts for owner review
+
+AI-generated educational example. Not production software.
+
+Status: PROPOSED handoff, pending Core/Finance/Manufacturing/Integration acceptance.
+Baseline implementation exists at 16edff5a74faaed8de5af7254879f4acc808d6e3.
+This document describes actual APIs, including limitations; it does not certify
+specs 06, 07 or 10 complete.
+
+## Inventory calls
+
+All names below belong to `org.kitchensink.erp.inventory.api.InventoryService`.
+The interface source is the authoritative full parameter list.
+
+| Operation | Existing signature | Result and boundary |
+|---|---|---|
+| Reserve | `long reserve(Actor, long entityId, String reference, long skuId, BigDecimal quantity, String unitCode, LocalDate date, String lotCode, String serialCode)` | ACTIVE reservation ID; exact base-unit allocations; FEFO dated lots then FIFO |
+| Release | `void releaseReservation(Actor, long entityId, long reservationId, String reason)` | ACTIVE to RELEASED; restores availability; terminal retries currently rejected |
+| Consume | `long fulfillReservation(Actor, long entityId, long reservationId)` | ACTIVE to FULFILLED; consumes all allocations; movement ID; partial consumption unavailable |
+| Receive draft | `long createReceipt(Actor, long entityId, String reference, long binId, LocalDate date, String description, List<StockItemRequest> lines)` | DRAFT ID; no quantity effect |
+| Receive effect | `long postReceipt(Actor, long entityId, long receiptId)` | POSTED receipt and movement ID; retry fix in this branch returns original ID |
+| Transfer | `long dispatchTransfer(Actor, long entityId, long transferId)` / `long receiveTransfer(Actor, long entityId, long transferId)` | DRAFT to DISPATCHED to RECEIVED; all lines; terminal retries currently rejected |
+| Read | `reservation`, `receipt`, `transfer`, `searchStock`, `searchMovements`, `searchLots`, `searchSerials`, `valuation` | Entity-scoped immutable record snapshots; search page is zero based, size 1–100 |
+
+Writes require local ADMIN; reads validate Platform entity access. Missing references,
+invalid transitions and quantity failures throw IllegalArgumentException; access
+failures throw SecurityException. Commands use Spring REQUIRED transactions and
+serialize on the entity row. A workflow must call the proxied service in its shared
+transaction, allowing failures to propagate and roll back every coupled write.
+No inventory call writes journals. No REQUIRES_NEW is used for physical effects.
+
+Quantities persist to six decimals in the Catalog SKU base unit; input conversions
+use Catalog. Unit cost has six decimals, layer/movement value two decimals,
+HALF_UP. Partial FIFO value is remaining layer value × take / remaining quantity,
+rounded to cents; final depletion takes the exact remaining value. EUR example:
+10 × 40 received = 400; consume 3 = 120; remaining 7 = 280.
+
+`InventoryBalance.onHand` is physically present, `reserved` active allocations,
+`available` is onHand minus reserved (a physical balance, NOT a promise that expired
+lots or inactive bins are pickable), and `inTransit` is dispatched quantity assigned
+to the destination bin but not yet on hand. Allocation excludes expired lots at the
+command date. Consumers must call reserve rather than rely on a prior read to
+prevent oversell. Inspect inactive-bin allocation policy before promising readiness.
+
+Stable event identity is `(entityId, InventoryMovement.id)` with lineNumber for
+line references; IDs are opaque database IDs, not generated again on retry.
+Movement sourceType/sourceReference identify the originating document (RECEIPT
+uses receipt ID; RESERVATION uses reservation ID). Quantities on movement lines
+are positive magnitudes: fromBinId means outward, toBinId inward. Transfers use
+separate outbound and inbound events; do not infer two financial postings.
+Currency is the legal entity functional currency, not carried on movement DTOs;
+workflow must snapshot it explicitly. There is no public exact movement-ID lookup;
+searchMovements is currently the public history read.
+
+## Open integration requests
+
+- Core: agree immutable sales order/line identity and reservation ownership. Current
+  inventory reservations store a reference, not a typed sales-line owner. Do not
+  treat arbitrary caller-supplied reservation IDs as shipment authorization.
+- Finance/Integration: orchestrate physical receipt/accrual, shipment/COGS, returns,
+  fiscal-period guard and journal idempotency in one transaction. Inventory event
+  POSTED means physical posting only. No end-to-end posting verification performed.
+- Manufacturing: consume currently means the entire reservation; agree partial
+  consume/release command and idempotency contract before dependent implementation.
+- Procurement receipts/returns currently record purchasing quantities only, with
+  no inventory or journal effect (see docs/financial-postings.md). Integration must
+  link receipt line snapshots to stock movement and AP matching IDs atomically.
+- Transfers/release/consume need terminal retry review; issue retry validation
+  currently compares SKU totals without full lot/serial/date request identity.
+
+Migration reservations: Inventory V06001–V06999, Procurement V07001–V07999,
+Fulfillment V10001–V10999. Existing module registration is present; this checkpoint
+requires no root wiring or migration. No cross-owner shared files were changed.

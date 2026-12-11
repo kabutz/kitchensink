@@ -306,6 +306,42 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
     }
 
+    /** INV-IDEM-01: simultaneous receipt retries return one event and one set of layers. */
+    @Test
+    void concurrentReceiptPostingReturnsOriginalMovement() throws Exception {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "RETRY-RCV", bin, DATE,
+                "Retry receipt", List.of(item(bulkSku, "10", "EA", "40", null, null, List.of())));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return inventory.postReceipt(ADMIN, entityId, receipt);
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return inventory.postReceipt(ADMIN, entityId, receipt);
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            long movement = first.get(10, TimeUnit.SECONDS);
+            assertEquals(movement, second.get(10, TimeUnit.SECONDS).longValue());
+            assertEquals(movement, inventory.postReceipt(ADMIN, entityId, receipt));
+        }
+        assertEquals(new BigDecimal("10.000000"), inventory.searchStock(VIEWER, entityId,
+                "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ?",
+                Integer.class, entityId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?",
+                Integer.class, entityId));
+        assertEquals(new BigDecimal("400.00"), jdbc.queryForObject(
+                "SELECT SUM(value_remaining) FROM inventory_fifo_layer WHERE entity_id = ?",
+                BigDecimal.class, entityId));
+        assertThrows(SecurityException.class, () -> inventory.postReceipt(VIEWER, entityId, receipt));
+    }
+
     private boolean tryIssue(CountDownLatch ready, CountDownLatch start, String reference) throws Exception {
         ready.countDown();
         start.await();
