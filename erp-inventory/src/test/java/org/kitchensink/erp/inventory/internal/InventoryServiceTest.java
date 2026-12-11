@@ -123,6 +123,28 @@ class InventoryServiceTest {
         assertTrue(inventory.searchMovements(VIEWER, entityId, "", 0, 1).hasNext());
     }
 
+    /** IN-005: repeated partial FIFO issues preserve every cent of the original layer value. */
+    @Test
+    @Transactional
+    void partialFifoIssuesConserveRoundedLayerValue() {
+        receive(bulkSku, "FIFO-CENTS" + suffix, "3", "0.333333", null, null, List.of());
+        assertEquals(new BigDecimal("1.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+
+        var first = inventory.issue(ADMIN, entityId, "FIFO-ISSUE-1" + suffix, bin, DATE,
+                "First partial issue", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        var second = inventory.issue(ADMIN, entityId, "FIFO-ISSUE-2" + suffix, bin, DATE.plusDays(1),
+                "Second partial issue", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        var third = inventory.issue(ADMIN, entityId, "FIFO-ISSUE-3" + suffix, bin, DATE.plusDays(2),
+                "Final partial issue", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+
+        assertEquals(new BigDecimal("0.33"), first.lines().getFirst().extendedCost());
+        assertEquals(new BigDecimal("0.34"), second.lines().getFirst().extendedCost());
+        assertEquals(new BigDecimal("0.33"), third.lines().getFirst().extendedCost());
+        assertEquals(new BigDecimal("1.00"), first.lines().getFirst().extendedCost()
+                .add(second.lines().getFirst().extendedCost()).add(third.lines().getFirst().extendedCost()));
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
     /** Lot reservations select FEFO, reject expired lots, and serials remain unique and traceable. */
     @Test
     @Transactional
