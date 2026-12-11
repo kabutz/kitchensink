@@ -228,6 +228,29 @@ class PricingServiceTest {
                         List.of(new PricingQuoteLineRequest(sku, BigDecimal.ONE)), "", "GBP", "DE", DATE)));
     }
 
+    /** PR-006: exclusive tax at an exact half cent rounds up independently of shipping. */
+    @Test
+    @Transactional
+    void exclusiveTaxRoundsHalfCentUp() {
+        long sku = activeSku("HALF-CENT");
+        long book = pricing.createPriceBook(ADMIN, 1, "HALF-CENT-BOOK", "Half-cent rounding",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.createTaxCategory(ADMIN, 1, "HALF-CENT-TAX", "Half-cent tax");
+        pricing.createTaxRule(ADMIN, 1, "HALF-CENT-TAX", new BigDecimal("10"), false, DATE, DATE);
+        pricing.setBookItem(ADMIN, 1, book, sku, new BigDecimal("0.05"), "HALF-CENT-TAX");
+        pricing.changePriceBookStatus(ADMIN, 1, book, PricingStatus.ACTIVE);
+        pricing.setShippingRule(ADMIN, 1, PricingChannel.B2C, "DE", "EUR",
+                BigDecimal.ZERO, BigDecimal.ZERO, null, "STANDARD");
+
+        var quote = pricing.simulate(VIEWER, 1, new PricingQuoteRequest(book, null,
+                List.of(new PricingQuoteLineRequest(sku, BigDecimal.ONE)), "", "EUR", "DE", DATE));
+
+        assertEquals(new BigDecimal("0.05"), quote.lines().getFirst().netAmount());
+        assertEquals(new BigDecimal("0.01"), quote.lines().getFirst().taxAmount());
+        assertEquals(new BigDecimal("0.06"), quote.lines().getFirst().grossAmount());
+        assertEquals(new BigDecimal("0.06"), quote.total());
+    }
+
     /** Covers coupons/promotions lifecycle, exclusions, expired codes and atomic rollback. */
     @Test
     void promotionCouponValidationAndRollback() {
