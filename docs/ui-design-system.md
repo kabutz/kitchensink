@@ -1,0 +1,73 @@
+# KitchenSink ERP UI design system
+
+AI-generated educational example. Not production software.
+
+The UI follows `specs/30-ui-design.md` and the supplied design references. The
+shared Thymeleaf layout, navigation fragments, local assets and UI conventions
+are owned by `erp-platform`; app and feature modules own their pages.
+
+## Theme and assets
+
+The default page theme is dark (`data-bs-theme="dark"`). CSS variables in
+`erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css` are the
+canonical color, radius, spacing and layout tokens. Components should consume
+these variables rather than introduce arbitrary colors. Bootstrap 5.3.8 remains
+the only UI framework and is served from the existing local WebJar. System
+fonts are used; no fonts, scripts, analytics or images are loaded from a CDN.
+
+The supplied `kitchensink-mark.svg`, `kitchensink-icon.svg`,
+`kitchensink-monochrome.svg` and `kitchensink-duck.svg` are copied unchanged
+from `specs/ui-assets/` to the platform's local static image directory. Keep
+their provenance and SVG format when using them. The external SVG sprite at
+`/kitchensink/icons/sprite.svg` contains the small set of local outline icons.
+
+## Shared fragments
+
+Templates use the platform layout fragment with explicit values:
+
+```html
+<html th:replace="~{platform/layout :: page(
+    'Executive Dashboard', 'dashboard', ${actor}, ${currentPersona}, ${selectedEntity},
+    ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+```
+
+The layout expects the page title, active navigation key, current local actor,
+selected legal entity, available entity/persona choices, unread notification
+count and a page-content fragment. `actor` is a local teaching persona, not an
+authenticated user. Entity and persona selector forms post to the existing
+platform routes.
+
+`platform/fragments/components.html` exposes:
+
+| Fragment | Parameters | Purpose |
+| --- | --- | --- |
+| `pageHeader` | `title`, `subtitle`, `eyebrow` | Consistent page title and supporting text |
+| `alerts` | `error`, `message` | Escaped error/status messages with semantic roles |
+| `statusBadge` | `label`, `tone` | Status label; tone is restricted to known CSS variants |
+| `metricCard` | `title`, `value`, `description`, `tone` | KPI presentation without computing business values |
+| `emptyState` | `title`, `message`, `actionUrl`, `actionLabel` | Empty/unavailable state with optional navigation |
+
+Use ordinary Bootstrap forms and tables for page-specific workflows. Do not use
+generic metadata-driven form or table engines. Render record content with
+`th:text`; never render business data as raw HTML. Only use the `metricCard`
+fragment for values supplied by an authorized server-side reporting contract.
+
+## Layout and accessibility
+
+Desktop uses a 248px sidebar, 64px sticky top bar and fluid content region. The
+sidebar collapses to 72px and becomes a Bootstrap offcanvas below 992px. At
+992–1199px it defaults to the compact form. The local script persists only the
+cosmetic collapsed preference. The shell includes a skip link, semantic
+navigation/main/footer, visible focus, native disclosure controls, reduced
+motion support and small-screen layouts. Print styles switch to a white page and
+hide application chrome.
+
+## Current dashboard boundary
+
+The dashboard uses the selected platform entity/persona, the entity display
+timezone and actual local notifications. Sales, inventory valuation, receivables,
+procurement pipeline, service, risk, reporting charts, workflow tasks and
+storefront data are not represented by reporting contracts in the application;
+their dashboard cards state that they are unavailable. Do not replace these
+states with fixture metrics. The `/ui-gallery` route is the only place for
+fictional component examples and labels them as educational examples.

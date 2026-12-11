@@ -1,0 +1,65 @@
+/* AI-generated educational example. Not production software. */
+@media print {
+  :root,
+  [data-bs-theme="dark"] {
+    color-scheme: light;
+    --ks-text: #111827;
+    --ks-muted: #4b5563;
+    --ks-border: #cbd5e1;
+    --ks-surface: #fff;
+    --ks-surface-raised: #fff;
+  }
+
+  body {
+    min-width: 0;
+    color: #111827;
+    background: #fff;
+    font: 11pt/1.4 Arial, sans-serif;
+  }
+
+  .ks-sidebar,
+  .ks-topbar,
+  .ks-footer,
+  .ks-skip-link,
+  .btn,
+  button,
+  form {
+    display: none !important;
+  }
+
+  .ks-app-shell,
+  .ks-workspace,
+  .ks-main {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    color: #111827;
+    background: #fff;
+    box-shadow: none;
+  }
+
+  .ks-panel,
+  .ks-metric-card,
+  .ks-dashboard-hero {
+    color: #111827;
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  a {
+    color: #111827;
+    text-decoration: underline;
+  }
+
+  .ks-status-badge {
+    color: #111827;
+    background: #fff;
+  }
+
+  .table-responsive {
+    overflow: visible;
+  }
+}

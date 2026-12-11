@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Executive Dashboard', 'dashboard', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><title>Executive Dashboard · KitchenSink ERP</title></head>
+<body>
+<div id="page-content" class="ks-dashboard">
+  <div th:replace="~{platform/fragments/components :: alerts(${shellError}, null)}"></div>
+  <section class="ks-dashboard-hero" aria-labelledby="dashboard-title">
+    <div class="ks-dashboard-hero-copy">
+      <p class="ks-eyebrow" th:text="${'Welcome, ' + currentPersona.displayName()}">Welcome</p>
+      <h1 id="dashboard-title" class="ks-dashboard-title">Executive Dashboard</h1>
+      <p>A real-time view of your business — from sales and operations to finance, service and risk.</p>
+      <div class="ks-dashboard-meta">
+        <span><strong>Organization:</strong> <span th:text="${organization}">Organization</span></span>
+        <span><strong>Entity:</strong> <span th:text="${selectedEntity.name()}">Current legal entity</span></span>
+        <span><strong>As of:</strong> <time th:text="${asOf}">Current time</time></span>
+      </div>
+    </div>
+    <div class="ks-dashboard-art" aria-hidden="true">
+      <img src="/kitchensink/img/kitchensink-duck.svg" width="150" height="130" alt="">
+    </div>
+  </section>
+
+  <section class="ks-metric-grid" aria-label="Business indicators">
+    <article th:replace="~{platform/fragments/components :: metricCard('Revenue YTD', 'Not available', 'Reporting data is not connected.', 'teal')}"></article>
+    <article th:replace="~{platform/fragments/components :: metricCard('Open Orders', 'Not available', 'No reporting projection is available.', 'blue')}"></article>
+    <article th:replace="~{platform/fragments/components :: metricCard('Inventory Value', 'Not available', 'No valuation aggregate is available.', 'amber')}"></article>
+    <article th:replace="~{platform/fragments/components :: metricCard('Aging Receivables', 'Not available', 'Receivables reporting is not connected.', 'red')}"></article>
+    <article th:replace="~{platform/fragments/components :: metricCard('Purchase Pipeline', 'Not available', 'No pipeline aggregate is available.', 'teal')}"></article>
+    <article th:replace="~{platform/fragments/components :: metricCard('Service Tickets', 'Not available', 'Service reporting is not connected.', 'blue')}"></article>
+    <article th:replace="~{platform/fragments/components :: metricCard('Risk Alerts', 'Not available', 'Risk reporting is not connected.', 'amber')}"></article>
+  </section>
+
+  <div class="ks-dashboard-layout">
+    <section class="ks-panel ks-span-5" aria-labelledby="sales-trend-title">
+      <div class="ks-panel-heading">
+        <div>
+          <h2 id="sales-trend-title">Sales Trend</h2>
+          <p>Revenue and order history</p>
+        </div>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Unavailable', 'neutral')}"></span>
+      </div>
+      <div class="ks-unavailable-chart">
+        <div>
+          <strong>No reporting data is available</strong>
+          <p>The application has no reporting service or trusted sales-history projection yet. The dashboard does not display sample figures as business results.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ks-panel ks-span-4" aria-labelledby="tasks-title">
+      <div class="ks-panel-heading">
+        <div>
+          <h2 id="tasks-title">Workflow Tasks &amp; Approvals</h2>
+          <p>Items requiring your attention</p>
+        </div>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Not connected', 'neutral')}"></span>
+      </div>
+      <div th:replace="~{platform/fragments/components :: emptyState('No task inbox is available', 'Workflow approval queues are not implemented. No actions are implied by this panel.', null, null)}"></div>
+    </section>
+
+    <section class="ks-panel ks-span-3" aria-labelledby="store-title">
+      <div class="ks-panel-heading">
+        <div>
+          <h2 id="store-title">Online Store</h2>
+          <p>Customer storefront preview</p>
+        </div>
+      </div>
+      <div th:replace="~{platform/fragments/components :: emptyState('Storefront unavailable', 'There is no storefront module or customer-facing catalog in this application yet.', null, null)}"></div>
+    </section>
+
+    <section class="ks-panel ks-span-7" aria-labelledby="notifications-title">
+      <div class="ks-panel-heading">
+        <div>
+          <h2 id="notifications-title">Recent Notifications</h2>
+          <p th:text="${'Local notices for ' + currentPersona.displayName() + ' in ' + selectedEntity.name()}">Local notifications</p>
+        </div>
+        <a class="btn btn-outline-primary btn-sm" th:href="@{/notifications}">View all</a>
+      </div>
+      <div th:if="${#lists.isEmpty(recentNotifications)}"
+           th:replace="~{platform/fragments/components :: emptyState('No notifications yet', 'New local notices for this persona and entity will appear here.', null, null)}"></div>
+      <ul class="ks-notification-list" th:if="${!#lists.isEmpty(recentNotifications)}">
+        <li class="ks-notification-item" th:each="notification : ${recentNotifications}">
+          <p th:text="${notification.message()}">Notification text</p>
+          <time th:datetime="${notification.createdAt().toString()}"
+                th:text="${notification.createdAt().atZone(timeZone).toString()}">Notification time</time>
+          <span class="ks-notification-state"
+                th:text="${notification.readAt() == null ? 'Unread' : 'Read'}">Unread</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="ks-panel ks-span-5" aria-labelledby="modules-title">
+      <div class="ks-panel-heading">
+        <div>
+          <h2 id="modules-title">Workspaces</h2>
+          <p>Open an implemented business area</p>
+        </div>
+      </div>
+      <ul class="ks-module-links">
+        <li><a th:href="@{/crm/accounts}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg>CRM</a></li>
+        <li><a th:href="@{/catalog}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#catalog"></use></svg>Catalog</a></li>
+        <li><a th:href="@{/pricing}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#pricing"></use></svg>Pricing</a></li>
+        <li><a th:href="@{/quotations}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg>Quotations</a></li>
+        <li><a th:href="@{/sales}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#orders"></use></svg>Sales Orders</a></li>
+        <li><a th:href="@{/inventory}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#inventory"></use></svg>Inventory</a></li>
+        <li><a th:href="@{/procurement}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#procurement"></use></svg>Procurement</a></li>
+        <li><a th:href="@{/accounting}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg>Accounting</a></li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>

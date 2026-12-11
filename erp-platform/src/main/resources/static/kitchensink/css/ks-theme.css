@@ -1,0 +1,151 @@
+/* AI-generated educational example. Not production software. */
+:root,
+[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --ks-bg: #0b1220;
+  --ks-surface: #111827;
+  --ks-surface-raised: #162235;
+  --ks-surface-hover: #1d2b3d;
+  --ks-border: #233047;
+  --ks-border-control: #62748b;
+  --ks-text: #f3f4f6;
+  --ks-muted: #9ca3af;
+  --ks-primary: #24e0c8;
+  --ks-primary-hover: #62f0de;
+  --ks-on-primary: #062923;
+  --ks-blue: #3ba7ff;
+  --ks-success: #22c55e;
+  --ks-warning: #f59e0b;
+  --ks-danger: #ef4444;
+  --ks-danger-text: #ff8585;
+  --ks-purple: #a855f7;
+  --ks-purple-text: #c69aff;
+  --ks-focus: #7eeaff;
+  --ks-radius-sm: 6px;
+  --ks-radius: 12px;
+  --ks-radius-lg: 16px;
+  --ks-sidebar-width: 248px;
+  --ks-sidebar-compact-width: 72px;
+  --ks-topbar-height: 64px;
+  --ks-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ks-space-1: 4px;
+  --ks-space-2: 8px;
+  --ks-space-3: 12px;
+  --ks-space-4: 16px;
+  --ks-space-6: 24px;
+  --ks-space-8: 32px;
+  --bs-body-bg: var(--ks-bg);
+  --bs-body-color: var(--ks-text);
+  --bs-emphasis-color: var(--ks-text);
+  --bs-secondary-color: var(--ks-muted);
+  --bs-border-color: var(--ks-border);
+  --bs-primary: var(--ks-primary);
+  --bs-primary-rgb: 36, 224, 200;
+  --bs-link-color: #75eadd;
+  --bs-link-hover-color: var(--ks-primary-hover);
+  --bs-success: var(--ks-success);
+  --bs-warning: var(--ks-warning);
+  --bs-danger: var(--ks-danger);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: calc(var(--ks-topbar-height) + 1rem);
+}
+
+body {
+  min-width: 320px;
+  margin: 0;
+  background: var(--ks-bg);
+  color: var(--ks-text);
+  font-family: var(--ks-font);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+a {
+  color: #75eadd;
+}
+
+a:hover {
+  color: var(--ks-primary-hover);
+}
+
+::selection {
+  color: var(--ks-on-primary);
+  background: var(--ks-primary);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ks-focus);
+  outline-offset: 3px;
+}
+
+.btn-primary {
+  --bs-btn-color: var(--ks-on-primary);
+  --bs-btn-bg: var(--ks-primary);
+  --bs-btn-border-color: var(--ks-primary);
+  --bs-btn-hover-color: var(--ks-on-primary);
+  --bs-btn-hover-bg: var(--ks-primary-hover);
+  --bs-btn-hover-border-color: var(--ks-primary-hover);
+  --bs-btn-active-color: var(--ks-on-primary);
+  --bs-btn-active-bg: var(--ks-primary-hover);
+  --bs-btn-active-border-color: var(--ks-primary-hover);
+  --bs-btn-disabled-color: #52616f;
+  --bs-btn-disabled-bg: #263445;
+  --bs-btn-disabled-border-color: #263445;
+  font-weight: 650;
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--ks-primary);
+  --bs-btn-border-color: var(--ks-primary);
+  --bs-btn-hover-color: var(--ks-on-primary);
+  --bs-btn-hover-bg: var(--ks-primary);
+  --bs-btn-hover-border-color: var(--ks-primary);
+  --bs-btn-active-color: var(--ks-on-primary);
+  --bs-btn-active-bg: var(--ks-primary);
+  --bs-btn-active-border-color: var(--ks-primary);
+}
+
+.form-control,
+.form-select {
+  color: var(--ks-text);
+  background-color: var(--ks-surface-raised);
+  border-color: var(--ks-border-control);
+}
+
+.form-control:focus,
+.form-select:focus {
+  color: var(--ks-text);
+  background-color: var(--ks-surface-raised);
+  border-color: var(--ks-focus);
+  box-shadow: 0 0 0 0.2rem rgb(126 234 255 / 22%);
+}
+
+.form-control::placeholder {
+  color: #b6c0cd;
+}
+
+.form-select option {
+  color: var(--ks-text);
+  background: var(--ks-surface);
+}
+
+.table {
+  --bs-table-color: var(--ks-text);
+  --bs-table-bg: transparent;
+  --bs-table-border-color: var(--ks-border);
+  --bs-table-striped-bg: rgb(255 255 255 / 2.5%);
+  --bs-table-hover-bg: var(--ks-surface-hover);
+  --bs-table-hover-color: var(--ks-text);
+}
+
+.card {
+  --bs-card-bg: var(--ks-surface);
+  --bs-card-border-color: var(--ks-border);
+  --bs-card-color: var(--ks-text);
+}

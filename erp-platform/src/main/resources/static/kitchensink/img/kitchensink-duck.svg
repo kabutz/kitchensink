@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80" role="img" aria-labelledby="title">
+ <!-- AI-generated educational example. Not production software. -->
+ <title id="title">A yellow rubber duck in sunglasses</title>
+ <ellipse cx="48" cy="70" rx="38" ry="5" fill="#0b1220" opacity=".55"/>
+ <path d="M15 44q12 4 24-2c-7-18 2-33 20-33 15 0 25 12 24 26 0 8-4 12-9 15 11 1 17 5 17 11 0 9-17 14-40 14C28 75 9 67 9 56q0-7 6-12Z" fill="#facc15" stroke="#a16207" stroke-width="2.5" stroke-linejoin="round"/>
+ <path d="M78 32q12-1 18 5-8 6-18 4" fill="#fb923c" stroke="#9a3412" stroke-width="2" stroke-linejoin="round"/>
+ <path d="M44 24h18v6q0 8-9 8t-9-8zm21 0h16v6q0 8-8 8t-8-8z" fill="#111827" stroke="#111827" stroke-width="2"/><path d="M62 27h3m-22-2-5-3" stroke="#111827" stroke-width="3"/><path d="m48 28 7-3m13 4 7-3" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
+ <path d="M35 54q13-8 27 1-10 10-25 8" fill="#eab308" stroke="#ca8a04" stroke-width="2" stroke-linecap="round"/>
+</svg>

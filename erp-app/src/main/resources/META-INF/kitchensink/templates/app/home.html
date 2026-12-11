@@ -1,44 +1,51 @@
 <!DOCTYPE html>
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Platform Workspace', 'settings', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <title>KitchenSink ERP</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
 </head>
 <body>
-  <main class="container py-4">
-    <h1>KitchenSink ERP</h1>
-    <p>An educational ERP case study for a fictional business.</p>
-    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
-    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-    <p>Organization: <strong th:text="${organization}"></strong></p>
-    <p><a th:href="@{/crm/accounts}">CRM account directory</a> ·
-      <a th:href="@{/crm/leads}">CRM leads</a> ·
-      <a th:href="@{/crm/opportunities}">CRM pipeline</a> ·
-      <a th:href="@{/crm/activities}">CRM activities</a> ·
-      <a th:href="@{/crm/territories}">CRM territories</a> ·
-      <a th:href="@{/crm/campaigns}">CRM campaigns</a> ·
-      <a th:href="@{/catalog}">Product catalog</a> ·
-      <a th:href="@{/catalog/publications}">Channel catalogs</a> ·
-      <a th:href="@{/catalog/convert}">Unit conversion</a> ·
-      <a th:href="@{/pricing}">Pricing workbench</a> ·
-      <a th:href="@{/pricing/simulate}">Price simulator</a> ·
-      <a th:href="@{/accounting}">General ledger</a> ·
-      <a th:href="@{/accounting/reports}">Financial statements</a> ·
-      <a th:href="@{/inventory}">Inventory and stock</a> ·
-      <a th:href="@{/procurement}">Procurement and suppliers</a> ·
-      <a th:href="@{/quotations}">Customer quotations</a> ·
-      <a th:href="@{/sales}">Sales orders</a> ·
+<main id="page-content" class="container py-4 ks-settings-content">
+  <h1>Platform workspace</h1>
+  <p>Manage the current local organization, legal entity and platform settings.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p>Organization: <strong th:text="${organization}"></strong></p>
+  <p><a th:href="@{/dashboard}">Open Executive Dashboard</a></p>
+  <section class="ks-page-section" aria-labelledby="workspace-links-title">
+    <h2 id="workspace-links-title">Implemented workspaces</h2>
+    <p>Open a local business workspace. Access is still checked by each feature.</p>
+    <ul class="ks-workspace-links">
+      <li><a th:href="@{/crm/accounts}">CRM account directory</a></li>
+      <li><a th:href="@{/crm/leads}">CRM leads</a></li>
+      <li><a th:href="@{/crm/opportunities}">CRM pipeline</a></li>
+      <li><a th:href="@{/crm/activities}">CRM activities</a></li>
+      <li><a th:href="@{/crm/territories}">CRM territories</a></li>
+      <li><a th:href="@{/crm/campaigns}">CRM campaigns</a></li>
+      <li><a th:href="@{/catalog}">Product catalog</a></li>
+      <li><a th:href="@{/catalog/publications}">Channel catalogs</a></li>
+      <li><a th:href="@{/catalog/convert}">Unit conversion</a></li>
+      <li><a th:href="@{/pricing}">Pricing workbench</a></li>
+      <li><a th:href="@{/pricing/simulate}">Price simulator</a></li>
+      <li><a th:href="@{/accounting}">General ledger</a></li>
+      <li><a th:href="@{/accounting/reports}">Financial statements</a></li>
+      <li><a th:href="@{/inventory}">Inventory and stock</a></li>
+      <li><a th:href="@{/procurement}">Procurement and suppliers</a></li>
+      <li><a th:href="@{/quotations}">Customer quotations</a></li>
+      <li><a th:href="@{/sales}">Sales orders</a> ·
       <a th:href="@{/fulfillment}">Warehouse fulfillment</a> ·
       <a th:href="@{/subscriptions}">Subscriptions</a></p>
       <a th:href="@{/fulfillment}">Warehouse fulfillment</a> ·
       <a th:href="@{/receivables}">Receivables</a> ·
       <a th:href="@{/payables}">Payables</a> ·
       <a th:href="@{/treasury}">Treasury</a> ·
-      <a th:href="@{/risk}">Risk</a></p>
-    <p><a th:href="@{/attachments}">Local attachments</a></p>
-    <form method="post" th:action="@{/persona}">
+      <a th:href="@{/risk}">Risk</a></li>
+      <li><a th:href="@{/attachments}">Local attachments</a></li>
+    </ul>
+  </section>
+  <form method="post" th:action="@{/persona}">
       <label for="persona">Local persona</label>
       <select class="form-select" id="persona" name="persona">
         <option th:each="persona : ${personaChoices}" th:value="${persona.id()}"
@@ -390,6 +397,5 @@
     </section>
     <p class="mt-4">Personas are for local demonstration only, not authentication.</p>
   </main>
-  <footer>AI-generated educational example. Not production software.</footer>
 </body>
 </html>
