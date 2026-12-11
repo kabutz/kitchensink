@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Workforce', 'workforce', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><title>Workforce · KitchenSink ERP</title></head>
+<body>
+<div id="page-content">
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+  <div th:replace="~{platform/fragments/components :: pageHeader('Workforce', 'Fictional people, time, expenses and illustrative payroll', 'Operations')}"></div>
+  <div class="alert alert-info" role="note">
+    Fictional educational records only. Payroll withholding is illustrative, not tax advice. No bank, tax or government identifiers are collected; payroll and expense approvals do not post or pay.
+  </div>
+
+  <div th:if="${!canManage}" class="ks-panel">
+    <h2>Administrator access required</h2>
+    <p>Employee rates, approvals and payroll details are restricted to the selected entity's administrator.</p>
+  </div>
+
+  <div th:if="${canManage}">
+    <section class="ks-panel mb-4" aria-labelledby="directory-title">
+      <div class="ks-panel-heading"><div><h2 id="directory-title">Teams and employee directory</h2><p>All names and hourly rates are fictional examples.</p></div></div>
+      <div class="row g-4">
+        <form method="post" th:action="@{/workforce/teams}" class="col-lg-4">
+          <label class="form-label" for="team-reference">Team reference</label><input id="team-reference" class="form-control mb-2" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required>
+          <label class="form-label" for="team-name">Team name</label><input id="team-name" class="form-control mb-3" name="name" maxlength="120" required>
+          <button class="btn btn-primary" type="submit">Create fictional team</button>
+        </form>
+        <form method="post" th:action="@{/workforce/employees}" class="col-lg-8 row g-2">
+          <div class="col-md-4"><label class="form-label" for="employee-team">Team</label><select class="form-select" id="employee-team" name="teamId" required>
+            <option th:each="team : ${teams}" th:value="${team.id()}" th:text="${team.reference() + ' — ' + team.name()}"></option>
+          </select></div>
+          <div class="col-md-4"><label class="form-label" for="employee-reference">Fictional reference</label><input id="employee-reference" class="form-control" name="reference" maxlength="40" required></div>
+          <div class="col-md-4"><label class="form-label" for="employee-name">Display label</label><input id="employee-name" class="form-control" name="displayName" maxlength="120" placeholder="Fictional Example A" required></div>
+          <div class="col-md-4"><label class="form-label" for="hourly-rate">Illustrative hourly rate</label><input id="hourly-rate" class="form-control" name="hourlyRate" type="number" min="0" step="0.0001" required></div>
+          <div class="col-md-4"><label class="form-label" for="leave-allowance">Annual weekday leave allowance</label><input id="leave-allowance" class="form-control" name="annualLeaveDays" type="number" min="0" max="60" step="1" required></div>
+          <div class="col-md-4 align-self-end"><button class="btn btn-outline-primary w-100" type="submit" th:disabled="${#lists.isEmpty(teams)}">Add employee</button></div>
+        </form>
+      </div>
+      <div class="table-responsive mt-4" th:if="${!#lists.isEmpty(employees)}">
+        <table class="table table-hover align-middle"><thead><tr><th>Reference</th><th>Fictional display name</th><th>Team ID</th><th class="text-end">Rate</th><th>Leave balance (days)</th></tr></thead>
+          <tbody><tr th:each="employee : ${employees}">
+            <td th:text="${employee.reference()}">EMP-EDU-01</td><td th:text="${employee.displayName()}">Fictional Example A</td>
+            <td th:text="${employee.teamId()}">1</td><td class="text-end" th:text="${employee.currency() + ' ' + #numbers.formatDecimal(employee.hourlyRate(), 1, 4)}">EUR 0.0000</td>
+            <td th:text="${leaveBalances.get(employee.id()).remainingDays() + ' remaining / ' + leaveBalances.get(employee.id()).usedDays() + ' used / ' + leaveBalances.get(employee.id()).reservedDays() + ' reserved'}">0 remaining</td>
+          </tr></tbody>
+        </table>
+      </div>
+      <div th:if="${#lists.isEmpty(employees)}" th:replace="~{platform/fragments/components :: emptyState('No fictional employees', 'Create a team before adding employee records.', null, null)}"></div>
+    </section>
+
+    <section class="ks-panel mb-4" aria-labelledby="shift-title">
+      <div class="ks-panel-heading"><div><h2 id="shift-title">Shift planner</h2><p>No overlaps, at least 11 hours of rest, and shifts capped at 12 hours.</p></div></div>
+      <form method="post" th:action="@{/workforce/shifts}" class="row g-2 mb-3">
+        <div class="col-md-3"><label class="form-label" for="shift-employee">Employee</label><select class="form-select" id="shift-employee" name="employeeId" required><option th:each="employee : ${employees}" th:value="${employee.id()}" th:text="${employee.reference()}"></option></select></div>
+        <div class="col-md-3"><label class="form-label" for="shift-start">Starts</label><input class="form-control" id="shift-start" type="datetime-local" name="startsAt" required></div>
+        <div class="col-md-3"><label class="form-label" for="shift-end">Ends</label><input class="form-control" id="shift-end" type="datetime-local" name="endsAt" required></div>
+        <div class="col-md-3 align-self-end"><button class="btn btn-primary w-100" type="submit" th:disabled="${#lists.isEmpty(employees)}">Schedule shift</button></div>
+      </form>
+      <div class="table-responsive" th:if="${!#lists.isEmpty(shifts)}"><table class="table table-hover align-middle"><thead><tr><th>Employee ID</th><th>Starts</th><th>Ends</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody><tr th:each="shift : ${shifts}"><td th:text="${shift.employeeId()}">1</td><td th:text="${shift.startsAt()}">Start</td><td th:text="${shift.endsAt()}">End</td><td th:text="${shift.status()}">SCHEDULED</td>
+          <td><form method="post" th:if="${shift.status().name() == 'SCHEDULED'}" th:action="@{/workforce/shifts/{id}/cancel(id=${shift.id()})}"><input type="hidden" name="reason" value="Fictional schedule change"><button class="btn btn-sm btn-outline-secondary" type="submit">Cancel future shift</button></form></td>
+        </tr></tbody></table></div>
+    </section>
+
+    <section class="ks-panel mb-4" aria-labelledby="leave-title">
+      <div class="ks-panel-heading"><div><h2 id="leave-title">Leave requests</h2><p>Weekdays only; pending requests reserve the balance. Public holidays are not modeled.</p></div></div>
+      <form method="post" th:action="@{/workforce/leave}" class="row g-2 mb-3">
+        <div class="col-md-2"><label class="form-label" for="leave-employee">Employee</label><select class="form-select" id="leave-employee" name="employeeId" required><option th:each="employee : ${employees}" th:value="${employee.id()}" th:text="${employee.reference()}"></option></select></div>
+        <div class="col-md-2"><label class="form-label" for="leave-reference">Reference</label><input class="form-control" id="leave-reference" name="reference" required></div>
+        <div class="col-md-2"><label class="form-label" for="leave-start">Starts</label><input class="form-control" id="leave-start" type="date" name="startsOn" th:value="${today}" required></div>
+        <div class="col-md-2"><label class="form-label" for="leave-end">Ends</label><input class="form-control" id="leave-end" type="date" name="endsOn" th:value="${today}" required></div>
+        <div class="col-md-2"><label class="form-label" for="leave-reason">Reason</label><input class="form-control" id="leave-reason" name="reason" maxlength="240" required></div>
+        <input type="hidden" name="idempotencyKey" th:value="${leaveKey}">
+        <div class="col-md-2 align-self-end"><button class="btn btn-primary w-100" type="submit" th:disabled="${#lists.isEmpty(employees)}">Submit leave</button></div>
+      </form>
+      <div class="table-responsive" th:if="${!#lists.isEmpty(leaveRequests)}"><table class="table table-hover align-middle"><thead><tr><th>Reference</th><th>Employee ID</th><th>Dates</th><th>Weekdays</th><th>Status</th><th>Decision</th></tr></thead>
+        <tbody><tr th:each="leave : ${leaveRequests}"><td th:text="${leave.reference()}">LEAVE-1</td><td th:text="${leave.employeeId()}">1</td><td th:text="${leave.startsOn() + ' – ' + leave.endsOn()}">Dates</td><td th:text="${leave.leaveDays()}">1</td><td th:text="${leave.status()}">SUBMITTED</td>
+          <td><form method="post" th:if="${leave.status().name() == 'SUBMITTED'}" th:action="@{/workforce/leave/{id}/decision(id=${leave.id()})}" class="d-flex gap-2"><input type="hidden" name="decision" value="APPROVED"><input class="form-control form-control-sm" name="note" value="Fictional leave approved" required><button class="btn btn-sm btn-outline-primary" type="submit">Approve</button></form></td>
+        </tr></tbody></table></div>
+    </section>
+
+    <section class="ks-panel mb-4" aria-labelledby="time-title">
+      <div class="ks-panel-heading"><div><h2 id="time-title">Timesheets</h2><p>12 hours per day and 48 hours per week maximum; approved leave blocks time entry. Workforce is the authoritative time source.</p></div></div>
+      <form method="post" th:action="@{/workforce/time}" class="row g-2 mb-3">
+        <div class="col-md-2"><label class="form-label" for="time-employee">Employee</label><select class="form-select" id="time-employee" name="employeeId" required><option th:each="employee : ${employees}" th:value="${employee.id()}" th:text="${employee.reference()}"></option></select></div>
+        <div class="col-md-2"><label class="form-label" for="time-reference">Entry reference</label><input class="form-control" id="time-reference" name="reference" required></div>
+        <div class="col-md-2"><label class="form-label" for="time-date">Work date</label><input class="form-control" id="time-date" type="date" name="workDate" th:value="${today}" required></div>
+        <div class="col-md-1"><label class="form-label" for="time-hours">Hours</label><input class="form-control" id="time-hours" name="hours" type="number" min="0.01" max="12" step="0.01" required></div>
+        <div class="col-md-2"><label class="form-label" for="time-project">Project reference</label><input class="form-control" id="time-project" name="projectReference"></div>
+        <div class="col-md-1"><label class="form-label" for="time-task">Task ref</label><input class="form-control" id="time-task" name="taskReference"></div>
+        <input type="hidden" name="idempotencyKey" th:value="${timeKey}">
+        <div class="col-md-2 align-self-end"><button class="btn btn-primary w-100" type="submit" th:disabled="${#lists.isEmpty(employees)}">Submit time</button></div>
+      </form>
+      <div class="table-responsive" th:if="${!#lists.isEmpty(timeEntries)}"><table class="table table-hover align-middle"><thead><tr><th>Reference</th><th>Employee ID</th><th>Date</th><th class="text-end">Hours</th><th>Project / task reference</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody><tr th:each="entry : ${timeEntries}"><td th:text="${entry.reference()}">TIME-1</td><td th:text="${entry.employeeId()}">1</td><td th:text="${entry.workDate()}">Date</td><td class="text-end" th:text="${#numbers.formatDecimal(entry.hours(), 1, 2)}">0.00</td><td th:text="${entry.projectReference() + ' / ' + entry.taskReference()}">Project</td><td th:text="${entry.status()}">SUBMITTED</td>
+          <td><form method="post" th:if="${entry.status().name() == 'SUBMITTED'}" th:action="@{/workforce/time/{id}/decision(id=${entry.id()})}" class="d-flex gap-2"><input type="hidden" name="decision" value="APPROVED"><input class="form-control form-control-sm" name="note" value="Fictional time approved" required><button class="btn btn-sm btn-outline-primary" type="submit">Approve</button></form></td>
+        </tr></tbody></table></div>
+    </section>
+
+    <section class="ks-panel mb-4" aria-labelledby="expense-title">
+      <div class="ks-panel-heading"><div><h2 id="expense-title">Expense claims</h2><p>Single-line illustrative limit: 500.00 in entity currency with a receipt reference. Approval does not reimburse or post.</p></div></div>
+      <form method="post" th:action="@{/workforce/expenses}" class="row g-2 mb-3">
+        <div class="col-md-2"><label class="form-label" for="expense-employee">Employee</label><select class="form-select" id="expense-employee" name="employeeId" required><option th:each="employee : ${employees}" th:value="${employee.id()}" th:text="${employee.reference()}"></option></select></div>
+        <div class="col-md-2"><label class="form-label" for="expense-reference">Reference</label><input class="form-control" id="expense-reference" name="reference" required></div>
+        <div class="col-md-2"><label class="form-label" for="expense-date">Incurred</label><input class="form-control" id="expense-date" type="date" name="incurredOn" th:value="${today}" required></div>
+        <div class="col-md-2"><label class="form-label" for="expense-category">Category</label><input class="form-control" id="expense-category" name="category" required></div>
+        <div class="col-md-2"><label class="form-label" for="expense-amount">Amount</label><input class="form-control" id="expense-amount" name="amount" type="number" min="0.01" max="500" step="0.01" required></div>
+        <div class="col-md-2"><label class="form-label" for="expense-receipt">Fictional receipt ref</label><input class="form-control" id="expense-receipt" name="receiptReference" required></div>
+        <div class="col-md-10"><label class="form-label" for="expense-description">Description</label><input class="form-control" id="expense-description" name="description" required></div>
+        <input type="hidden" name="idempotencyKey" th:value="${expenseKey}">
+        <div class="col-md-2 align-self-end"><button class="btn btn-primary w-100" type="submit" th:disabled="${#lists.isEmpty(employees)}">Submit claim</button></div>
+      </form>
+      <div class="table-responsive" th:if="${!#lists.isEmpty(expenseClaims)}"><table class="table table-hover align-middle"><thead><tr><th>Reference</th><th>Employee ID</th><th>Date</th><th>Category</th><th>Receipt</th><th class="text-end">Amount</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody><tr th:each="claim : ${expenseClaims}"><td th:text="${claim.reference()}">EXP-1</td><td th:text="${claim.employeeId()}">1</td><td th:text="${claim.incurredOn()}">Date</td><td th:text="${claim.category()}">Category</td><td th:text="${claim.receiptReference()}">Receipt</td><td class="text-end" th:text="${claim.currency() + ' ' + #numbers.formatDecimal(claim.amount(), 1, 2)}">EUR 0.00</td><td th:text="${claim.status()}">SUBMITTED</td>
+          <td><form method="post" th:if="${claim.status().name() == 'SUBMITTED'}" th:action="@{/workforce/expenses/{id}/decision(id=${claim.id()})}" class="d-flex gap-2"><input type="hidden" name="decision" value="APPROVED"><input class="form-control form-control-sm" name="note" value="Fictional expense approved" required><button class="btn btn-sm btn-outline-primary" type="submit">Approve</button></form></td>
+        </tr></tbody></table></div>
+    </section>
+
+    <section class="ks-panel" aria-labelledby="payroll-title">
+      <div class="ks-panel-heading"><div><h2 id="payroll-title">Simulated payroll</h2><p>Gross = approved hours × illustrative hourly rate, rounded HALF_UP to cents per employee. Illustrative withholding = 10% of gross, rounded HALF_UP. Generating a draft locks the period. No jurisdictional tax calculation, journal or payment.</p></div></div>
+      <form method="post" th:action="@{/workforce/payroll}" class="row g-2 mb-3">
+        <div class="col-md-4"><label class="form-label" for="payroll-start">Period start</label><input class="form-control" id="payroll-start" type="date" name="periodStartsOn" th:value="${payrollStart}" required></div>
+        <div class="col-md-4"><label class="form-label" for="payroll-end">Period end</label><input class="form-control" id="payroll-end" type="date" name="periodEndsOn" th:value="${payrollEnd}" required></div>
+        <input type="hidden" name="idempotencyKey" th:value="${payrollKey}">
+        <div class="col-md-4 align-self-end"><button class="btn btn-primary w-100" type="submit">Generate preview</button></div>
+      </form>
+      <div class="table-responsive" th:if="${!#lists.isEmpty(payrollRuns)}"><table class="table table-hover align-middle"><thead><tr><th>Period</th><th>Employees</th><th class="text-end">Gross</th><th class="text-end">Illustrative withholding</th><th class="text-end">Net</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody><th:block th:each="run : ${payrollRuns}">
+          <tr><td th:text="${run.periodStartsOn() + ' – ' + run.periodEndsOn()}">Period</td><td th:text="${run.employeeCount()}">0</td><td class="text-end" th:text="${run.currency() + ' ' + #numbers.formatDecimal(run.grossAmount(), 1, 2)}">Gross</td><td class="text-end" th:text="${run.currency() + ' ' + #numbers.formatDecimal(run.illustrativeWithholding(), 1, 2)}">Withholding</td><td class="text-end" th:text="${run.currency() + ' ' + #numbers.formatDecimal(run.netAmount(), 1, 2)}">Net</td><td th:text="${run.status()}">DRAFT</td>
+            <td><form method="post" th:if="${run.status().name() == 'DRAFT'}" th:action="@{/workforce/payroll/{id}/approve(id=${run.id()})}"><button class="btn btn-sm btn-outline-primary" type="submit">Approve simulation</button></form></td>
+          </tr>
+          <tr><td colspan="7"><details><summary>Calculation lines</summary><table class="table table-sm"><thead><tr><th>Employee ref</th><th class="text-end">Hours</th><th class="text-end">Rate</th><th class="text-end">Gross</th><th class="text-end">Withholding</th><th class="text-end">Net</th></tr></thead><tbody>
+            <tr th:each="line : ${payrollLines.get(run.id())}"><td th:text="${line.employeeReference()}">EMP-EDU</td><td class="text-end" th:text="${#numbers.formatDecimal(line.hours(), 1, 2)}">0.00</td><td class="text-end" th:text="${#numbers.formatDecimal(line.hourlyRate(), 1, 4)}">0.0000</td><td class="text-end" th:text="${#numbers.formatDecimal(line.grossAmount(), 1, 2)}">0.00</td><td class="text-end" th:text="${#numbers.formatDecimal(line.illustrativeWithholding(), 1, 2)}">0.00</td><td class="text-end" th:text="${#numbers.formatDecimal(line.netAmount(), 1, 2)}">0.00</td></tr>
+          </tbody></table></details></td></tr>
+        </th:block></tbody></table></div>
+    </section>
+  </div>
+</div>
+</body>
+</html>
