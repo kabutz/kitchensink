@@ -209,8 +209,11 @@ class ReceivablesServiceTest {
 
         receivables.allocatePayment(ADMIN, 1, paymentId, firstInvoiceId, new BigDecimal("100.00"));
         assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
-                paymentId, new BigDecimal("201.00"), "Exceeds unallocated remainder"));
-        receivables.refundUnallocated(ADMIN, 1, paymentId, new BigDecimal("20.00"), "Refund unallocated part");
+                paymentId, "AR-REF-OVER-" + suffix, new BigDecimal("201.00"), "Exceeds unallocated remainder"));
+        receivables.refundUnallocated(ADMIN, 1, paymentId, "AR-REF-PARTIAL-ALLOC-" + suffix,
+                new BigDecimal("20.00"), "Refund unallocated part");
+        receivables.refundUnallocated(ADMIN, 1, paymentId, "AR-REF-PARTIAL-ALLOC-" + suffix,
+                new BigDecimal("20.00"), "Refund unallocated part");
         var afterRefund = receivables.payment(VIEWER, 1, paymentId);
         assertEquals(ReceivablePaymentStatus.PARTIALLY_ALLOCATED, afterRefund.status());
         assertEquals(new BigDecimal("100.00"), afterRefund.allocatedAmount());
@@ -252,16 +255,22 @@ class ReceivablesServiceTest {
         long fullRefundPayment = receivables.recordPayment(ADMIN, 1, "AR-REFUND-FULL-" + suffix,
                 "AR-REFUND-FULL-KEY-" + suffix, accountId, new BigDecimal("50.00"), "EUR", DATE);
         assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
-                fullRefundPayment, new BigDecimal("51.00"), "Too much"));
+                fullRefundPayment, "AR-REF-TOO-MUCH-" + suffix, new BigDecimal("51.00"), "Too much"));
         assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
-                fullRefundPayment, BigDecimal.ZERO, "Zero refund"));
+                fullRefundPayment, "AR-REF-ZERO-" + suffix, BigDecimal.ZERO, "Zero refund"));
         assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
-                fullRefundPayment, new BigDecimal("-1.00"), "Negative refund"));
+                fullRefundPayment, "AR-REF-NEGATIVE-" + suffix, new BigDecimal("-1.00"), "Negative refund"));
         assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
-                fullRefundPayment, new BigDecimal("1.001"), "Over-precision refund"));
+                fullRefundPayment, "AR-REF-SCALE-" + suffix, new BigDecimal("1.001"), "Over-precision refund"));
         assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
-                fullRefundPayment, BigDecimal.ONE, " "));
-        receivables.refundUnallocated(ADMIN, 1, fullRefundPayment, new BigDecimal("50.00"), "Full refund");
+                fullRefundPayment, "AR-REF-REASON-" + suffix, BigDecimal.ONE, " "));
+        String fullRefundReference = "AR-REFUND-FULL-REF-" + suffix;
+        receivables.refundUnallocated(ADMIN, 1, fullRefundPayment, fullRefundReference,
+                new BigDecimal("50.00"), "Full refund");
+        receivables.refundUnallocated(ADMIN, 1, fullRefundPayment, fullRefundReference,
+                new BigDecimal("50.00"), "Full refund");
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                fullRefundPayment, fullRefundReference, new BigDecimal("49.00"), "Changed retry"));
         var refunded = receivables.payment(VIEWER, 1, fullRefundPayment);
         assertEquals(ReceivablePaymentStatus.REFUNDED, refunded.status());
         assertEquals(new BigDecimal("50.00"), refunded.amount());
@@ -271,13 +280,18 @@ class ReceivablesServiceTest {
 
         long partialRefundPayment = receivables.recordPayment(ADMIN, 1, "AR-REFUND-PARTIAL-" + suffix,
                 "AR-REFUND-PARTIAL-KEY-" + suffix, accountId, new BigDecimal("60.00"), "EUR", DATE);
-        receivables.refundUnallocated(ADMIN, 1, partialRefundPayment, new BigDecimal("15.00"), "Partial refund");
+        receivables.refundUnallocated(ADMIN, 1, partialRefundPayment,
+                "AR-REFUND-PARTIAL-1-" + suffix, new BigDecimal("10.00"), "Partial refund");
+        receivables.refundUnallocated(ADMIN, 1, partialRefundPayment,
+                "AR-REFUND-PARTIAL-1-" + suffix, new BigDecimal("10.00"), "Partial refund");
+        receivables.refundUnallocated(ADMIN, 1, partialRefundPayment,
+                "AR-REFUND-PARTIAL-2-" + suffix, new BigDecimal("5.00"), "Second partial refund");
         var partial = receivables.payment(VIEWER, 1, partialRefundPayment);
         assertEquals(ReceivablePaymentStatus.UNALLOCATED, partial.status());
         assertEquals(new BigDecimal("60.00"), partial.amount());
         assertEquals(new BigDecimal("15.00"), partial.refundedAmount());
         assertEquals(new BigDecimal("45.00"), partial.remainingAmount());
-        assertEquals(2, receivables.paymentHistory(VIEWER, 1, partialRefundPayment).size());
+        assertEquals(3, receivables.paymentHistory(VIEWER, 1, partialRefundPayment).size());
         long invoiceOrder = shipOrder(BigDecimal.ONE);
         long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-REFUND-ALLOC-" + suffix,
                 "AR-REFUND-ALLOC-KEY-" + suffix, invoiceOrder, DATE,

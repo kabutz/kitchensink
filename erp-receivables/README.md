@@ -68,7 +68,8 @@ receipt; `refundedAmount` tracks cumulative refunds. The invariant is
 `allocatedAmount + remainingAmount + refundedAmount = amount`. Unallocated
 remaining can be refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH), including after
 partial allocation; the payment screen displays original, refunded and remaining
-amounts separately.
+amounts separately. Each refund has an entity-unique `refundReference`; an
+identical retry is a no-op, while reuse with a changed amount or reason rejects.
 
 ## Dunning simulation
 
@@ -148,3 +149,4 @@ local teaching identities, not production authentication.
   relaxes open-balance ≤ gross so debit notes can increase AR
 - `V11003__receivables_pro_forma.sql` — pro forma invoice drafts
 - `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints
+- `V11005__receivables_refund_idempotency.sql` — entity-unique refund references and retry payloads

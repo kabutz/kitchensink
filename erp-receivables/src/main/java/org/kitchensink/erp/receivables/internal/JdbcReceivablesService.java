@@ -1084,17 +1084,32 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
     @Override
     @Transactional
-    public void refundUnallocated(Actor actor, long entityId, long paymentId, BigDecimal amount,
-                                  String reason) {
+    public void refundUnallocated(Actor actor, long entityId, long paymentId, String refundReference,
+                                  BigDecimal amount, String reason) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         lockPayment(entityId, paymentId);
         ReceivablePayment payment = loadPayment(entityId, paymentId);
+        String refundRef = code(refundReference, 40, "refund reference");
         BigDecimal refund = positiveMoney(amount, "refund amount");
         String note = required(reason, 240, "refund reason");
+        String hash = payloadHash(paymentId + "|" + decimal(refund) + "|" + note);
+        String existingHash = jdbc.query("SELECT payload_hash FROM receivables_payment_refund "
+                        + "WHERE entity_id = ? AND reference = ?",
+                (rs, row) -> rs.getString("payload_hash"), entityId, refundRef).stream().findFirst()
+                .orElse(null);
+        if (existingHash != null) {
+            if (existingHash.equals(hash)) {
+                return;
+            }
+            throw new IllegalArgumentException("Refund reference already exists with a different payload.");
+        }
         if (refund.compareTo(payment.remainingAmount()) > 0) {
             throw new IllegalArgumentException("Refund exceeds payment unallocated remaining.");
         }
+        jdbc.update("INSERT INTO receivables_payment_refund (entity_id, payment_id, reference, payload_hash, "
+                        + "amount, reason, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                entityId, paymentId, refundRef, hash, refund, note, actor.id());
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
         AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
                 AccountRole.ACCOUNTS_RECEIVABLE);
@@ -1102,8 +1117,8 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 new JournalLineRequest(ar.id(), refund, ZERO, null, "Refund AR " + payment.reference()),
                 new JournalLineRequest(cash.id(), ZERO, refund, null, "Refund cash " + payment.reference()));
         accounting.postBalanced(actor, entityId,
-                journalCode("ARR", payment.id() + ":" + decimal(refund)),
-                "CUSTOMER-REFUND", payment.reference(), payment.paymentDate(),
+                journalCode("ARR", refundRef),
+                "CUSTOMER-REFUND", refundRef, payment.paymentDate(),
                 note, journalLines);
         BigDecimal newRemaining = payment.remainingAmount().subtract(refund);
         BigDecimal newRefunded = payment.refundedAmount().add(refund);
@@ -1116,7 +1131,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 newRefunded, newRemaining, next.name(), entityId, paymentId);
         appendPaymentHistory(actor, entityId, paymentId, payment.status().name(), next.name(),
                 "Refunded unallocated " + refund.toPlainString() + ": " + note);
-        audit(actor, "Receivables payment refund: " + payment.reference());
+        audit(actor, "Receivables payment refund: " + payment.reference() + " / " + refundRef);
     }
 
     @Override
