@@ -42,6 +42,9 @@
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-fulfillment</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-receivables</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webmvc</artifactId>
     </dependency>

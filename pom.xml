@@ -32,6 +32,7 @@
     <module>erp-quotations</module>
     <module>erp-sales</module>
     <module>erp-fulfillment</module>
+    <module>erp-receivables</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>

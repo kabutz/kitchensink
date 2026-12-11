@@ -24,6 +24,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.quotations;
     requires org.kitchensink.erp.sales;
     requires org.kitchensink.erp.fulfillment;
+    requires org.kitchensink.erp.receivables;
 
     opens org.kitchensink.erp.app to spring.core, spring.beans, spring.context, spring.web;
 }
