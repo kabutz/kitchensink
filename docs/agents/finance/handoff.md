@@ -35,7 +35,7 @@ AI-generated educational example. Not production software.
 | Depends (module-info) | foundation, platform, crm, pricing, accounting, procurement |
 | Migration | `V12001__payables_ap.sql` (range V12001–V12999) |
 | SHA | `6ee17ee55d4e96449c1c5f2c5f4d529891970ed9` |
-| Wiring SHA | *(filled after wiring commit; Core review)* |
+| Wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
 | Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **9 passed** |
 | Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit |
 | Posting | On post: Dr RECEIPT_ACCRUAL (qty×PO price), Dr INPUT_VAT, variance to EXPENSE, Cr AP. Paired receipt accrual creation remains Workflow's job; AP posts its clearing side. |
@@ -67,6 +67,6 @@ Register `erp-payables` in parent POM modules, `erp-app` dependency, `module-inf
 1. Accounting V05002 mappings (finance-owned) — **committed** `6d36376`.
 2. `erp-receivables` module (finance-owned) — **AVAILABLE** `19b5228`.
 3. Root/app wiring for receivables (Core) — `ecb2fcc`.
-4. `erp-payables` module (finance-owned) — **AVAILABLE** (this slice).
-5. Root/app wiring for payables (Core) — separate commit.
+4. `erp-payables` module (finance-owned) — **AVAILABLE** `6ee17ee`.
+5. Root/app wiring for payables (Core) — `47258fc`.
 6. `erp-treasury` → risk.
