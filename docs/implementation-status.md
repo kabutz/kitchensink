@@ -408,11 +408,11 @@ testing and Windows distribution validation remain outstanding.
 The Maven runtime guard accepts JDKs 25 through 27 while application code
 continues to target Java 25. On OpenJDK 27.0.1.1, `./mvnw -B clean verify`
 passed, including all 13 packaged acceptance tests, with JaCoCo 0.8.16 and
-without unsupported-class-version instrumentation errors. A subsequent Java
-25 `clean verify` failed during Projects test initialization with a missing
-Foundation class while another Maven `clean verify` was running in this same
-checkout; it is not evidence of a Java 25 regression or of a clean Java 25
-pass. JDK 26 full verification has not yet been run.
+without unsupported-class-version instrumentation errors. A Java 25
+`clean verify` subsequently passed after an earlier run failed with a missing
+Foundation class while another Maven `clean verify` was running in this
+checkout. A Java 26 `clean verify` failed during Accounting tests because the
+Foundation JAR was missing; its full verification remains incomplete.
 
 ## Platform decisions and open work
 
