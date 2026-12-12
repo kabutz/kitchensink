@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -1184,6 +1185,62 @@ class InventoryServiceTest {
         assertEquals(new BigDecimal("5.000000"), inventory.searchStock(VIEWER, entityId,
                 "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().onHand());
         assertEquals(1, inventory.searchMovements(VIEWER, entityId, "SER-ISS", 0, 10).entries().size());
+    }
+
+    /** INV-SERIAL-03: competing receipt documents cannot introduce the same serial in two bins. */
+    @Test
+    void competingSerialReceiptsHaveOneWinnerWithoutLosingEffects() throws Exception {
+        String serial = "SER-RACE-" + suffix;
+        long first = inventory.createReceipt(ADMIN, entityId, "SER-RACE-A", bin, DATE,
+                "First serial receipt", List.of(item(serialSku, "1", "EA", "11", null, null, List.of(serial))));
+        long second = inventory.createReceipt(ADMIN, entityId, "SER-RACE-B", secondBin, DATE,
+                "Second serial receipt", List.of(item(serialSku, "1", "EA", "17", null, null, List.of(serial))));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        boolean firstWon;
+        boolean secondWon;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var a = executor.submit(() -> tryPostSerialReceipt(ready, start, first));
+            var b = executor.submit(() -> tryPostSerialReceipt(ready, start, second));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            firstWon = a.get(10, TimeUnit.SECONDS);
+            secondWon = b.get(10, TimeUnit.SECONDS);
+        }
+        assertNotEquals(firstWon, secondWon);
+        long winner = firstWon ? first : second;
+        long loser = firstWon ? second : first;
+        assertEquals("POSTED", inventory.receipt(VIEWER, entityId, winner).status());
+        assertEquals("DRAFT", inventory.receipt(VIEWER, entityId, loser).status());
+        var stocks = inventory.searchStock(VIEWER, entityId, "INV-SERIAL", warehouse, null, 0, 10).entries();
+        assertEquals(1, stocks.size());
+        assertEquals(firstWon ? bin : secondBin, stocks.getFirst().binId());
+        assertEquals(new BigDecimal("1.000000"), stocks.getFirst().onHand());
+        assertEquals(new BigDecimal(firstWon ? "11.00" : "17.00"),
+                inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(1, inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().size());
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "SER-RACE-", 0, 10).entries().size());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?",
+                Integer.class, entityId));
+        long event = inventory.postReceipt(ADMIN, entityId, winner);
+        assertEquals(event, inventory.postReceipt(ADMIN, entityId, winner));
+        assertThrows(IllegalArgumentException.class, () -> inventory.postReceipt(ADMIN, entityId, loser));
+        inventory.cancelReceipt(ADMIN, entityId, loser, "Duplicate supplier serial; request correction");
+        assertEquals("CANCELLED", inventory.receipt(VIEWER, entityId, loser).status());
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "SER-RACE-", 0, 10).entries().size());
+    }
+
+    /** Synchronizes competing postings and checks that rejection is the serial uniqueness rule. */
+    private boolean tryPostSerialReceipt(CountDownLatch ready, CountDownLatch start, long receipt) throws Exception {
+        ready.countDown();
+        assertTrue(start.await(5, TimeUnit.SECONDS));
+        try {
+            inventory.postReceipt(ADMIN, entityId, receipt);
+            return true;
+        } catch (IllegalArgumentException ex) {
+            assertTrue(ex.getMessage().contains("Serial number already exists"));
+            return false;
+        }
     }
 
     /** INV-IDEM-01: simultaneous receipt retries return one event and one set of layers. */

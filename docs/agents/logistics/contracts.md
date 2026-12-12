@@ -85,8 +85,10 @@ Procurement API: `org.kitchensink.erp.procurement.api.ProcurementService`:
 String reference, LocalDate receivedOn, List<PurchaseReceiptLineRequest>) -> long`.
 Receipt reads return `PurchaseReceipt` with stable id, PO id, sourceKey and lines
 (orderLineNumber, SKU snapshot, quantity/unit, lot and supplier serial).
-`purchaseOrder(Actor, long entityId, long purchaseOrderId)` returns historical
-supplier/currency/price and ordered/received/returned/cancelled line snapshots.
+`purchaseOrder(Actor, long entityId, long purchaseOrderId)` returns supplier/currency
+and current amended price plus ordered/received/returned/cancelled line snapshots.
+It does not prove receipt-time price; see procurement-matching-snapshot-gap.md.
+Receipt-time valuation persistence/API is pending owner/Finance agreement.
 A sourceKey retry must match normalized payload, PO, date and reference. Receipt
 quantities update under the entity lock; failed validation rolls the document and
 line updates back. No AP invoice or physical receipt is implied by RECORDED.
