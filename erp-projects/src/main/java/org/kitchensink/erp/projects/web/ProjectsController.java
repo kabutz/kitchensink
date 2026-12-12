@@ -87,6 +87,10 @@ public class ProjectsController {
         }
         model.addAttribute("project", project);
         model.addAttribute("tasksPage", tasksPage);
+        model.addAttribute("resourceAllocationsPage",
+                projects.searchResourceAllocations(actor, entityId, projectId, "", 0, 100));
+        model.addAttribute("changeRequestsPage",
+                projects.searchChangeRequests(actor, entityId, projectId, "", 0, 100));
         model.addAttribute("dependencies", projects.taskDependencies(actor, entityId, projectId));
         model.addAttribute("milestonesPage", milestones);
         model.addAttribute("plannedMilestones", plannedMilestones);
@@ -134,6 +138,65 @@ public class ProjectsController {
             projects.addTask(actor, entityId, projectId, reference, name, parentTaskId,
                     startsOn, endsOn, plannedHours);
             redirect.addFlashAttribute("message", "Task added to the work breakdown.");
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/projects/" + projectId;
+    }
+
+    /** Adds an immutable planning assignment without creating Workforce attendance. */
+    @PostMapping("/projects/{projectId}/resource-allocations")
+    public String createResourceAllocation(@PathVariable long projectId, @RequestParam long taskId,
+                                           @RequestParam String reference,
+                                           @RequestParam String resourceReference,
+                                           @RequestParam LocalDate startsOn, @RequestParam LocalDate endsOn,
+                                           @RequestParam BigDecimal allocatedHours,
+                                           @RequestParam String idempotencyKey, HttpSession session,
+                                           RedirectAttributes redirect) {
+        Actor actor = actor(session);
+        long entityId = selectedEntityId(session);
+        try {
+            projects.createResourceAllocation(actor, entityId, projectId, taskId, reference,
+                    resourceReference, startsOn, endsOn, allocatedHours, idempotencyKey);
+            redirect.addFlashAttribute("message", "Task resource allocation recorded as a planning snapshot.");
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/projects/" + projectId;
+    }
+
+    /** Submits a budget/schedule amendment request without changing the project until approved. */
+    @PostMapping("/projects/{projectId}/change-requests")
+    public String submitChangeRequest(@PathVariable long projectId, @RequestParam String reference,
+                                      @RequestParam String reason, @RequestParam BigDecimal budgetDelta,
+                                      @RequestParam LocalDate requestedEndsOn,
+                                      @RequestParam String idempotencyKey, HttpSession session,
+                                      RedirectAttributes redirect) {
+        Actor actor = actor(session);
+        long entityId = selectedEntityId(session);
+        try {
+            projects.submitChangeRequest(actor, entityId, projectId, reference, reason,
+                    budgetDelta, requestedEndsOn, idempotencyKey);
+            redirect.addFlashAttribute("message", "Project change request submitted for approval.");
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+        }
+        return "redirect:/projects/" + projectId;
+    }
+
+    /** Records approval or rejection of a submitted project change request. */
+    @PostMapping("/projects/{projectId}/change-requests/{changeRequestId}/resolve")
+    public String resolveChangeRequest(@PathVariable long projectId, @PathVariable long changeRequestId,
+                                       @RequestParam boolean approve, @RequestParam String resolutionNote,
+                                       @RequestParam String idempotencyKey, HttpSession session,
+                                       RedirectAttributes redirect) {
+        Actor actor = actor(session);
+        long entityId = selectedEntityId(session);
+        try {
+            projects.resolveChangeRequest(actor, entityId, projectId, changeRequestId,
+                    approve, resolutionNote, idempotencyKey);
+            redirect.addFlashAttribute("message", approve
+                    ? "Project change request approved." : "Project change request rejected.");
         } catch (IllegalArgumentException | IllegalStateException | SecurityException ex) {
             redirect.addFlashAttribute("error", ex.getMessage());
         }
