@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Maintenance plan | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Maintenance plan <span th:text="${plan.planReference()}"></span></h1>
+    <p class="alert alert-danger" role="alert" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" role="status" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/service/assets}">Installed equipment</a> ·
+      <a th:href="@{/service/maintenance}">Preventive maintenance</a> ·
+      <a th:href="@{/service/assets/{id}(id=${plan.installedAssetId()})}"
+         th:text="${plan.assetSerialCode()}"></a>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="plan-detail-heading">
+      <h2 id="plan-detail-heading">Plan details</h2>
+      <dl class="row">
+        <dt class="col-sm-4">Catalog equipment</dt><dd class="col-sm-8" th:text="${plan.skuCode() + ' — ' + plan.skuName()}"></dd>
+        <dt class="col-sm-4">State</dt><dd class="col-sm-8" th:text="${plan.state()}"></dd>
+        <dt class="col-sm-4">Interval</dt><dd class="col-sm-8" th:text="${plan.intervalDays() + ' calendar days'}"></dd>
+        <dt class="col-sm-4">First due date</dt><dd class="col-sm-8" th:text="${plan.firstDueOn()}"></dd>
+        <dt class="col-sm-4">Last completed</dt>
+        <dd class="col-sm-8"><span th:if="${plan.lastCompletedOn().isPresent()}"
+                                    th:text="${plan.lastCompletedOn().orElseThrow()}"></span>
+          <span th:if="${plan.lastCompletedOn().isEmpty()}">Not recorded</span></dd>
+        <dt class="col-sm-4">Next due date</dt><dd class="col-sm-8" th:text="${plan.nextDueOn()}"></dd>
+        <dt class="col-sm-4">Source evidence</dt><dd class="col-sm-8" th:text="${plan.history().getFirst().detail()}"></dd>
+        <dt class="col-sm-4">Created</dt><dd class="col-sm-8" th:text="${plan.createdAt()}"></dd>
+      </dl>
+      <p>Recording completion advances the due date only. It does not assert a technician work order, parts
+        reservation or consumption, warranty coverage, estimate, or customer billing.</p>
+    </section>
+
+    <section th:if="${actorIsAdmin and plan.state().name() == 'ACTIVE'}" class="row g-4 mb-4">
+      <div class="col-lg-6">
+        <h2>Record completed maintenance</h2>
+        <form method="post" th:action="@{/service/maintenance/{id}/complete(id=${plan.id()})}">
+          <input type="hidden" name="requestKey" th:value="${commandRequestKey + '-complete'}">
+          <label for="completedOn">Completion date</label>
+          <input class="form-control" id="completedOn" name="completedOn" type="date" th:value="${today}" required>
+          <label for="completionEvidence">Work record evidence reference</label>
+          <input class="form-control" id="completionEvidence" name="evidenceReference" maxlength="160" required>
+          <button class="btn btn-primary mt-2" type="submit">Record completion</button>
+        </form>
+      </div>
+      <div class="col-lg-6">
+        <h2>Cancel plan</h2>
+        <form method="post" th:action="@{/service/maintenance/{id}/cancel(id=${plan.id()})}">
+          <input type="hidden" name="requestKey" th:value="${commandRequestKey + '-cancel'}">
+          <label for="cancelReason">Reason retained in history</label>
+          <input class="form-control" id="cancelReason" name="reason" maxlength="160" required>
+          <button class="btn btn-outline-danger mt-2" type="submit">Cancel maintenance plan</button>
+        </form>
+      </div>
+    </section>
+    <p th:if="${!actorIsAdmin}">Only an administrator can change a maintenance plan.</p>
+    <p th:if="${plan.state().name() == 'CANCELLED'}">This plan is cancelled and cannot record new completions.</p>
+
+    <section aria-labelledby="plan-history-heading">
+      <h2 id="plan-history-heading">Immutable plan history</h2>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Creation, completion and cancellation events in recorded order</caption>
+          <thead><tr><th scope="col">Event</th><th scope="col">Completed on</th>
+            <th scope="col">State</th><th scope="col">Evidence or explanation</th>
+            <th scope="col">Recorded by</th><th scope="col">Occurred at (UTC)</th></tr></thead>
+          <tbody>
+          <tr th:each="event : ${plan.history()}">
+            <td th:text="${event.eventType()}"></td>
+            <td><span th:if="${event.completedOn().isPresent()}" th:text="${event.completedOn().orElseThrow()}"></span></td>
+            <td th:text="${event.toState()}"></td><td th:text="${event.detail()}"></td>
+            <td th:text="${event.actorId()}"></td><td th:text="${event.occurredAt()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

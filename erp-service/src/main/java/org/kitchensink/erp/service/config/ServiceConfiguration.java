@@ -9,8 +9,10 @@ import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.api.MaintenancePlanService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
+import org.kitchensink.erp.service.internal.JdbcMaintenancePlanService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
 import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -18,7 +20,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for installed assets, diagnostic tickets, warranty and SLA queries. */
+/** Explicit composition for installed assets, maintenance plans, diagnostic tickets, warranty and SLA queries. */
 @Configuration(proxyBeanMethods = false)
 public class ServiceConfiguration {
     /** Creates Service configuration. */
@@ -66,6 +68,23 @@ public class ServiceConfiguration {
                                                        @Qualifier("serviceClock") Clock clock) {
         return new JdbcInstalledAssetService(jdbc, entityWriteLock, platform, catalog, crm, sales, fulfillment,
                 inventory, clock);
+    }
+
+    /**
+     * Creates persisted entity-scoped preventive-maintenance plans and previews.
+     * @param jdbc transaction-aware local persistence
+     * @param platform entity access and shared audit
+     * @param installedAssets public read contract for registered equipment
+     * @param entityWriteLock shared same-entity transaction lock
+     * @param clock deterministic UTC timestamp source
+     * @return maintenance-plan commands, history and schedule previews
+     */
+    @Bean
+    public MaintenancePlanService maintenancePlanService(JdbcTemplate jdbc, PlatformService platform,
+                                                         InstalledAssetService installedAssets,
+                                                         ServiceEntityWriteLock entityWriteLock,
+                                                         @Qualifier("serviceClock") Clock clock) {
+        return new JdbcMaintenancePlanService(jdbc, platform, installedAssets, entityWriteLock, clock);
     }
 
     /**

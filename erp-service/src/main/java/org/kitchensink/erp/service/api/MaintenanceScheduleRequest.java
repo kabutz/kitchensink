@@ -32,7 +32,7 @@ public record MaintenanceScheduleRequest(long entityId, LocalDate asOf, LocalDat
         List<MaintenancePlanSnapshot> copy = List.copyOf(plans);
         Set<String> planReferences = new HashSet<>();
         for (MaintenancePlanSnapshot plan : copy) {
-            if (plan.entityId() != entityId || plan.lastCompletedOn().isAfter(asOf)
+            if (plan.entityId() != entityId
                     || !planReferences.add(plan.planReference())) {
                 throw new IllegalArgumentException("Maintenance plans must be unique and within the request scope");
             }

@@ -19,7 +19,8 @@
     <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
     <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
     <nav aria-label="Service pages" class="mb-3">
-      <a th:href="@{/}">Home</a> · <a th:href="@{/service/assets}">Installed equipment</a>
+      <a th:href="@{/}">Home</a> · <a th:href="@{/service/assets}">Installed equipment</a> ·
+      <a th:href="@{/service/maintenance}">Preventive maintenance</a>
     </nav>
 
     <section class="mb-4" aria-labelledby="asset-search-heading">

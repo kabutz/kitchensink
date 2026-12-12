@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Preventive maintenance | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Preventive maintenance</h1>
+    <p>Plans are tied to registered installed equipment. A recorded completion advances the due date by the
+      calendar-day interval; this page does not create repair work orders, reserve parts or bill customers.</p>
+    <p class="alert alert-danger" role="alert" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" role="status" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/service/assets}">Installed equipment</a> · <span>Preventive maintenance</span>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="maintenance-search-heading">
+      <h2 id="maintenance-search-heading">Plan search and due-date preview</h2>
+      <form method="get" th:action="@{/service/maintenance}" class="row g-2">
+        <label for="text">Plan reference, serial or Catalog SKU</label>
+        <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
+        <label for="state">Plan state</label>
+        <select class="form-select" id="state" name="state">
+          <option value="" th:selected="${state == ''}">All states</option>
+          <option value="ACTIVE" th:selected="${state == 'ACTIVE'}">Active</option>
+          <option value="CANCELLED" th:selected="${state == 'CANCELLED'}">Cancelled</option>
+        </select>
+        <label for="asOf">Classify due dates from</label>
+        <input class="form-control" id="asOf" name="asOf" type="date" th:value="${asOf}" required>
+        <label for="throughDate">Inclusive preview through</label>
+        <input class="form-control" id="throughDate" name="throughDate" type="date" th:value="${throughDate}" required>
+        <button class="btn btn-primary mt-2" type="submit">Search and preview</button>
+      </form>
+    </section>
+
+    <section th:if="${selectedAsset}" class="mb-4" aria-labelledby="new-plan-heading">
+      <h2 id="new-plan-heading">Create a plan for this installed asset</h2>
+      <p><span th:text="${selectedAsset.snapshot().serialCode()}"></span> ·
+        <span th:text="${selectedAsset.skuCode() + ' — ' + selectedAsset.skuName()}"></span></p>
+      <form method="post" th:action="@{/service/maintenance}" class="row g-2">
+        <input type="hidden" name="requestKey" th:value="${createRequestKey}">
+        <input type="hidden" name="assetId" th:value="${selectedAsset.id()}">
+        <label for="planReference">Plan reference</label>
+        <input class="form-control" id="planReference" name="planReference" maxlength="80" required>
+        <label for="firstDueOn">First due date</label>
+        <input class="form-control" id="firstDueOn" name="firstDueOn" type="date" th:value="${asOf}" required>
+        <label for="intervalDays">Calendar-day interval</label>
+        <input class="form-control" id="intervalDays" name="intervalDays" type="number" min="1" max="3650"
+               value="365" required>
+        <label for="evidenceReference">Maintenance agreement or schedule evidence</label>
+        <input class="form-control" id="evidenceReference" name="evidenceReference" maxlength="160" required>
+        <button class="btn btn-primary mt-2" type="submit">Create plan</button>
+      </form>
+      <p>Only administrators can save a plan. The evidence reference records the source used by the operator.</p>
+    </section>
+
+    <section class="mb-4" aria-labelledby="plans-heading">
+      <h2 id="plans-heading">Maintenance plans</h2>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Entity-owned plans, ordered by next due date</caption>
+          <thead><tr><th scope="col">Plan</th><th scope="col">Installed equipment</th>
+            <th scope="col">State</th><th scope="col">Interval</th><th scope="col">Last completed</th>
+            <th scope="col">Next due</th></tr></thead>
+          <tbody>
+          <tr th:each="plan : ${plans}">
+            <td><a th:href="@{/service/maintenance/{id}(id=${plan.id()})}" th:text="${plan.planReference()}"></a></td>
+            <td><a th:href="@{/service/assets/{id}(id=${plan.installedAssetId()})}"
+                   th:text="${plan.assetSerialCode() + ' · ' + plan.skuCode()}"></a></td>
+            <td th:text="${plan.state()}"></td>
+            <td th:text="${plan.intervalDays() + ' days'}"></td>
+            <td><span th:if="${plan.lastCompletedOn().isPresent()}"
+                      th:text="${plan.lastCompletedOn().orElseThrow()}"></span>
+              <span th:if="${plan.lastCompletedOn().isEmpty()}">Not recorded</span></td>
+            <td th:text="${plan.nextDueOn()}"></td>
+          </tr>
+          <tr th:if="${#lists.isEmpty(plans)}"><td colspan="6">No matching plans.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="Maintenance plan pages" class="d-flex gap-3">
+        <a th:if="${page > 0}" th:href="@{/service/maintenance(page=${page - 1},text=${text},state=${state},asOf=${asOf},throughDate=${throughDate})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${hasNext}" th:href="@{/service/maintenance(page=${page + 1},text=${text},state=${state},asOf=${asOf},throughDate=${throughDate})}">Next</a>
+      </nav>
+    </section>
+
+    <section aria-labelledby="schedule-heading">
+      <h2 id="schedule-heading">Due-date occurrences</h2>
+      <p th:text="${'Preview from ' + preview.asOf() + ' through ' + preview.throughDate() +
+                   '; due dates before the start are overdue, on the start are due, and later dates are upcoming.'}"></p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Calculated dates only; no work order, dispatch, parts or customer charge is created</caption>
+          <thead><tr><th scope="col">Due date</th><th scope="col">Plan</th>
+            <th scope="col">Installed asset</th><th scope="col">Classification</th></tr></thead>
+          <tbody>
+          <tr th:each="occurrence : ${preview.occurrences()}">
+            <td th:text="${occurrence.dueOn()}"></td><td th:text="${occurrence.planReference()}"></td>
+            <td><a th:href="@{/service/assets/{id}(id=${occurrence.installedAssetId()})}"
+                   th:text="${'Asset ' + occurrence.installedAssetId()}"></a></td>
+            <td th:text="${occurrence.status()}"></td>
+          </tr>
+          <tr th:if="${#lists.isEmpty(preview.occurrences())}"><td colspan="4">No due dates in this range.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -14,12 +14,12 @@ class MaintenanceSchedulePlannerTest {
     private static final long ENTITY_ID = 17;
 
     @Test
-    void calculatesAnchoredRecurrencesAndClassifiesInclusivePlanningDate() {
+    void calculatesFromNextDueDateAndClassifiesInclusivePlanningDate() {
         LocalDate asOf = LocalDate.of(2026, 4, 15);
         MaintenanceScheduleRequest request = new MaintenanceScheduleRequest(ENTITY_ID, asOf,
                 LocalDate.of(2026, 4, 29), List.of(
-                plan("PM-B", 202, LocalDate.of(2026, 4, 8), 7),
-                plan("PM-A", 101, LocalDate.of(2026, 4, 1), 7)));
+                plan("PM-B", 202, LocalDate.of(2026, 4, 15), 7),
+                plan("PM-A", 101, LocalDate.of(2026, 4, 8), 7)));
 
         MaintenanceSchedulePreview preview = planner.preview(request);
 
@@ -36,7 +36,7 @@ class MaintenanceSchedulePlannerTest {
 
     @Test
     void includesAnOccurrenceOnTheInclusiveHorizonAndExcludesTheNextOne() {
-        MaintenancePlanSnapshot plan = plan("PM-BOUNDARY", 303, LocalDate.of(2026, 4, 1), 10);
+        MaintenancePlanSnapshot plan = plan("PM-BOUNDARY", 303, LocalDate.of(2026, 4, 11), 10);
 
         MaintenanceSchedulePreview inclusive = planner.preview(new MaintenanceScheduleRequest(ENTITY_ID,
                 LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 11), List.of(plan)));
@@ -49,13 +49,13 @@ class MaintenanceSchedulePlannerTest {
     }
 
     @Test
-    void returnsEmptyForNoPlansOrWhenTheFirstRecurrenceIsAfterTheHorizon() {
+    void returnsEmptyForNoPlansOrWhenTheNextDueDateIsAfterTheHorizon() {
         LocalDate asOf = LocalDate.of(2026, 4, 1);
 
         assertEquals(List.of(), planner.preview(new MaintenanceScheduleRequest(ENTITY_ID, asOf,
                 asOf.plusDays(20), List.of())).occurrences());
         assertEquals(List.of(), planner.preview(new MaintenanceScheduleRequest(ENTITY_ID, asOf,
-                asOf.plusDays(20), List.of(plan("PM-LATER", 404, asOf, 21)))).occurrences());
+                asOf.plusDays(20), List.of(plan("PM-LATER", 404, asOf.plusDays(21), 21)))).occurrences());
     }
 
     @Test
@@ -78,9 +78,10 @@ class MaintenanceSchedulePlannerTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new MaintenanceScheduleRequest(ENTITY_ID, asOf, asOf, List.of(
                         new MaintenancePlanSnapshot(ENTITY_ID + 1, "PM-OTHER", 1, asOf, 1))));
-        assertThrows(IllegalArgumentException.class,
-                () -> new MaintenanceScheduleRequest(ENTITY_ID, asOf, asOf, List.of(
-                        plan("PM-FUTURE", 1, asOf.plusDays(1), 1))));
+        assertEquals(List.of(occurrence("PM-FUTURE", 1, asOf.plusDays(1).toString(),
+                MaintenanceScheduleStatus.UPCOMING)), planner.preview(new MaintenanceScheduleRequest(
+                ENTITY_ID, asOf, asOf.plusDays(1), List.of(plan("PM-FUTURE", 1, asOf.plusDays(1), 7))))
+                .occurrences());
         assertThrows(IllegalArgumentException.class,
                 () -> new MaintenanceScheduleRequest(ENTITY_ID, asOf, asOf, List.of(plan, plan)));
         assertThrows(IllegalArgumentException.class,
@@ -120,9 +121,9 @@ class MaintenanceSchedulePlannerTest {
                 asOf, asOf, result.occurrences()));
     }
 
-    private MaintenancePlanSnapshot plan(String reference, long assetId, LocalDate lastCompletedOn,
+    private MaintenancePlanSnapshot plan(String reference, long assetId, LocalDate nextDueOn,
                                          int intervalDays) {
-        return new MaintenancePlanSnapshot(ENTITY_ID, reference, assetId, lastCompletedOn, intervalDays);
+        return new MaintenancePlanSnapshot(ENTITY_ID, reference, assetId, nextDueOn, intervalDays);
     }
 
     private MaintenanceScheduleOccurrence occurrence(String reference, long assetId, String dueOn,

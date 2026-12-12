@@ -12,8 +12,8 @@ public final class MaintenanceSchedulePlanner {
     public MaintenanceSchedulePlanner() {}
 
     /**
-     * Calculates every interval date after each plan's last completion through the inclusive horizon.
-     * Recurrences remain anchored to that supplied completion date; future completions are not assumed.
+     * Calculates each plan's next due date and following interval dates through the inclusive horizon.
+     * The supplied next due date may precede the planning date to represent overdue work.
      * The preview neither resolves the snapshots nor creates or updates maintenance work.
      *
      * @param request bounded same-entity plan snapshots and inclusive date range
@@ -25,8 +25,8 @@ public final class MaintenanceSchedulePlanner {
         Objects.requireNonNull(request, "request");
         long occurrenceCount = 0;
         for (MaintenancePlanSnapshot plan : request.plans()) {
-            long elapsedDays = ChronoUnit.DAYS.between(plan.lastCompletedOn(), request.throughDate());
-            long planOccurrences = elapsedDays / plan.intervalDays();
+            long planOccurrences = request.throughDate().isBefore(plan.nextDueOn()) ? 0
+                    : ChronoUnit.DAYS.between(plan.nextDueOn(), request.throughDate()) / plan.intervalDays() + 1;
             if (planOccurrences > MaintenanceScheduleRequest.MAX_OCCURRENCES - occurrenceCount) {
                 throw new IllegalArgumentException("Maintenance schedule exceeds the supported occurrence limit");
             }
@@ -35,10 +35,10 @@ public final class MaintenanceSchedulePlanner {
 
         ArrayList<MaintenanceScheduleOccurrence> occurrences = new ArrayList<>((int) occurrenceCount);
         for (MaintenancePlanSnapshot plan : request.plans()) {
-            long elapsedDays = ChronoUnit.DAYS.between(plan.lastCompletedOn(), request.throughDate());
-            long planOccurrences = elapsedDays / plan.intervalDays();
-            for (long occurrence = 1; occurrence <= planOccurrences; occurrence++) {
-                LocalDate dueOn = plan.lastCompletedOn().plusDays((long) plan.intervalDays() * occurrence);
+            long planOccurrences = request.throughDate().isBefore(plan.nextDueOn()) ? 0
+                    : ChronoUnit.DAYS.between(plan.nextDueOn(), request.throughDate()) / plan.intervalDays() + 1;
+            for (long occurrence = 0; occurrence < planOccurrences; occurrence++) {
+                LocalDate dueOn = plan.nextDueOn().plusDays((long) plan.intervalDays() * occurrence);
                 MaintenanceScheduleStatus status = dueOn.isBefore(request.asOf())
                         ? MaintenanceScheduleStatus.OVERDUE
                         : dueOn.isEqual(request.asOf()) ? MaintenanceScheduleStatus.DUE
