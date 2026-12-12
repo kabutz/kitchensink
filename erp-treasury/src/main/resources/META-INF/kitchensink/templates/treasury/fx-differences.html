@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>FX differences - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>FX / exchange differences</h1>
+  <p>Transfers with a non-zero educational FX difference (functional from − functional to).</p>
+  <nav class="mb-3">
+    <a th:href="@{/treasury}">Treasury</a> ·
+    <a th:href="@{/treasury/transfers}">Transfers</a> ·
+    <a th:href="@{/accounting}">General ledger</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+
+  <p th:if="${#lists.isEmpty(transfers)}" class="text-muted">No FX difference transfers.</p>
+  <div class="table-responsive" th:if="${!#lists.isEmpty(transfers)}">
+    <table class="table table-sm table-striped">
+      <thead>
+      <tr>
+        <th>Reference</th>
+        <th>Date</th>
+        <th>From amount</th>
+        <th>To amount</th>
+        <th>Functional from</th>
+        <th>Functional to</th>
+        <th>FX difference</th>
+        <th>FX journal</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr th:each="transfer : ${transfers}">
+        <td>
+          <a th:href="@{/treasury/transfers/{id}(id=${transfer.id()})}"
+             th:text="${transfer.reference()}"></a>
+        </td>
+        <td th:text="${transfer.transferDate()}"></td>
+        <td th:text="${transfer.fromAmount() + ' ' + transfer.fromCurrency()}"></td>
+        <td th:text="${transfer.toAmount() + ' ' + transfer.toCurrency()}"></td>
+        <td th:text="${transfer.functionalFrom()}"></td>
+        <td th:text="${transfer.functionalTo()}"></td>
+        <td th:text="${transfer.fxDifference()}"></td>
+        <td>
+          <a th:if="${transfer.fxJournalId() != null}"
+             th:href="@{/accounting/journals/{id}(id=${transfer.fxJournalId()})}"
+             th:text="${'Journal ' + transfer.fxJournalId()}"></a>
+          <span th:if="${transfer.fxJournalId() == null}">—</span>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

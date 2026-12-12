@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Obsolete inventory - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Obsolete inventory</h1>
+  <p>Inventory obsolescence using valuation and last movement age when available.</p>
+  <nav class="mb-3">
+    <a th:href="@{/risk}">Risk</a> ·
+    <a th:href="@{/risk/fx}">FX sensitivity</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+
+  <form class="row g-2 mb-4" method="get" th:action="@{/risk/obsolete}">
+    <div class="col-md-3"><label class="form-label" for="asOf">As of</label>
+      <input class="form-control" id="asOf" name="asOf" type="date" th:value="${asOf}"></div>
+    <div class="col-md-3"><label class="form-label" for="daysSinceReceipt">Days since receipt</label>
+      <input class="form-control" id="daysSinceReceipt" name="daysSinceReceipt" type="number" min="1"
+             th:value="${daysSinceReceipt}"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Recalculate</button></div>
+  </form>
+
+  <dl class="row">
+    <dt class="col-sm-4">Total valuation</dt>
+    <dd class="col-sm-8" th:text="${obsolete.totalValuation()}"></dd>
+    <dt class="col-sm-4">Obsolete value</dt>
+    <dd class="col-sm-8" th:text="${obsolete.obsoleteValue()}"></dd>
+    <dt class="col-sm-4">Days threshold</dt>
+    <dd class="col-sm-8" th:text="${obsolete.daysSinceReceipt()}"></dd>
+  </dl>
+  <p class="alert alert-warning" th:if="${obsolete.limitationNote() != null
+      and !#strings.isEmpty(obsolete.limitationNote())}"
+     th:text="${obsolete.limitationNote()}"></p>
+
+  <div class="table-responsive">
+    <table class="table table-sm table-striped">
+      <thead>
+        <tr>
+          <th>SKU</th><th>Product</th><th>Qty</th><th>Value</th>
+          <th>Last movement</th><th>Days</th><th>Obsolete</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr th:if="${#lists.isEmpty(obsolete.lines())}">
+          <td colspan="7" class="text-muted">No inventory valuation lines.</td>
+        </tr>
+        <tr th:each="line : ${obsolete.lines()}">
+          <td th:text="${line.skuCode()}"></td>
+          <td th:text="${line.productName()}"></td>
+          <td th:text="${line.quantity()}"></td>
+          <td th:text="${line.value()}"></td>
+          <td th:text="${line.lastMovementDate()}"></td>
+          <td th:text="${line.daysSinceMovement()}"></td>
+          <td th:text="${line.obsolete()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+<footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

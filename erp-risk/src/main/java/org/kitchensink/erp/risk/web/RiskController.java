@@ -256,6 +256,49 @@ public class RiskController {
         }
     }
 
+    /** FX sensitivity of open foreign AR/AP. */
+    @GetMapping("/risk/fx")
+    public String fxSensitivity(@RequestParam(required = false) LocalDate asOf,
+                                @RequestParam(defaultValue = "10") BigDecimal shockPercent,
+                                HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            LocalDate date = asOf == null ? LocalDate.now(clock.withZone(ZoneOffset.UTC)) : asOf;
+            model.addAttribute("actor", actor);
+            model.addAttribute("fx", risk.fxSensitivity(actor, entityId, date, shockPercent));
+            model.addAttribute("asOf", date);
+            model.addAttribute("shockPercent", shockPercent);
+            return "risk/fx";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Obsolete inventory assessment. */
+    @GetMapping("/risk/obsolete")
+    public String obsoleteInventory(@RequestParam(required = false) LocalDate asOf,
+                                    @RequestParam(defaultValue = "180") int daysSinceReceipt,
+                                    HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            LocalDate date = asOf == null ? LocalDate.now(clock.withZone(ZoneOffset.UTC)) : asOf;
+            model.addAttribute("actor", actor);
+            model.addAttribute("obsolete",
+                    risk.obsoleteInventory(actor, entityId, date, daysSinceReceipt));
+            model.addAttribute("asOf", date);
+            model.addAttribute("daysSinceReceipt", daysSinceReceipt);
+            return "risk/obsolete";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Incident register. */
     @GetMapping("/risk/incidents")
     public String incidents(@RequestParam(defaultValue = "") String text,

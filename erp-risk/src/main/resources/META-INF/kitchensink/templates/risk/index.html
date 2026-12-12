@@ -13,6 +13,8 @@
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <nav class="mb-3">
+    <a th:href="@{/risk/fx}">FX sensitivity</a> ·
+    <a th:href="@{/risk/obsolete}">Obsolete inventory</a> ·
     <a th:href="@{/risk/concentration}">Supplier concentration</a> ·
     <a th:href="@{/risk/overdue}">Overdue</a> ·
     <a th:href="@{/risk/incidents}">Incidents</a> ·

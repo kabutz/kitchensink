@@ -13,8 +13,14 @@
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <nav class="mb-3">
+    <a th:href="@{/treasury/charges}">Charges</a> ·
+    <a th:href="@{/treasury/batches}">Batches</a> ·
     <a th:href="@{/treasury/transfers}">Transfers</a> ·
+    <a th:href="@{/treasury/fx-differences}">FX differences</a> ·
     <a th:href="@{/treasury/forecast}">Forecast</a> ·
+    <a th:each="account,iter : ${accounts.entries()}" th:if="${iter.first}"
+       th:href="@{/treasury/reconcile(bankAccountId=${account.id()})}">Reconcile</a>
+    <span th:if="${#lists.isEmpty(accounts.entries())}">Reconcile</span> ·
     <a th:href="@{/receivables}">Receivables</a> ·
     <a th:href="@{/payables}">Payables</a> ·
     <a th:href="@{/accounting}">General ledger</a> ·
@@ -67,10 +73,11 @@
     </form>
   </section>
 
-  <section class="card card-body mb-4" th:if="${actor.role().name() == 'ADMIN'}">
-    <h2>Import simulated statement (CSV)</h2>
-    <p class="small text-muted">Header required: bookingDate,valueDate,amount,currency,counterparty,reference,externalId</p>
-    <form method="post" th:action="@{/treasury/statements}" class="row g-2">
+  <section class="card card-body mb-4">
+    <h2>Import / preview simulated statement (CSV)</h2>
+    <p class="small text-muted">Header required: bookingDate,valueDate,amount,currency,counterparty,reference,externalId.
+      Use <strong>Preview</strong> for a non-persisting balance and duplicate check (VIEWER allowed), then Confirm import.</p>
+    <form method="post" class="row g-2" th:action="@{/treasury/statements/preview}">
       <input type="hidden" name="_csrf" th:value="${_csrf.token}">
       <div class="col-md-3"><label class="form-label" for="bankAccountId">Bank account</label>
         <select class="form-select" id="bankAccountId" name="bankAccountId" required>
@@ -90,7 +97,12 @@
         <input class="form-control" id="closingBalance" name="closingBalance" type="number" step="0.01" required></div>
       <div class="col-12"><label class="form-label" for="csvContent">CSV content</label>
         <textarea class="form-control" id="csvContent" name="csvContent" rows="6" required></textarea></div>
-      <div class="col-12"><button class="btn btn-primary" type="submit">Import statement</button></div>
+      <div class="col-12">
+        <button class="btn btn-outline-primary" type="submit"
+                th:formaction="@{/treasury/statements/preview}">Preview</button>
+        <button th:if="${actor.role().name() == 'ADMIN'}" class="btn btn-primary" type="submit"
+                th:formaction="@{/treasury/statements}">Import statement</button>
+      </div>
     </form>
   </section>
 

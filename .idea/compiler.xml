@@ -17,10 +17,11 @@
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
         <module name="erp-foundation" />
-        <module name="erp-subscriptions" />
         <module name="erp-receivables" />
+        <module name="erp-subscriptions" />
         <module name="erp-inventory" />
         <module name="erp-treasury" />
+        <module name="erp-storefront" />
         <module name="erp-app" />
         <module name="erp-platform" />
         <module name="erp-crm" />
@@ -55,6 +56,7 @@
       <module name="erp-receivables" options="-parameters" />
       <module name="erp-risk" options="-parameters" />
       <module name="erp-sales" options="-parameters" />
+      <module name="erp-storefront" options="-parameters" />
       <module name="erp-subscriptions" options="-parameters" />
       <module name="erp-treasury" options="-parameters" />
     </option>

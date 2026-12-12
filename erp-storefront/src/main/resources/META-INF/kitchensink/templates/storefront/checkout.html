@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Checkout Review', 'storefront', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><meta charset="utf-8"><title>Checkout Review</title></head>
+<body>
+<main id="page-content" class="container py-4">
+  <p><a th:href="@{/storefront}">Back to cart</a></p>
+  <h1>Checkout review</h1>
+  <p class="alert alert-warning">This is a current Pricing quote and payment simulation only. Approval does not charge a payment method, create a Sales order or reserve inventory.</p>
+  <p th:text="${'Quote date: ' + asOf}"></p>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>SKU</th><th>Product</th><th>Quantity</th><th>Net</th><th>Tax</th><th>Gross</th><th>Discount</th></tr></thead>
+      <tbody>
+      <tr th:each="line : ${quote.lines()}">
+        <td th:text="${line.sku()}"></td><td th:text="${line.name()}"></td>
+        <td th:text="${line.quantity()}"></td>
+        <td th:text="${line.targetNetAmount() + ' ' + quote.targetCurrency()}"></td>
+        <td th:text="${line.targetTaxAmount() + ' ' + quote.targetCurrency()}"></td>
+        <td th:text="${line.targetGrossAmount() + ' ' + quote.targetCurrency()}"></td>
+        <td th:text="${line.discount() + ' ' + quote.sourceCurrency()}"></td>
+      </tr>
+      </tbody>
+    </table>
+  </div>
+  <dl class="row">
+    <dt class="col-sm-3">Merchandise net</dt><dd class="col-sm-9" th:text="${quote.targetMerchandiseNet() + ' ' + quote.targetCurrency()}"></dd>
+    <dt class="col-sm-3">Merchandise tax</dt><dd class="col-sm-9" th:text="${quote.targetMerchandiseTax() + ' ' + quote.targetCurrency()}"></dd>
+    <dt class="col-sm-3">Shipping gross</dt><dd class="col-sm-9" th:text="${quote.targetShippingGross() + ' ' + quote.targetCurrency()}"></dd>
+    <dt class="col-sm-3">Total</dt><dd class="col-sm-9 fw-bold" th:text="${quote.targetTotal() + ' ' + quote.targetCurrency()}"></dd>
+  </dl>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/checkout/simulate}" class="row g-3">
+    <input type="hidden" name="priceBookId" th:value="${priceBookId}">
+    <input type="hidden" name="accountId" th:value="${accountId}">
+    <input type="hidden" name="couponCode" th:value="${couponCode}">
+    <input type="hidden" name="targetCurrency" th:value="${quote.targetCurrency()}">
+    <input type="hidden" name="countryCode" th:value="${countryCode}">
+    <div class="col-md-4">
+      <label class="form-label" for="requestKey">Checkout retry key</label>
+      <input class="form-control" id="requestKey" name="requestKey" maxlength="80" required>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label" for="outcome">Simulated payment outcome</label>
+      <select class="form-select" id="outcome" name="outcome" required>
+        <option th:each="outcome : ${outcomes}" th:value="${outcome}" th:text="${outcome}"></option>
+      </select>
+    </div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Record simulation</button></div>
+  </form>
+  <p th:if="${actor.role().name() != 'ADMIN'}" class="alert alert-secondary">The current local persona is read-only.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,136 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.storefront.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.pricing.api.PricingQuoteResult;
+
+/** Public entity-scoped catalog, cart, wish-list and simulated checkout operations. */
+public interface StorefrontService {
+    /**
+     * Searches active SKUs published to the B2C channel with bounded paging.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param text optional literal Catalog search text
+     * @param page zero-based page, 0–1000
+     * @param size page size, 1–100
+     * @return matching items with a non-reserving stock snapshot
+     */
+    StorefrontProductPage searchProducts(Actor actor, long entityId, String text, int page, int size);
+
+    /**
+     * Reads one item only if it is active and published to B2C.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param skuId Catalog SKU identifier
+     * @return current Catalog details and non-reserving stock snapshot
+     */
+    StorefrontItem product(Actor actor, long entityId, long skuId);
+
+    /**
+     * Reads the current persona's entity-scoped cart.
+     * @param actor local persona
+     * @param entityId owning legal entity
+     * @return current cart and informational stock snapshots
+     */
+    StorefrontCart cart(Actor actor, long entityId);
+
+    /**
+     * Sets an active B2C SKU quantity in the persona's cart.
+     * Mutations are administrator-only because local demo roles have no shopper role.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param skuId active B2C SKU identifier
+     * @param quantity positive quantity up to 999.999 in the SKU's stock unit
+     */
+    void setCartQuantity(Actor actor, long entityId, long skuId, BigDecimal quantity);
+
+    /**
+     * Removes one line from the persona's cart.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param skuId Catalog SKU identifier
+     */
+    void removeCartLine(Actor actor, long entityId, long skuId);
+
+    /**
+     * Lists the current persona's entity-scoped wish-list items.
+     * @param actor local persona
+     * @param entityId owning legal entity
+     * @return wish-list products in stable SKU order
+     */
+    List<StorefrontItem> wishlist(Actor actor, long entityId);
+
+    /**
+     * Adds an active B2C SKU to the persona's wish list idempotently.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param skuId active B2C SKU identifier
+     */
+    void addToWishlist(Actor actor, long entityId, long skuId);
+
+    /**
+     * Removes a SKU from the persona's wish list.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param skuId Catalog SKU identifier
+     */
+    void removeFromWishlist(Actor actor, long entityId, long skuId);
+
+    /**
+     * Calculates an authoritative current quote for the entire cart.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param accountId optional same-entity CRM customer
+     * @param priceBookId active B2C Pricing book
+     * @param couponCode optional Pricing coupon
+     * @param targetCurrency ISO target currency
+     * @param countryCode two-letter destination country
+     * @param asOf calculation date
+     * @return Pricing's line-level promotion, coupon, tax, shipping and FX snapshot
+     */
+    PricingQuoteResult previewCart(Actor actor, long entityId, Long accountId, long priceBookId,
+                                   String couponCode, String targetCurrency, String countryCode,
+                                   LocalDate asOf);
+
+    /**
+     * Records one idempotent simulated payment outcome against the current cart.
+     * Approved outcomes remain pending Workflow; neither outcome posts payment, creates a Sales order
+     * or reserves stock.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param requestKey stable checkout idempotency key
+     * @param accountId optional same-entity CRM customer
+     * @param priceBookId active B2C Pricing book
+     * @param couponCode optional Pricing coupon
+     * @param targetCurrency ISO target currency
+     * @param countryCode destination country
+     * @param asOf calculation date
+     * @param outcome selected local simulation result
+     * @return the immutable checkout snapshot, including on an exact retry
+     */
+    StorefrontCheckout simulateCheckout(Actor actor, long entityId, String requestKey, Long accountId,
+                                        long priceBookId, String couponCode, String targetCurrency,
+                                        String countryCode, LocalDate asOf, StorefrontPaymentOutcome outcome);
+
+    /**
+     * Searches the current persona's checkout history.
+     * @param actor local persona
+     * @param entityId owning legal entity
+     * @param page zero-based page, 0–1000
+     * @param size page size, 1–100
+     * @return newest checkouts first
+     */
+    StorefrontCheckoutPage searchCheckouts(Actor actor, long entityId, int page, int size);
+
+    /**
+     * Restores a prior approved B2B checkout snapshot to the same persona's cart.
+     * This rebuilds a basket only; it does not create a Sales order.
+     * @param actor administrator who owns the prior checkout
+     * @param entityId owning legal entity
+     * @param checkoutId prior checkout identifier
+     */
+    void rebuildCartFromCheckout(Actor actor, long entityId, long checkoutId);
+}

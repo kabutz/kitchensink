@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Online Store', 'storefront', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <title>Online Store</title>
+</head>
+<body>
+<main id="page-content" class="container-fluid py-4">
+  <header class="mb-4">
+    <h1>Online Store</h1>
+    <p class="text-secondary">Browse the active B2C catalog. Prices and availability are recalculated from server-owned services.</p>
+    <p class="alert alert-warning">Local educational simulator only. Stock shown here is a snapshot, not a reservation.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  </header>
+
+  <section class="ks-page-section mb-4" aria-labelledby="catalog-heading">
+    <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
+      <h2 id="catalog-heading">Catalog</h2>
+      <a class="btn btn-outline-primary" th:href="@{/storefront/orders}">Checkout history</a>
+    </div>
+    <form method="get" th:action="@{/storefront}" class="row g-2 my-3">
+      <div class="col-sm-8 col-lg-5">
+        <label class="form-label" for="catalogText">Search products</label>
+        <input class="form-control" id="catalogText" name="text" maxlength="100" th:value="${text}">
+      </div>
+      <div class="col-auto align-self-end"><button class="btn btn-secondary" type="submit">Search</button></div>
+    </form>
+    <p th:if="${products.entries().isEmpty()}">No active B2C products match this search.</p>
+    <div class="table-responsive" th:if="${!products.entries().isEmpty()}">
+      <table class="table align-middle">
+        <thead><tr><th>SKU</th><th>Product</th><th>Category</th><th>Available snapshot</th><th>Actions</th></tr></thead>
+        <tbody>
+        <tr th:each="item : ${products.entries()}">
+          <td th:text="${item.sku()}"></td>
+          <td><a th:href="@{/storefront/products/{id}(id=${item.skuId()})}" th:text="${item.name()}"></a></td>
+          <td th:text="${item.categoryCode()}"></td>
+          <td th:text="${item.available() + ' ' + item.unitCode()}"></td>
+          <td>
+            <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart}" class="d-inline-flex gap-2">
+              <input type="hidden" name="skuId" th:value="${item.skuId()}">
+              <label class="visually-hidden" th:for="${'qty-' + item.skuId()}">Quantity for this product</label>
+              <input class="form-control form-control-sm" style="max-width: 7rem" type="number" min="0.001" max="999.999"
+                     step="0.001" name="quantity" value="1.000" th:id="${'qty-' + item.skuId()}" required>
+              <button class="btn btn-sm btn-primary" type="submit">Set cart quantity</button>
+            </form>
+            <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/wishlist}" class="d-inline">
+              <input type="hidden" name="skuId" th:value="${item.skuId()}">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Save to wish list</button>
+            </form>
+            <span th:if="${actor.role().name() != 'ADMIN'}" class="text-secondary">Read-only local persona</span>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+      <nav aria-label="Catalog pages" class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" th:if="${page > 0}"
+           th:href="@{/storefront(text=${text},page=${page - 1})}">Previous</a>
+        <a class="btn btn-outline-secondary" th:if="${products.hasNext()}"
+           th:href="@{/storefront(text=${text},page=${page + 1})}">Next</a>
+      </nav>
+    </div>
+  </section>
+
+  <section class="ks-page-section mb-4" aria-labelledby="cart-heading">
+    <h2 id="cart-heading">Your cart</h2>
+    <p th:if="${cart.lines().isEmpty()}">Your cart is empty.</p>
+    <div class="table-responsive" th:if="${!cart.lines().isEmpty()}">
+      <table class="table align-middle">
+        <thead><tr><th>SKU</th><th>Product</th><th>Quantity</th><th>Available snapshot</th><th>Action</th></tr></thead>
+        <tbody>
+        <tr th:each="line : ${cart.lines()}">
+          <td th:text="${line.item().sku()}"></td>
+          <td th:text="${line.item().name()}"></td>
+          <td th:text="${line.quantity() + ' ' + line.item().unitCode()}"></td>
+          <td th:text="${line.item().available() + ' ' + line.item().unitCode()}"></td>
+          <td><form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart/remove}">
+            <input type="hidden" name="skuId" th:value="${line.item().skuId()}">
+            <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
+          </form></td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+    <form th:if="${actor.role().name() == 'ADMIN' and !cart.lines().isEmpty() and !priceBooks.isEmpty()}"
+          method="get" th:action="@{/storefront/checkout}" class="row g-3">
+      <div class="col-md-4">
+        <label class="form-label" for="priceBook">B2C price book</label>
+        <select class="form-select" id="priceBook" name="priceBookId" required>
+          <option th:each="book : ${priceBooks}" th:value="${book.id()}"
+                  th:text="${book.code() + ' — ' + book.name() + ' (' + book.currency() + ')'}"></option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label" for="accountId">CRM customer ID (optional)</label>
+        <input class="form-control" type="number" min="1" id="accountId" name="accountId">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label" for="couponCode">Coupon (optional)</label>
+        <input class="form-control" id="couponCode" name="couponCode" maxlength="40">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label" for="targetCurrency">Currency</label>
+        <input class="form-control" id="targetCurrency" name="targetCurrency" maxlength="3" th:value="${currency}" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label" for="countryCode">Destination</label>
+        <input class="form-control" id="countryCode" name="countryCode" maxlength="2" value="DE" required>
+      </div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Review authoritative quote</button></div>
+    </form>
+    <p th:if="${actor.role().name() == 'ADMIN' and !cart.lines().isEmpty() and priceBooks.isEmpty()}"
+       class="alert alert-warning">No active B2C price book is configured. No price is shown until Pricing is configured.</p>
+  </section>
+
+  <section class="ks-page-section" aria-labelledby="wishlist-heading">
+    <h2 id="wishlist-heading">Wish list</h2>
+    <p th:if="${wishlist.isEmpty()}">No items saved.</p>
+    <ul th:if="${!wishlist.isEmpty()}">
+      <li th:each="item : ${wishlist}">
+        <a th:href="@{/storefront/products/{id}(id=${item.skuId()})}" th:text="${item.sku() + ' — ' + item.name()}"></a>
+        <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/wishlist/remove}" class="d-inline">
+          <input type="hidden" name="skuId" th:value="${item.skuId()}">
+          <button class="btn btn-sm btn-link" type="submit">Remove</button>
+        </form>
+      </li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

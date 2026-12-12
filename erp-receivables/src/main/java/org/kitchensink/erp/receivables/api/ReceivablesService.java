@@ -30,6 +30,21 @@ public interface ReceivablesService {
                              long crmAccountId, String currency, LocalDate invoiceDate,
                              String countryCode, List<ManualInvoiceLineRequest> lines);
 
+    /**
+     * Creates a draft pro forma invoice (same args as {@link #createManualInvoice}) with
+     * {@code proForma=true}. Idempotent on entity + sourceKey for an identical payload.
+     * Cannot be posted until {@link #convertProForma}.
+     */
+    long createProFormaInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                               long crmAccountId, String currency, LocalDate invoiceDate,
+                               String countryCode, List<ManualInvoiceLineRequest> lines);
+
+    /**
+     * Converts a DRAFT pro forma invoice into a normal draft ({@code proForma=false}).
+     * Records an invoice history note. Posting remains a separate step.
+     */
+    void convertProForma(Actor actor, long entityId, long invoiceId);
+
     /** Reads one invoice with line snapshots. */
     ReceivableInvoice invoice(Actor actor, long entityId, long invoiceId);
 
@@ -40,6 +55,7 @@ public interface ReceivablesService {
     /**
      * Posts a draft invoice to the GL (Dr AR / Cr REVENUE / Cr OUTPUT_VAT), records Sales
      * invoiced quantities for sales lines, sets due date from payment terms, and freezes the document.
+     * Rejects while {@code proForma=true}; convert first.
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -136,9 +152,11 @@ public interface ReceivablesService {
     void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId, BigDecimal amount);
 
     /**
-     * Refunds unallocated payment remaining by posting Dr AR / Cr CASH and reducing remaining.
+     * Refunds unallocated payment remaining by posting Dr AR / Cr CASH. The entity-scoped
+     * {@code refundReference} is idempotent for an identical amount and reason; conflicting retries reject.
      */
-    void refundUnallocated(Actor actor, long entityId, long paymentId, BigDecimal amount, String reason);
+    void refundUnallocated(Actor actor, long entityId, long paymentId, String refundReference,
+                           BigDecimal amount, String reason);
 
     /** Reads append-only payment lifecycle events. */
     List<ReceivableHistory> paymentHistory(Actor actor, long entityId, long paymentId);

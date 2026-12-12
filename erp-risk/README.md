@@ -85,6 +85,8 @@ and persists a named snapshot with component lines for comparison.
 ## Operator screens
 
 `/risk` — heatmap/list + score  
+`/risk/fx` — FX sensitivity (`asOf`, `shockPercent`)  
+`/risk/obsolete` — obsolete inventory (`asOf`, `daysSinceReceipt`)  
 `/risk/exposure` — credit exposure detail  
 `/risk/concentration` — supplier shares + HHI  
 `/risk/overdue` — AR/AP aging  
