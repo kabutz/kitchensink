@@ -2,7 +2,61 @@
 
 AI-generated educational example. Not production software.
 
-## Current owned checkpoint — 2026-12-12 18:42 Europe/Athens
+## Current verified checkpoint — 2026-12-12 20:15 Europe/Athens
+
+Assigned worktree/branch reverified clean at continuation base
+1f73bc2fcc90573011e73e54708218ec50d102b2. Owned implementation commits:
+1aa65aa (receipt/transfer posting eligibility) then a8f96ac (derived movement
+reference bounds). Demo data and all cross-owner production source were untouched.
+
+Inventory PARTIAL, with INV-ELIG-01/02/03 and INV-REF-01 READY_FOR_REVIEW:
+new physical effects revalidate current storage/SKU eligibility; rejected commands
+preserve draft/transit/serial/cost evidence and recover after reactivation; successful
+historical retries remain unchanged. Accepted 20-character caller refs now remain
+usable with RSV-/-OUT/-IN/-REV/-VAR derived event keys, using existing 40-character
+movement columns. External caller limits, generated text and event identities stay
+unchanged. No migration, wiring, module edge or journal path changed.
+Procurement/Fulfillment PARTIAL, preserved and covered by the combined reactor.
+Coupled financial E2E remains BLOCKED on Workflow/Core/Finance owner contracts.
+
+Exact source a8f96ac7b3edc790e04eb30edf91f632195f5684, archived via git archive to
+/tmp/kitchensink-logistics-a8f96ac-191b37lw. Java 25 `./mvnw clean verify` PASS
+at 2026-12-12 20:15:18 Europe/Athens: 370 tests, zero failures/errors/skips.
+Inventory 51 (43 service, 7 MVC, 1 separate QA), Procurement 17, Fulfillment 10,
+DistributionIT 13. All report XMLs identify JVM 25.0.4.1. Packaged named-module,
+real HTTP and restart persistence checks passed. Log
+/tmp/logistics-pinned-a8f96ac-verify.log. Both preceding focused Inventory
+verify/Javadoc checkpoints passed 64/0/0/0 and 68/0/0/0; existing missing-tag
+Javadoc warnings remain, no doclint suppression or disabled checks.
+
+Full-pin module line/branch coverage: Inventory 88.47%/74.80%, Procurement
+84.02%/61.26%, Fulfillment 84.23%/64.36%. Business service line/branch:
+Inventory 92.48%/75.54%, Procurement 92.16%/64.60%, Fulfillment 89.44%/68.50%.
+Whole-scope coverage acceptance remains unmet; a passing reactor is not proof
+of the business coverage targets or coupled journal E2E.
+
+Regression evidence: baseline eligibility tests failed 3 expected-exception
+assertions; baseline maximum-reference tests errored in all 4 operations. A
+corrected eligibility test first exposed the separately fixed reference defect,
+then assumed a scale-six SQL zero; that assertion was corrected to numeric equality,
+without changing production quantities. Final runs include all corrected tests.
+
+No new standalone server was started; tests used disposable databases and packaged
+subprocesses. No persistent database reset, migration-order override, shared Maven
+snapshot install, fetch/merge/switch or push was issued. The older demo tool session
+73192 was unavailable when checked; no process was stopped. No manual browser/
+responsive inspection was performed; UI evidence is real MVC and packaged HTTP.
+
+Next ready work: remaining Inventory rule/negative-path branch coverage and public
+operation matrix, then Procurement/Fulfillment coverage. Await Core agreement on
+dated partial consume/release and immutable Sales reservation ownership; await
+Finance/Core/Integration receipt-time price/FX/landed-cost snapshot and migration
+upgrade policy. Integration owns Workflow atomic receipt/COGS/return posting and
+real public-API numerical E2E. Keep existing physical-only/pending-accounting labels.
+Contract proposals and actual local implementation SHAs are in contracts.md,
+posting-eligibility-proposal.md and generated-movement-reference-proposal.md.
+
+## Previous owned checkpoint — 2026-12-12 18:42 Europe/Athens
 
 Branch feature/logistics; resumption base 4f726b470bef8b8e3cd97695249e8efcf67a44b2.
 Owned implementation commits: f6b4b27 Inventory cross-line serial uniqueness,
@@ -49,7 +103,7 @@ Receipt-time matching/FX/landed-cost snapshots still need Finance policy and Cor
 Integration migration-order/upgrade agreement (see procurement-matching-snapshot-gap.md).
 Preserve physical-only pending-accounting labels until actual orchestration exists.
 
-## Latest authoritative verification — 2026-12-12 12:35:40 Europe/Athens
+## Earlier verification — 2026-12-12 12:35:40 Europe/Athens
 
 Pinned source: efd7ca0b06e51ab18617c27dfb6f352ca056f5b6, copied with git archive
 into /tmp/kitchensink-logistics-verify.NTxcLd to prevent external syncs changing
@@ -634,3 +688,11 @@ maximum caller refs now produce exact derived event text and serial history;
 reservation, transfer receipt/reversal and count retries preserve original IDs,
 quantities and captured costs. Existing missing-tag Javadoc warnings remain.
 No test, module, doclint or coverage gate disabled. No cross-owner source changed.
+
+Generated references committed as a8f96ac, focused verify/Javadoc PASS 68/0/0/0
+(Inventory 51: service 43, MVC 7, QA 1). Module coverage 1312/1483 lines (88.47%),
+463/619 branches (74.80%); JdbcInventoryService 1169/1264 lines (92.48%), 457/605
+branches (75.54%). Branch target remains unmet. Immutable combined full verification
+is running from git archive a8f96ac in /tmp/kitchensink-logistics-a8f96ac-191b37lw;
+log /tmp/logistics-pinned-a8f96ac-verify.log. Core/Finance/Manufacturing/Integration
+handoff is updated in contracts.md; proposals are not treated as externally accepted.

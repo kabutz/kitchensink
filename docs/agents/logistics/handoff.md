@@ -438,3 +438,28 @@ log /tmp/logistics-reference-verify.log. All current Inventory/MVC/concurrency t
 included, alongside four new max-reference regressions and external-bound rejection.
 No migration, wiring or new journal path. Immutable combined full-reactor proof
 will follow this commit; no acceptance claim until actual results are recorded.
+
+## Final continuation review order and full proof
+
+1. 1aa65aa — INV-ELIG-01/02/03: posting-time storage/Catalog checks, no-effect
+   rejection, reactivation/retry, existing in-transit retirement handling, synchronized
+   receipt/deactivation and actual receipt form feedback.
+2. a8f96ac — INV-REF-01: generated movement references use existing 40-character
+   bound; public business refs remain 20; maximum reservation/transfer/reversal/count
+   keys work with exact serial/quantity/cost/retry evidence. No migration or re-keying.
+
+Combined exact source a8f96ac7b3edc790e04eb30edf91f632195f5684 passed Java 25
+`./mvnw clean verify` at 2026-12-12 20:15:18 Europe/Athens: 370/0/0/0,
+Inventory 51, Procurement 17, Fulfillment 10, DistributionIT 13. Report XMLs all
+identify JVM 25.0.4.1. Immutable source archive
+/tmp/kitchensink-logistics-a8f96ac-191b37lw; log
+/tmp/logistics-pinned-a8f96ac-verify.log. Earlier focused verify/Javadoc passes
+64 and 68 tests, no failures/errors/skips; existing Javadoc warnings remain.
+
+Module line/branch coverage: Inventory 88.47%/74.80%, Procurement 84.02%/61.26%,
+Fulfillment 84.23%/64.36%; targets are not all met. These corrections are reviewable,
+not full assigned-scope acceptance. No shared wiring, module edge, journal path,
+schema, demo-data file, other-owner source, database reset, merge or push changed.
+No old physical history was rewritten. New proposals remain pending external owner
+acceptance despite actual implementation/verification. Continue with the remaining
+negative-path matrix and cross-owner contracts listed in current status.
