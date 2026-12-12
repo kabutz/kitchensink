@@ -27,15 +27,19 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 - Risk: PARTIAL — `RiskQaInverseFxConversionTest` independently verifies as-of inverse-rate normalization for receivables exposure and FX sensitivity; broader scoring inputs, exposure variations and persisted workflows remain under review.
 - Subscriptions: PARTIAL — `SubscriptionsQaLeapYearBillingAnchorTest` checks January-31 billing anchors across leap February and a repeated catch-up request; broader proration, cancellation and plan-change paths remain under review.
 - Quality: PARTIAL — `QualityQaSingleUnitCensusBoundaryTest` confirms one-unit full census clamps acceptance to zero and rejects the first observed defect; recall tracing has pure tests, while inventory quarantine and manufacturing genealogy adapters remain explicitly blocked.
+- Projects and Workforce: PARTIAL — both are registered and passed the full root reactor verification; no new QA-only tests were added in this continuation, and broader lifecycle, isolation and cross-module review remains.
+- Storefront, Demo Data and App: PARTIAL — registered modules passed the full root reactor; the 13 packaged `DistributionIT` tests and 61 `erp-app` tests passed. Individual business/workflow requirements are not exhaustively reviewed.
+- Manufacturing: PARTIAL — standalone verification passed 71 tests using current dependencies installed in an isolated module repository; the module is not registered in the root POM, and inventory/procurement/genealogy integrations remain documented blockers.
+- Service: PARTIAL — standalone verification passed 41 tests using current dependencies installed in an isolated module repository; the module is not registered in the root POM or canonical application, and parts/billing/dispatch integrations remain documented blockers.
 - Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
 - Fulfillment: PARTIAL — existing service/controller suite plus new split-parcel conservation test passed; broader lifecycle and cross-module review remains.
-- App/acceptance: PARTIAL — acceptance reactor passed all 12 `DistributionIT` tests; the independent spec-26 audit found only partial or no packaged evidence for the ten required scenarios.
+- App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests; the independent spec-26 audit still finds only partial or no packaged evidence for the ten required scenarios.
 
 ## Spec-26 acceptance audit
 
 The audit compares each numbered scenario in `specs/26-end-to-end.md` with the
-packaged HTTP/module-path flows in `DistributionIT`. The current class has 12
-`@Test` methods; the acceptance reactor passed all 12. This table describes
+packaged HTTP/module-path flows in `DistributionIT`. The current class has 13
+`@Test` methods; full root verification passed all 13. This table describes
 acceptance evidence only, not behavioral defects or implementation status.
 
 | Scenario | Evidence and assessment |
@@ -43,7 +47,7 @@ acceptance evidence only, not behavioral defects or implementation status.
 | 1. CRM to cash reconciliation | PARTIAL — separate methods cover CRM lead qualification/opportunity work, quotation revision-2 approval/acceptance and a direct sales order. No distinct discount-approval step is tested; the quotation test explicitly verifies no order or reservation is created, and shipments, invoices, receipt allocation and final cash reconciliation are not joined into one flow. |
 | 2. Procurement to bank reconciliation | PARTIAL — `procurementReceiptPersistsAcrossRestart` covers supplier blocking, purchase approval/amendment and receipt. RFQ/competing bids, inspection/quarantine, three-way invoice match, supplier payment and bank reconciliation are not covered in that journey. |
 | 3. Manufacturing and recall | NOT EVIDENCED — no packaged BOM/MRP/work-order, scrap/rework, genealogy or recall flow was found. |
-| 4. Storefront and refund | NOT EVIDENCED — no packaged cart/checkout, simulated payment retry, return authorization, credit or refund flow was found. |
+| 4. Storefront and refund | PARTIAL — `storefrontCheckoutPersistsWithoutPostingOrReserving` covers B2C catalog publication, stock setup, review, idempotent checkout and history across restart; the test explicitly avoids posting or reserving. Simulated payment retry, return authorization, credit and refund remain untested. |
 | 5. Warranty service | NOT EVIDENCED — no packaged installed-asset, warranty claim, technician dispatch, parts consumption or service invoice flow was found. |
 | 6. Project and subscription billing | PARTIAL — subscription usage retry and renewal preview/cancellation scheduling are exercised, with the test asserting no invoice is posted. Project budget/timesheet/milestone/payment and complete month-end/proration billing are not joined in an acceptance flow. |
 | 7. Fixed assets and payroll | NOT EVIDENCED — no packaged asset depreciation/disposal or workforce expense/payroll flow was found. |
@@ -71,7 +75,7 @@ independent review input.
 - Accounting reactor verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am verify` passed 22 tests total (4 Foundation, 18 Accounting), 0 failures/errors/skips.
 - Targeted test: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-inventory -am -Dtest=InventoryQaIssueRollbackTest -Dsurefire.failIfNoSpecifiedTests=false test` passed (1 test, 0 failures/errors/skips).
 - Inventory reactor verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-inventory -am verify` passed across the parent, Foundation, Platform, Catalog and Inventory modules; 32 tests, 0 failures/errors/skips (4 Foundation, 12 Catalog, 16 Inventory).
-- Acceptance reactor verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify` passed across 19 modules; all 12 `DistributionIT` tests passed, with 0 failures/errors/skips. This was not a clean full-reactor verification.
+- Earlier acceptance reactor verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify` passed across 19 modules; all 12 then-present `DistributionIT` tests passed, with 0 failures/errors/skips. This was not a clean full-reactor verification; the latest 13-test result is recorded below.
 - Treasury baseline reproduction: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-treasury -am -Dtest=TreasuryQaCashBookBalanceTest -Dsurefire.failIfNoSpecifiedTests=false test` failed as expected on `bookBalance` against the original baseline (expected −50.00, actual 0; 1 failure, 0 errors/skips).
 - Treasury fix verification: the same targeted regression command passed 1/1 against tested revision `2d5349b1458bb19999437ee6910712109b8a9ba7`, which includes fix `e7e49503fb8ec7b38ae6a941d893989da7f09125`. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-treasury -am verify` passed the reactor; `erp-treasury` passed all 16 tests with 0 failures/errors/skips.
 - Pre-continuation clean full verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` passed across 14 modules with 145 Surefire and 11 Failsafe tests (156 total), 0 failures, 0 errors and 0 skips. It predates the recent Accounting QA additions; a new full-reactor run was not performed.
@@ -206,8 +210,8 @@ or Maven coverage configuration.
 - Rule and contract: `specs/21-subscriptions.md` and the `SubscriptionService` billing-cycle contract require month-end clamping while retaining the original billing-day anchor. The test starts an annual calendar fixture at January 31, 2024 and advances a fixed clock through May 31.
 - Expected and observed: four monthly EUR 31.00 previews cover January 31–February 28 (due February 29), February 29–March 30 (due March 31), March 31–April 29 (due April 30), and April 30–May 30 (due May 31); the next date advances to June 30. Repeating catch-up through May 31 returns zero and retains the same four preview IDs. No defect was observed.
 - Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-subscriptions -am -Dtest=SubscriptionsQaLeapYearBillingAnchorTest -Dsurefire.failIfNoSpecifiedTests=false test` passed 1/1; `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-subscriptions -am verify` passed all five reactor modules and 27 tests (Foundation 4, CRM 17, Subscriptions 6; Platform had no tests), with 0 failures, errors or skips. IDE compilation reported no problems. `JdbcSubscriptionService` coverage was 401/403 lines (99.5%) and 158/176 branches (89.8%). This was not a full-reactor or packaged acceptance run.
-- A packaged subscription acceptance attempt using `DistributionIT.subscriptionRenewalsCatchUpAndPersistWithoutPostingInvoices` failed before its application assertions: the server process exited before its HTTP readiness check. Three retries had the same outcome, and the temporary server logs were not retained, so the cause remains unclassified. This is an unresolved acceptance-verification blocker, not a confirmed behavior defect; notify Integration to rerun with startup logging.
-- QA added only the separate test class; no application implementation, schema, shared API, POM or coverage gate changed. Subscriptions remains PARTIAL pending broader module review and packaged acceptance verification.
+- A packaged subscription acceptance attempt using `DistributionIT.subscriptionRenewalsCatchUpAndPersistWithoutPostingInvoices` earlier failed before its application assertions because the server process exited before its HTTP readiness check. Three retries had the same outcome, and temporary server logs were not retained; the cause remains unclassified. The subsequent full root `verify` passed all 13 packaged tests, including this scenario, so this filtered-run anomaly is superseded and is not an active blocker.
+- QA added only the separate test class; no application implementation, schema, shared API, POM or coverage gate changed. Subscriptions remains PARTIAL pending broader module and cross-module review; packaged acceptance passed in the full root run.
 
 ## Quality single-unit census checkpoint — 2026-12-12
 
@@ -216,6 +220,14 @@ or Maven coverage configuration.
 - Expected and observed: effective sample size is one; zero defects at completion are acceptable, while the first defect reaches the clamped rejection threshold and rejects. A zero-observation input remains IN_PROGRESS. No defect was observed. The test only covers the documented sample calculation; `SAMPLE_ACCEPTABLE` does not release inventory.
 - Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -f erp-quality/pom.xml -Dtest=QualityQaSingleUnitCensusBoundaryTest test` passed 1/1; `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -f erp-quality/pom.xml verify` passed 12 tests with 0 failures, errors or skips. IDE compilation reported no problems. JaCoCo measured 168/168 lines (100%) and 135/146 branches (92.5%). The root-reactor attempt `./mvnw -B -pl erp-quality -am ... test` could not select the module because `erp-quality` is not registered in the root POM; standalone verification is not reactor validation.
 - QA added only the separate test class; no root POM, app wiring, application implementation, schema, API or coverage gate changed. Quality remains PARTIAL; missing quarantine/release and genealogy integrations are documented blockers, not QA findings.
+
+## Full reactor and unregistered-module verification — 2026-12-12
+
+- On branch source revision `367b80c8ed5c0364bbb3985cf71852d9214c6e18`, `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B verify` passed the full 24-project root reactor. All registered modules succeeded; packaged acceptance reported 13/13 `DistributionIT` tests and `erp-app` reported 61/61 tests, with no failures or errors. This was `verify`, not a clean build.
+- The root reactor includes Foundation, Platform, CRM, Catalog, Pricing, Projects, Accounting, Workforce, Assets, Inventory, Procurement, Quotations, Sales, Fulfillment, Subscriptions, Receivables, Payables, Treasury, Risk, Storefront, Demo Data, App and Acceptance Tests.
+- The three additional module directories excluded from the root POM were verified separately against isolated module-local Maven repositories. `erp-quality/pom.xml verify` passed 12 tests; `erp-service/pom.xml verify` passed 41 tests after installing its current 10-module dependency reactor into `erp-service/target/qa-m2-repo`; `erp-manufacturing/pom.xml verify` passed 71 tests after installing the current Foundation/Platform/Catalog dependencies into `erp-manufacturing/target/qa-m2-repo`. All three builds exited successfully; standalone results are not root-reactor validation.
+- A prior filtered packaged attempt at `DistributionIT.subscriptionRenewalsCatchUpAndPersistWithoutPostingInvoices` failed before assertions when the app process exited before HTTP readiness. The complete root `verify` subsequently passed all 13 `DistributionIT` tests, including the subscription flow; the filtered-run cause is unknown and is no longer an acceptance blocker. Temporary startup logs were not retained.
+- QA did not change root POM registration or application wiring. Core owns registering Manufacturing, Service and Quality if they are intended to participate in the canonical reactor/application.
 
 ## Findings and assistance
 
@@ -228,4 +240,4 @@ or Maven coverage configuration.
 
 ## Next task
 
-Continue broad review in another ready module; coordinate the spec-26 crosswalk with Integration and ask the owner to clarify QT-010. Rerun the packaged subscription acceptance with captured server startup logs. `QA-0002` is independently verified; Quality, Subscriptions, Risk, Assets, Receivables, Payables, Procurement and Treasury remain PARTIAL despite their new independent tests. Quality standalone verification is green but not root-reactor registered. No coverage-gate or implementation changes were made.
+Continue broad review in another ready module; coordinate the spec-26 crosswalk with Integration and ask the owner to clarify QT-010. Full root verification is green; investigate the filtered subscription server-readiness anomaly only if it recurs. `QA-0002` is independently verified; all module reviews remain PARTIAL, with Manufacturing, Service and Quality still outside root-reactor verification. No coverage-gate or implementation changes were made.
