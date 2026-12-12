@@ -11,9 +11,13 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.Project;
 import org.kitchensink.erp.projects.api.ProjectBillingPreviewStatus;
+import org.kitchensink.erp.projects.api.ProjectChangeRequest;
+import org.kitchensink.erp.projects.api.ProjectChangeRequestStatus;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshot;
 import org.kitchensink.erp.projects.api.ProjectMilestone;
 import org.kitchensink.erp.projects.api.ProjectMilestoneStatus;
+import org.kitchensink.erp.projects.api.ProjectPage;
+import org.kitchensink.erp.projects.api.ProjectResourceAllocation;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.projects.api.ProjectTaskStatus;
@@ -28,7 +32,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
@@ -474,6 +481,196 @@ class ProjectsServiceTest {
     }
 
     @Test
+    void resourceAllocationsAreTaskBoundedExactIdempotentAndSearchable() {
+        long entityId = newEntity();
+        long projectId = createProject(entityId, reference("PRJ"), "allocation:" + UUID.randomUUID());
+        long taskId = projects.addTask(ADMIN, entityId, projectId, reference("TSK"), "Fictional installation",
+                null, START, START.plusDays(5), new BigDecimal("8.00"));
+        String allocationKey = "allocation:" + UUID.randomUUID();
+        String allocationReference = reference("ALC");
+
+        long firstId = projects.createResourceAllocation(ADMIN, entityId, projectId, taskId,
+                allocationReference, "EMP-EDU-01", START.plusDays(1), START.plusDays(2),
+                new BigDecimal("3.5"), allocationKey);
+        assertEquals(firstId, projects.createResourceAllocation(ADMIN, entityId, projectId, taskId,
+                allocationReference, "EMP-EDU-01", START.plusDays(1), START.plusDays(2),
+                new BigDecimal("3.50"), allocationKey));
+
+        ProjectResourceAllocation first = projects.searchResourceAllocations(ADMIN, entityId, projectId,
+                "EMP-EDU-01", 0, 10).entries().getFirst();
+        assertEquals(taskId, first.taskId());
+        assertEquals(new BigDecimal("3.50"), first.allocatedHours());
+        assertEquals("EMP-EDU-01", first.resourceReference());
+
+        long secondId = projects.createResourceAllocation(ADMIN, entityId, projectId, taskId,
+                reference("ALC"), "EMP-EDU-01", START.plusDays(1), START.plusDays(4),
+                new BigDecimal("4.50"), "allocation-second:" + UUID.randomUUID());
+        assertTrue(secondId != firstId);
+        ProjectPage<ProjectResourceAllocation> firstPage = projects.searchResourceAllocations(ADMIN, entityId,
+                projectId, "EMP-EDU-01", 0, 1);
+        assertEquals(1, firstPage.entries().size());
+        assertTrue(firstPage.hasNext());
+        assertEquals(1, projects.searchResourceAllocations(ADMIN, entityId, projectId,
+                "EMP-EDU-01", 1, 1).entries().size());
+        assertThrows(IllegalArgumentException.class, () -> projects.createResourceAllocation(ADMIN,
+                entityId, projectId, taskId, reference("ALC"), "EMP-EDU-01", START.plusDays(1),
+                START.plusDays(4), new BigDecimal("0.01"), "allocation-overflow:" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> projects.createResourceAllocation(ADMIN,
+                entityId, projectId, taskId, reference("ALC"), "EMP-EDU-01", START.minusDays(1),
+                START, BigDecimal.ONE, "allocation-outside:" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> projects.createResourceAllocation(ADMIN,
+                entityId, projectId, taskId, reference("ALC"), "EMP-EDU-01", START, START,
+                new BigDecimal("0.001"), "allocation-precision:" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> projects.createResourceAllocation(ADMIN,
+                entityId, projectId, taskId, allocationReference, "EMP-EDU-01", START.plusDays(1),
+                START.plusDays(2), new BigDecimal("3.00"), "allocation-changed-key:" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> projects.createResourceAllocation(ADMIN,
+                entityId, projectId, taskId, reference("ALC"), "EMP-EDU-01", START.plusDays(1),
+                START.plusDays(2), new BigDecimal("3.00"), allocationKey));
+        assertThrows(SecurityException.class, () -> projects.createResourceAllocation(VIEWER, entityId,
+                projectId, taskId, reference("ALC"), "EMP-EDU-01", START, START,
+                BigDecimal.ONE, "allocation-viewer:" + UUID.randomUUID()));
+        assertEquals(2, projects.searchResourceAllocations(ADMIN, entityId, projectId,
+                "EMP-EDU-01", 0, 10).entries().size());
+        assertTrue(projects.searchResourceAllocations(ADMIN, entityId, projectId,
+                "%", 0, 10).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> projects.searchResourceAllocations(ADMIN,
+                newEntity(), projectId, "", 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> projects.searchResourceAllocations(ADMIN,
+                entityId, projectId, "", 0, 101));
+
+        long completeTask = projects.addTask(ADMIN, entityId, projectId, reference("TSK"),
+                "Completed task", null, START, START, BigDecimal.ONE);
+        projects.changeTaskStatus(ADMIN, entityId, projectId, completeTask, ProjectTaskStatus.IN_PROGRESS);
+        projects.changeTaskStatus(ADMIN, entityId, projectId, completeTask, ProjectTaskStatus.COMPLETE);
+        assertThrows(IllegalStateException.class, () -> projects.createResourceAllocation(ADMIN, entityId,
+                projectId, completeTask, reference("ALC"), "EMP-EDU-02", START, START,
+                BigDecimal.ONE, "allocation-complete:" + UUID.randomUUID()));
+        projects.changeTaskStatus(ADMIN, entityId, projectId, taskId, ProjectTaskStatus.IN_PROGRESS);
+        projects.changeTaskStatus(ADMIN, entityId, projectId, taskId, ProjectTaskStatus.COMPLETE);
+        assertEquals(firstId, projects.createResourceAllocation(ADMIN, entityId, projectId, taskId,
+                allocationReference, "EMP-EDU-01", START.plusDays(1), START.plusDays(2),
+                new BigDecimal("3.50"), allocationKey));
+    }
+
+    @Test
+    void resourceAllocationWriteRollsBackWithItsProjectRecord() {
+        long entityId = newEntity();
+        long projectId = createProject(entityId, reference("PRJ"), "allocation-rollback:" + UUID.randomUUID());
+        long taskId = projects.addTask(ADMIN, entityId, projectId, reference("TSK"), "Rollback allocation task",
+                null, START, START.plusDays(2), BigDecimal.ONE);
+        String allocationReference = reference("ALC");
+        String key = "allocation-rollback:" + UUID.randomUUID();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            projects.createResourceAllocation(ADMIN, entityId, projectId, taskId, allocationReference,
+                    "EMP-EDU-04", START, START.plusDays(1), BigDecimal.ONE, key);
+            status.setRollbackOnly();
+        });
+
+        assertTrue(projects.searchResourceAllocations(ADMIN, entityId, projectId, "", 0, 10)
+                .entries().isEmpty());
+        assertTrue(projects.createResourceAllocation(ADMIN, entityId, projectId, taskId, allocationReference,
+                "EMP-EDU-04", START, START.plusDays(1), BigDecimal.ONE, key) > 0);
+    }
+
+    @Test
+    void projectChangeRequestsApplyApprovedAdjustmentsAndPreserveBaseline() {
+        long entityId = newEntity();
+        long customerId = customer(entityId);
+        String projectReference = reference("PRJ");
+        String creationKey = "change-project:" + UUID.randomUUID();
+        long projectId = projects.createProject(ADMIN, entityId, projectReference, "Change request project",
+                customerId, START, END, new BigDecimal("1250.00"), creationKey);
+        String requestReference = reference("CRQ");
+        String submissionKey = "change-submit:" + UUID.randomUUID();
+        LocalDate extendedEnd = END.plusDays(14);
+
+        ProjectChangeRequest submitted = projects.submitChangeRequest(ADMIN, entityId, projectId,
+                requestReference, "Fictional customer scope extension", new BigDecimal("250.00"),
+                extendedEnd, submissionKey);
+        assertEquals(ProjectChangeRequestStatus.SUBMITTED, submitted.status());
+        assertEquals(new BigDecimal("1250.00"), submitted.baselineBudgetAmount());
+        assertEquals(END, submitted.baselineEndsOn());
+        assertEquals(submitted, projects.submitChangeRequest(ADMIN, entityId, projectId, requestReference,
+                "Fictional customer scope extension", new BigDecimal("250.0"), extendedEnd, submissionKey));
+        assertEquals(new BigDecimal("1250.00"), projects.project(ADMIN, entityId, projectId).budgetAmount());
+        assertEquals(END, projects.project(ADMIN, entityId, projectId).endsOn());
+        assertThrows(IllegalStateException.class, () -> projects.submitChangeRequest(ADMIN, entityId, projectId,
+                reference("CRQ"), "Second pending request", BigDecimal.ONE, extendedEnd,
+                "second-pending:" + UUID.randomUUID()));
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            projects.resolveChangeRequest(ADMIN, entityId, projectId, submitted.id(), true,
+                    "Rolled-back approval", "change-rollback:" + UUID.randomUUID());
+            status.setRollbackOnly();
+        });
+        assertEquals(ProjectChangeRequestStatus.SUBMITTED,
+                projects.searchChangeRequests(ADMIN, entityId, projectId, requestReference, 0, 10)
+                        .entries().getFirst().status());
+        assertEquals(new BigDecimal("1250.00"), projects.project(ADMIN, entityId, projectId).budgetAmount());
+
+        String approvalKey = "change-approve:" + UUID.randomUUID();
+        ProjectChangeRequest approved = projects.resolveChangeRequest(ADMIN, entityId, projectId,
+                submitted.id(), true, "Approved for course scenario", approvalKey);
+        assertEquals(ProjectChangeRequestStatus.APPROVED, approved.status());
+        assertEquals(approved, projects.resolveChangeRequest(ADMIN, entityId, projectId,
+                submitted.id(), true, "Approved for course scenario", approvalKey));
+        Project revised = projects.project(ADMIN, entityId, projectId);
+        assertEquals(new BigDecimal("1500.00"), revised.budgetAmount());
+        assertEquals(extendedEnd, revised.endsOn());
+        assertEquals(new BigDecimal("1250.00"), revised.baselineBudgetAmount());
+        assertEquals(END, revised.baselineEndsOn());
+        assertEquals(projectId, projects.createProject(ADMIN, entityId, projectReference,
+                "Change request project", customerId, START, END, new BigDecimal("1250.00"), creationKey));
+        assertEquals(new BigDecimal("1500.00"), projects.costSummary(ADMIN, entityId, projectId).budgetAmount());
+        assertThrows(IllegalStateException.class, () -> projects.resolveChangeRequest(ADMIN, entityId,
+                projectId, submitted.id(), false, "Changed decision", "change-reject:" + UUID.randomUUID()));
+
+        ProjectChangeRequest second = projects.submitChangeRequest(ADMIN, entityId, projectId,
+                reference("CRQ"), "Fictional budget reduction", new BigDecimal("-100.00"),
+                extendedEnd, "change-second:" + UUID.randomUUID());
+        ProjectChangeRequest rejected = projects.resolveChangeRequest(ADMIN, entityId, projectId,
+                second.id(), false, "Rejected for this test", "change-reject-second:" + UUID.randomUUID());
+        assertEquals(ProjectChangeRequestStatus.REJECTED, rejected.status());
+        assertEquals(revised, projects.project(ADMIN, entityId, projectId));
+        ProjectPage<ProjectChangeRequest> requests = projects.searchChangeRequests(ADMIN, entityId, projectId,
+                "Fictional", 0, 1);
+        assertEquals(1, requests.entries().size());
+        assertTrue(requests.hasNext());
+        assertEquals(1, projects.searchChangeRequests(ADMIN, entityId, projectId,
+                "Fictional", 1, 1).entries().size());
+    }
+
+    @Test
+    void changeRequestValidationAndRoleBoundariesAreEnforced() {
+        long entityId = newEntity();
+        long projectId = createProject(entityId, reference("PRJ"), "change-validation:" + UUID.randomUUID());
+        assertThrows(IllegalArgumentException.class, () -> projects.submitChangeRequest(ADMIN, entityId,
+                projectId, reference("CRQ"), "Missing delta", null, END.plusDays(1), "null-delta"));
+        assertThrows(IllegalArgumentException.class, () -> projects.submitChangeRequest(ADMIN, entityId,
+                projectId, reference("CRQ"), "Too precise", new BigDecimal("1.001"), END.plusDays(1),
+                "precise-delta"));
+        assertThrows(IllegalArgumentException.class, () -> projects.submitChangeRequest(ADMIN, entityId,
+                projectId, reference("CRQ"), "No change", BigDecimal.ZERO, END, "no-change"));
+        assertThrows(IllegalArgumentException.class, () -> projects.submitChangeRequest(ADMIN, entityId,
+                projectId, reference("CRQ"), "Shorten schedule", BigDecimal.ZERO, END.minusDays(1),
+                "shorten-schedule"));
+        assertThrows(IllegalArgumentException.class, () -> projects.submitChangeRequest(ADMIN, entityId,
+                projectId, reference("CRQ"), "Negative revised budget", new BigDecimal("-1300.00"),
+                END, "negative-budget"));
+        assertThrows(IllegalArgumentException.class, () -> projects.submitChangeRequest(ADMIN, entityId,
+                projectId, reference("CRQ"), "Null end date", BigDecimal.ONE, null, "null-end"));
+        assertThrows(IllegalArgumentException.class, () -> projects.submitChangeRequest(ADMIN, entityId,
+                projectId, reference("CRQ"), "   ", BigDecimal.ONE, END.plusDays(1), "blank-reason"));
+        assertThrows(SecurityException.class, () -> projects.submitChangeRequest(VIEWER, entityId, projectId,
+                reference("CRQ"), "Unauthorized", BigDecimal.ONE, END.plusDays(1), "viewer-request"));
+        assertThrows(IllegalArgumentException.class, () -> projects.searchChangeRequests(ADMIN, entityId,
+                projectId, "", 0, 101));
+        assertThrows(IllegalArgumentException.class, () -> projects.searchChangeRequests(ADMIN, newEntity(),
+                projectId, "", 0, 10));
+    }
+
+    @Test
     void invalidInputsAndUnknownScopedReferencesAreRejected() {
         long entityId = newEntity();
         long customerId = customer(entityId);
@@ -642,7 +839,54 @@ class ProjectsServiceTest {
         mvc.perform(get("/projects/{id}", projectId).sessionAttr("persona", "admin")
                         .sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
-                .andExpect(view().name("projects/detail"));
+                .andExpect(view().name("projects/detail"))
+                .andExpect(content().string(containsString("Task resource allocation")))
+                .andExpect(content().string(containsString("Project change requests")));
+    }
+
+    @Test
+    void resourceAllocationFormSubmitsAPlanningRecord() throws Exception {
+        long entityId = newEntity();
+        long projectId = createProject(entityId, reference("PRJ"), "allocation-form:" + UUID.randomUUID());
+        long taskId = projects.addTask(ADMIN, entityId, projectId, reference("TSK"), "Fictional assigned task",
+                null, START, START.plusDays(4), new BigDecimal("2.00"));
+
+        mvc.perform(post("/projects/{id}/resource-allocations", projectId)
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("taskId", Long.toString(taskId)).param("reference", reference("ALC"))
+                        .param("resourceReference", "EMP-EDU-03")
+                        .param("startsOn", START.plusDays(1).toString())
+                        .param("endsOn", START.plusDays(2).toString())
+                        .param("allocatedHours", "1.50")
+                        .param("idempotencyKey", "allocation-form:" + UUID.randomUUID()))
+                .andExpect(status().is3xxRedirection());
+        assertEquals(1, projects.searchResourceAllocations(ADMIN, entityId, projectId,
+                "EMP-EDU-03", 0, 10).entries().size());
+    }
+
+    @Test
+    void changeRequestFormsSubmitAndApproveProjectAmendments() throws Exception {
+        long entityId = newEntity();
+        long projectId = createProject(entityId, reference("PRJ"), "change-form:" + UUID.randomUUID());
+        String requestReference = reference("CRQ");
+
+        mvc.perform(post("/projects/{id}/change-requests", projectId)
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("reference", requestReference).param("reason", "Fictional request from UI")
+                        .param("budgetDelta", "25.00").param("requestedEndsOn", END.plusDays(5).toString())
+                        .param("idempotencyKey", "change-form:" + UUID.randomUUID()))
+                .andExpect(status().is3xxRedirection());
+        ProjectChangeRequest request = projects.searchChangeRequests(ADMIN, entityId, projectId,
+                requestReference, 0, 10).entries().getFirst();
+        mvc.perform(post("/projects/{id}/change-requests/{requestId}/resolve", projectId, request.id())
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("approve", "true").param("resolutionNote", "Approved from UI")
+                        .param("idempotencyKey", "change-form-approval:" + UUID.randomUUID()))
+                .andExpect(status().is3xxRedirection());
+        assertEquals(ProjectChangeRequestStatus.APPROVED,
+                projects.searchChangeRequests(ADMIN, entityId, projectId, requestReference, 0, 10)
+                        .entries().getFirst().status());
+        assertEquals(new BigDecimal("1275.00"), projects.project(ADMIN, entityId, projectId).budgetAmount());
     }
 
     private long createProject(long entityId, String projectReference, String key) {
