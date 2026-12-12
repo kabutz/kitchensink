@@ -1,0 +1,60 @@
+# Fulfillment
+
+AI-generated educational example. Not production software.
+
+This module owns picking waves, parcels, shipments, simulated tracking, delivery
+exceptions and quarantined customer returns. Inventory owns quantities/FIFO layers;
+Sales owns order/line identity and reservation linkage. The direct business edges
+remain Foundation, Platform, Catalog, Inventory and Sales. Migration V10001 lives
+under META-INF/kitchensink/fulfillment/db/migration; applied schema is unchanged.
+
+Use `/fulfillment` to create a wave from active reservations on one submitted Sales
+order, release it, record picks, create a shipment/parcel, pack exact quantities,
+choose a simulated carrier rate and confirm. Confirmation issues Inventory and
+updates Sales in the same transaction. A split shipment selects a subset of whole
+reservations; splitting an individual reservation remains pending its contract.
+Only local ADMIN may mutate; reads enforce Platform entity access. No external
+carrier, payment or communication service is called.
+
+Customer returns require an approved Sales authorization. Receive partial quantities
+into quarantine, inspect each line, then dispose as restockable or damaged. Pending
+quarantine does not increase Inventory availability. Restock creates a bounded
+Inventory return against original shipment issues; damaged stock is scrapped from
+quarantine. Confirmation/disposition are physical operations and do not post COGS,
+credits, tax or journals. Workflow must orchestrate future Accounting effects.
+
+## Physical stock-effect sources
+
+`FulfillmentService.shipmentStockEffects(actor, entityId, shipmentId)` and
+`returnStockEffects(actor, entityId, returnId)` expose immutable stock effects
+through Inventory's exact movement reads. Unconfirmed shipments and returns still
+in quarantine/inspection have no effects. The shipment and return detail pages
+show the same real quantities, signed values, currency and source event references.
+These are physical results for reconciliation, not posted journals or a substitute
+for Workflow fiscal-period/posting guards.
+
+Each `FulfillmentStockEffect` includes immutable shipment/Sales-line identity,
+return receipt when applicable, Inventory movement/line, original issue movement/
+line, SKU/base unit/lot/serial/bin, positive physical quantity, signed stock quantity
+and extended-value changes, immutable entity functional currency, business date
+and `StockEffectType`. Stock-effect identity is entity + Inventory movement + line;
+original issue identity is genealogy and must not be posted a second time.
+Shipment effects remain negative and unchanged after returns. Resalable returns
+add their captured cost; damaged returns report physical quantity but zero on-hand
+and value change. Combine distinct issue and return effects for net reconciliation.
+No quantity-to-cost multiplication or carrier-currency substitution occurs in reads.
+
+Example verified in FF-STOCK-01/02: issue one unit at EUR 20 gives -1 / -20.00;
+restock 0.25 gives +0.25 / +5.00; scrap another 0.25 gives 0 / 0.00 stock change.
+The original issue reference remains unchanged. Reads validate document/entity
+access and missing physical evidence fails explicitly rather than inventing zero.
+Exact disposition retries keep their date/bin and append no effects/history;
+changed date/bin or missing date fails. Confirmation uses its returned Inventory
+ID directly, so unrelated higher-dated text matches cannot hide the event behind
+search pagination. The regression exercises 11 such matches, partial restock/scrap,
+immutable rereads, role/entity checks, changed retries and both rendered pages.
+
+Issue effect dates currently follow Inventory's reservation-date policy; return
+values use the submitted disposition date. These reads preserve actual recorded
+dates. Workflow must agree dated consumption and fiscal-period guards before
+accounting orchestration; shipment confirmation time is not substituted silently.

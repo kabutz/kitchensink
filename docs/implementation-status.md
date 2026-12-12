@@ -22,7 +22,7 @@ is not a production security boundary or an ERP feature baseline.
 | foundation | Actor, entity ID, exact money and quantity, bounded page, and audit contracts. Four focused contract tests pass. Existing module signatures retain their established primitive IDs and paging DTOs. |
 | platform | Basic organization and units, audit search, legal entities, display time zones, locations, notifications, number series, fiscal calendar, configuration snapshots, readiness checks, monitored job failure history and local attachments; role, validation, transaction and concurrency checks |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
-| catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search, comparison and atomic CSV dry-run/import. Ten service/database and two MVC tests plus packaged module-path/restart coverage; service coverage is 96.0% lines and 85.2% branches. Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
+| catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Eleven service/database and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 303/356 branches (85.1%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
 | accounting | Prompt 05 general ledger: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Includes database, MVC, concurrency, numerical reference-case and packaged restart tests; see completion section below for verification evidence and pending cross-module orchestration. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
@@ -36,18 +36,18 @@ is not a production security boundary or an ERP feature baseline.
 | receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Three service/database tests plus packaged module-path/restart acceptance pass. `JdbcSubscriptionService` coverage is 387/389 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
-| storefront | Prompt 21 partial: B2C catalog, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
+| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | risk, workflow, reporting, demo-data | Not started |
 
 ## Verified results
 
 ### Latest verification
 
-With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B clean verify
-javadoc:javadoc javadoc:aggregate` passed: 143 Surefire unit, database, MVC,
-concurrency and contract tests and 12 packaged Failsafe acceptance tests; no
-failures, errors or skips. The subprocess runs the actual named-module application, verifies the
-named first-party modules, checks Bootstrap, CSRF, session roles, rename and
+With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B clean verify`
+passed: 301 Surefire unit, database, MVC, concurrency and contract tests and
+13 packaged Failsafe acceptance tests; no
+failures, errors or skips. The subprocess runs the actual named-module
+application, verifies the named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
 isolation, read state and paginated read-filtered search, persona creation, activation, roles, membership, paged management, off-page selection and notification recipients, time zones, configurable page sizes, paged unit, location, fiscal-period and number-series management and search,
 fiscal periods and date lookup, configuration snapshots, readiness failure/recovery, failure-history access, local attachments, archive-status filters and off-page location links, optional sample creation and retries, and restarts against
@@ -194,7 +194,7 @@ conversion rounds once to six places HALF_UP, and the CSV import validates the
 whole batch before creating any products. The service coverage gate passes.
 The named-module distribution smoke test exercises product creation, SKU
 activation, publication eligibility, permission denial and persistence across
-restart. CAT-001 through CAT-014 document the feature-to-rule-to-test matrix.
+restart. CAT-001 through CAT-015 document the feature-to-rule-to-test matrix.
 
 Catalog does not reserve stock, price products, create orders/invoices, or
 contact channels. Integration with pricing, inventory and sales remains
@@ -447,14 +447,14 @@ cross-module contracts; these additions do not complete prompt 01.
 ## Existing demo database migration blocker
 
 The reported launch failure is caused by an existing database whose Flyway
-history already contains a migration later than Accounting V05002, while
-V05002 was absent when that database was last migrated. An earlier
-fresh-database reactor check passed (204 Surefire and 12 Failsafe tests, with
-no failures, errors or skips). The latest required root `./mvnw -B clean
-verify`, run for the Storefront checkpoint below, instead stopped at an
-unrelated Treasury test failure. Do not enable out-of-order migrations,
-ignore the migration, repair the history, or rewrite V05002; those workarounds
-conflict with the migration protocol. For a disposable demo database only,
+history is incompatible with the resolved Accounting V05002 migration: Flyway
+reports V05002 as resolved but unapplied. The current fresh-database root
+`./mvnw -B clean verify` passes with 301 Surefire and 13 Failsafe tests, no
+failures, errors or skips. This does not resolve that separate existing-file
+database issue. An earlier Treasury test failure and Java 27 instrumentation
+warning were superseded by this Java 25 verification. Do not enable out-of-order
+migrations, ignore the migration, repair the history, or rewrite V05002; those
+workarounds conflict with the migration protocol. For a disposable demo database only,
 `./scripts/reset-demo.sh --confirm` removes the default `data/kitchensink`
 database files before the next launch. Preserving an affected database needs
 an explicitly reviewed migration-order recovery; no data was reset or
@@ -463,31 +463,28 @@ modified for this report.
 ## Prompt 21 Storefront checkpoint
 
 The registered `erp-storefront` module provides the B2C storefront, persona-
-scoped cart and wish list, server-side Pricing integration, checkout
+scoped cart and wish list, family/category facets filtered by Catalog before
+pagination, server-side Pricing integration, checkout
 simulation/history, and B2B basket rebuild. Checkout outcomes are immutable
 snapshots; approval stays pending Workflow and does not create a Sales order,
 post payment, or reserve inventory. Checkout retry, concurrent idempotency,
-rollback, currency snapshots, and web edge cases have module tests. Migration
+rollback, currency snapshots, family/category filters and web edge cases have
+module tests. Migration
 V21002 is append-only and adds the source-currency snapshot without rewriting
 V21001. Storefront remains partial pending Workflow-owned checkout orchestration
 and full prompt 21 acceptance.
 
 Verification:
 
-- The focused Storefront reactor tests passed: 5 tests across service,
-  concurrency, and web tests.
-- `DistributionIT#storefrontCheckoutPersistsWithoutPostingOrReserving` passed
-  in the packaged named-module run, including retry and restart persistence.
-  The command ran module unit tests and acceptance coverage inputs while
-  excluding the unrelated failing `TreasuryQaCashBookBalanceTest`.
-- The required root `./mvnw -B clean verify` was attempted and failed in
-  `erp-treasury`: `TreasuryQaCashBookBalanceTest.reconciliationReportsCashOverdraftAsNegativeBookBalance`
-  expected `-50.00` but received `0`. This is outside the Core/Storefront
-  ownership boundary and was not changed.
-- The available runtime is Java 27.0.1.1; JaCoCo 0.8.14 emits unsupported
-  class-file-major-version-71 instrumentation warnings. The targeted
-  Storefront tests and packaged acceptance run nevertheless completed
-  successfully, but their JaCoCo results may be incomplete.
+- The targeted Catalog/Storefront reactor test run passed, including 13 Catalog
+  and 5 Storefront module tests.
+- `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` passed on
+  Amazon Corretto 25.0.4.1 / Maven 3.9.11: 301 Surefire tests and 13 packaged
+  Failsafe tests; 0 failures, 0 errors and 0 skipped.
+- The packaged named-module checkout/restart acceptance scenario passed as part
+  of that full verification. Catalog's new facet test confirms filtering is
+  performed before pagination and that combined filters, normalization and
+  invalid-code rejection behave as documented.
 
 The earlier V05002 Flyway validation failure remains unresolved for an
 existing database. No migrations were ignored or run out of order, and no

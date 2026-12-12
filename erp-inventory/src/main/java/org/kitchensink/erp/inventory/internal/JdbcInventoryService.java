@@ -385,7 +385,10 @@ public class JdbcInventoryService implements InventoryService {
         LocalDate reservedOn = requiredDate(date, "reservation date");
         CatalogSku sku = requireSku(actor, entityId, skuId, false);
         BigDecimal baseQuantity = convertQuantity(actor, entityId, sku, quantity, unitCode);
-        String normalizedLot = optionalCode(lotCode, "lot code");
+        String normalizedLot = optionalLotCode(lotCode);
+        if (sku.trackingPolicy() != TrackingPolicy.LOT && normalizedLot != null) {
+            throw new IllegalArgumentException("Only a lot-tracked SKU accepts a lot selection.");
+        }
         List<String> serials = sku.trackingPolicy() == TrackingPolicy.SERIAL
                 ? List.of(serial(serialCode)) : List.of();
         if (sku.trackingPolicy() != TrackingPolicy.SERIAL && serialCode != null && !serialCode.isBlank()) {
@@ -1040,12 +1043,12 @@ public class JdbcInventoryService implements InventoryService {
         BigDecimal unitValue = signedQuantity.signum() > 0 ? nonnegativeCost(unitCost) : BigDecimal.ZERO;
         InventoryMovement prior = findMovement(entityId, "ADJUSTMENT", ref);
         if (prior != null) {
-            verifyAdjustmentRetry(prior, binId, skuId, absolute, signedQuantity.signum());
+            verifyAdjustmentRetry(prior, entityId, binId, sku, absolute, signedQuantity.signum(),
+                    unitValue, movementDate, optionalLotCode(lotCode), expiresOn, serials, note);
             return prior.id();
         }
         ensureSkuSnapshot(entityId, sku);
-        long movementId = createMovement(actor, entityId, ref, "ADJUSTMENT", ref, movementDate,
-                "Stock adjustment: " + note);
+        long movementId = createMovement(actor, entityId, ref, "ADJUSTMENT", ref, movementDate, note);
         int lineNumber = 0;
         if (signedQuantity.signum() > 0) {
             List<String> batches = sku.trackingPolicy() == TrackingPolicy.SERIAL
@@ -1066,7 +1069,7 @@ public class JdbcInventoryService implements InventoryService {
             }
         } else {
             List<BatchAllocation> allocations = allocateAvailable(actor, entityId, sku, binId,
-                    absolute, optionalCode(lotCode, "lot code"), serials, movementDate);
+                    absolute, optionalLotCode(lotCode), serials, movementDate);
             for (BatchAllocation allocation : allocations) {
                 CostResult cost = consumeBatch(entityId, binId, sku.id(), allocation.batchId(),
                         allocation.quantity(), false);
@@ -1767,13 +1770,33 @@ public class JdbcInventoryService implements InventoryService {
         }
     }
 
-    private void verifyAdjustmentRetry(InventoryMovement prior, long binId, long skuId,
-                                       BigDecimal quantity, int sign) {
-        BigDecimal actual = prior.lines().stream().filter(line -> line.skuId() == skuId)
-                .filter(line -> sign > 0 ? Objects.equals(line.toBinId(), binId)
-                        : Objects.equals(line.fromBinId(), binId))
-                .map(InventoryMovementLine::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (actual.compareTo(quantity) != 0) {
+    /** Compares the effective physical request against immutable adjustment snapshots. */
+    private void verifyAdjustmentRetry(InventoryMovement prior, long entityId, long binId, CatalogSku sku,
+                                       BigDecimal quantity, int sign, BigDecimal unitCost, LocalDate date,
+                                       String lotCode, LocalDate expiresOn, List<String> serials, String reason) {
+        boolean matches = prior.movementDate().equals(date);
+        Set<String> actualSerials = new HashSet<>();
+        BigDecimal actualQuantity = BigDecimal.ZERO;
+        for (InventoryMovementLine line : prior.lines()) {
+            matches &= line.skuId() == sku.id() && line.memo().equals(reason);
+            matches &= sign > 0 ? Objects.equals(line.toBinId(), binId) && line.fromBinId() == null
+                    : Objects.equals(line.fromBinId(), binId) && line.toBinId() == null;
+            actualQuantity = actualQuantity.add(line.quantity());
+            if (sign > 0) {
+                matches &= line.unitCost().compareTo(unitCost) == 0;
+            }
+            if (sku.trackingPolicy() == TrackingPolicy.LOT) {
+                matches &= Objects.equals(line.batchCode(), lotCode);
+                if (sign > 0 && line.skuId() == sku.id()) {
+                    BatchHeader original = batch(entityId, sku.id(), batchId(entityId, sku.id(), line.batchCode()));
+                    matches &= Objects.equals(original.expiresOn(), expiresOn);
+                }
+            }
+            if (line.serialCode() != null) {
+                actualSerials.add(line.serialCode());
+            }
+        }
+        if (!matches || actualQuantity.compareTo(quantity) != 0 || !actualSerials.equals(new HashSet<>(serials))) {
             throw new IllegalArgumentException("Adjustment reference was already used for a different request.");
         }
     }
@@ -1883,8 +1906,9 @@ public class JdbcInventoryService implements InventoryService {
         return value;
     }
 
-    private static String optionalCode(String value, String field) {
-        return value == null || value.isBlank() ? null : code(value, field);
+    /** Uses the receipt lot grammar for optional reservation and issue selections. */
+    private static String optionalLotCode(String value) {
+        return value == null || value.isBlank() ? null : requiredLotCode(value);
     }
 
     private static String serial(String value) {

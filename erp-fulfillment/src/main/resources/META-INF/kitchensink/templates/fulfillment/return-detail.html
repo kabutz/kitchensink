@@ -48,4 +48,5 @@
   <h2 class="h4 mt-4">Receipt history</h2>
   <ul><li th:each="entry : ${returnDocument.history()}"
           th:text="${entry.occurredAt() + ' — ' + entry.fromStatus() + ' → ' + entry.toStatus() + ' — ' + entry.detail()}"></li></ul>
+<section th:replace="~{fulfillment/stock-effects :: effects(${stockEffects})}"></section>
 </main></body></html>

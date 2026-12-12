@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-This module currently contains deterministic BOM explosion, MRP netting and date-level capacity scheduling calculations over caller-supplied snapshots. It does not persist revisions, look up Catalog or Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Those integrations must use the owning modules' accepted public contracts.
+This module currently contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production cost variance calculations over caller-supplied snapshots. It does not persist revisions, look up Catalog or Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Those integrations must use the owning modules' accepted public contracts.
 
 ## BOM explosion policy (`MFG-BOM-01`)
 
@@ -29,6 +29,12 @@ Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10
 
 `WorkOrderLifecycle` allows `DRAFT -> RELEASED -> IN_PROGRESS -> COMPLETED`, and cancellation from `DRAFT` or `RELEASED`. All skipped, repeated and terminal transitions fail. This pure rule only computes the next state: it does not reserve/issue components, start a transaction, write production history or receive finished goods. It cannot be exposed as an operational workflow until accepted Inventory/Workflow contracts make those coupled effects atomic.
 
+## Production cost variance preview (`MFG-COST-01`)
+
+`ProductionCostCalculator` compares caller-supplied material, labor and overhead actual totals with their standard cost per output unit. Reported output is accepted good plus scrapped quantity; for each category, standard cost is `standard cost per unit × reported output`, and variance is `actual category total − standard cost` (positive is unfavorable). The report conserves planned output as `good + scrap + unreported planned quantity`. `Money` and `Quantity` keep currency and base units explicit; arithmetic is exact and no rounding, stock mutation, WIP posting or journal entry occurs. The caller must supply actual cost snapshots for the reported quantity. Rework costing, Inventory movement lookup, and any cost allocation/posting remain integration work.
+
+Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leaving 3 unreported. Standard material/labor/overhead costs of EUR 40/12/8 per unit give EUR 420 standard for the 7 reported units. Actual totals of EUR 280/90/56 give EUR 426 actual and EUR 6 unfavorable variance.
+
 | Feature | Rule | Test evidence |
 | --- | --- | --- |
 | Revision selection | MFG-BOM-01 | `selectsRevisionOnInclusiveEffectiveDateBoundaries`, `rejectsOverlappingEffectiveRevisions`, `rejectsSubassemblyRevisionGapInsteadOfTreatingItAsPurchased` |
@@ -45,5 +51,6 @@ Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10
 | Capacity conflict priority and rollback | MFG-ROUTE-03 | `reportsCapacityAfterExistingCommitmentsAndOrdersByDueDate`, `releasesTentativeCapacityWhenAnEarlierOperationCannotFit` |
 | Route and calendar validation | MFG-ROUTE-04 | `rejectsInvalidRoutesWindowsAndScheduleSnapshots` |
 | Work-order transitions and duplicate completion | MFG-WO-01 | `allowsOnlyTheDocumentedDraftReleaseStartCompleteAndCancelTransitions`, `rejectsSkippedStepsRepeatedCompletionAndTransitionsFromTerminalStates`, `requiresAnExplicitCurrentStateAndCommand` |
+| Production output and cost conservation | MFG-COST-01 | `reconcilesPartialGoodAndScrapOutputAgainstCategoryStandards`, `preservesFractionalMoneyAndReportsFavorableVarianceWithoutRounding`, `includesAllScrapInCostStandardAndKeepsReportCollectionsImmutable`, `rejectsInvalidOutputConservationUnitsAndReferences`, `rejectsNegativeCostsAndMixedCurrencyWithinACategory`, `reportRejectsBrokenQuantityAndCostConservation` |
 
 `./mvnw -f erp-manufacturing/pom.xml test` is a focused standalone-module check until Core registers this module in the root reactor and named-module application. This is not a complete implementation of specification 14.

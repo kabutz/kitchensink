@@ -227,6 +227,33 @@ public interface FulfillmentService {
     FulfillmentPage<ShipmentException> searchExceptions(Actor actor, long entityId,
                                                           boolean openOnly, int page, int size);
 
+    /**
+     * Reads immutable physical issue sources for a shipment, without writing journals.
+     * Unconfirmed shipments return no effects; quantities/costs are signed outward.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param shipmentId shipment whose exact Inventory events should be read
+     * @return stable, ordered stock effects with base units and functional currency
+     * @throws IllegalArgumentException if the shipment is missing or belongs to other books
+     * @throws SecurityException if entity access is denied
+     * @throws IllegalStateException if persisted physical evidence is inconsistent
+     */
+    List<FulfillmentStockEffect> shipmentStockEffects(Actor actor, long entityId, long shipmentId);
+
+    /**
+     * Reads disposition events with their original issue lineage and signed stock value.
+     * Quarantined/inspected receipts without disposition return no effects. Scrap reports
+     * physical returned quantity but zero on-hand/value change. No journal is implied.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param returnId Fulfillment return receipt identifier
+     * @return stable, ordered return effects sourced through Inventory's public reads
+     * @throws IllegalArgumentException if the return is missing or belongs to other books
+     * @throws SecurityException if entity access is denied
+     * @throws IllegalStateException if persisted physical evidence is inconsistent
+     */
+    List<FulfillmentStockEffect> returnStockEffects(Actor actor, long entityId, long returnId);
+
     /** Receives an approved Sales return into Fulfillment quarantine, allowing partial quantities.
      * @param actor current persona
      * @param entityId owning legal entity
@@ -274,7 +301,8 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param returnId inspected return receipt
      * @param destinationBinId active Inventory bin for restockable lines
-     * @param date stock movement date
+     * @param date stock movement date; exact posted retries must keep original date/bin
+     * @throws IllegalArgumentException if date is missing or a retry changes date/bin
      */
     void postReturnDisposition(Actor actor, long entityId, long returnId,
                                long destinationBinId, LocalDate date);

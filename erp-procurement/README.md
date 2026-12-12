@@ -92,3 +92,14 @@ The packaged acceptance scenario creates deterministic fictional CRM supplier
 and Catalog SKU fixtures, then exercises blocking, an approved and amended
 purchase order, receipt, viewer denial and persistence across restart. The
 coordinated sample dataset shared by business modules is part of prompt 25.
+
+Vendor returns use entity/reference as a durable retry key (PROC-IDEM-02). An exact
+normalized receipt/line/quantity/date/reason retry returns the original record ID,
+even when all received quantity has already been returned. Changed payload under
+the same reference fails without another quantity/history/audit effect. New return
+dates cannot precede receipt; exact historical retries do not create new eligibility
+checks or effects. The 240-character reason is stored verbatim in return history.
+PROC-RETURN-01 covers date/reason boundaries, rollback and recovery; concurrent
+whole-receipt returns, access/entity checks and cumulative reconciliation are tested
+against real Flyway/H2 data. Returns remain RECORDED purchasing records: stock,
+supplier credit notes and journals await Workflow; no physical reversal is implied.

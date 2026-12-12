@@ -118,3 +118,54 @@ release/consume tests verify quantities, costs, serial/history/event/layer count
 Focused Java 25 verify + Javadoc PASS: Inventory 27, Catalog 12, Foundation 4,
 zero failures/errors/skips; existing documentation warnings remain. No migration,
 wiring, dependency or dependent consumer changed. Proposal acceptance remains pending.
+
+## Adjustment and lot validation checkpoint
+
+Code for terminal retries is 4ed8e29; its separate proposal is 25748de. Current
+adjustment-validation-proposal.md fixes 60-character dotted lot selection, rejects
+non-lot reservation selectors, binds adjustment keys to cost/date/reason/lot/serial/
+expiry snapshots, and preserves maximum reason length without redundant prefix.
+Two prior regressions failed as expected, then focused verify/Javadoc and full
+Java 25 clean verify passed (316 tests, zero failures/errors/skips; Inventory 31).
+Inventory coverage 1195/1373 lines and 378/541 branches still misses targets.
+No migration/root wiring/edge/gate change. New consumer behavior is PROPOSED until
+owner acceptance; no dependent production implementation or journal is added.
+
+## Vendor returns and Fulfillment physical source proposals
+
+vendor-return-retry-proposal.md defines exact entity/reference retry matching for
+recorded supplier returns and maximum reason/date boundaries; implementation and
+10 service tests pass focused verification/Javadoc. No physical stock/journal effect.
+fulfillment-stock-effects-proposal.md defines shipmentStockEffects/returnStockEffects
+and signed cost/quantity/currency/lineage DTOs. Implementation uses merged Inventory
+movement reads, not foreign tables, and renders real effects on both detail pages.
+Focused Fulfillment service/MVC verify and Javadoc pass (5 service scenarios).
+Final root verification pending. No migration, wiring, descriptor or dependency edge
+change. New external consumers remain owner-mediated; proposal acceptance is pending.
+
+## Final vendor-return / Fulfillment source-read checkpoint
+
+Full Java 25 clean verify PASS at 598909e plus owned changes: 319 tests, zero
+failures/errors/skips. Inventory 31, Procurement 13, Fulfillment 7, packaged
+DistributionIT 13. Focused verify/Javadoc also passed; existing warnings remain.
+Read-only physical effects are visible on both actual detail pages through the
+same public APIs. Existing named-module/restart checks passed. No journal effect,
+migration, wiring, descriptor, dependency, shared UI or other-owner source change.
+
+Inventory line/branch coverage 87.04%/69.87%, Procurement 83.57%/59.37%, Fulfillment
+83.16%/62.09% remain under targets. Next ready work: remaining API negative/rollback/
+trace coverage and accepted UI-shell adoption; review Inventory return/count retry
+contracts. Partial Manufacturing consumption needs durable per-allocation remaining
+quantity/owner/request snapshots. Coordinate any new lower-version Inventory
+migration with Core/Integration and prove fresh + prior-integration DB upgrade;
+no outOfOrder/repair/baseline/reset shortcut was introduced. Workflow still owns
+physical/journal coupling, posting guards and spec 00 numerical E2E verification.
+
+Finance date review: current Inventory fulfillReservation records reservedOn as the
+issue business date. Stock-effect reads expose that original date faithfully; they
+do not replace it with shipment confirmation time. Agree a dated consumption and
+fiscal-period boundary before journal orchestration. This is an integration request,
+not a claim that the physical source date is already financially eligible.
+
+Vendor-return implementation committed as d4e240a. Fulfillment physical source reads, pages
+and final verification notes are included in the following checkpoint commit.

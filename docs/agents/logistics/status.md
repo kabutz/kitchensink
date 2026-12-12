@@ -2,6 +2,27 @@
 
 AI-generated educational example. Not production software.
 
+## Current verified checkpoint — 2026-12-12 09:39:40 Europe/Athens
+
+Scope remains PARTIAL; coupled accounting/posting and partial work-order consumption
+are still pending owner-mediated contracts. Current full validation base is 598909e
+plus the owned Procurement/Fulfillment changes recorded below. Java 25 clean verify
+PASS: 319 tests, zero failures/errors/skips; Inventory 31, Procurement 13,
+Fulfillment 7, packaged named-module DistributionIT 13. Focused service verify and
+Javadoc passed for both new slices; existing missing documentation warnings remain.
+
+New results: terminal retry semantics (code 4ed8e29, proposal 25748de), consistent
+lot/adjustment validation (598909e), exact vendor-return retries/date/reason
+boundaries, and shipment/return stock-effect APIs and real detail-page tables.
+Physical quantities/cost/currency/lineage are exposed; no journals were posted.
+
+Final per-module unit/database/MVC line / branch coverage: Inventory 87.04% / 69.87%,
+Procurement 83.57% / 59.37%, Fulfillment 83.16% / 62.09%. Targets remain unmet;
+passing current reactor coverage gates is not full scope acceptance. New external
+contracts remain PROPOSED pending owner review/merge. No migration, wiring, module
+edge or shared presentation resource changed in these slices.
+
+
 Branch: feature/logistics. Continuation base: cedf54ec8eae023bfdac00e5e700e64524dfa15e.
 Initial assignment base: 16edff5a74faaed8de5af7254879f4acc808d6e3.
 Worktree verified: /Users/heinz/git/kitchensink-logistics. Reserved HTTP port: 8084.
@@ -51,7 +72,7 @@ Existing reserved migrations: V06001–V06999 / V07001–V07999 / V10001–V1099
 | INV-READ-01 | exact movement snapshot, original cost, missing ID, cross-entity ID and viewer denial |
 | PROC-IDEM-01 | concurrent 4-unit receipt retry against PO 10 creates one receipt; one return yields 4 received / 1 returned; no physical movement invented |
 
-## Actual commands
+## Earlier verification commands
 
 All final checks select Java 25 with
 `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home`.
@@ -185,3 +206,57 @@ zero failures/errors/skips. Existing Javadoc missing-tag warnings remain. Source
 API documentation and tests form a passing owned checkpoint; full reactor will
 follow the next stock-adjustment validation slice. No disabled gates or schema
 change; this does not certify full scope or coupled journal effects.
+
+Adjustment/lot validation proposal published before implementation. Two regressions
+failed against the old implementation (one expected-exception failure for changed
+cost; one valid-lot error). Corrections use common 60-character dotted lot grammar,
+reject lot fields on non-lot reservations, and compare adjustment effective payload
+against immutable line/batch snapshots. New description stores reason directly so
+240 characters fit the existing column. INV-LOT-02/03, INV-IDEM-06 and INV-ADJ-01
+cover these boundaries; no migration/dependency/wiring change. Verification pending.
+
+## Verified inventory night checkpoint — 2026-12-12 09:20:28 Europe/Athens
+
+Actual code commit for terminal retries is 4ed8e29 (captured externally before this
+agent's interrupted commit); 25748de adds its contract proposal. HEAD/baseline for
+this validation: 25748de with owned adjustment changes. No merge issued here.
+Java 25 `./mvnw clean verify` PASS outside sandbox: 316 tests total, zero failures,
+errors or skips, including current packaged named-module acceptance. Inventory 31.
+Focused `verify javadoc:javadoc` also passed before the final tracking-field case,
+with existing documentation warnings. The full run includes that case.
+Inventory unit/database/MVC coverage: 1195/1373 lines, 378/541 branches; targets
+remain unmet. No migration, wiring, dependency or gate change. New files are owned
+proposals; the vendor-return proposal is the next pending slice, not implemented
+or verified by this inventory checkpoint. No journal/E2E posting claim.
+
+Vendor return slice: published vendor-return-retry-proposal.md before code. Two
+regressions reproduced one concurrent retry error (cumulative cap) and one missing
+date validation failure. Implementation checks exact prior payload before new
+quantity/date eligibility, reuses ID, and stores maximum reason in history without
+an overflowing suffix. PROC-IDEM-02 and PROC-RETURN-01 test concurrent whole-line
+retries, changed payload, actor/entity/missing-line checks and reason/date/over-return
+boundaries. Focused Procurement service verification/Javadoc is running; final
+root verification will include the final foreign-entity/missing-line additions.
+No migration, wiring, dependency, stock or journal effect is added.
+
+Fulfillment source-read slice: proposal published before adding shipmentStockEffects
+and returnStockEffects, FulfillmentStockEffect/StockEffectType, exact-ID confirmation
+lookup and strict posted-disposition retry matching. Scalar read DTOs carry signed
+quantity/value, explicit immutable entity functional currency and original issue
+lineage; Inventory's public reads remain authoritative. New detail-page tables use
+actual read results. FF-STOCK-01/02 covers EUR 20 issue, EUR 5 partial restock, scrap
+zero stock effects, empty/immutable/entity-isolated reads, changed retry payload,
+11 unrelated higher-dated text matches and real MVC rendering. Focused service
+verify/Javadoc PASS (5 Fulfillment service tests). Final full root verify is running
+and includes the final Procurement foreign-entity/missing-line additions.
+
+Final vendor-return and stock-effect verification command:
+`JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home ./mvnw clean verify`
+PASS outside sandbox, 2026-12-12 09:39:40 Europe/Athens; 319/0/0/0 tests/failures/
+errors/skips. Includes final Procurement entity/missing-line cases and the new
+Fulfillment source-read MVC rendering. Existing packaged JVM/HTTP/restart suite
+passed unchanged; no new journal-orchestrated scenario is claimed. No runtime was
+manually started or left running. No branch sync/push was issued by this agent.
+
+Vendor-return implementation committed as d4e240a. Fulfillment physical source reads, pages
+and final verification notes are included in the following checkpoint commit.

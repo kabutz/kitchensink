@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified code revision: `f761a554ca09a64c2aa9c3e279d6755f0d2335af` on `feature/finance`; all five assigned module coverage gates pass.
-- After the documentation checkpoint, this branch is 12 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their JaCoCo floors, but the real cross-module numerical flow is absent and QA-0001 re-verification remains open. The focused finance reactor passed 193 tests across 33 reports; the app reactor passed 253 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 265 tests across 42 reports, including 12 `DistributionIT` tests after `V13002` and `V22001`. See `status.md` for current coverage.
+- Latest verified code revision: `141cf4338a824efe89f9d0fe778cebb268611d25` on `feature/finance`; the Finance reactor verify succeeded across all 16 reactor modules. See `status.md` for the exact command and prior coverage evidence.
+- `feature/finance` is 6 commits behind and 0 ahead of `origin/master`; `HEAD` is the current merge base. No fetch or merge was performed because owner authorization is required before syncing.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but the real cross-module numerical flow is absent and QA-0001 re-verification remains open. The earlier focused finance (193 tests), app (253 tests across 18 modules), and packaged acceptance (265 tests across 42 reports, including 12 `DistributionIT`) runs were recorded at the previous verified checkpoint and were not rerun in this continuation.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 

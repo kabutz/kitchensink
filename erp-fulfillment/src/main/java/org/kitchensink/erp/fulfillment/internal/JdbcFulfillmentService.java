@@ -28,6 +28,8 @@ import org.kitchensink.erp.fulfillment.api.FulfillmentPage;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReturn;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReturnLine;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentStockEffect;
+import org.kitchensink.erp.fulfillment.api.StockEffectType;
 import org.kitchensink.erp.fulfillment.api.Parcel;
 import org.kitchensink.erp.fulfillment.api.ParcelLine;
 import org.kitchensink.erp.fulfillment.api.PickWave;
@@ -552,13 +554,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
             }
             String fulfillmentKey = "FUL-" + shipment.reference() + "-" + line.waveLineNumber();
             long movementId = sales.fulfillReservation(actor, entityId, reservation.id(), fulfillmentKey);
-            InventoryReservation stockReservation = inventory.reservation(actor, entityId,
-                    reservation.inventoryReservationId());
-            String movementReference = "RSV-" + stockReservation.reference();
-            List<InventoryMovement> movements = inventory.searchMovements(actor, entityId,
-                    movementReference, 0, 10).entries();
-            InventoryMovement movement = movements.stream().filter(row -> row.id() == movementId).findFirst()
-                    .orElseThrow(() -> new IllegalStateException("Inventory issue movement was not visible after posting."));
+            InventoryMovement movement = inventory.movement(actor, entityId, movementId);
             BigDecimal issued = movement.lines().stream().map(row -> row.quantity())
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             if (issued.compareTo(line.quantity()) != 0) {
@@ -913,11 +909,19 @@ public class JdbcFulfillmentService implements FulfillmentService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         ReturnHeader receipt = returnHeader(entityId, returnId);
+        if (date == null) {
+            throw new IllegalArgumentException("Inventory disposition date is required.");
+        }
         if ("POSTED".equals(receipt.status())) {
+            for (FulfillmentStockEffect effect : returnStockEffects(actor, entityId, returnId)) {
+                if (!effect.movementDate().equals(date) || effect.binId() != destinationBinId) {
+                    throw new IllegalArgumentException("Return disposition already belongs to a different date or bin.");
+                }
+            }
             return;
         }
         requireStatus(receipt.status(), "INSPECTED", "All return lines must be inspected before disposition.");
-        LocalDate movementDate = Objects.requireNonNull(date, "Inventory disposition date is required.");
+        LocalDate movementDate = date;
         List<ReturnLineRow> lines = returnLines(entityId, returnId);
         for (ReturnLineRow line : lines) {
             boolean restockable = line.condition() == ReturnCondition.RESTOCKABLE;
@@ -963,6 +967,87 @@ public class JdbcFulfillmentService implements FulfillmentService {
                 "Resalable goods were received into Inventory; damaged goods were scrapped from quarantine.");
         audit(actor, "Fulfillment return disposition posted: " + receipt.reference());
     }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<FulfillmentStockEffect> shipmentStockEffects(Actor actor, long entityId, long shipmentId) {
+        authorizeRead(actor, entityId);
+        ShipmentHeader shipment = shipmentHeader(entityId, shipmentId);
+        String currency = platform.legalEntity(actor, entityId).currency();
+        List<ShipmentStockSource> sources = jdbc.query("SELECT a.inventory_movement_id, a.movement_line_number, "
+                        + "a.quantity, l.sales_line_number FROM fulfillment_shipment_issue_allocation a "
+                        + "JOIN fulfillment_shipment_line l ON l.entity_id = a.entity_id "
+                        + "AND l.shipment_id = a.shipment_id AND l.wave_line_number = a.wave_line_number "
+                        + "WHERE a.entity_id = ? AND a.shipment_id = ? ORDER BY a.wave_line_number, a.movement_line_number",
+                (rs, row) -> new ShipmentStockSource(rs.getLong("inventory_movement_id"),
+                        rs.getInt("movement_line_number"), rs.getBigDecimal("quantity"),
+                        rs.getInt("sales_line_number")), entityId, shipmentId);
+        if (sources.isEmpty() && Set.of("CONFIRMED", "IN_TRANSIT", "EXCEPTION", "DELIVERED").contains(shipment.status())) {
+            throw new IllegalStateException("Confirmed shipment has no physical issue evidence.");
+        }
+        List<FulfillmentStockEffect> effects = new ArrayList<>();
+        for (ShipmentStockSource source : sources) {
+            InventoryMovement movement = inventory.movement(actor, entityId, source.movementId());
+            var line = movement.lines().stream().filter(item -> item.lineNumber() == source.lineNumber())
+                    .findFirst().orElseThrow(() -> new IllegalStateException("Shipment issue line is missing."));
+            if (line.fromBinId() == null || line.toBinId() != null || line.quantity().compareTo(source.quantity()) != 0) {
+                throw new IllegalStateException("Shipment issue evidence does not match the captured quantity.");
+            }
+            effects.add(new FulfillmentStockEffect(entityId, shipmentId, null, source.salesLineNumber(),
+                    movement.id(), line.lineNumber(), movement.id(), line.lineNumber(), line.skuId(), line.sku(),
+                    line.unitCode(), line.batchCode(), line.serialCode(), line.quantity(), line.quantity().negate(), line.extendedCost().negate(),
+                    currency, movement.movementDate(), line.fromBinId(), StockEffectType.SHIPMENT_ISSUE));
+        }
+        return List.copyOf(effects);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<FulfillmentStockEffect> returnStockEffects(Actor actor, long entityId, long returnId) {
+        authorizeRead(actor, entityId);
+        ReturnHeader receipt = returnHeader(entityId, returnId);
+        String currency = platform.legalEntity(actor, entityId).currency();
+        List<ReturnStockSource> sources = jdbc.query("SELECT r.shipment_id, r.inventory_movement_id, r.quantity, "
+                        + "r.restockable, a.inventory_movement_id AS source_issue_id, r.movement_line_number, "
+                        + "l.sales_line_number FROM fulfillment_return_action r "
+                        + "JOIN fulfillment_shipment_issue_allocation a ON a.entity_id = r.entity_id "
+                        + "AND a.shipment_id = r.shipment_id AND a.wave_line_number = r.wave_line_number "
+                        + "AND a.movement_line_number = r.movement_line_number "
+                        + "JOIN fulfillment_return_line l ON l.entity_id = r.entity_id AND l.return_id = r.return_id "
+                        + "AND l.line_number = r.return_line_number WHERE r.entity_id = ? AND r.return_id = ? "
+                        + "ORDER BY r.return_line_number, r.shipment_id, r.wave_line_number, r.movement_line_number",
+                (rs, row) -> new ReturnStockSource(rs.getLong("shipment_id"), rs.getLong("inventory_movement_id"),
+                        rs.getBigDecimal("quantity"), rs.getBoolean("restockable"), rs.getLong("source_issue_id"),
+                        rs.getInt("movement_line_number"), rs.getInt("sales_line_number")), entityId, returnId);
+        if (sources.isEmpty() && "POSTED".equals(receipt.status())) {
+            throw new IllegalStateException("Posted return has no physical disposition evidence.");
+        }
+        List<FulfillmentStockEffect> effects = new ArrayList<>();
+        for (ReturnStockSource source : sources) {
+            InventoryMovement movement = inventory.movement(actor, entityId, source.movementId());
+            if (!"RETURN".equals(movement.sourceType()) || movement.lines().size() != 1) {
+                throw new IllegalStateException("Return disposition is not an Inventory return event.");
+            }
+            var line = movement.lines().getFirst();
+            if (line.toBinId() == null || line.quantity().compareTo(source.quantity()) != 0) {
+                throw new IllegalStateException("Return disposition evidence does not match captured quantity.");
+            }
+            effects.add(new FulfillmentStockEffect(entityId, source.shipmentId(), returnId, source.salesLineNumber(),
+                    movement.id(), line.lineNumber(), source.issueMovementId(), source.issueLineNumber(),
+                    line.skuId(), line.sku(), line.unitCode(), line.batchCode(), line.serialCode(), line.quantity(), source.restockable()
+                    ? line.quantity() : BigDecimal.ZERO.setScale(6), source.restockable()
+                    ? line.extendedCost() : BigDecimal.ZERO.setScale(2), currency, movement.movementDate(),
+                    line.toBinId(), source.restockable() ? StockEffectType.RETURN_RESTOCK : StockEffectType.RETURN_SCRAP));
+        }
+        return List.copyOf(effects);
+    }
+
+    /** Captured shipment linkage; Inventory remains authoritative for quantity/cost snapshots. */
+    private record ShipmentStockSource(long movementId, int lineNumber, BigDecimal quantity, int salesLineNumber) {}
+
+    /** Captured return linkage to its compensating Inventory event and original issue line. */
+    private record ReturnStockSource(long shipmentId, long movementId, BigDecimal quantity, boolean restockable,
+                                     long issueMovementId, int issueLineNumber, int salesLineNumber) {}
 
     /** {@inheritDoc} */
     @Override

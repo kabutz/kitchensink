@@ -75,7 +75,8 @@ See [contract handoff](../docs/agents/logistics/contracts.md) for owner review.
    guarantee availability; the reservation command performs the synchronized check.
 5. Release an ACTIVE reservation if demand is cancelled, or fulfill it to consume
    its exact allocations. Current consumption is whole-reservation only. Neither
-   action posts COGS. Terminal release/fulfill retries currently raise an error.
+   action posts COGS. Successful terminal retries reuse the original result; release
+   retries must keep the original normalized reason.
 
 Inactive bins and warehouses retain visible physical stock and valuation. Their
 stock cannot satisfy new reservations. Disabling storage does not cancel existing
@@ -183,3 +184,12 @@ Authorization is checked even for retries. Concurrent duplicates and competing
 release/fulfillment are tested against persisted quantities, cost, serial state,
 layer/event/history counts. Missing historical evidence is an invariant failure,
 not fabricated success. No journal is posted and whole-reservation semantics remain.
+
+INV-LOT-02/03: reservation and negative-adjustment lot selectors use the same
+uppercase 1–60-character grammar as receipts, including periods. Bulk and serial
+reservations reject lot selectors; the selected serial remains a separate field.
+INV-IDEM-06: adjustment retries bind base quantity, direction/bin/SKU, date, reason,
+lot/serial set and addition cost/lot expiry. Equivalent converted units and serial
+order are accepted; changed effective snapshots fail without another movement.
+INV-ADJ-01: a 240-character adjustment reason fits both memo and movement description;
+new descriptions store the reason directly. Existing history is not rewritten.
