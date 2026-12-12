@@ -5,7 +5,7 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 ## Review snapshot
 
 - Latest reviewed source baseline for the original Treasury finding: `cfb790c5c021e6d06169b5b7dafe52e522794b13`; its regression is test commit `1b70af4`, and the Treasury fix `e7e49503fb8ec7b38ae6a941d893989da7f09125` was independently verified at source revision `2d5349b1458bb19999437ee6910712109b8a9ba7`. The latest passing Accounting regressions are test commits `78fe12d`, `d232f12` and `3a978fc`. Inventory implementation: `8e6cb5969727557c05f04ee499968d0cfa90e5ff`; earlier Accounting and Fulfillment implementation commits are `cb68ef9f2c96371269805aec4f92b89fb4fe245f` and `16edff5a74faaed8de5af7254879f4acc808d6e3`. QA changes remain test/report-only.
-- Architecture, Accounting, Treasury, Inventory, Fulfillment and end-to-end specifications, Copilot instructions, implementation status and module availability were reviewed; behavioral QA remains partial, not exhaustive.
+- Architecture, Accounting, Treasury, Inventory, Fulfillment, Procurement and end-to-end specifications, Copilot instructions, implementation status and module availability were reviewed; behavioral QA remains partial, not exhaustive.
 - Pre-continuation clean Java 25 reactor baseline: 156 tests (145 Surefire, 11 Failsafe), 0 failures, 0 errors and 0 skips across 14 modules. Its aggregate JaCoCo report covers app, Platform and Foundation only (1433/1492 lines, 675/777 branches); functional-module service reports are tracked separately below.
 - Two confirmed behavioral defects are recorded: `QA-0001` (Treasury) is VERIFIED and `QA-0002` (Accounting) is OPEN; no suspected defects. QT-010 remains a separate specification ambiguity below.
 
@@ -17,7 +17,8 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 - Treasury: PARTIAL — the independent cash-credit reconciliation regression verified Treasury fix `e7e4950`; broader bank, matching and transfer behavior remains unreviewed.
 - Inventory: PARTIAL — prior FIFO, cost, concurrency and lifecycle coverage plus the independent multi-line issue rollback test pass; other boundary and cross-module cases remain unreviewed.
 - Pricing, Catalog and CRM: PARTIAL — prior independent boundary tests and rule mapping remain useful; they are not exhaustive reviews.
-- Procurement, Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
+- Procurement: PARTIAL — `ProcurementQaEntityIsolationTest` independently verifies purchase-order rejection of a foreign-entity supplier and SKU without persisting an order, lines or order history; broader sourcing and cross-module verification remains.
+- Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
 - Fulfillment: PARTIAL — existing service/controller suite plus new split-parcel conservation test passed; broader lifecycle and cross-module review remains.
 - App/acceptance: PARTIAL — acceptance reactor passed all 12 `DistributionIT` tests; the independent spec-26 audit found only partial or no packaged evidence for the ten required scenarios.
 
@@ -125,9 +126,17 @@ or Maven coverage configuration.
 - Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaLeapDayReportingTest -Dsurefire.failIfNoSpecifiedTests=false test` passed 1 test, 0 failures, errors or skips. Focused `verify` with `AccountingServiceTest`, `AccountingWebTest` and five passing QA classes (including the new leap-day test) passed all 19 selected tests, 0 failures, errors or skips. IDE compilation reported no problems. The intentionally failing `QA-0002` reproduction was excluded; this was not full-reactor or packaged acceptance verification.
 - QA added only the separate test class; no application implementation, schema, shared API, POM or coverage gate changed.
 
+## Procurement entity-isolation checkpoint — 2026-12-12
+
+- Reviewed source snapshot `1f73bc2fcc90573011e73e54708218ec50d102b2`; passing test-only commit `90d2fb0` adds `ProcurementQaEntityIsolationTest.purchaseOrderRejectsSupplierAndSkuFromAnotherEntityWithoutPersistence`.
+- Rule and contract: `specs/07-procurement.md` § Business invariants and mandatory tests requires entity isolation and checking persisted side effects; `docs/business-rules.md` PC-001 requires selected-entity access and PC-002 requires same-entity supplier eligibility. The test creates separate legal entities with real CRM suppliers and active Catalog SKUs, then tries a foreign supplier with a local SKU and a foreign SKU with a local supplier.
+- Expected and observed: both invalid purchase-order commands throw `IllegalArgumentException`; entity 1 purchase-order, purchase-order-line and ORDER-history counts remain unchanged. No defect was observed.
+- Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-procurement -am -Dtest=ProcurementQaEntityIsolationTest -Dsurefire.failIfNoSpecifiedTests=false test` passed 1 test with 0 failures, errors or skips. IDE compilation reported no problems. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-procurement -am verify` completed successfully across eight modules; the output reported 18 Procurement tests and 4 Foundation tests with no failures or errors, while intermediate module test totals were truncated. This was not a full-reactor or packaged acceptance run.
+- QA added only the separate test class; no application implementation, schema, shared API, POM or coverage gate changed. Procurement remains PARTIAL.
+
 ## Findings and assistance
 
-- Confirmed defects: 2 (`QA-0001`, VERIFIED; `QA-0002`, OPEN); suspected defects: 0. Passing QA test commits `909de54`, `e09c425`, `d83b824`, `78fe12d`, `d232f12`, `3a978fc`, `eca20df` and `e93b7b6` add Fulfillment parcel-boundary, Accounting entity-isolation, Inventory issue-rollback, Accounting closed-period reversal rollback, consolidation half-cent rounding, scale-equivalent idempotency, Pricing volume-tier boundary and Accounting leap-day reporting cases. Intentional failing regression commit `00743fd` reproduces `QA-0002`; Treasury fix `e7e4950` and regression `1b70af4` pass together at tested revision `2d5349b`; report-only changes remain separate.
+- Confirmed defects: 2 (`QA-0001`, VERIFIED; `QA-0002`, OPEN); suspected defects: 0. Passing QA test commits `909de54`, `e09c425`, `d83b824`, `78fe12d`, `d232f12`, `3a978fc`, `eca20df`, `e93b7b6` and `90d2fb0` add Fulfillment parcel-boundary, Accounting entity-isolation, Inventory issue-rollback, Accounting closed-period reversal rollback, consolidation half-cent rounding, scale-equivalent idempotency, Pricing volume-tier boundary, Accounting leap-day reporting and Procurement entity-isolation cases. Intentional failing regression commit `00743fd` reproduces `QA-0002`; Treasury fix `e7e4950` and regression `1b70af4` pass together at tested revision `2d5349b`; report-only changes remain separate.
 - Owner follow-up: Treasury fix and independent verification are complete. Integration should publish/maintain `docs/acceptance-matrix.md` using the independent crosswalk above and reconcile the stale Fulfillment backlog entry in `docs/implementation-status.md`; QA did not edit either Integration-owned artifact. The packaged coverage gate still does not enforce the business-logic targets for every functional module.
 
 ## Outstanding specification ambiguity
@@ -136,4 +145,4 @@ or Maven coverage configuration.
 
 ## Next task
 
-Notify Finance of `QA-0002` and independently rerun the reproduction plus Accounting verification when a fix is available; continue Accounting boundary review and coordinate the spec-26 crosswalk with Integration. Ask the owner to clarify QT-010. Inventory remains PARTIAL and its service coverage checkpoint predates its QA test. No coverage-gate or implementation changes were made.
+Continue broad review in another ready module; independently rerun the `QA-0002` reproduction plus Accounting verification if a fix becomes available; coordinate the spec-26 crosswalk with Integration and ask the owner to clarify QT-010. Procurement remains PARTIAL despite the new entity-isolation test. No coverage-gate or implementation changes were made.
