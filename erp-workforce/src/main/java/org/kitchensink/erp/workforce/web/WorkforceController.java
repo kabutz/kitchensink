@@ -115,6 +115,25 @@ public class WorkforceController {
                 hourlyRate, annualLeaveDays));
     }
 
+    /** Updates fictional employee details without rewriting locked history. */
+    @PostMapping("/workforce/employees/{employeeId}/edit")
+    public String updateEmployeeProfile(@PathVariable long employeeId, @RequestParam long teamId,
+                                        @RequestParam String displayName, @RequestParam BigDecimal hourlyRate,
+                                        @RequestParam int annualLeaveDays, @RequestParam String reason,
+                                        HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Fictional employee profile updated.",
+                () -> workforce.updateEmployeeProfile(actor(session), selectedEntityId(session), employeeId,
+                        teamId, displayName, hourlyRate, annualLeaveDays, reason));
+    }
+
+    /** Deactivates an employee after outstanding work and approvals have been resolved. */
+    @PostMapping("/workforce/employees/{employeeId}/deactivate")
+    public String deactivateEmployee(@PathVariable long employeeId, @RequestParam String reason,
+                                     HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Employee deactivated; historical records are retained.",
+                () -> workforce.deactivateEmployee(actor(session), selectedEntityId(session), employeeId, reason));
+    }
+
     /** Schedules a shift subject to overlap, rest and duration rules. */
     @PostMapping("/workforce/shifts")
     public String scheduleShift(@RequestParam long employeeId, @RequestParam LocalDateTime startsAt,
