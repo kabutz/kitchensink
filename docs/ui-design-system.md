@@ -68,12 +68,19 @@ without changing their routes, forms or server-side behavior:
 The fragment provides the local compact mark, KitchenSink ERP wordmark,
 Dashboard, Platform Workspace and About links, and a keyboard skip link. It
 does not imply that unavailable features exist or replace module authorization.
-All 112 standalone page templates declare the dark Bootstrap theme, responsive
+Standalone feature page templates declare the dark Bootstrap theme, responsive
 viewport and local `ks-theme.css`, `ks-components.css` and
 `ks-module-pages.css` in that order. The latter provides shared page typography,
 responsive spacing, table/form treatments and print colors; module-specific
 content remains in its owning template. Dedicated print views hide the
 navigation and use a white document background.
+
+Unwrapped tables in both the full shell and standalone feature pages scroll
+within their own width at viewport widths up to 991.98px when their content
+does not fit. The local script adds keyboard focus and a useful accessible name
+only while the table actually overflows; these attributes are removed again
+when the viewport or content no longer requires scrolling. Tables already
+inside `.table-responsive` keep their existing behavior.
 
 ## Layout and accessibility
 

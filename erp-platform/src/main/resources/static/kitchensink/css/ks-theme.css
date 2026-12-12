@@ -144,7 +144,7 @@ a:hover {
   --bs-table-hover-color: var(--ks-text);
 }
 
-@media (max-width: 575.98px) {
+@media (max-width: 991.98px) {
   .ks-main table:not(.table-responsive table),
   body > main table:not(.table-responsive table) {
     display: block;
