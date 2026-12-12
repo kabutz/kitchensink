@@ -5,19 +5,21 @@ AI-generated educational example. Not production software.
 ## Current checkpoint
 
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
-- Current integrated HEAD: `6103a86f6edfef7fd644a348447f4799b7d84a4b`
+- Verified branch revision: `5261706a2026a1e3257e76dbd550611d2062fcde`
+- Master-sync merge: `1124b0e03498a3c0859d3dfa1af4ef374b8c0d46` (Spring Boot 4.2.0, H2 2.5.252, JaCoCo 0.8.16).
 - Browser-evidence and documentation checkpoint: `e194a73d8e32ab0452be7d32ec7d1473147fd38d`
 - Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
 - Latest UI responsive-table commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`
 - State: PARTIAL. The shared UI remains applied across published pages. The platform-owned accessible table overflow fallback covers tablet widths; feature-owned templates remain unchanged.
-- On integrated HEAD `6103a86`, Java 25 `./mvnw -B clean verify` passed. The current targeted `./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` run passed 7 tests, 0 failures, errors or skips.
+- On branch revision `5261706`, Java 25 `./mvnw -B clean verify` passed: 368 Surefire and 13 Failsafe tests, 0 failures, errors or skips. The current `UiWebTest` run passed 7/7.
+- Packaged Java 25 runtime validated and applied all 61 migrations with the isolated H2 2.5.252 database. Flyway warned that 2.5.252 is newer than its verified H2 version (2.3.232); this is an integration dependency note, not a UI change.
 - On the working tree based on integration revision `1c59f69`, Java 25 `./mvnw -B clean verify` passed after the responsive-table changes: 363 Surefire and 13 Failsafe tests, 0 failures, errors or skips. This resolves the prior Demo Data lock timeout seen at `1f73bc2`; the concurrent seed test passed. Aggregate app/platform/foundation coverage is 95.4% line and 79.1% branch, not an all-module total.
 - `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js` passed at the responsive-table implementation checkpoint.
 - The prior 409/500 test-only MVC handlers are unchanged; these exercise shared safe error responses without adding production routes.
 - Packaged module-path smoke on `127.0.0.1:8081`: the branded safe view returned for 400 (`/?locationPage=-1`), 403 (`/personas/search`) and 404 (`/missing-ui-route`); no Whitelabel page or exception details. Platform CSS, local Bootstrap CSS and the supplied SVG icon returned HTTP 200.
 - Chrome 158.0.8127.108 at 390x844 CSS pixels, DPR 1: the packaged 404 page has no horizontal overflow; measured document width 375px and error card width 335px. Actual screenshot: `docs/screenshots/error-page-404-390.png`.
-- Current packaged browser checks used Chrome 158.0.8127.108 via Node 22.24.0 on port 8081 with the isolated database `data/ui-responsive-check-20261212-2200`. At 768x900 CSS pixels, the dashboard had no document overflow; Tab reached the skip link then the navigation toggle, Enter opened the sidebar and Escape closed it and restored toggle focus. Screenshot: `docs/screenshots/ui-dashboard-768-6103a86.png`.
-- At 360x900 CSS pixels, `/accounting` had no document overflow. Four unwrapped tables scroll within their containers and receive temporary `tabindex="0"` and accessible names; the Account mappings table measures 611px of content in a 320px viewport. Focusing it showed a 3px solid focus outline. At 768px all checked tables fit and the temporary attributes are removed. Screenshot: `docs/screenshots/accounting-responsive-360-6103a86.png`. The Accounting-owned template remains unchanged.
+- Current packaged browser checks used Chrome 158.0.8127.108 via Node 22.24.0 and Java 25 on port 8081 with the isolated database `data/ui-responsive-5261706`. At 768x900 CSS pixels, the dashboard had no document overflow; Tab reached the skip link then the navigation toggle, Enter opened the sidebar and Escape closed it and restored toggle focus. Screenshot: `docs/screenshots/ui-dashboard-768-5261706.png`.
+- At 360x900 CSS pixels, `/accounting` had no document overflow. Four unwrapped tables scroll within their containers and receive temporary `tabindex="0"` and accessible names; the Account mappings table measures 611px of content in a 320px viewport. Focusing it showed a 3px solid focus outline. At 768px all checked tables fit and the temporary attributes are removed. Screenshot: `docs/screenshots/accounting-responsive-360-5261706.png`. The Accounting-owned template remains unchanged.
 - The 409-specific message and generic fallback are present in the shared template; 409/500 are covered by test-only HTTP handlers, not production paths. Dashboard metrics remain blocked on published Reporting contracts; real invoice/quotation print and POST validation-retention checks remain pending suitable fixtures and flows.
 - `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, but that file is absent in this checkout; this work follows the shared contract supplied in the task and the contract included in `specs/agents/02-ui.md`.
 
