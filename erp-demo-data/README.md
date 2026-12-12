@@ -46,6 +46,8 @@ Standard retains all target SKU and customer accounts, while keeping only 402
 channel-ready SKUs and detailed contact/address records for the first 100 customers
 per entity; supplier contacts cover the first 20 suppliers per entity. This keeps the
 large profile navigable without repeating small-profile detail for every master row.
+Its 12,000 SKUs include 2,010 spare parts and 510 manufactured assemblies, close to
+spec 25's approximate category targets.
 Recipe v4 does not upgrade or reseed a database containing an earlier recipe; preserve
 that run and use a separate fresh database to load the updated recipe.
 

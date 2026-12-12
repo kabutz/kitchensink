@@ -42,6 +42,14 @@ class DemoDataStandardProfileTest {
         assertEquals(3, run.purchaseOrders());
         assertEquals(22, run.scenarios().size());
         assertEquals(12_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
+        assertEquals(2_010, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "JOIN catalog_category c ON c.entity_id = p.entity_id AND c.id = p.category_id "
+                + "WHERE c.code = 'DEMO-SPARES'", Integer.class));
+        assertEquals(510, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "JOIN catalog_category c ON c.entity_id = p.entity_id AND c.id = p.category_id "
+                + "WHERE c.code = 'DEMO-ASSEMBLIES'", Integer.class));
         assertEquals(1_206, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku WHERE lifecycle = 'ACTIVE'", Integer.class));
         assertEquals(8_600, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
         assertEquals(360, jdbc.queryForObject("SELECT COUNT(*) FROM crm_contact", Integer.class));
