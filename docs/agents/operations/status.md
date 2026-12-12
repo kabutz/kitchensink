@@ -7,7 +7,8 @@ AI-generated educational example. Not production software.
 - Branch: `feature/operations`
 - Worktree: `/Users/heinz/git/kitchensink-operations`
 - Continuation base revision: `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`
-- Refreshed `origin/master` `df4785750db9720b7209640f6e40b8d2ba995711` was merged into `feature/operations` by `83849a565b1103d856132ffa8b541c029d048bad`; the common base remains `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`. The merge contained documentation updates only.
+- Sync history: `origin/master` `df4785750db9720b7209640f6e40b8d2ba995711` was merged into Operations at `83849a565b1103d856132ffa8b541c029d048bad`, then `fe57cb1615b4f4e88eee12113405e92ce4fffd5b` at `2ab9828235924be625713a5e45a9d191b8e1818e`. The owner merged that Operations snapshot and master into `ba93e47b666d6ba9779fc9af209423d28bdba211`; `origin/feature/operations` remains at `83849a565b1103d856132ffa8b541c029d048bad`. Operations did not push or create the master merge.
+- The owner merge also contains separate Inventory source/tests and Finance/Logistics documentation; these are outside Operations ownership and do not alter the assigned module dependency paths.
 - Core registration commits: `c657007` (Projects), `978e947` (Workforce), and `d9813bd` (Assets). Module commits: Projects `3a02172`, Workforce `ac3975d`, Assets `eb4cf9a`. Projects resource-allocation/change-request continuation: `02df52b` (`Complete project allocations and change requests`); prior checkpoint: `78f74b1` (`Update Operations verification checkpoint`); contract/status proposal commit: `a7ec3d1` (`docs(operations): publish workforce and asset contracts`). Consumer acceptance remains pending.
 
 ## Module inventory
