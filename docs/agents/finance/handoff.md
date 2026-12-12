@@ -4,8 +4,8 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified code revision: `1f73bc2fcc90573011e73e54708218ec50d102b2` on `feature/finance`; the focused Finance reactor passed across 16 reactor projects, with no aggregate test count in the terminal summary. The QA-0002 inactive-account reversal regression passed 1/1 at this revision; details are in `status.md`.
-- At that tested baseline, local `feature/finance`, `origin/feature/finance`, and `origin/master` were aligned at `1f73bc2`. The Accounting fix is committed as `efcab89`.
+- Latest Finance verification: at `fa56408063f823987fc89581d1a8254cd0baa69a`, the QA-0002 inactive-account reversal regression passed 1/1 and Accounting reactor verification passed 24 tests (4 Foundation, 20 Accounting), with no failures, errors, or skips. The full Finance reactor passed across 16 projects at code baseline `1f73bc2`; see `status.md` for exact commands.
+- Local and remote `feature/finance` are aligned at `fa56408`, two commits ahead and zero behind `origin/master` (`1f73bc2`). The Accounting fix is committed as `efcab89`.
 - Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but Integration/Workflow’s real cross-module numerical flow remains absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`; QA-0002 passes Finance-side regression but remains open pending independent QA verification and official closure. The latest packaged acceptance attempt failed in Integration-owned `erp-demo-data` due a 30-second row-lock timeout; app and distribution tests did not run.
 - Named-module distribution tests passed at an earlier checkpoint; they did not run in the current packaged acceptance attempt because Demo Data failed first. No standalone server was started on port `8083`; tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
@@ -152,5 +152,5 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
-12. QA-0002 — Finance fix `efcab89` and its targeted regression passed at integrated source `1f73bc2`; independent QA verification and official finding closure remain with QA.
+12. QA-0002 — Finance fix `efcab89` and its targeted regression passed at Finance verification tip `fa56408`; independent QA verification and official finding closure remain with QA.
 13. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: the Finance reactor passes, but Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance, and QA still needs to independently verify QA-0002. Packaged acceptance is currently blocked by Integration-owned Demo Data's concurrent seed row-lock timeout; Workflow owns receipt accrual+stock coupling.

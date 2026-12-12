@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Verified source SHA | `1f73bc2fcc90573011e73e54708218ec50d102b2` (Finance reactor and QA-0002 regression passed) |
+| Verified source SHA | `fa56408063f823987fc89581d1a8254cd0baa69a` (QA-0002 regression and Accounting reactor passed) |
 | Receivables module SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (approval override, proposal payload idempotency, coverage) |
@@ -19,7 +19,7 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | Local and remote `feature/finance` are aligned at `3a3a51b`; the branch is 1 commit ahead and 0 behind `origin/master` (`1f73bc2`). |
+| Branch sync | Local and remote `feature/finance` are aligned at `fa56408`; the branch is 2 commits ahead and 0 behind `origin/master` (`1f73bc2`). |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — the five assigned module reactor passes; Integration/Workflow’s public-API financial acceptance, QA’s independent QA-0002 closure, and owner review of the fiscal-period documentation discrepancy remain open. Current packaged acceptance is blocked by an Integration-owned Demo Data row-lock timeout. Accounting reversal of journals with subsequently inactive references is fixed in `efcab89`. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
@@ -80,7 +80,7 @@ AI-generated educational example. Not production software.
 10. ~~Receivables gap-fill (write-off, debit, dunning, statement UI, print, preview)~~ DONE (`9be2bab`).
 11. ~~Payables gap-fill (disputes, proposals, expenses, supplier statements)~~ DONE (`e21e530`).
 12. Accounting QA regression for reversing a posted journal after its account is deactivated: fixed in `efcab89`; normal journals still reject inactive account and cost-center references.
-13. Synchronized code baseline: `feature/finance` contains `origin/master` (`4f726b4`) with 0 commits behind; Finance documentation checkpoints are ahead.
+13. Synchronized code baseline: `feature/finance` contains `origin/master` (`1f73bc2`) with 0 commits behind; two Finance documentation commits are ahead.
 14. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`cd206c3`).
 15. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned module coverage floors pass; the Integration-owned financial acceptance scenario and QA-0002 independent verification remain open. QA-0001 is verified and closed in the QA record.
 
@@ -134,12 +134,12 @@ AI-generated educational example. Not production software.
 
 - Defect: a posted journal could not be reversed after a referenced account was deactivated because normal new-journal validation rejected the historical account reference.
 - Fix: `JdbcAccountingService` allows inactive account/cost-center references only while creating a linked reversal; new journals retain active-reference validation. Finance fix commit: `efcab89`.
-- Focused QA regression at the integrated source `1f73bc2fcc90573011e73e54708218ec50d102b2`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaReversalInactiveAccountTest -Dsurefire.failIfNoSpecifiedTests=false test` → **1 passed**, 0 failures/errors/skips. This remains Finance-side evidence; QA owns independent verification and the official status change in `docs/qa-findings.md`.
-- Accounting reactor at the same source passed **24 tests** (4 Foundation, 20 Accounting), 0 failures/errors/skips. QA owns independent verification and the official status change in `docs/qa-findings.md`; finding remains open there pending that review.
+- Focused QA regression at `fa56408063f823987fc89581d1a8254cd0baa69a`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaReversalInactiveAccountTest -Dsurefire.failIfNoSpecifiedTests=false test` → **1 passed**, 0 failures/errors/skips. This remains Finance-side evidence; QA owns independent verification and the official status change in `docs/qa-findings.md`.
+- Accounting reactor at the same source: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am verify` → **24 tests** (4 Foundation, 20 Accounting), 0 failures/errors/skips. QA owns independent verification and the official status change in `docs/qa-findings.md`; finding remains open there pending that review.
 
 ## Next action
 
 1. No assigned-module coverage work remains; Finance stays **PARTIAL** until Integration verifies the public-API numerical flow.
 2. Request Integration/Workflow to add and verify the real-API numerical receipt-to-cash/return flow, including AR/AP control reconciliation and retry/credit cases.
 3. Request the owner of `docs/financial-postings.md` to reconcile its statement that no posting path invokes the platform period guard with `JdbcAccountingService.postDraft` calling that guard.
-4. Core reviews registered wiring; local `feature/finance`, `origin/feature/finance`, and `origin/master` are aligned at `1f73bc2`. QA-0001 is closed; QA-0002 awaits independent verification in the QA-owned record. Integration must resolve the Demo Data row-lock timeout before packaged acceptance can pass.
+4. Core reviews registered wiring; local and remote `feature/finance` are aligned at `fa56408`, two commits ahead of `origin/master` at `1f73bc2`. QA-0001 is closed; QA-0002 awaits independent verification in the QA-owned record. Integration must resolve the Demo Data row-lock timeout before packaged acceptance can pass.
