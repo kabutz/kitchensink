@@ -102,7 +102,13 @@ public interface ProcurementService {
     /** Cancels the remaining open quantity of an acknowledged order. */
     void cancelPurchaseOrderOpenQuantity(Actor actor, long entityId, long purchaseOrderId, String reason);
 
-    /** Records an idempotent partial supplier delivery without posting inventory. */
+    /**
+     * Records a partial supplier delivery without posting Inventory or journals.
+     * Entity/sourceKey retries compare the original normalized payload and return its receipt ID,
+     * even if the SKU has retired or the order closed; changed payload fails. Only new keys
+     * require current Catalog eligibility and an open acknowledged order. The entity lock and
+     * receipt/PO/history/audit writes join the caller transaction; ADMIN/entity access is required.
+     */
     long recordReceipt(Actor actor, long entityId, long purchaseOrderId, String sourceKey,
                        String reference, LocalDate receivedOn, List<PurchaseReceiptLineRequest> lines);
     /** Reads a recorded receipt and its SKU snapshots. */

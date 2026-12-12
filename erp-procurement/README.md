@@ -103,3 +103,12 @@ PROC-RETURN-01 covers date/reason boundaries, rollback and recovery; concurrent
 whole-receipt returns, access/entity checks and cumulative reconciliation are tested
 against real Flyway/H2 data. Returns remain RECORDED purchasing records: stock,
 supplier credit notes and journals await Workflow; no physical reversal is implied.
+
+PROC-IDEM-03: exact receipt source-key replay compares the original normalized
+order/reference/date/line snapshots even after Catalog retirement or PO closure.
+It returns the original ID without adding purchasing quantities, history, stock
+or journals. New keys still require an active Catalog SKU and an acknowledged open
+order. Changed lot, serial, quantity, unit or other request fields remain rejected.
+PROC-AMEND-02: the accepted amendment reason (up to 240 characters) is retained
+verbatim in amendment history; the immutable amendment record supplies line number
+and before/after quantity and unit-price snapshots.
