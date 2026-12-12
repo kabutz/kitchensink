@@ -37,7 +37,7 @@ Input must have one policy and one base unit per referenced SKU, unique source r
 
 ## Proposed combined BOM-to-MRP preview API
 
-Status: PROPOSED; the pure calculator is implemented on this branch. It combines BOM and MRP snapshots but does not connect to Inventory, Procurement, persisted work orders or an application page.
+Status: PROPOSED; the pure calculator is implemented on this branch. It combines caller-supplied BOM and MRP snapshots but does not read Inventory, Procurement or persisted work orders, or create any application workflow.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
 
@@ -52,7 +52,7 @@ This calculation performs no Catalog lookup, inventory query, reservation, work-
 
 ## Proposed routing and capacity schedule API
 
-Status: PROPOSED; the pure schedule preview is implemented on this branch, but no scheduler persistence, work-center master data or work-order lifecycle exists.
+Status: PROPOSED; the pure schedule preview is implemented on this branch. Persisted routing/work-center data and a draft work-order API exist separately; there is no scheduler persistence, capacity reservation or integrated work-order lifecycle.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
 
@@ -70,7 +70,7 @@ References and routing SKU/base unit must match; route sequences, work-order ref
 
 ## Proposed pure work-order transition rule
 
-Status: PROPOSED; the pure transition rule is implemented on this branch, but no persisted work-order API, UI, inventory command or production lifecycle exists.
+Status: PROPOSED; the pure transition rule is implemented on this branch. A separate persisted draft/list/detail workflow supports creation and cancellation only; there are no persisted RELEASE, START or COMPLETE commands, component inventory commands or full production lifecycle.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`. The pure entry point is `WorkOrderLifecycle.transition(WorkOrderState current, WorkOrderCommand command) -> WorkOrderState`.
 
@@ -116,7 +116,7 @@ The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Ins
 
 ## Persisted BOM revision API — implemented here; cross-module proposal pending review
 
-Status: IMPLEMENTED in `feature/manufacturing`; cross-module contract remains PROPOSED pending owner review and Core reactor/app registration. This slice is limited to entity-scoped BOM revision persistence and explosion; work orders and all stock/accounting effects remain out of scope.
+Status: IMPLEMENTED in `feature/manufacturing`; cross-module contract remains PROPOSED pending owner review and Core reactor/app registration. This slice is limited to entity-scoped BOM revision persistence and explosion; production lifecycle, stock and accounting effects remain out of scope.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`. Direct upstream dependencies are the existing public `CatalogService`, `PlatformService`, and Foundation `Actor` contract; Manufacturing owns all BOM tables and does not read or write Catalog tables directly.
 
@@ -126,7 +126,7 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 - Revision content is append-only; corrections require a new revision. Inclusive effective-date ranges for one parent may not overlap, while adjacent dates are permitted. Creation persists header and component lines and appends the Platform audit event in one transaction. Reads and calculation never mutate data.
 - Migration `V14001` is under `META-INF/kitchensink/manufacturing/db/migration/`. `BomRevisionServiceTest` verifies exact retry/conflicting retry, active Catalog SKU and base-unit validation, inclusive effectivity selection/overlap, persistence reload, multi-level Catalog-backed explosion, cycle rejection, entity isolation, read/write roles, bounded literal search, and rollback after a later component insert fails after an earlier line has been written.
 
-This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and an app page remain a separate required handoff.
+This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and canonical navigation for the module-owned page remain a separate required handoff.
 
 ## Persisted routing and work-center API — implemented here; cross-module proposal pending review
 
@@ -162,6 +162,24 @@ This draft boundary is a safe persisted planning operation only. The module-owne
 - Inventory is present, but component reservations/issues must remain blocked pending Logistics acceptance of the required whole/partial work-order issue and rollback contract. `InventoryService` owns stock; no manufacturing method may duplicate inventory tables, movement writes, or cost layers. Existing `fulfillReservation` consumes a whole reservation, so it is not silently treated as a partial work-order issue API.
 - Procurement exposes entity-scoped purchase-order and receipt snapshots; receipts are purchasing records only and do not imply physical stock or accounting effects. MRP suggestions must not create supplier commitments until a separately accepted orchestration flow exists.
 - No root/app/module-path registration, canonical-app navigation, operational work-order lifecycle or Quality/Integration publication is included in this contract. Core owns the minimal reactor/app registration. Workflow owns coupled production stock/accounting effects.
+
+## Live MRP snapshot integration — blocked on owning contracts
+
+Manufacturing cannot safely turn the current public inventory/procurement reads into dated `MrpSupply` records:
+
+- `InventoryService.searchStock` returns `InventoryBalance` values with `onHand`, `reserved`, `available` and `inTransit`, but no quality-quarantine disposition. `InventoryService.searchLots` documents expiry exclusion, not quarantine exclusion, and there is no public quarantine/release API in the current inventory contract. Do not equate `available` with inspection-released stock or let MRP consume quarantined goods.
+- `ProcurementService.purchaseOrder` returns `PurchaseOrder` with only an order date/status and `PurchaseOrderLine` quantities, not a confirmed availability/delivery date. `acknowledgePurchaseOrder` records a supplier reference and acknowledgement date only. `SupplierCatalogItem.leadDays` is a mutable sourcing estimate, not the supplier's confirmed delivery promise; it must not be used to fabricate a dated confirmed receipt.
+- Request Inventory/Quality to publish a public, entity-scoped snapshot that distinguishes usable, reserved, in-transit, expired and quarantined quantities, and Procurement to expose entity-owned outstanding confirmed PO lines with the supplier-confirmed availability date and stable source-line references. Contracts must define base units, partial receipt/cancellation behavior, retry semantics, visibility and deterministic date snapshots before Manufacturing implements a consumer.
+- Required owner tests include quarantined/expired/reserved stock exclusion, in-transit separation, partial receipt and cancelled-quantity netting, exclusion of lead-time estimates, stable source references, entity isolation and unchanged source state after MRP preview. Until accepted APIs exist, the pure caller-supplied `MrpSupply` workflow is the only supported planning operation.
+
+## Quality and Service source-lineage gaps
+
+Current public APIs do not yet support safe persistent Quality or Service adapters:
+
+- Quality: `InventoryService.receipt` and `searchStock` do not expose a general quarantine/inspection gate. Fulfillment's `inspectReturnLine` and `postReturnDisposition` safely cover its own returned-goods quarantine, but that contract must not be copied or treated as an incoming/in-process/final inspection API. `WorkOrderService` persists only `DRAFT`/`CANCELLED`; it produces no released manufacturing batch, output serial or consumption genealogy.
+- Service: `SalesService.order` exposes the customer `accountId`, which can be resolved through `CrmService.account`, and `Shipment` preserves the source Sales order. However `ParcelLine` contains SKU/description/unit/quantity only, while `InventorySerial` contains no shipment ID; the current public snapshots cannot prove that a particular serial was delivered on that customer's shipment. `CatalogSku` has no warranty duration or approved coverage-start basis; do not infer warranty terms from order dates or invented configuration.
+- Request Fulfillment to publish immutable entity-scoped shipped-line serial identity/ship-date evidence, Catalog to publish an approved warranty term/date basis, and Inventory/Logistics to define an entity-scoped reservation/partial-consumption/rollback boundary for Service parts. Requests must preserve retry semantics and expose no physical effects from read APIs.
+- Quality requires a general owner-approved receipt/production/shipment source identity plus an atomic hold/release boundary that makes quarantined quantities unavailable to Inventory, Fulfillment and MRP. Keep Fulfillment's returned-goods quarantine authoritative for returns. Owner tests must cover quarantined-stock exclusion, actual source lineage, immutable inspection history, entity scope, retry/rollback, serial-to-customer shipment proof, warranty expiry boundary and parts consumption rollback. Finance/Workflow owns any chargeable service billing; no Service invoice generator is proposed.
 
 ## Expected verification when expanded
 

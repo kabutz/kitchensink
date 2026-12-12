@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 
 - Branch: `feature/manufacturing`
 - Manufacturing draft-work-order contract proposal base: `5f66701`; persisted implementation commit: `ae37fc8`; page implementation commit: `a8347ac`.
-- Last synchronized `origin/master` tip: `a588ae1`; current `origin/master` is `6e4071a` (45 commits ahead, 1 local commit ahead); synchronization is pending review.
+- Latest master synchronization: merge commit `2b436ee`, second parent `e2cf95d` (local `master`, containing `origin/master` `141217c`); no commits behind `origin/master`.
 - Manufacturing BOM-to-MRP continuation base: `695ebfe`; implementation commit: `6fa37e9`.
 - Earlier master-sync merge: `1206b6d`, second parent `4326cf6` (`origin/master`).
 - Latest verification runtime: Amazon Corretto `25.0.4.1`; Java 25 is available and used explicitly for Maven builds.
@@ -22,8 +22,8 @@ AI-generated educational example. Not production software.
 - Persisted BOM (`V14001`), routing/work-center (`V14002`) and draft work-order (`V14003`) services and integration tests are implemented. The pure BOM-to-MRP preview is implemented at `6fa37e9`; all new/cross-module contracts remain PROPOSED pending owner review.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
-- Latest `origin/master` synchronization includes Logistics/Integration documentation and Fulfillment/Procurement changes only; no Manufacturing source files changed.
-- At the routing checkpoint, implementation and handoff were pushed to `origin/feature/manufacturing` at `695ebfe`; the draft work-order page commit `a8347ac` is local and not yet published.
+- Master contains Manufacturing source from the owner merge `141217c` plus Core demo-data, Finance, Operations, UI, Workforce and QA updates. Root/app POMs, app JPMS and Flyway properties still omit Manufacturing.
+- The persisted draft-work-order commit is `ae37fc8`; page commit `a8347ac` and master sync `2b436ee` are on the assigned branch. Publish only to `origin/feature/manufacturing`.
 - The module remains unregistered in the root Maven reactor and canonical application.
 
 ## Module inventory
@@ -31,8 +31,8 @@ AI-generated educational example. Not production software.
 | Module | State | Evidence and remaining work |
 | --- | --- | --- |
 | Manufacturing | PARTIAL | Provides pure BOM explosion, combined BOM-to-MRP planning, MRP netting, capacity scheduling, work-order transition and cost-preview rules; entity-scoped BOM revisions (`V14001`), routings/work centers (`V14002`) and draft work orders (`V14003`) use Catalog and Platform APIs. Drafts snapshot active finished SKUs and immutable multilevel BOM paths; create/cancel audit, idempotency, entity/role access, bounded search, rollback and validation are tested. Module-owned list/detail pages are tested but await Core root/app registration and navigation; release/start/completion, Inventory/Accounting effects and production genealogy remain unimplemented. |
-| Quality | PARTIAL | Standalone `erp-quality` implements deterministic sample-size and cumulative finding rules. No inspection history, receipt/production lineage adapter, quarantine/release, recall or UI exists. |
-| Service | PARTIAL | Standalone `erp-service` implements inclusive warranty eligibility and business-hours SLA calculation. No entity-scoped asset/ticket persistence, source shipment validation, dispatch, parts lifecycle, billing or UI exists. |
+| Quality | PARTIAL | Standalone `erp-quality` implements deterministic sample-size and cumulative finding rules. Inventory receipt/stock APIs have no general quarantine dimension; Fulfillment inspection/quarantine is specific to returned goods, and Manufacturing has no released production batch/serial lineage. Persistent inspection, release, recall and UI remain blocked on source and stock-boundary contracts. |
+| Service | PARTIAL | Standalone `erp-service` implements inclusive warranty eligibility and business-hours SLA calculation. Fulfillment parcels do not map serials to shipments, Inventory serial snapshots contain no shipment ID, and Catalog SKUs contain no warranty term; asset/ticket persistence, parts rollback, billing and UI cannot be safely wired yet. |
 
 ## Changed files
 
@@ -59,22 +59,25 @@ AI-generated educational example. Not production software.
 
 ## Verification
 
-- Latest Java 25 verification after merge `1206b6d`: after installing the local parent, Foundation, Platform and Catalog prerequisites into the isolated `target/manufacturing-m2repo`, `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed 49 tests (0 failures/errors/skips); JAR and Javadocs generated. JaCoCo analyzed 58 classes and reports 1262/1289 lines (97.9%) and 617/722 branches (85.5%), with no unsupported-class errors. Maven emitted upstream Unsafe/reflection, missing-template-directory and Mockito/Byte Buddy agent-attachment warnings.
-- Latest Java 25 standalone verification for draft work orders and module pages: `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed 62 tests (0 failures/errors/skips); JAR and Javadocs generated. JaCoCo analyzed 67 classes: 1575/1616 lines (97.5%) and 797/922 branches (86.4%). All 29 migrations applied in Spring tests. Java 25 avoided unsupported-class warnings; Maven still emitted Unsafe/reflection, missing-template-directory and Mockito/Byte Buddy agent-attachment warnings.
+- Earlier Java 25 standalone verification after merge `1206b6d`: 49 tests; 1262/1289 lines (97.9%) and 617/722 branches (85.5%).
+- Latest Java 25 standalone verification after merge `2b436ee`: `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed 62 tests (0 failures/errors/skips); JAR and Javadocs generated. JaCoCo report has 68 class rows: 1575/1616 lines (97.5%) and 797/922 branches (86.4%). All 29 migrations applied in Spring tests. Maven warnings: deprecated `sun.misc.Unsafe` use, Mockito/Byte Buddy agent attachment and a default Thymeleaf template directory that is not used by the namespaced test templates; no build errors.
 - Earlier Java 27 verification after merge commit `4d82279` passed 45 tests and generated a report, but JaCoCo 0.8.14 logged unsupported class-file major 71 for JDK classes; this was resolved for current verification by explicitly running Java 25, without changing the pinned JaCoCo version.
-- IntelliJ build for the new six Java files: PASS. IntelliJ lint reported them outside project content roots, so it did not inspect them; the standalone Maven compile/test/Javadoc is the relevant validation.
-- `./mvnw -B -f erp-foundation/pom.xml install -Dmaven.repo.local=target/manufacturing-m2repo`: PASS; 4 tests, 0 failures/errors/skips. Parent, Platform and Catalog prerequisite installs succeeded.
+- IntelliJ targeted build after the merge for the Manufacturing descriptor/configuration/controller and controller tests: PASS; no problems reported.
+- After installing the current parent, Foundation, Platform and Catalog into `target/manufacturing-m2repo`, Foundation passed 4 tests and Catalog passed 13 tests (0 failures/errors/skips); Platform had no tests. All prerequisite artifacts installed successfully.
 - IntelliJ builds for `JdbcRoutingService.java`, `RoutingServiceTest.java`, `RoutingContractsTest.java` and `RoutingRevision.java`: PASS; no problems reported.
 - `./mvnw -f erp-quality/pom.xml clean verify javadoc:javadoc`: PASS; 6 tests, 0 failures/errors/skips; 100% line coverage (39/39), 100% branch coverage (50/50), no Javadoc warnings.
 - `./mvnw -f erp-service/pom.xml clean verify javadoc:javadoc`: PASS; 9 tests, 0 failures/errors/skips; 100% line coverage (114/114), 98.1% branch coverage (102/104), no Javadoc warnings.
 - IntelliJ inspections reported these files outside project content roots, so they were not analyzed there.
 - Root reactor, canonical-app launch/navigation, canonical security/CSRF behavior and end-to-end production/Inventory/Quality checks remain unverified because Core has not registered this module; standalone Spring/MockMvc tests applied `V14001`–`V14003` with Platform and Catalog migrations and rendered the module-owned pages.
-- After merge `1206b6d` from `origin/master` `4326cf6`, upstream changes were confined to Logistics/Integration docs and Fulfillment/Procurement code; Manufacturing verification passed again on the merged branch.
+- Current `erp-app` Flyway locations omit Manufacturing; the architecture doc lists registered module migrations through `V22001`, above Manufacturing's reserved `V14001`–`V14999`. Existing-database upgrade handling is unresolved; do not enable out-of-order discovery, rewrite migrations, baseline or repair as a workaround.
+- Live MRP integration is also blocked: `InventoryBalance` has no quarantine disposition, and `PurchaseOrder`/`PurchaseOrderLine` expose no supplier-confirmed availability date. `SupplierCatalogItem.leadDays` is an estimate, not dated confirmed supply; Manufacturing only supports pure caller-supplied snapshots.
+- After local master sync `2b436ee` (including `origin/master` `141217c` and the existing owner merge of Manufacturing), standalone verification passed on the updated feature branch; the app registration gap remains.
 
 ## Blockers and next actions
 
-1. Core: review/register `erp-manufacturing` in root `pom.xml`, app POM, app `module-info.java`, composition and startup module-boundary check; add canonical navigation to `/manufacturing/work-orders` and verify root-app CSRF/role behavior. No Core-owned files were changed here.
-2. Logistics: agree and publish work-order component reservation/partial issue/rollback semantics before stock integration.
-3. Continue Manufacturing: draft work orders persist with immutable BOM lineage, and module-owned list/detail pages support draft creation/cancellation. Canonical app registration/navigation and release/start/completion remain unfinished. BOM-to-MRP, cost variance and schedule previews still use caller-supplied supply, policy, actual-cost and capacity snapshots. Logistics/Workflow acceptance is needed before component reservation/issue, WIP and finished receipt; Inventory/Accounting own physical and ledger posting.
-4. Quality: pure sample-finding rules are implemented; actual receipt/production/shipment genealogy, immutable inspection history, quarantine/release, atomic stock blocking and recall remain blocked on source contracts and Inventory quarantine support.
-5. Service: pure warranty/SLA rules are implemented; ticket/asset persistence, validated CRM/Sales/Fulfillment references, parts rollback, duplicate completion and billing remain blocked on module registration and owning transaction contracts.
+1. Core: register `erp-manufacturing` in root/app POMs, app `module-info.java`, composition, Flyway paths and startup boundary check; add canonical navigation to `/manufacturing/work-orders` and verify root-app CSRF/role behavior. No Core-owned files were changed here.
+2. Core/Integration: publish a deterministic migration discovery and upgrade plan for `V14001`–`V14003` against the existing database head; verify both fresh and prior-revision upgrades without enabling `outOfOrder`, baseline, repair or rewriting applied migrations.
+3. Inventory/Quality/Logistics and Procurement: publish accepted usable-stock snapshots that prove quarantine/expiry exclusion and entity-scoped outstanding PO lines with supplier-confirmed availability dates. Define reservation/issue/rollback ownership before production effects; `docs/agents/manufacturing/contracts.md` records exact MRP data gaps and required tests.
+4. Continue Manufacturing: draft work orders persist with immutable BOM lineage, and module-owned list/detail pages support draft creation/cancellation. Canonical app registration/navigation and release/start/completion remain unfinished. BOM-to-MRP, cost variance and schedule previews still use caller-supplied supply, policy, actual-cost and capacity snapshots. Logistics/Workflow acceptance is needed before component reservation/issue, WIP and finished receipt; Inventory/Accounting own physical and ledger posting.
+5. Quality: pure sample-finding rules are implemented; owners must provide receipt/production/shipment genealogy and a general entity-scoped quarantine/release boundary that atomically excludes held stock. Keep Fulfillment's existing returned-goods inspection separate; do not claim general incoming/in-process/final inspection, CAPA or recall without the contracts.
+6. Service: pure warranty/SLA rules are implemented; request serial-to-shipment lineage, an approved warranty term/date basis, and partial parts reserve/consume/rollback contracts before persisting installed equipment/tickets. Resolve Sales order accounts through CRM's public API; chargeable billing remains Finance/Workflow-owned.
