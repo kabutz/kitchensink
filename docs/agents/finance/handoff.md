@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 ## Current checkpoint (2026-12-12)
 
 - Latest verified code revision: `e2e61e2c767c3eff38a5ba16db882eb73a5b423c` on `feature/finance`; Finance reactor verify succeeded across all 16 reactor modules. See `status.md` for the exact command and historical coverage evidence.
-- `feature/finance`, `origin/feature/finance`, and `origin/master` are all at `e2e61e2`; remote refs were fetched and no branch sync was needed.
+- Code baseline `e2e61e2` matches `origin/master`; Finance-owned documentation checkpoints are published on `feature/finance` and `origin/feature/finance`, with no commits behind.
 - Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but the real cross-module numerical flow is absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`. Earlier focused finance (193 tests), app (253 tests across 18 modules), and packaged acceptance (265 tests across 42 reports, including 12 `DistributionIT`) runs were recorded at the prior verified checkpoint and were not rerun in this continuation.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
@@ -152,4 +152,4 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
-12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance. The branch is synchronized with `origin/master`; Workflow owns receipt accrual+stock coupling.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance. Code baseline matches `origin/master`; Workflow owns receipt accrual+stock coupling.
