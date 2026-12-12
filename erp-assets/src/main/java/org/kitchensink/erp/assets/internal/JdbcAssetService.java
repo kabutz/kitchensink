@@ -1,0 +1,1170 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.assets.internal;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.CostCenter;
+import org.kitchensink.erp.assets.api.Asset;
+import org.kitchensink.erp.assets.api.AssetDisposalPreview;
+import org.kitchensink.erp.assets.api.AssetEstimateRevision;
+import org.kitchensink.erp.assets.api.AssetImpairmentPreview;
+import org.kitchensink.erp.assets.api.AssetLedgerStatus;
+import org.kitchensink.erp.assets.api.AssetMaintenanceRecord;
+import org.kitchensink.erp.assets.api.AssetPage;
+import org.kitchensink.erp.assets.api.AssetPeriodClose;
+import org.kitchensink.erp.assets.api.AssetRegisterSummary;
+import org.kitchensink.erp.assets.api.AssetService;
+import org.kitchensink.erp.assets.api.AssetStatus;
+import org.kitchensink.erp.assets.api.AssetTransfer;
+import org.kitchensink.erp.assets.api.DepreciationMethod;
+import org.kitchensink.erp.assets.api.DepreciationPreview;
+import org.kitchensink.erp.assets.api.DepreciationPreviewStatus;
+import org.kitchensink.erp.catalog.api.CatalogLifecycle;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.CatalogSku;
+import org.kitchensink.erp.catalog.api.TrackingPolicy;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.LegalEntity;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+/** JDBC asset register with deterministic, explicitly non-posting financial previews. */
+public class JdbcAssetService implements AssetService {
+    private static final String ASSET_SELECT = """
+            SELECT a.*, d.proceeds AS disposal_proceeds, d.reference AS disposal_reference
+            FROM assets_asset a LEFT JOIN assets_disposal_preview d
+                ON d.entity_id = a.entity_id AND d.asset_id = a.id
+            """;
+    private static final RowMapper<Asset> ASSET_ROW = (rs, row) -> {
+        long costCenterId = rs.getLong("cost_center_id");
+        Long costCenter = rs.wasNull() ? null : costCenterId;
+        java.sql.Date inServiceDate = rs.getDate("in_service_on");
+        java.sql.Date disposalDate = rs.getDate("disposed_on");
+        return new Asset(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("asset_reference"),
+                rs.getLong("catalog_sku_id"), rs.getString("sku_reference_snapshot"),
+                rs.getString("sku_name_snapshot"), rs.getString("serial_reference"),
+                rs.getString("acquisition_reference"), rs.getDate("acquired_on").toLocalDate(),
+                inServiceDate == null ? null : inServiceDate.toLocalDate(), rs.getBigDecimal("cost_amount"),
+                rs.getBigDecimal("residual_value"), rs.getInt("useful_life_months"),
+                DepreciationMethod.valueOf(rs.getString("method")), rs.getBigDecimal("declining_annual_rate"),
+                rs.getString("currency"), costCenter, AssetStatus.valueOf(rs.getString("status")),
+                AssetLedgerStatus.NOT_POSTED, disposalDate == null ? null : disposalDate.toLocalDate(),
+                rs.getBigDecimal("disposal_proceeds"), rs.getString("disposal_reference"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    };
+    private static final RowMapper<AssetEstimateRevision> ESTIMATE_ROW = (rs, row) ->
+            new AssetEstimateRevision(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
+                    rs.getDate("effective_on").toLocalDate(), rs.getBigDecimal("residual_value"),
+                    rs.getInt("useful_life_months"), DepreciationMethod.valueOf(rs.getString("method")),
+                    rs.getBigDecimal("declining_annual_rate"), rs.getString("reason"),
+                    rs.getString("idempotency_key"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<DepreciationPreview> DEPRECIATION_ROW = (rs, row) ->
+            new DepreciationPreview(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
+                    rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
+                    rs.getInt("service_days"), rs.getInt("period_days"), rs.getBigDecimal("opening_carrying_value"),
+                    rs.getBigDecimal("depreciation_amount"), rs.getBigDecimal("accumulated_depreciation"),
+                    rs.getBigDecimal("impairment_amount"), rs.getBigDecimal("closing_carrying_value"),
+                    rs.getBigDecimal("residual_value"), DepreciationMethod.valueOf(rs.getString("method")),
+                    DepreciationPreviewStatus.valueOf(rs.getString("status")), rs.getString("idempotency_key"),
+                    rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<AssetTransfer> TRANSFER_ROW = (rs, row) -> {
+        long fromId = rs.getLong("from_cost_center_id");
+        Long from = rs.wasNull() ? null : fromId;
+        long toId = rs.getLong("to_cost_center_id");
+        Long to = rs.wasNull() ? null : toId;
+        return new AssetTransfer(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
+                from, to, rs.getDate("transferred_on").toLocalDate(), rs.getString("reason"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    };
+    private static final RowMapper<AssetMaintenanceRecord> MAINTENANCE_ROW = (rs, row) ->
+            new AssetMaintenanceRecord(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
+                    rs.getDate("serviced_on").toLocalDate(), rs.getString("category"),
+                    rs.getString("description"), rs.getString("source_reference"),
+                    rs.getString("idempotency_key"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<AssetImpairmentPreview> IMPAIRMENT_ROW = (rs, row) ->
+            new AssetImpairmentPreview(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
+                    rs.getDate("effective_on").toLocalDate(), rs.getBigDecimal("amount"),
+                    rs.getBigDecimal("carrying_value_after"), rs.getString("reference"), rs.getString("reason"),
+                    rs.getString("idempotency_key"), DepreciationPreviewStatus.valueOf(rs.getString("status")),
+                    rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<AssetDisposalPreview> DISPOSAL_ROW = (rs, row) ->
+            new AssetDisposalPreview(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
+                    rs.getDate("disposed_on").toLocalDate(), rs.getBigDecimal("carrying_value"),
+                    rs.getBigDecimal("proceeds"), rs.getBigDecimal("estimated_gain_loss"),
+                    rs.getString("reference"), rs.getString("reason"), rs.getString("idempotency_key"),
+                    AssetLedgerStatus.NOT_POSTED, rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<AssetPeriodClose> CLOSE_ROW = (rs, row) ->
+            new AssetPeriodClose(rs.getLong("id"), rs.getLong("entity_id"),
+                    rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
+                    rs.getString("reason"), rs.getString("idempotency_key"), rs.getString("status"),
+                    rs.getObject("created_at", OffsetDateTime.class).toInstant());
+
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final CatalogService catalog;
+    private final AccountingService accounting;
+    private final Clock clock;
+
+    /** Creates the entity-scoped asset service. */
+    public JdbcAssetService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
+                            AccountingService accounting, Clock clock) {
+        this.jdbc = jdbc;
+        this.platform = platform;
+        this.catalog = catalog;
+        this.accounting = accounting;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional
+    public long registerAcquisition(Actor actor, long entityId, String reference, long catalogSkuId,
+                                   String serialReference, String acquisitionReference, LocalDate acquiredOn,
+                                   BigDecimal costAmount, BigDecimal residualValue, int usefulLifeMonths,
+                                   DepreciationMethod method, BigDecimal decliningAnnualRate,
+                                   Long costCenterId, String idempotencyKey) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        CatalogSku sku = catalog.sku(actor, entityId, catalogSkuId);
+        if (sku.lifecycle() != CatalogLifecycle.ACTIVE) {
+            throw new IllegalArgumentException("Select an active Catalog SKU for the asset register.");
+        }
+        String assetReference = reference(reference);
+        String serial = serialReference == null || serialReference.isBlank()
+                ? null : text(serialReference, 80, "Serial reference");
+        if (sku.trackingPolicy() == TrackingPolicy.SERIAL && serial == null) {
+            throw new IllegalArgumentException("Serialized Catalog SKUs require an asset serial reference.");
+        }
+        String sourceReference = reference(acquisitionReference);
+        if (acquiredOn == null || acquiredOn.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Acquisition date is required and cannot be in the future.");
+        }
+        BigDecimal cost = exact(costAmount, 2, 19, "Acquisition cost", false);
+        BigDecimal residual = exact(residualValue, 2, 19, "Residual value", true);
+        if (residual.compareTo(cost) > 0) {
+            throw new IllegalArgumentException("Residual value cannot exceed acquisition cost.");
+        }
+        if (usefulLifeMonths < 1 || usefulLifeMonths > 600) {
+            throw new IllegalArgumentException("Useful life must be from 1 to 600 months.");
+        }
+        DepreciationMethod selectedMethod = requireMethod(method);
+        BigDecimal rate = rateFor(selectedMethod, decliningAnnualRate);
+        validateCostCenter(actor, entityId, costCenterId);
+        String key = idempotencyKey(idempotencyKey);
+        List<Asset> byKey = jdbc.query(ASSET_SELECT + " WHERE a.entity_id = ? AND a.idempotency_key = ?",
+                ASSET_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            Asset existing = byKey.getFirst();
+            if (existing.reference().equals(assetReference) && existing.catalogSkuId() == catalogSkuId
+                    && Objects.equals(existing.serialReference(), serial)
+                    && existing.acquisitionReference().equals(sourceReference)
+                    && existing.acquiredOn().equals(acquiredOn) && existing.costAmount().compareTo(cost) == 0
+                    && existing.residualValue().compareTo(residual) == 0
+                    && existing.usefulLifeMonths() == usefulLifeMonths && existing.method() == selectedMethod
+                    && Objects.equals(existing.decliningAnnualRate(), rate)
+                    && Objects.equals(existing.costCenterId(), costCenterId)) {
+                return existing.id();
+            }
+            throw new IllegalArgumentException("Asset acquisition key was reused with a different payload.");
+        }
+        if (exists("SELECT id FROM assets_asset WHERE entity_id = ? AND asset_reference = ?",
+                entityId, assetReference)) {
+            throw new IllegalArgumentException("Asset reference already exists in this legal entity.");
+        }
+        if (serial != null && exists("SELECT id FROM assets_asset WHERE entity_id = ? AND serial_reference = ?",
+                entityId, serial)) {
+            throw new IllegalArgumentException("Asset serial reference already exists in this legal entity.");
+        }
+        Instant now = clock.instant();
+        long assetId = insert("""
+                INSERT INTO assets_asset (entity_id, asset_reference, catalog_sku_id, sku_reference_snapshot,
+                    sku_name_snapshot, tracking_policy, serial_reference, acquisition_reference, idempotency_key,
+                    acquired_on, cost_amount, residual_value, useful_life_months, method, declining_annual_rate,
+                    currency, cost_center_id, status, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?)
+                """, entityId, assetReference, sku.id(), sku.sku(), sku.name(), sku.trackingPolicy().name(),
+                serial, sourceReference, key, acquiredOn, cost, residual, usefulLifeMonths,
+                selectedMethod.name(), rate, entity.currency(), costCenterId, actor.id(), offset(now));
+        event(actor, entityId, assetId, "ASSET", assetId, "ACQUISITION_REGISTERED",
+                "Asset acquisition registered as DRAFT / NOT_POSTED: " + assetReference + ".", now);
+        return assetId;
+    }
+
+    @Override
+    @Transactional
+    public Asset activateAsset(Actor actor, long entityId, long assetId, LocalDate inServiceOn,
+                               String activationNote) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        String note = text(activationNote, 300, "Activation note");
+        if (asset.status() == AssetStatus.IN_SERVICE && Objects.equals(asset.inServiceOn(), inServiceOn)) {
+            return asset;
+        }
+        if (asset.status() != AssetStatus.DRAFT) {
+            throw new IllegalStateException("Only DRAFT assets can enter service.");
+        }
+        if (inServiceOn == null || inServiceOn.isBefore(asset.acquiredOn())
+                || inServiceOn.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("In-service date must be on or after acquisition and not in the future.");
+        }
+        ensureOpenAssetPeriod(entityId, inServiceOn.withDayOfMonth(1));
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE assets_asset SET status = 'IN_SERVICE', in_service_on = ?
+                WHERE entity_id = ? AND id = ? AND status = 'DRAFT'
+                """, inServiceOn, entityId, assetId);
+        event(actor, entityId, assetId, "ASSET", assetId, "ASSET_ACTIVATED",
+                note + " Asset remains NOT_POSTED pending Finance mapping.", now);
+        return requireAsset(entityId, assetId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Asset asset(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return requireAsset(entityId, assetId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssetPage<Asset> searchAssets(Actor actor, long entityId, String text, AssetStatus status,
+                                         int page, int size) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        validatePage(text, page, size);
+        StringBuilder sql = new StringBuilder(ASSET_SELECT + " WHERE a.entity_id = ?");
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(entityId);
+        if (status != null) {
+            sql.append(" AND a.status = ?");
+            parameters.add(status.name());
+        }
+        String search = text.trim();
+        if (!search.isEmpty()) {
+            sql.append(" AND (LOWER(a.asset_reference) LIKE ? ESCAPE '!' OR LOWER(a.sku_reference_snapshot) LIKE ? ESCAPE '!'");
+            sql.append(" OR LOWER(COALESCE(a.serial_reference, '')) LIKE ? ESCAPE '!')");
+            String pattern = "%" + escapeLike(search.toLowerCase()) + "%";
+            parameters.add(pattern);
+            parameters.add(pattern);
+            parameters.add(pattern);
+        }
+        sql.append(" ORDER BY a.id LIMIT ? OFFSET ?");
+        parameters.add(size + 1);
+        parameters.add((long) page * size);
+        List<Asset> results = jdbc.query(sql.toString(), ASSET_ROW, parameters.toArray());
+        boolean hasNext = results.size() > size;
+        if (hasNext) {
+            results.removeLast();
+        }
+        return new AssetPage<>(results, hasNext);
+    }
+
+    @Override
+    @Transactional
+    public DepreciationPreview previewDepreciation(Actor actor, long entityId, long assetId,
+                                                   LocalDate periodStartsOn, LocalDate periodEndsOn,
+                                                   String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        validateMonth(periodStartsOn, periodEndsOn);
+        String key = idempotencyKey(idempotencyKey);
+        List<DepreciationPreview> byKey = jdbc.query("""
+                SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND idempotency_key = ?
+                """, DEPRECIATION_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            DepreciationPreview existing = byKey.getFirst();
+            if (existing.assetId() == assetId && existing.periodStartsOn().equals(periodStartsOn)
+                    && existing.periodEndsOn().equals(periodEndsOn)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Depreciation idempotency key was reused with a different payload.");
+        }
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can receive depreciation previews.");
+        }
+        if (periodEndsOn.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Depreciation preview cannot be generated for a future period.");
+        }
+        ensureOpenAssetPeriod(entityId, periodStartsOn);
+        if (exists("""
+                SELECT id FROM assets_depreciation_preview
+                WHERE entity_id = ? AND asset_id = ? AND period_starts_on = ?
+                """, entityId, assetId, periodStartsOn)) {
+            throw new IllegalStateException("A depreciation preview already exists for this asset-period.");
+        }
+        if (exists("""
+                SELECT id FROM assets_depreciation_preview
+                WHERE entity_id = ? AND asset_id = ? AND period_starts_on < ? AND status = 'PREVIEW'
+                """, entityId, assetId, periodStartsOn)) {
+            throw new IllegalStateException("Approve or resolve the prior depreciation preview before continuing.");
+        }
+        if (exists("""
+                SELECT id FROM assets_impairment_preview
+                WHERE entity_id = ? AND asset_id = ? AND effective_on <= ? AND status = 'PREVIEW'
+                """, entityId, assetId, periodStartsOn)) {
+            throw new IllegalStateException("Approve the effective impairment preview before depreciation.");
+        }
+        LocalDate firstServiceMonth = asset.inServiceOn().withDayOfMonth(1);
+        LocalDate expectedPeriod = nextExpectedPeriod(entityId, assetId, firstServiceMonth);
+        if (!periodStartsOn.equals(expectedPeriod)) {
+            throw new IllegalStateException("Depreciation previews must be generated chronologically without gaps.");
+        }
+        Estimates estimates = estimatesFor(entityId, asset, periodStartsOn);
+        LocalDate lifeEndsOn = firstServiceMonth.plusMonths(estimates.usefulLifeMonths());
+        if (!periodStartsOn.isBefore(lifeEndsOn)) {
+            throw new IllegalStateException("Useful life is complete; no further depreciation is permitted.");
+        }
+        LocalDate serviceStart = asset.inServiceOn().isAfter(periodStartsOn) ? asset.inServiceOn() : periodStartsOn;
+        LocalDate serviceEnd = periodEndsOn.isBefore(lifeEndsOn.minusDays(1))
+                ? periodEndsOn : lifeEndsOn.minusDays(1);
+        if (serviceEnd.isBefore(serviceStart)) {
+            throw new IllegalStateException("Asset is not in service during this depreciation period.");
+        }
+        int serviceDays = Math.toIntExact(ChronoUnit.DAYS.between(serviceStart, serviceEnd) + 1);
+        int periodDays = periodStartsOn.lengthOfMonth();
+        BigDecimal priorDepreciation = sum("""
+                SELECT COALESCE(SUM(depreciation_amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on < ? AND status = 'APPROVED_PREVIEW'
+                """, entityId, assetId, periodStartsOn);
+        BigDecimal priorImpairment = sum("""
+                SELECT COALESCE(SUM(amount), CAST(0 AS DECIMAL(19, 2))) FROM assets_impairment_preview
+                WHERE entity_id = ? AND asset_id = ? AND effective_on < ? AND status = 'APPROVED_PREVIEW'
+                """, entityId, assetId, periodStartsOn);
+        BigDecimal currentImpairment = sum("""
+                SELECT COALESCE(SUM(amount), CAST(0 AS DECIMAL(19, 2))) FROM assets_impairment_preview
+                WHERE entity_id = ? AND asset_id = ? AND effective_on = ? AND status = 'APPROVED_PREVIEW'
+                """, entityId, assetId, periodStartsOn);
+        BigDecimal opening = asset.costAmount().subtract(priorDepreciation).subtract(priorImpairment);
+        BigDecimal depreciableNow = opening.subtract(currentImpairment).subtract(estimates.residualValue());
+        if (depreciableNow.signum() < 0) {
+            throw new IllegalStateException("Approved depreciation and impairment exceed the residual-value floor.");
+        }
+        boolean finalPeriod = !serviceEnd.isBefore(lifeEndsOn.minusDays(1));
+        long elapsedMonths = ChronoUnit.MONTHS.between(firstServiceMonth, periodStartsOn);
+        int remainingMonths = Math.max(1, estimates.usefulLifeMonths() - Math.toIntExact(elapsedMonths));
+        BigDecimal monthlyBase;
+        if (finalPeriod) {
+            monthlyBase = depreciableNow;
+        } else if (estimates.method() == DepreciationMethod.STRAIGHT_LINE) {
+            monthlyBase = depreciableNow.divide(BigDecimal.valueOf(remainingMonths), 10, RoundingMode.HALF_UP);
+        } else {
+            monthlyBase = opening.subtract(priorImpairment).subtract(currentImpairment)
+                    .multiply(estimates.decliningAnnualRate())
+                    .divide(new BigDecimal("1200"), 10, RoundingMode.HALF_UP);
+        }
+        BigDecimal depreciation = finalPeriod ? monthlyBase : monthlyBase
+                .multiply(BigDecimal.valueOf(serviceDays))
+                .divide(BigDecimal.valueOf(periodDays), 10, RoundingMode.HALF_UP)
+                .setScale(2, RoundingMode.HALF_UP);
+        if (depreciation.compareTo(depreciableNow) > 0) {
+            depreciation = depreciableNow;
+        }
+        BigDecimal accumulated = priorDepreciation.add(depreciation);
+        BigDecimal closing = opening.subtract(currentImpairment).subtract(depreciation);
+        Instant now = clock.instant();
+        long previewId = insert("""
+                INSERT INTO assets_depreciation_preview (entity_id, asset_id, period_starts_on, period_ends_on,
+                    service_days, period_days, opening_carrying_value, depreciation_amount,
+                    accumulated_depreciation, impairment_amount, closing_carrying_value, residual_value,
+                    method, useful_life_months, declining_annual_rate, status, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PREVIEW', ?, ?, ?)
+                """, entityId, assetId, periodStartsOn, periodEndsOn, serviceDays, periodDays,
+                opening, depreciation, accumulated, currentImpairment, closing, estimates.residualValue(),
+                estimates.method().name(), estimates.usefulLifeMonths(), estimates.decliningAnnualRate(),
+                key, actor.id(), offset(now));
+        event(actor, entityId, assetId, "DEPRECIATION", previewId, "DEPRECIATION_PREVIEW_CREATED",
+                "Non-posting depreciation preview created for " + periodStartsOn + ".", now);
+        return requireDepreciation(entityId, previewId);
+    }
+
+    @Override
+    @Transactional
+    public DepreciationPreview approveDepreciationPreview(Actor actor, long entityId, long previewId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        DepreciationPreview preview = requireDepreciation(entityId, previewId);
+        if (preview.status() == DepreciationPreviewStatus.APPROVED_PREVIEW) {
+            return preview;
+        }
+        ensureOpenAssetPeriod(entityId, preview.periodStartsOn());
+        Instant now = clock.instant();
+        jdbc.update("UPDATE assets_depreciation_preview SET status = 'APPROVED_PREVIEW' WHERE entity_id = ? AND id = ? AND status = 'PREVIEW'",
+                entityId, previewId);
+        event(actor, entityId, preview.assetId(), "DEPRECIATION", previewId, "DEPRECIATION_PREVIEW_APPROVED",
+                "Depreciation preview accepted for register use; no journal was posted.", now);
+        return requireDepreciation(entityId, previewId);
+    }
+
+    @Override
+    @Transactional
+    public AssetEstimateRevision reviseEstimates(Actor actor, long entityId, long assetId,
+                                                 LocalDate effectiveOn, BigDecimal residualValue,
+                                                 int usefulLifeMonths, DepreciationMethod method,
+                                                 BigDecimal decliningAnnualRate, String reason,
+                                                 String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can revise depreciation estimates.");
+        }
+        validateMonthStart(effectiveOn);
+        if (effectiveOn.isBefore(asset.inServiceOn())) {
+            throw new IllegalArgumentException("Estimate revision cannot predate the in-service date.");
+        }
+        BigDecimal residual = exact(residualValue, 2, 19, "Residual value", true);
+        if (residual.compareTo(asset.costAmount()) > 0) {
+            throw new IllegalArgumentException("Residual value cannot exceed acquisition cost.");
+        }
+        if (usefulLifeMonths < 1 || usefulLifeMonths > 600) {
+            throw new IllegalArgumentException("Useful life must be from 1 to 600 months.");
+        }
+        DepreciationMethod selectedMethod = requireMethod(method);
+        BigDecimal rate = rateFor(selectedMethod, decliningAnnualRate);
+        String note = text(reason, 300, "Estimate revision reason");
+        String key = idempotencyKey(idempotencyKey);
+        List<AssetEstimateRevision> byKey = jdbc.query("""
+                SELECT * FROM assets_estimate_revision WHERE entity_id = ? AND idempotency_key = ?
+                """, ESTIMATE_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            AssetEstimateRevision existing = byKey.getFirst();
+            if (existing.assetId() == assetId && existing.effectiveOn().equals(effectiveOn)
+                    && existing.residualValue().compareTo(residual) == 0
+                    && existing.usefulLifeMonths() == usefulLifeMonths && existing.method() == selectedMethod
+                    && Objects.equals(existing.decliningAnnualRate(), rate) && existing.reason().equals(note)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Estimate idempotency key was reused with different terms.");
+        }
+        ensureOpenAssetPeriod(entityId, effectiveOn);
+        LocalDate latestPreview = latestApprovedDepreciationMonth(entityId, assetId);
+        if (latestPreview != null && !effectiveOn.isAfter(latestPreview)) {
+            throw new IllegalArgumentException("Estimate changes must take effect after the last approved preview.");
+        }
+        if (exists("""
+                SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on >= ?
+                """, entityId, assetId, effectiveOn)) {
+            throw new IllegalStateException("Estimate changes cannot rewrite already generated previews.");
+        }
+        if (exists("SELECT id FROM assets_estimate_revision WHERE entity_id = ? AND asset_id = ? AND effective_on = ?",
+                entityId, assetId, effectiveOn)) {
+            throw new IllegalStateException("An estimate revision already exists for this effective month.");
+        }
+        Instant now = clock.instant();
+        long revisionId = insert("""
+                INSERT INTO assets_estimate_revision (entity_id, asset_id, effective_on, residual_value,
+                    useful_life_months, method, declining_annual_rate, reason, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, assetId, effectiveOn, residual, usefulLifeMonths, selectedMethod.name(),
+                rate, note, key, actor.id(), offset(now));
+        event(actor, entityId, assetId, "ESTIMATE", revisionId, "ESTIMATE_REVISED",
+                "Prospective depreciation estimates revised effective " + effectiveOn + ".", now);
+        return requireEstimate(entityId, revisionId);
+    }
+
+    @Override
+    @Transactional
+    public AssetTransfer transferAsset(Actor actor, long entityId, long assetId, Long targetCostCenterId,
+                                       LocalDate transferredOn, String reason, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        String note = text(reason, 300, "Transfer reason");
+        String key = idempotencyKey(idempotencyKey);
+        List<AssetTransfer> byKey = jdbc.query("SELECT * FROM assets_transfer WHERE entity_id = ? AND idempotency_key = ?",
+                TRANSFER_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            AssetTransfer existing = byKey.getFirst();
+            if (existing.assetId() == assetId && Objects.equals(existing.toCostCenterId(), targetCostCenterId)
+                    && existing.transferredOn().equals(transferredOn) && existing.reason().equals(note)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Asset transfer key was reused with a different payload.");
+        }
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can transfer cost centers.");
+        }
+        if (transferredOn == null || transferredOn.isAfter(LocalDate.now(clock))
+                || transferredOn.isBefore(asset.inServiceOn())) {
+            throw new IllegalArgumentException("Transfer date must be on or after service and not in the future.");
+        }
+        ensureOpenAssetPeriod(entityId, transferredOn.withDayOfMonth(1));
+        validateCostCenter(actor, entityId, targetCostCenterId);
+        if (Objects.equals(asset.costCenterId(), targetCostCenterId)) {
+            throw new IllegalArgumentException("Asset already belongs to that cost center.");
+        }
+        Instant now = clock.instant();
+        long transferId = insert("""
+                INSERT INTO assets_transfer (entity_id, asset_id, from_cost_center_id, to_cost_center_id,
+                    transferred_on, reason, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, assetId, asset.costCenterId(), targetCostCenterId, transferredOn,
+                note, key, actor.id(), offset(now));
+        jdbc.update("UPDATE assets_asset SET cost_center_id = ? WHERE entity_id = ? AND id = ?",
+                targetCostCenterId, entityId, assetId);
+        event(actor, entityId, assetId, "TRANSFER", transferId, "ASSET_TRANSFERRED",
+                "Asset cost-center responsibility transferred; no journal was posted.", now);
+        return requireTransfer(entityId, transferId);
+    }
+
+    @Override
+    @Transactional
+    public AssetImpairmentPreview recordImpairment(Actor actor, long entityId, long assetId,
+                                                   LocalDate effectiveOn, BigDecimal amount,
+                                                   String reference, String reason, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        validateMonthStart(effectiveOn);
+        BigDecimal impairment = exact(amount, 2, 19, "Impairment amount", false);
+        String impairmentReference = reference(reference);
+        String note = text(reason, 300, "Impairment reason");
+        String key = idempotencyKey(idempotencyKey);
+        List<AssetImpairmentPreview> byKey = jdbc.query("""
+                SELECT * FROM assets_impairment_preview WHERE entity_id = ? AND idempotency_key = ?
+                """, IMPAIRMENT_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            AssetImpairmentPreview existing = byKey.getFirst();
+            if (existing.assetId() == assetId && existing.effectiveOn().equals(effectiveOn)
+                    && existing.amount().compareTo(impairment) == 0
+                    && existing.reference().equals(impairmentReference) && existing.reason().equals(note)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Impairment key was reused with a different payload.");
+        }
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can record an impairment preview.");
+        }
+        ensureOpenAssetPeriod(entityId, effectiveOn);
+        LocalDate latestPreview = latestApprovedDepreciationMonth(entityId, assetId);
+        if (effectiveOn.isBefore(asset.inServiceOn())
+                || (latestPreview != null && !effectiveOn.isAfter(latestPreview))
+                || exists("""
+                SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on >= ?
+                """, entityId, assetId, effectiveOn)) {
+            throw new IllegalStateException("Impairment must be entered before the effective month's depreciation preview.");
+        }
+        BigDecimal carrying = carryingBefore(entityId, asset, effectiveOn);
+        BigDecimal residual = estimatesFor(entityId, asset, effectiveOn).residualValue();
+        BigDecimal sameMonthImpairment = sum("""
+                SELECT COALESCE(SUM(amount), CAST(0 AS DECIMAL(19, 2))) FROM assets_impairment_preview
+                WHERE entity_id = ? AND asset_id = ? AND effective_on = ?
+                """, entityId, assetId, effectiveOn);
+        if (impairment.compareTo(carrying.subtract(residual).subtract(sameMonthImpairment)) > 0) {
+            throw new IllegalArgumentException("Impairment cannot reduce carrying value below residual value.");
+        }
+        BigDecimal carryingAfter = carrying.subtract(sameMonthImpairment).subtract(impairment);
+        if (exists("SELECT id FROM assets_impairment_preview WHERE entity_id = ? AND reference = ?",
+                entityId, impairmentReference)) {
+            throw new IllegalArgumentException("Impairment reference already exists in this entity.");
+        }
+        Instant now = clock.instant();
+        long impairmentId = insert("""
+                INSERT INTO assets_impairment_preview (entity_id, asset_id, effective_on, amount,
+                    carrying_value_after, reference, reason, idempotency_key, status, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PREVIEW', ?, ?)
+                """, entityId, assetId, effectiveOn, impairment, carryingAfter, impairmentReference, note, key,
+                actor.id(), offset(now));
+        event(actor, entityId, assetId, "IMPAIRMENT", impairmentId, "IMPAIRMENT_PREVIEW_CREATED",
+                "Non-posting impairment estimate created.", now);
+        return requireImpairment(entityId, impairmentId);
+    }
+
+    @Override
+    @Transactional
+    public AssetImpairmentPreview approveImpairmentPreview(Actor actor, long entityId, long impairmentId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        AssetImpairmentPreview impairment = requireImpairment(entityId, impairmentId);
+        if (impairment.status() == DepreciationPreviewStatus.APPROVED_PREVIEW) {
+            return impairment;
+        }
+        ensureOpenAssetPeriod(entityId, impairment.effectiveOn());
+        if (exists("""
+                SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on = ?
+                """, entityId, impairment.assetId(), impairment.effectiveOn())) {
+            throw new IllegalStateException("Depreciation exists for the impairment effective month.");
+        }
+        Instant now = clock.instant();
+        jdbc.update("UPDATE assets_impairment_preview SET status = 'APPROVED_PREVIEW' WHERE entity_id = ? AND id = ?",
+                entityId, impairmentId);
+        event(actor, entityId, impairment.assetId(), "IMPAIRMENT", impairmentId, "IMPAIRMENT_PREVIEW_APPROVED",
+                "Impairment accepted for register calculations; no journal was posted.", now);
+        return requireImpairment(entityId, impairmentId);
+    }
+
+    @Override
+    @Transactional
+    public AssetMaintenanceRecord recordMaintenance(Actor actor, long entityId, long assetId,
+                                                    LocalDate servicedOn, String category, String description,
+                                                    String sourceReference, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        Asset asset = requireAsset(entityId, assetId);
+        if (asset.status() == AssetStatus.DRAFT) {
+            throw new IllegalStateException("Maintenance can only be recorded for an in-service or disposed asset.");
+        }
+        if (servicedOn == null || servicedOn.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Service date is required and cannot be in the future.");
+        }
+        ensureOpenAssetPeriod(entityId, servicedOn.withDayOfMonth(1));
+        String maintenanceCategory = text(category, 60, "Maintenance category");
+        String detail = text(description, 240, "Maintenance description");
+        String source = reference(sourceReference);
+        String key = idempotencyKey(idempotencyKey);
+        List<AssetMaintenanceRecord> byKey = jdbc.query("""
+                SELECT * FROM assets_maintenance WHERE entity_id = ? AND idempotency_key = ?
+                """, MAINTENANCE_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            AssetMaintenanceRecord existing = byKey.getFirst();
+            if (existing.assetId() == assetId && existing.servicedOn().equals(servicedOn)
+                    && existing.category().equals(maintenanceCategory) && existing.description().equals(detail)
+                    && existing.sourceReference().equals(source)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Maintenance key was reused with a different payload.");
+        }
+        Instant now = clock.instant();
+        long maintenanceId = insert("""
+                INSERT INTO assets_maintenance (entity_id, asset_id, serviced_on, category, description,
+                    source_reference, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, assetId, servicedOn, maintenanceCategory, detail, source, key,
+                actor.id(), offset(now));
+        event(actor, entityId, assetId, "MAINTENANCE", maintenanceId, "MAINTENANCE_RECORDED",
+                "Maintenance log stored; any expense remains in Payables.", now);
+        return requireMaintenance(entityId, maintenanceId);
+    }
+
+    @Override
+    @Transactional
+    public AssetDisposalPreview disposeAsset(Actor actor, long entityId, long assetId, LocalDate disposedOn,
+                                             BigDecimal proceeds, String reference, String reason,
+                                             String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        BigDecimal exactProceeds = exact(proceeds, 2, 19, "Disposal proceeds", true);
+        String disposalReference = reference(reference);
+        String note = text(reason, 300, "Disposal reason");
+        String key = idempotencyKey(idempotencyKey);
+        List<AssetDisposalPreview> byKey = jdbc.query("""
+                SELECT * FROM assets_disposal_preview WHERE entity_id = ? AND idempotency_key = ?
+                """, DISPOSAL_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            AssetDisposalPreview existing = byKey.getFirst();
+            if (existing.assetId() == assetId && existing.disposedOn().equals(disposedOn)
+                    && existing.proceeds().compareTo(exactProceeds) == 0
+                    && existing.reference().equals(disposalReference) && existing.reason().equals(note)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Disposal key was reused with a different payload.");
+        }
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can be disposed.");
+        }
+        if (disposedOn == null || disposedOn.isAfter(LocalDate.now(clock))
+                || disposedOn.isBefore(asset.inServiceOn())
+                || !disposedOn.equals(disposedOn.with(TemporalAdjusters.lastDayOfMonth()))) {
+            throw new IllegalArgumentException("Disposal is recorded at a non-future month-end on/after service.");
+        }
+        ensureOpenAssetPeriod(entityId, disposedOn.withDayOfMonth(1));
+        LocalDate monthStart = disposedOn.withDayOfMonth(1);
+        List<DepreciationPreview> depreciation = jdbc.query("""
+                SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on = ?
+                """, DEPRECIATION_ROW, entityId, assetId, monthStart);
+        if (depreciation.isEmpty() || depreciation.getFirst().status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
+            throw new IllegalStateException("Approve the disposal-month depreciation preview before disposal.");
+        }
+        BigDecimal carryingValue = depreciation.getFirst().closingCarryingValue();
+        BigDecimal gainLoss = exactProceeds.subtract(carryingValue);
+        Instant now = clock.instant();
+        long disposalId = insert("""
+                INSERT INTO assets_disposal_preview (entity_id, asset_id, disposed_on, carrying_value,
+                    proceeds, estimated_gain_loss, reference, reason, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, assetId, disposedOn, carryingValue, exactProceeds, gainLoss,
+                disposalReference, note, key, actor.id(), offset(now));
+        jdbc.update("UPDATE assets_asset SET status = 'DISPOSED', disposed_on = ? WHERE entity_id = ? AND id = ?",
+                disposedOn, entityId, assetId);
+        event(actor, entityId, assetId, "DISPOSAL", disposalId, "DISPOSAL_PREVIEW_CREATED",
+                "Asset removed from the operational register; estimated gain/loss is not posted.", now);
+        return requireDisposal(entityId, assetId);
+    }
+
+    @Override
+    @Transactional
+    public AssetPeriodClose closeAssetPeriod(Actor actor, long entityId, LocalDate periodStartsOn,
+                                             LocalDate periodEndsOn, String reason, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        validateMonth(periodStartsOn, periodEndsOn);
+        if (periodEndsOn.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Asset register cannot close a future month.");
+        }
+        String note = text(reason, 300, "Period close reason");
+        String key = idempotencyKey(idempotencyKey);
+        List<AssetPeriodClose> byKey = jdbc.query("""
+                SELECT * FROM assets_period_close WHERE entity_id = ? AND idempotency_key = ?
+                """, CLOSE_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            AssetPeriodClose existing = byKey.getFirst();
+            if (existing.periodStartsOn().equals(periodStartsOn) && existing.periodEndsOn().equals(periodEndsOn)
+                    && existing.reason().equals(note)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Asset close key was reused with a different period or reason.");
+        }
+        if (exists("SELECT id FROM assets_period_close WHERE entity_id = ? AND period_starts_on = ?",
+                entityId, periodStartsOn)) {
+            throw new IllegalStateException("Asset register period is already closed.");
+        }
+        List<Long> assets = jdbc.query("""
+                SELECT id FROM assets_asset WHERE entity_id = ? AND in_service_on <= ?
+                    AND (status = 'IN_SERVICE' OR (status = 'DISPOSED' AND disposed_on >= ?))
+                ORDER BY id
+                """, (rs, row) -> rs.getLong("id"), entityId, periodEndsOn, periodStartsOn);
+        for (Long assetId : assets) {
+            if (!exists("""
+                    SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                        AND period_starts_on = ? AND status = 'APPROVED_PREVIEW'
+                    """, entityId, assetId, periodStartsOn)) {
+                throw new IllegalStateException("Approve every eligible asset depreciation preview before close.");
+            }
+        }
+        Instant now = clock.instant();
+        long closeId = insert("""
+                INSERT INTO assets_period_close (entity_id, period_starts_on, period_ends_on, reason,
+                    idempotency_key, status, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, 'CLOSED_PREVIEW', ?, ?)
+                """, entityId, periodStartsOn, periodEndsOn, note, key, actor.id(), offset(now));
+        event(actor, entityId, null, "PERIOD_CLOSE", closeId, "ASSET_PERIOD_CLOSED",
+                "Asset register preview period closed; Accounting period is unchanged.", now);
+        return requireClose(entityId, closeId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssetRegisterSummary registerSummary(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        BigDecimal acquisitionCost = sum("""
+                SELECT COALESCE(SUM(cost_amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_asset WHERE entity_id = ?
+                """, entityId);
+        BigDecimal depreciation = sum("""
+                SELECT COALESCE(SUM(depreciation_amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_depreciation_preview WHERE entity_id = ? AND status = 'APPROVED_PREVIEW'
+                """, entityId);
+        BigDecimal impairments = sum("""
+                SELECT COALESCE(SUM(amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_impairment_preview WHERE entity_id = ? AND status = 'APPROVED_PREVIEW'
+                """, entityId);
+        BigDecimal activeCost = sum("""
+                SELECT COALESCE(SUM(cost_amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_asset WHERE entity_id = ? AND status <> 'DISPOSED'
+                """, entityId);
+        BigDecimal activeDepreciation = sum("""
+                SELECT COALESCE(SUM(d.depreciation_amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_depreciation_preview d JOIN assets_asset a
+                    ON a.entity_id = d.entity_id AND a.id = d.asset_id
+                WHERE d.entity_id = ? AND d.status = 'APPROVED_PREVIEW' AND a.status <> 'DISPOSED'
+                """, entityId);
+        BigDecimal activeImpairment = sum("""
+                SELECT COALESCE(SUM(i.amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_impairment_preview i JOIN assets_asset a
+                    ON a.entity_id = i.entity_id AND a.id = i.asset_id
+                WHERE i.entity_id = ? AND i.status = 'APPROVED_PREVIEW' AND a.status <> 'DISPOSED'
+                """, entityId);
+        BigDecimal carrying = activeCost.subtract(activeDepreciation).subtract(activeImpairment);
+        BigDecimal proceeds = sum("""
+                SELECT COALESCE(SUM(proceeds), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_disposal_preview WHERE entity_id = ?
+                """, entityId);
+        BigDecimal gainLoss = sum("""
+                SELECT COALESCE(SUM(estimated_gain_loss), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_disposal_preview WHERE entity_id = ?
+                """, entityId);
+        Long activeCount = jdbc.queryForObject("SELECT COUNT(*) FROM assets_asset WHERE entity_id = ? AND status = 'IN_SERVICE'",
+                Long.class, entityId);
+        Long disposedCount = jdbc.queryForObject("SELECT COUNT(*) FROM assets_asset WHERE entity_id = ? AND status = 'DISPOSED'",
+                Long.class, entityId);
+        return new AssetRegisterSummary(acquisitionCost, depreciation, impairments, carrying, proceeds, gainLoss,
+                activeCount, disposedCount, entity.currency(), AssetLedgerStatus.NOT_POSTED);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssetEstimateRevision> estimateRevisions(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        return jdbc.query("""
+                SELECT * FROM assets_estimate_revision WHERE entity_id = ? AND asset_id = ?
+                ORDER BY effective_on, id
+                """, ESTIMATE_ROW, entityId, assetId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DepreciationPreview> depreciationPreviews(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        return jdbc.query("""
+                SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                ORDER BY period_starts_on, id
+                """, DEPRECIATION_ROW, entityId, assetId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssetTransfer> transfers(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        return jdbc.query("SELECT * FROM assets_transfer WHERE entity_id = ? AND asset_id = ? ORDER BY transferred_on, id",
+                TRANSFER_ROW, entityId, assetId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssetMaintenanceRecord> maintenanceRecords(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        return jdbc.query("SELECT * FROM assets_maintenance WHERE entity_id = ? AND asset_id = ? ORDER BY serviced_on, id",
+                MAINTENANCE_ROW, entityId, assetId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssetImpairmentPreview> impairmentPreviews(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        return jdbc.query("SELECT * FROM assets_impairment_preview WHERE entity_id = ? AND asset_id = ? ORDER BY effective_on, id",
+                IMPAIRMENT_ROW, entityId, assetId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssetDisposalPreview disposalPreview(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        List<AssetDisposalPreview> rows = jdbc.query("""
+                SELECT * FROM assets_disposal_preview WHERE entity_id = ? AND asset_id = ?
+                """, DISPOSAL_ROW, entityId, assetId);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private Estimates estimatesFor(long entityId, Asset asset, LocalDate periodStart) {
+        List<AssetEstimateRevision> revisions = jdbc.query("""
+                SELECT * FROM assets_estimate_revision WHERE entity_id = ? AND asset_id = ? AND effective_on <= ?
+                ORDER BY effective_on DESC, id DESC LIMIT 1
+                """, ESTIMATE_ROW, entityId, asset.id(), periodStart);
+        if (revisions.isEmpty()) {
+            return new Estimates(asset.residualValue(), asset.usefulLifeMonths(),
+                    asset.method(), asset.decliningAnnualRate());
+        }
+        AssetEstimateRevision revision = revisions.getFirst();
+        return new Estimates(revision.residualValue(), revision.usefulLifeMonths(),
+                revision.method(), revision.decliningAnnualRate());
+    }
+
+    private BigDecimal carryingBefore(long entityId, Asset asset, LocalDate periodStart) {
+        BigDecimal depreciation = sum("""
+                SELECT COALESCE(SUM(depreciation_amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on < ? AND status = 'APPROVED_PREVIEW'
+                """, entityId, asset.id(), periodStart);
+        BigDecimal impairment = sum("""
+                SELECT COALESCE(SUM(amount), CAST(0 AS DECIMAL(19, 2)))
+                FROM assets_impairment_preview WHERE entity_id = ? AND asset_id = ?
+                    AND effective_on < ? AND status = 'APPROVED_PREVIEW'
+                """, entityId, asset.id(), periodStart);
+        return asset.costAmount().subtract(depreciation).subtract(impairment);
+    }
+
+    private LocalDate nextExpectedPeriod(long entityId, long assetId, LocalDate firstServiceMonth) {
+        List<LocalDate> rows = jdbc.query("""
+                SELECT MAX(period_starts_on) AS last_period FROM assets_depreciation_preview
+                WHERE entity_id = ? AND asset_id = ? AND status = 'APPROVED_PREVIEW'
+                """, (rs, row) -> {
+            java.sql.Date date = rs.getDate("last_period");
+            return date == null ? null : date.toLocalDate();
+        }, entityId, assetId);
+        LocalDate last = rows.getFirst();
+        return last == null ? firstServiceMonth : last.plusMonths(1);
+    }
+
+    private LocalDate latestApprovedDepreciationMonth(long entityId, long assetId) {
+        List<LocalDate> rows = jdbc.query("""
+                SELECT MAX(period_starts_on) AS last_period FROM assets_depreciation_preview
+                WHERE entity_id = ? AND asset_id = ? AND status = 'APPROVED_PREVIEW'
+                """, (rs, row) -> {
+            java.sql.Date date = rs.getDate("last_period");
+            return date == null ? null : date.toLocalDate();
+        }, entityId, assetId);
+        return rows.getFirst();
+    }
+
+    private void validateCostCenter(Actor actor, long entityId, Long costCenterId) {
+        if (costCenterId == null) {
+            return;
+        }
+        List<CostCenter> costCenters = accounting.costCenters(actor, entityId);
+        if (costCenters.stream().noneMatch(center -> center.id() == costCenterId && center.active())) {
+            throw new IllegalArgumentException("Cost center must be active in the selected legal entity.");
+        }
+    }
+
+    private void ensureOpenAssetPeriod(long entityId, LocalDate periodStartsOn) {
+        if (exists("SELECT id FROM assets_period_close WHERE entity_id = ? AND period_starts_on = ?",
+                entityId, periodStartsOn)) {
+            throw new IllegalStateException("Asset register period is closed.");
+        }
+    }
+
+    private void validateMonth(LocalDate startsOn, LocalDate endsOn) {
+        if (startsOn == null || endsOn == null || !startsOn.equals(startsOn.withDayOfMonth(1))
+                || !endsOn.equals(startsOn.with(TemporalAdjusters.lastDayOfMonth()))) {
+            throw new IllegalArgumentException("Asset period must be the first through last day of one month.");
+        }
+    }
+
+    private void validateMonthStart(LocalDate date) {
+        if (date == null || !date.equals(date.withDayOfMonth(1))) {
+            throw new IllegalArgumentException("Effective date must be the first day of a month.");
+        }
+    }
+
+    private DepreciationMethod requireMethod(DepreciationMethod method) {
+        if (method == null) {
+            throw new IllegalArgumentException("Depreciation method is required.");
+        }
+        return method;
+    }
+
+    private BigDecimal rateFor(DepreciationMethod method, BigDecimal rate) {
+        if (method == DepreciationMethod.STRAIGHT_LINE) {
+            if (rate != null) {
+                throw new IllegalArgumentException("Straight-line depreciation does not accept a declining rate.");
+            }
+            return null;
+        }
+        BigDecimal exactRate = exact(rate, 4, 7, "Declining-balance annual rate", false);
+        if (exactRate.compareTo(new BigDecimal("100.0000")) > 0) {
+            throw new IllegalArgumentException("Declining-balance annual rate cannot exceed 100 percent.");
+        }
+        return exactRate;
+    }
+
+    private boolean exists(String sql, Object... parameters) {
+        return !jdbc.queryForList(sql, Long.class, parameters).isEmpty();
+    }
+
+    private BigDecimal sum(String sql, Object... parameters) {
+        BigDecimal value = jdbc.queryForObject(sql, BigDecimal.class, parameters);
+        return value == null ? BigDecimal.ZERO.setScale(2) : value;
+    }
+
+    private long insert(String sql, Object... parameters) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int index = 0; index < parameters.length; index++) {
+                statement.setObject(index + 1, parameters[index]);
+            }
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("Database did not return an asset identifier.");
+        }
+        return key.longValue();
+    }
+
+    private void event(Actor actor, long entityId, Long assetId, String recordType, long recordId,
+                       String eventType, String description, Instant occurredAt) {
+        jdbc.update("""
+                INSERT INTO assets_history (entity_id, asset_id, record_type, record_id, event_type,
+                    description, actor_id, occurred_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, assetId, recordType, recordId, eventType,
+                text(description, 300, "History description"), actor.id(), offset(occurredAt));
+        platform.recordAuditEvent(actor, "Assets " + eventType + " " + recordType + " " + recordId
+                + " in entity " + entityId + "; no ledger posting");
+    }
+
+    private Asset requireAsset(long entityId, long assetId) {
+        List<Asset> rows = jdbc.query(ASSET_SELECT + " WHERE a.entity_id = ? AND a.id = ?",
+                ASSET_ROW, entityId, assetId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Asset does not exist in the selected legal entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private Asset lockAsset(long entityId, long assetId) {
+        if (!exists("SELECT id FROM assets_asset WHERE entity_id = ? AND id = ? FOR UPDATE",
+                entityId, assetId)) {
+            throw new IllegalArgumentException("Asset does not exist in the selected legal entity.");
+        }
+        return requireAsset(entityId, assetId);
+    }
+
+    private DepreciationPreview requireDepreciation(long entityId, long previewId) {
+        List<DepreciationPreview> rows = jdbc.query("""
+                SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND id = ?
+                """, DEPRECIATION_ROW, entityId, previewId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Depreciation preview does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private AssetEstimateRevision requireEstimate(long entityId, long revisionId) {
+        List<AssetEstimateRevision> rows = jdbc.query("""
+                SELECT * FROM assets_estimate_revision WHERE entity_id = ? AND id = ?
+                """, ESTIMATE_ROW, entityId, revisionId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Estimate revision does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private AssetTransfer requireTransfer(long entityId, long transferId) {
+        List<AssetTransfer> rows = jdbc.query("SELECT * FROM assets_transfer WHERE entity_id = ? AND id = ?",
+                TRANSFER_ROW, entityId, transferId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Asset transfer does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private AssetMaintenanceRecord requireMaintenance(long entityId, long maintenanceId) {
+        List<AssetMaintenanceRecord> rows = jdbc.query("SELECT * FROM assets_maintenance WHERE entity_id = ? AND id = ?",
+                MAINTENANCE_ROW, entityId, maintenanceId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Maintenance event does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private AssetImpairmentPreview requireImpairment(long entityId, long impairmentId) {
+        List<AssetImpairmentPreview> rows = jdbc.query("SELECT * FROM assets_impairment_preview WHERE entity_id = ? AND id = ?",
+                IMPAIRMENT_ROW, entityId, impairmentId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Impairment preview does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private AssetDisposalPreview requireDisposal(long entityId, long assetId) {
+        List<AssetDisposalPreview> rows = jdbc.query("SELECT * FROM assets_disposal_preview WHERE entity_id = ? AND asset_id = ?",
+                DISPOSAL_ROW, entityId, assetId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Disposal preview does not exist for the selected asset.");
+        }
+        return rows.getFirst();
+    }
+
+    private AssetPeriodClose requireClose(long entityId, long closeId) {
+        List<AssetPeriodClose> rows = jdbc.query("SELECT * FROM assets_period_close WHERE entity_id = ? AND id = ?",
+                CLOSE_ROW, entityId, closeId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Asset register close does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private void requireAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Asset records and financial estimates require an administrator.");
+        }
+    }
+
+    private String reference(String input) {
+        if (input == null || !input.trim().matches("[A-Z0-9][A-Z0-9_-]{0,39}")) {
+            throw new IllegalArgumentException("Reference must use 1–40 uppercase letters, digits, _ or -.");
+        }
+        return input.trim();
+    }
+
+    private String text(String input, int maxLength, String label) {
+        if (input == null || input.trim().isEmpty() || input.trim().length() > maxLength) {
+            throw new IllegalArgumentException(label + " is required and must be at most " + maxLength + " characters.");
+        }
+        return input.trim();
+    }
+
+    private String idempotencyKey(String input) {
+        if (input == null || !input.matches("[A-Za-z0-9][A-Za-z0-9:_.-]{0,99}")) {
+            throw new IllegalArgumentException("Idempotency key must be 1–100 safe letters, digits or :_.- characters.");
+        }
+        return input;
+    }
+
+    private BigDecimal exact(BigDecimal value, int scale, int precision, String label, boolean allowZero) {
+        if (value == null || value.signum() < 0 || (!allowZero && value.signum() == 0)) {
+            throw new IllegalArgumentException(label + " must be " + (allowZero ? "nonnegative" : "positive") + ".");
+        }
+        try {
+            BigDecimal normalized = value.setScale(scale, RoundingMode.UNNECESSARY);
+            if (normalized.precision() > precision) {
+                throw new IllegalArgumentException(label + " exceeds supported precision.");
+            }
+            return normalized;
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(label + " must be exactly representable to " + scale + " decimals.", ex);
+        }
+    }
+
+    private String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
+    private void validatePage(String text, int page, int size) {
+        if (text == null || text.length() > 100 || page < 0 || page > 1000 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Search requires text up to 100 chars, page 0–1000 and size 1–100.");
+        }
+    }
+
+    private OffsetDateTime offset(Instant instant) {
+        return instant.atOffset(ZoneOffset.UTC);
+    }
+
+    private record Estimates(BigDecimal residualValue, int usefulLifeMonths,
+                             DepreciationMethod method, BigDecimal decliningAnnualRate) {}
+}
