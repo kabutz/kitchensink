@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-This module currently contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production cost variance calculations over caller-supplied snapshots. It does not persist revisions, look up Catalog or Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Those integrations must use the owning modules' accepted public contracts.
+This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, routings and work centers. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Manufacturing is not yet registered in the root reactor or canonical app, and has no live page.
 
 ## BOM explosion policy (`MFG-BOM-01`)
 
@@ -13,6 +13,12 @@ This module currently contains deterministic BOM explosion, MRP netting, date-le
 
 Worked example: a requirement of 2 `EA` uses 1.5 `EA` subassemblies per finished unit with 25% expected scrap, requiring 4 `EA` subassemblies. Each subassembly uses 2.5 `KG` raw material, requiring 10 `KG`; a separate line uses 3 `EA` fasteners, requiring 6 `EA`.
 
+## Persisted BOM revisions (`MFG-BOM-INT-001`–`MFG-BOM-PERSIST-04`)
+
+`BomRevisionService` provides an administrator-only, entity-scoped create command, revision reads, literal bounded search, and a Catalog-backed explosion preview. It validates active parent/component SKUs and component base units through `CatalogService`, persists immutable effective-dated revisions using migration `V14001`, and appends the Platform audit event in the same transaction. Exact request-key retries return the stored revision; changed replays, duplicate revision codes, and inclusive date overlaps are rejected. Corrections require a new revision. Search pages are limited to 0–1000 and sizes 1–100.
+
+The persisted service delegates date selection, scrap gross-up, lineage, unit consistency and cycle handling to `BomExplosionCalculator`; it never reserves or changes stock. Integration tests exercise same-entity isolation, retries, audit, multilevel explosion and cycle rejection, Catalog lifecycle/unit validation, bounded literal search, and rollback after a component insert fails after an earlier line has been written. This service is currently a module API, not an application page; root reactor/app registration remains a Core handoff.
+
 ## MRP preview (`MFG-MRP-01`–`MFG-MRP-04`)
 
 `MrpPlanner` nets caller-provided gross demands against usable on-hand stock and future confirmed supply. On-hand snapshots must be available on or before the planning date; open purchase/work-order supplies must be dated in the future, so overdue promises cannot be mistaken for available stock. It does not retrieve inventory, create work orders or purchase orders, reserve stock or post cost. The caller must filter out reserved, quarantined, expired and otherwise unavailable quantities before creating `MrpSupply` snapshots. On future dates, confirmed receipts are available before same-day demand. If the projected quantity falls below safety stock, the planner suggests the smallest order multiple that covers the shortage and minimum order quantity; suggestions feed later projected dates. Lead times use calendar days, and release dates before the planning date are marked expedited. Arithmetic stays exact `BigDecimal` with no rounding.
@@ -21,9 +27,15 @@ Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, s
 
 ## Routing capacity preview (`MFG-ROUTE-01`–`MFG-ROUTE-04`)
 
-`CapacityScheduler` accepts already-selected route and daily work-center capacity snapshots. Work orders are prioritized by due date then stable reference; each route is allocated backward by operation sequence, using `setup minutes + run minutes per unit × quantity` and exact minute arithmetic. Operations may span daily windows, with same-day sequence precedence only at date granularity. Existing commitments reduce available capacity. If any operation cannot fit, that entire work order is returned unscheduled with a capacity shortage and none of its tentative allocations are retained, so later requests can use those minutes. This is not a real-time schedule, reservation, routing revision selector or persisted work order.
+`CapacityScheduler` accepts already-selected route and daily work-center capacity snapshots. Work orders are prioritized by due date then stable reference; each route is allocated backward by operation sequence, using `setup minutes + run minutes per unit × quantity` and exact minute arithmetic. Operations may span daily windows, with same-day sequence precedence only at date granularity. Existing commitments reduce available capacity. If any operation cannot fit, that entire work order is returned unscheduled with a capacity shortage and none of its tentative allocations are retained, so later requests can use those minutes. `RoutingService.previewSchedule` resolves persisted routes and entity-owned work centers before delegating to this pure scheduler, while capacity/commitment windows remain caller inputs. Neither interface reserves capacity or persists a work order.
 
 Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10 per unit) and 8 minutes at work center 2 (2 setup + 3 per unit). With 25 free minutes on April 9 at center 1 and 8 free on its April 10 deadline at center 2, the backward preview schedules the first operation on April 9 and the second on April 10.
+
+## Persisted routings and work centers (`MFG-ROUTE-PERSIST-01`–`MFG-ROUTE-PERSIST-04`)
+
+`RoutingService` provides entity-scoped work-center creation/read/search and immutable effective-dated routing revisions. It validates active Catalog SKUs and same-entity work centers through public APIs, appends Platform audit history in the same transaction, and uses `V14002`. Revision request keys are idempotent only for exact content; revision-code duplicates and inclusive date overlaps are rejected. Corrections require a new non-overlapping revision. Search pages are limited to 0–1000 and sizes 1–100.
+
+`previewSchedule` accepts an explicit route-selection date, planned output quantity, due date, and caller-supplied daily capacity/commitment snapshots. It resolves the persisted route and base unit, verifies center ownership, and returns the deterministic schedule without persisting an order, reserving capacity, reading stock or writing accounting entries. Work-center calendars and live committed load remain inputs; this service does not provide an operational scheduling page.
 
 ## Descriptive work-order states (`MFG-WO-01`)
 
@@ -42,6 +54,10 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Cycle rejection | MFG-BOM-03 | `detectsDirectAndIndirectCycles` |
 | Base-unit checks and input validity | MFG-BOM-04 | `rejectsSubassemblyOutputUnitMismatchAndInconsistentUnitsForSameSku`, `validatesInputsAndReturnsImmutableSnapshots` |
 | Scrap precision and purchased leaves | MFG-BOM-05 | `treatsSkuWithoutAnyBomAsPurchasedAndRoundsScrapAtTwelvePlaces` |
+| Persisted revisions, exact retry, entity scope and audit | MFG-BOM-INT-001 | `persistsIdempotentRevisionsAndEnforcesOwnershipAndEffectiveDates` |
+| Catalog-backed multilevel explosion and cycle handling | MFG-BOM-INT-002 | `explodesPersistedMultilevelBomAndRejectsCycles` |
+| Catalog validation, search bounds and effectivity | MFG-BOM-PERSIST-03 | `validatesCatalogReferencesUnitsSearchBoundsAndEffectiveDates` |
+| Transaction rollback after partial component writes | MFG-BOM-PERSIST-04 | `rollsBackRevisionHeaderAndEarlierLinesWhenAComponentInsertFails` |
 | Confirmed supply and same-day netting | MFG-MRP-01 | `netsOpeningAndSameDayConfirmedSupplyBeforeDemand` |
 | Safety stock and minimum order multiples | MFG-MRP-02 | `suggestsSmallestLotMultipleToCoverSafetyShortageAndMarksExpedite`, `replenishesSafetyStockEvenWhenThereIsNoDatedDemand` |
 | Dated suggestions and lead-time boundary | MFG-MRP-03 | `exactLeadTimeBoundaryIsNotExpeditedAndRepeatedPlanningIsDeterministic`, `emitsDatedSuggestionsAndCarriesEarlierSuggestionsIntoLaterNetting` |
@@ -50,7 +66,13 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Split-day allocation and route precedence | MFG-ROUTE-02 | `splitsOperationAcrossDailyWindowsInLatestFirstAllocationOrder`, `enforcesRoutingSequenceDateDeadline` |
 | Capacity conflict priority and rollback | MFG-ROUTE-03 | `reportsCapacityAfterExistingCommitmentsAndOrdersByDueDate`, `releasesTentativeCapacityWhenAnEarlierOperationCannotFit` |
 | Route and calendar validation | MFG-ROUTE-04 | `rejectsInvalidRoutesWindowsAndScheduleSnapshots` |
+| Persisted work centers, routing revisions and inclusive effectivity | MFG-ROUTE-PERSIST-01 | `persistsWorkCentersAndSelectsInclusiveEffectiveRouteRevisions` |
+| Exact retry, duplicate code and overlap rejection | MFG-ROUTE-PERSIST-02 | `rejectsChangedRetryDuplicateCodeAndInclusiveOverlap` |
+| Catalog/center ownership and bounded literal search | MFG-ROUTE-PERSIST-03 | `validatesCatalogReferencesWorkCenterOwnershipAndSearchBounds` |
+| Persisted-route scheduling preview and no-mutation boundary | MFG-ROUTE-PERSIST-04 | `previewsScheduleFromPersistedRouteAndCallerCapacityWithoutMutation` |
+| Atomic routing header/operation/audit rollback | MFG-ROUTE-ROLLBACK-01 | `rollsBackRoutingHeaderAndEarlierOperationsWhenALaterOperationFails` |
+| Routing input and immutable snapshot validation | MFG-ROUTE-CONTRACT-01 | `RoutingContractsTest` |
 | Work-order transitions and duplicate completion | MFG-WO-01 | `allowsOnlyTheDocumentedDraftReleaseStartCompleteAndCancelTransitions`, `rejectsSkippedStepsRepeatedCompletionAndTransitionsFromTerminalStates`, `requiresAnExplicitCurrentStateAndCommand` |
 | Production output and cost conservation | MFG-COST-01 | `reconcilesPartialGoodAndScrapOutputAgainstCategoryStandards`, `preservesFractionalMoneyAndReportsFavorableVarianceWithoutRounding`, `includesAllScrapInCostStandardAndKeepsReportCollectionsImmutable`, `rejectsInvalidOutputConservationUnitsAndReferences`, `rejectsNegativeCostsAndMixedCurrencyWithinACategory`, `reportRejectsBrokenQuantityAndCostConservation` |
 
-`./mvnw -f erp-manufacturing/pom.xml test` is a focused standalone-module check until Core registers this module in the root reactor and named-module application. This is not a complete implementation of specification 14.
+The focused standalone-module `clean verify javadoc:javadoc` check requires the local parent, Foundation, Platform and Catalog artifacts installed to the same Maven repository first; it is not root-reactor or canonical-app verification. This is not a complete implementation of specification 14.
