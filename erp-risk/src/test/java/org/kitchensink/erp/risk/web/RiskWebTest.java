@@ -42,16 +42,24 @@ import org.springframework.test.web.servlet.MockMvc;
 class RiskWebTest {
     @Autowired MockMvc mvc;
 
-    /** Renders risk home and posts a risk item create with redirect. */
+    /** Renders risk home/FX/obsolete and posts a risk item create with redirect. */
     @Test
     void rendersRiskWorkbenchAndCreatesItem() throws Exception {
         mvc.perform(get("/risk").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Risk")))
-                .andExpect(content().string(containsString("illustrative")));
+                .andExpect(content().string(containsString("illustrative")))
+                .andExpect(content().string(containsString("FX sensitivity")))
+                .andExpect(content().string(containsString("Obsolete inventory")));
         mvc.perform(get("/risk/concentration").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Supplier concentration")));
+        mvc.perform(get("/risk/fx").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("FX sensitivity")));
+        mvc.perform(get("/risk/obsolete").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Obsolete inventory")));
         mvc.perform(post("/risk/items").sessionAttr("persona", "admin")
                         .param("category", "CREDIT")
                         .param("title", "Web risk item")

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>Bank charges - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Bank charges</h1>
+  <p>Manual bank charges post Dr EXPENSE / Cr CASH and remain matchable until settled on a statement.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <nav class="mb-3">
+    <a th:href="@{/treasury}">Treasury</a> ·
+    <a th:href="@{/treasury/batches}">Batches</a> ·
+    <a th:href="@{/treasury/transfers}">Transfers</a> ·
+    <a th:href="@{/treasury/forecast}">Forecast</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
+
+  <form class="row g-2 mb-3" method="get" th:action="@{/treasury/charges}">
+    <div class="col-md-4"><label class="form-label" for="text">Search</label>
+      <input class="form-control" id="text" name="text" th:value="${text}"></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
+  </form>
+
+  <div class="table-responsive mb-4">
+    <table class="table table-sm table-striped">
+      <thead><tr><th>Reference</th><th>Account</th><th>Amount</th><th>Date</th><th>Status</th><th>Matched</th></tr></thead>
+      <tbody>
+        <tr th:if="${#lists.isEmpty(charges.entries())}">
+          <td colspan="6" class="text-muted">No bank charges yet.</td>
+        </tr>
+        <tr th:each="charge : ${charges.entries()}">
+          <td><a th:href="@{/treasury/charges/{id}(id=${charge.id()})}" th:text="${charge.reference()}"></a></td>
+          <td th:text="${charge.bankAccountId()}"></td>
+          <td th:text="${charge.amount() + ' ' + charge.currency()}"></td>
+          <td th:text="${charge.chargeDate()}"></td>
+          <td th:text="${charge.status()}"></td>
+          <td th:text="${charge.matchedAmount()}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <section class="card card-body mb-4" th:if="${actor.role().name() == 'ADMIN'}">
+    <h2>Record bank charge</h2>
+    <form method="post" th:action="@{/treasury/charges}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-3"><label class="form-label" for="bankAccountId">Bank account</label>
+        <select class="form-select" id="bankAccountId" name="bankAccountId" required>
+          <option th:each="account : ${accounts.entries()}" th:value="${account.id()}"
+                  th:text="${account.code() + ' ' + account.currency()}"></option>
+        </select></div>
+      <div class="col-md-2"><label class="form-label" for="reference">Reference</label>
+        <input class="form-control" id="reference" name="reference" required maxlength="40"></div>
+      <div class="col-md-2"><label class="form-label" for="sourceKey">Source key</label>
+        <input class="form-control" id="sourceKey" name="sourceKey" required maxlength="60"></div>
+      <div class="col-md-2"><label class="form-label" for="amount">Amount</label>
+        <input class="form-control" id="amount" name="amount" type="number" step="0.01" min="0.01" required></div>
+      <div class="col-md-2"><label class="form-label" for="chargeDate">Date</label>
+        <input class="form-control" id="chargeDate" name="chargeDate" type="date" required
+               th:value="${businessDate}"></div>
+      <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit">Record</button></div>
+    </form>
+  </section>
+</main>
+</body>
+</html>

@@ -119,3 +119,13 @@ callers need no change. Consumers should snapshot entity functional currency wit
 the returned movement and preserve its ID/lineNumber rather than search reference
 text. No migration or root registration needed. Database test must cover exact
 snapshot equality, missing ID, denied entity and same ID under a different entity.
+
+Stock pagination correction proposal (INV-READ-02/03, no signature change):
+`InventoryService.searchStock` returns one ordered stream of physical balance rows
+and synthetic zero-quantity reorder rows. A bin/SKU gets a synthetic row only when
+it has no visible on-hand, reserved or in-transit balance row. Text, warehouse and
+bin filters apply to both kinds before paging. Order remains SKU code, warehouse
+code, bin code, batch code. LIMIT size+1 determines hasNext for the combined
+stream, including empty-only pages; no extra unpaged rows are appended. Transit
+stock retains its real batch row and does not gain an empty reorder duplicate.
+No migration, journal, registration or consumer signature change is required.

@@ -16,8 +16,11 @@ or Accounting.
 Sales-sourced drafts snapshot customer, SKU, unit price and tax from the Sales
 order line and reject quantities above the current billable amount. Manual
 drafts resolve tax through Pricing and require a CRM customer identifier.
-Drafts are editable/cancellable; posting is irreversible. Draft detail shows a
-**posting preview** of role-mapped GL lines without posting.
+**Pro forma** drafts use the same manual args with `pro_forma=true`;
+`postInvoice` rejects them until `convertProForma` clears the flag (history
+note; still DRAFT). Drafts are editable/cancellable; posting is irreversible.
+Draft detail shows a **posting preview** of role-mapped GL lines without posting.
+Migration: `V11003__receivables_pro_forma.sql`.
 
 On post:
 
@@ -28,6 +31,8 @@ On post:
 4. Open balance starts at gross.
 
 Print layout: `/receivables/invoices/{id}/print` (read-only, print CSS).
+Operator: Create pro forma on `/receivables`; detail badge + Convert; Post hidden
+while pro forma.
 
 ## Credit notes
 

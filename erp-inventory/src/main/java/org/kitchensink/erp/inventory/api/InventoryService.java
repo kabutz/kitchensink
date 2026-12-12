@@ -76,6 +76,26 @@ public interface InventoryService {
     long dispatchTransfer(Actor actor, long entityId, long transferId);
     /** Receives all dispatched stock at the destination and creates new FIFO layers. */
     long receiveTransfer(Actor actor, long entityId, long transferId);
+    /**
+     * Confirms all dispatched goods have physically returned to the original source bin.
+     * Restores the exact captured quantities/costs and cancels the transfer atomically.
+     * The original dispatch remains immutable; this operation creates a compensating event
+     * and joins the caller transaction without writing accounting journals.
+     *
+     * @param actor administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param transferId dispatched transfer identifier and implicit retry key
+     * @param returnedOn physical return date, no earlier than dispatch
+     * @param reason nonblank reason, at most 240 characters
+     * @return stable reversal movement ID; exact date/reason retries return the original ID
+     * @throws IllegalArgumentException for missing/foreign transfer, invalid state/date,
+     *         inactive source storage or a changed retry payload
+     * @throws SecurityException if the actor cannot change inventory
+     * @throws IllegalStateException if a dispatched transfer has no captured allocations
+     */
+    long reverseDispatchedTransfer(Actor actor, long entityId, long transferId,
+                                    LocalDate returnedOn, String reason);
+
     /** Cancels an undispatched transfer draft. */
     void cancelTransfer(Actor actor, long entityId, long transferId, String reason);
 
