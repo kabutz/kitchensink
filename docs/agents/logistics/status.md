@@ -185,3 +185,25 @@ zero failures/errors/skips. Existing Javadoc missing-tag warnings remain. Source
 API documentation and tests form a passing owned checkpoint; full reactor will
 follow the next stock-adjustment validation slice. No disabled gates or schema
 change; this does not certify full scope or coupled journal effects.
+
+Adjustment/lot validation proposal published before implementation. Two regressions
+failed against the old implementation (one expected-exception failure for changed
+cost; one valid-lot error). Corrections use common 60-character dotted lot grammar,
+reject lot fields on non-lot reservations, and compare adjustment effective payload
+against immutable line/batch snapshots. New description stores reason directly so
+240 characters fit the existing column. INV-LOT-02/03, INV-IDEM-06 and INV-ADJ-01
+cover these boundaries; no migration/dependency/wiring change. Verification pending.
+
+## Verified inventory night checkpoint — 2026-12-12 09:20:28 Europe/Athens
+
+Actual code commit for terminal retries is 4ed8e29 (captured externally before this
+agent's interrupted commit); 25748de adds its contract proposal. HEAD/baseline for
+this validation: 25748de with owned adjustment changes. No merge issued here.
+Java 25 `./mvnw clean verify` PASS outside sandbox: 316 tests total, zero failures,
+errors or skips, including current packaged named-module acceptance. Inventory 31.
+Focused `verify javadoc:javadoc` also passed before the final tracking-field case,
+with existing documentation warnings. The full run includes that case.
+Inventory unit/database/MVC coverage: 1195/1373 lines, 378/541 branches; targets
+remain unmet. No migration, wiring, dependency or gate change. New files are owned
+proposals; the vendor-return proposal is the next pending slice, not implemented
+or verified by this inventory checkpoint. No journal/E2E posting claim.

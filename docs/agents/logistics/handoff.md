@@ -118,3 +118,15 @@ release/consume tests verify quantities, costs, serial/history/event/layer count
 Focused Java 25 verify + Javadoc PASS: Inventory 27, Catalog 12, Foundation 4,
 zero failures/errors/skips; existing documentation warnings remain. No migration,
 wiring, dependency or dependent consumer changed. Proposal acceptance remains pending.
+
+## Adjustment and lot validation checkpoint
+
+Code for terminal retries is 4ed8e29; its separate proposal is 25748de. Current
+adjustment-validation-proposal.md fixes 60-character dotted lot selection, rejects
+non-lot reservation selectors, binds adjustment keys to cost/date/reason/lot/serial/
+expiry snapshots, and preserves maximum reason length without redundant prefix.
+Two prior regressions failed as expected, then focused verify/Javadoc and full
+Java 25 clean verify passed (316 tests, zero failures/errors/skips; Inventory 31).
+Inventory coverage 1195/1373 lines and 378/541 branches still misses targets.
+No migration/root wiring/edge/gate change. New consumer behavior is PROPOSED until
+owner acceptance; no dependent production implementation or journal is added.
