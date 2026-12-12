@@ -47,10 +47,11 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
-### Current pinned verification — b1924a2
+### Current pinned verification — a7a73d2
 
 `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` was run
-from an archive of exact commit `b1924a2bd2264bf686c6616f47f53820677244de`.
+from an archive of exact commit `a7a73d2e92cc2181534cc90a93066b2b00050f3e`,
+including the latest synchronized owner changes.
 It failed in `erp-accounting` before packaged acceptance: 20 tests ran, with
 1 failure, 0 errors and 0 skips. `AccountingQaReversalInactiveAccountTest
 .postedJournalRemainsReversibleAfterItsAccountIsDeactivated` expected a posted

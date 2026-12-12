@@ -5,8 +5,8 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/core` / `/Users/heinz/git/kitchensink-core`.
-- Current synchronized revision: `b1924a2bd2264bf686c6616f47f53820677244de`
-  on `feature/core`; the worktree was clean before this documentation update.
+- Current verification revision: `a7a73d2e92cc2181534cc90a93066b2b00050f3e`
+  on `feature/core`; it includes the latest synchronized owner changes.
 - Last complete verification recorded for unchanged runtime code:
   `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`; later synchronized revisions
   include owner changes and the current revision is covered by the failed
@@ -52,7 +52,7 @@ AI-generated educational example. Not production software.
 
 - Java runtime: Amazon Corretto 25.0.4.1; Maven Wrapper 3.9.11.
 - `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` from
-  an archive of exact revision `b1924a2bd2264bf686c6616f47f53820677244de`:
+  an archive of exact revision `a7a73d2e92cc2181534cc90a93066b2b00050f3e`:
   failed in `erp-accounting`; 20 tests, 1 failure, 0 errors, 0 skipped.
   `AccountingQaReversalInactiveAccountTest.postedJournalRemainsReversibleAfterItsAccountIsDeactivated`
   expects reversal after account deactivation, but the service rejects the

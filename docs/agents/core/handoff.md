@@ -2,11 +2,12 @@
 
 AI-generated educational example. Not production software.
 
-## Current Core handoff — b1924a2
+## Current Core handoff — a7a73d2
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
-  `feature/core`. Current synchronized revision:
-  `b1924a2bd2264bf686c6616f47f53820677244de`.
+  `feature/core`. Verification revision:
+  `a7a73d2e92cc2181534cc90a93066b2b00050f3e`, including the latest synchronized
+  owner changes.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
   public signatures and semantics are documented below and in
@@ -34,9 +35,9 @@ AI-generated educational example. Not production software.
   billing still await Workflow/Receivables; no alternate posting path was added.
 - The previous complete Java 25 verification for runtime code is at `e2e61e2`:
   312 Surefire and 13 Failsafe tests, zero failures/errors/skips (documented by
-  UI). A `clean verify` from an archive of current revision `b1924a2` failed
-  before packaged acceptance: the Finance/QA-owned Accounting reversal test
-  failed (20 Accounting tests, 1 failure, no errors or skips). See
+  UI). A `clean verify` from an archive of verification revision `a7a73d2`
+  failed before packaged acceptance: the Finance/QA-owned Accounting reversal
+  test failed (20 Accounting tests, 1 failure, no errors or skips). See
   `docs/implementation-status.md`; do not treat the older pass as current.
 - `specs/agents/00-shared-contract.md` is absent from this checkout; the shared
   contract included in the continuation instructions was followed. Integration
