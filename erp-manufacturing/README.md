@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, routings, work centers and draft work orders. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create purchase orders, or post accounting entries. Persisted work orders stop at draft/cancellation and do not release or start production. Module-owned list/detail pages are implemented, but Core has not registered Manufacturing in the root reactor or canonical app, so the routes are not yet part of the integrated application.
+This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, routings, work centers and draft work orders. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create purchase orders, or post accounting entries. Persisted work orders stop at draft/cancellation and do not release or start production. Module-owned BOM editor/explosion and work-order list/detail pages are implemented, but Core has not registered Manufacturing in the root reactor or canonical app, so the routes are not yet part of the integrated application.
 
 ## BOM explosion policy (`MFG-BOM-01`)
 
@@ -17,7 +17,9 @@ Worked example: a requirement of 2 `EA` uses 1.5 `EA` subassemblies per finished
 
 `BomRevisionService` provides an administrator-only, entity-scoped create command, revision reads, literal bounded search, and a Catalog-backed explosion preview. It validates active parent/component SKUs and component base units through `CatalogService`, persists immutable effective-dated revisions using migration `V14001`, and appends the Platform audit event in the same transaction. Exact request-key retries return the stored revision; changed replays, duplicate revision codes, and inclusive date overlaps are rejected. Corrections require a new revision. Search pages are limited to 0–1000 and sizes 1–100.
 
-The persisted service delegates date selection, scrap gross-up, lineage, unit consistency and cycle handling to `BomExplosionCalculator`; it never reserves or changes stock. Integration tests exercise same-entity isolation, retries, audit, multilevel explosion and cycle rejection, Catalog lifecycle/unit validation, bounded literal search, and rollback after a component insert fails after an earlier line has been written. This service is currently a module API, not an application page; root reactor/app registration remains a Core handoff.
+The persisted service delegates date selection, scrap gross-up, lineage, unit consistency and cycle handling to `BomExplosionCalculator`; it never reserves or changes stock. Integration tests exercise same-entity isolation, retries, audit, multilevel explosion and cycle rejection, Catalog lifecycle/unit validation, bounded literal search, and rollback after a component insert fails after an earlier line has been written.
+
+`GET /manufacturing/boms` lists persisted revisions and active Catalog SKUs. Administrators can submit an immutable effective-dated revision through `POST /manufacturing/boms`; the form accepts up to 100 component lines as line number, SKU ID, unit, quantity per parent and scrap fraction. The same page provides `GET /manufacturing/boms/explosion`, a read-only multilevel preview against persisted revisions. The editor uses Manufacturing and Catalog public APIs, creates no inventory or procurement effects, and remains outside the canonical application until Core registers the module. `ManufacturingControllerTest` covers page rendering, persisted multi-level revision creation and explosion, malformed component input, and non-administrator submission (`MFG-BOM-UI-01–02`).
 
 ## MRP preview (`MFG-MRP-01`–`MFG-MRP-04`)
 
@@ -74,6 +76,7 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Catalog-backed multilevel explosion and cycle handling | MFG-BOM-INT-002 | `explodesPersistedMultilevelBomAndRejectsCycles` |
 | Catalog validation, search bounds and effectivity | MFG-BOM-PERSIST-03 | `validatesCatalogReferencesUnitsSearchBoundsAndEffectiveDates` |
 | Transaction rollback after partial component writes | MFG-BOM-PERSIST-04 | `rollsBackRevisionHeaderAndEarlierLinesWhenAComponentInsertFails` |
+| BOM editor, persisted multilevel preview, malformed rows and viewer authorization | MFG-BOM-UI-01–02 | `createsBomRevisionAndPreviewsMultilevelRequirements`, `rejectsMalformedBomFormAndNonAdministratorCreation` |
 | Confirmed supply and same-day netting | MFG-MRP-01 | `netsOpeningAndSameDayConfirmedSupplyBeforeDemand` |
 | Safety stock and minimum order multiples | MFG-MRP-02 | `suggestsSmallestLotMultipleToCoverSafetyShortageAndMarksExpedite`, `replenishesSafetyStockEvenWhenThereIsNoDatedDemand` |
 | Dated suggestions and lead-time boundary | MFG-MRP-03 | `exactLeadTimeBoundaryIsNotExpeditedAndRepeatedPlanningIsDeterministic`, `emitsDatedSuggestionsAndCarriesEarlierSuggestionsIntoLaterNetting` |

@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
+Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and module-owned BOM/work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
 
 ## Pure BOM calculation API
 
@@ -126,7 +126,15 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 - Revision content is append-only; corrections require a new revision. Inclusive effective-date ranges for one parent may not overlap, while adjacent dates are permitted. Creation persists header and component lines and appends the Platform audit event in one transaction. Reads and calculation never mutate data.
 - Migration `V14001` is under `META-INF/kitchensink/manufacturing/db/migration/`. `BomRevisionServiceTest` verifies exact retry/conflicting retry, active Catalog SKU and base-unit validation, inclusive effectivity selection/overlap, persistence reload, multi-level Catalog-backed explosion, cycle rejection, entity isolation, read/write roles, bounded literal search, and rollback after a later component insert fails after an earlier line has been written.
 
-This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and canonical navigation for the module-owned page remain a separate required handoff.
+This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and canonical navigation for the module-owned pages remain a separate required handoff.
+
+## BOM revision and explosion pages — module-owned UI, canonical registration pending
+
+The module-owned Thymeleaf pages are served at `GET /manufacturing/boms` and `GET /manufacturing/boms/explosion`. `BomRevisionController` obtains the session persona/entity through `PlatformService`, loads active Catalog SKUs through `CatalogService`, and delegates revision persistence and explosion to `BomRevisionService`; it does not query upstream tables. Revision searches support parent SKU, literal revision text and bounded pagination. The page lists saved component snapshots and exposes a revision form only to administrators.
+
+`POST /manufacturing/boms` accepts a stable request key, parent SKU ID, revision code, inclusive effective dates and at most 100 component lines, each encoded as line number, Catalog SKU ID, base unit, quantity per parent and expected scrap fraction. `BomRevisionRequest` and the persistence API validate the authoritative inputs, entity ownership, Catalog lifecycle/units and immutable effective-date rules. The controller displays input or authorization errors without claiming a save; successful revisions redirect to their parent-SKU list. The explosion form selects a finished SKU, positive quantity and required date, then renders aggregated gross requirements and each nested BOM path. This operation is read-only and does not reserve stock, create work orders/procurement, or post cost.
+
+`ManufacturingControllerTest` verifies real page rendering and database-backed revision creation followed by a persisted multilevel explosion (`MFG-BOM-UI-01`), plus malformed component input and rejection of viewer submission (`MFG-BOM-UI-02`). The pages remain module-owned: canonical route registration, navigation, CSRF and application security behavior must be verified by Core after module registration.
 
 ## Persisted routing and work-center API — implemented here; cross-module proposal pending review
 
