@@ -481,10 +481,21 @@ public class JdbcInventoryService implements InventoryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         InventoryReservation reservation = reservation(actor, entityId, reservationId);
+        String note = required(reason, 240, "release reason");
+        if ("RELEASED".equals(reservation.status())) {
+            String originalReason = jdbc.query("SELECT reason FROM inventory_document_history "
+                            + "WHERE entity_id = ? AND document_type = 'RESERVATION' AND document_id = ? "
+                            + "AND to_status = 'RELEASED' ORDER BY revision DESC LIMIT 1",
+                    (rs, row) -> rs.getString("reason"), entityId, reservationId).stream().findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Released reservation has no release history."));
+            if (!originalReason.equals(note)) {
+                throw new IllegalArgumentException("Reservation was already released for a different reason.");
+            }
+            return;
+        }
         if (!"ACTIVE".equals(reservation.status())) {
             throw new IllegalArgumentException("Only an active reservation can be released.");
         }
-        String note = required(reason, 240, "release reason");
         for (InventoryReservationAllocation allocation : reservation.allocations()) {
             long batchId = batchId(entityId, reservation.skuId(), allocation.batchCode());
             jdbc.update("UPDATE inventory_balance SET reserved = reserved - ? WHERE entity_id = ? "
@@ -508,6 +519,13 @@ public class JdbcInventoryService implements InventoryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         InventoryReservation reservation = reservation(actor, entityId, reservationId);
+        if ("FULFILLED".equals(reservation.status())) {
+            InventoryMovement prior = findMovement(entityId, "RESERVATION", Long.toString(reservationId));
+            if (prior == null) {
+                throw new IllegalStateException("Fulfilled reservation has no issue movement.");
+            }
+            return prior.id();
+        }
         if (!"ACTIVE".equals(reservation.status())) {
             throw new IllegalArgumentException("Only an active reservation can be fulfilled.");
         }
@@ -645,6 +663,13 @@ public class JdbcInventoryService implements InventoryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         InventoryTransfer transfer = transfer(actor, entityId, transferId);
+        if ("DISPATCHED".equals(transfer.status()) || "RECEIVED".equals(transfer.status())) {
+            InventoryMovement prior = findMovement(entityId, "TRANSFER_OUT", Long.toString(transferId));
+            if (prior == null) {
+                throw new IllegalStateException("Dispatched transfer has no outward movement.");
+            }
+            return prior.id();
+        }
         if (!"DRAFT".equals(transfer.status())) {
             throw new IllegalArgumentException("Only a draft transfer can be dispatched.");
         }
@@ -688,6 +713,13 @@ public class JdbcInventoryService implements InventoryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         InventoryTransfer transfer = transfer(actor, entityId, transferId);
+        if ("RECEIVED".equals(transfer.status())) {
+            InventoryMovement prior = findMovement(entityId, "TRANSFER_IN", Long.toString(transferId));
+            if (prior == null) {
+                throw new IllegalStateException("Received transfer has no inward movement.");
+            }
+            return prior.id();
+        }
         if (!"DISPATCHED".equals(transfer.status())) {
             throw new IllegalArgumentException("Only a dispatched transfer can be received.");
         }

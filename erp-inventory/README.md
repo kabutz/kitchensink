@@ -171,3 +171,15 @@ they are not reconstructed by multiplying rounded per-unit cost.
 | INV-TRANSFER-03 | synchronized destination receipt versus reversal: one winner, unchanged total quantity and cost, no transit left |
 | INV-TRANSFER-04 | real form, viewer denial, date error, POST/redirect and hidden form after cancellation |
 | INV-TRANSFER-05 | unrelated existing movement reference prevents reversal without changing transit or FIFO layers |
+
+INV-IDEM-03/04/05: terminal reservation and transfer retries reuse their original
+physical event IDs. Fulfillment of FULFILLED stock returns the original issue;
+release of RELEASED stock accepts only the original normalized reason and appends
+no history. Dispatch retries in DISPATCHED/RECEIVED and receipt retries in RECEIVED
+return the original outward/inward event. This intentionally replaces the previous
+repeated-transfer-receipt error. CANCELLED transfers still reject dispatch/receipt;
+RELEASED reservations cannot be consumed and FULFILLED ones cannot be released.
+Authorization is checked even for retries. Concurrent duplicates and competing
+release/fulfillment are tested against persisted quantities, cost, serial state,
+layer/event/history counts. Missing historical evidence is an invariant failure,
+not fabricated success. No journal is posted and whole-reservation semantics remain.

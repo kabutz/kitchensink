@@ -195,12 +195,12 @@ class InventoryServiceTest {
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
         assertEquals(new BigDecimal("3.000000"), inventory.searchStock(VIEWER, entityId, "", warehouse,
                 bin, 0, 10).entries().stream().map(row -> row.onHand()).reduce(BigDecimal.ZERO, BigDecimal::add));
-        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        long received = inventory.receiveTransfer(ADMIN, entityId, transfer);
         assertEquals("RECEIVED", inventory.transfer(VIEWER, entityId, transfer).status());
         assertEquals(new BigDecimal("20.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
         assertEquals(new BigDecimal("5.000000"), inventory.searchStock(VIEWER, entityId, "", warehouse,
                 secondBin, 0, 10).entries().stream().map(row -> row.onHand()).reduce(BigDecimal.ZERO, BigDecimal::add));
-        assertThrows(IllegalArgumentException.class, () -> inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertEquals(received, inventory.receiveTransfer(ADMIN, entityId, transfer));
     }
 
     /** Count variances are audited, return quantities are capped, and FIFO cost is restored. */
@@ -326,6 +326,143 @@ class InventoryServiceTest {
                 .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
         platform.setViewerEntityAccess(ADMIN, otherId, false);
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
+    }
+
+    /** INV-IDEM-03: completed reservation retries preserve exact event, quantity, serial and history. */
+    @Test
+    void concurrentReservationTerminalRetriesHaveOnePhysicalEffect() throws Exception {
+        receive(bulkSku, "TERM-BULK", "2", "4", null, null, List.of());
+        receive(serialSku, "TERM-SERIAL", "1", "7", null, null, List.of("TERM-SER"));
+        long fulfilled = inventory.reserve(ADMIN, entityId, "TERM-FUL", serialSku, BigDecimal.ONE,
+                "EA", DATE, null, "TERM-SER");
+        var ids = simultaneousIds(() -> inventory.fulfillReservation(ADMIN, entityId, fulfilled));
+        assertEquals(ids.getFirst(), ids.getLast());
+        assertEquals(ids.getFirst().longValue(), inventory.fulfillReservation(ADMIN, entityId, fulfilled));
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "RSV-TERM-FUL", 0, 10).entries().size());
+        assertEquals("ISSUED", inventory.searchSerials(VIEWER, entityId, "TERM-SER", 0, 10)
+                .entries().getFirst().status());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, fulfilled));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.releaseReservation(ADMIN, entityId, fulfilled, "Cannot release issued stock"));
+        long released = inventory.reserve(ADMIN, entityId, "TERM-REL", bulkSku, new BigDecimal("2"),
+                "EA", DATE, null, null);
+        simultaneousIds(() -> {
+            inventory.releaseReservation(ADMIN, entityId, released, " Demand cancelled ");
+            return released;
+        });
+        inventory.releaseReservation(ADMIN, entityId, released, "Demand cancelled");
+        assertEquals("RELEASED", inventory.reservation(VIEWER, entityId, released).status());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, released));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.releaseReservation(ADMIN, entityId, released, "Changed reason"));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.fulfillReservation(ADMIN, entityId, released));
+        assertThrows(SecurityException.class,
+                () -> inventory.fulfillReservation(VIEWER, entityId, fulfilled));
+        assertThrows(SecurityException.class,
+                () -> inventory.releaseReservation(VIEWER, entityId, released, "Demand cancelled"));
+        var balance = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10)
+                .entries().getFirst();
+        assertEquals(new BigDecimal("2.000000"), balance.onHand());
+        assertEquals(0, balance.reserved().signum());
+        assertEquals(new BigDecimal("2.000000"), balance.available());
+        assertEquals(new BigDecimal("8.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-IDEM-04: repeated dispatch/receive return their original events without additional layers. */
+    @Test
+    void concurrentTransferTerminalRetriesPreserveTransitAndCost() throws Exception {
+        receive(bulkSku, "TERM-STOCK", "5", "4", null, null, List.of());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "TERM-TR", bin, secondBin, DATE,
+                "Idempotent transfer", List.of(item(bulkSku, "3", "EA", "0", null, null, List.of())));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveTransfer(ADMIN, entityId, transfer));
+        var dispatched = simultaneousIds(() -> inventory.dispatchTransfer(ADMIN, entityId, transfer));
+        assertEquals(dispatched.getFirst(), dispatched.getLast());
+        assertEquals(new BigDecimal("3.000000"), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, secondBin, 0, 10).entries().getFirst().inTransit());
+        var received = simultaneousIds(() -> inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertEquals(received.getFirst(), received.getLast());
+        inventory.setBinActive(ADMIN, entityId, secondBin, false);
+        assertEquals(received.getFirst().longValue(), inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertEquals(dispatched.getFirst().longValue(), inventory.dispatchTransfer(ADMIN, entityId, transfer));
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'TRANSFER' AND document_id = ?", Integer.class, entityId, transfer));
+        assertEquals(2, inventory.searchMovements(VIEWER, entityId, "TERM-TR-", 0, 10).entries().size());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?",
+                Integer.class, entityId));
+        var balances = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, null, 0, 10).entries();
+        assertEquals(new BigDecimal("5.000000"), balances.stream().map(row -> row.onHand())
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(0, balances.stream().map(row -> row.inTransit()).reduce(BigDecimal.ZERO, BigDecimal::add).signum());
+        assertEquals(new BigDecimal("20.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertThrows(SecurityException.class, () -> inventory.receiveTransfer(VIEWER, entityId, transfer));
+        assertThrows(SecurityException.class, () -> inventory.dispatchTransfer(VIEWER, entityId, transfer));
+    }
+
+    /** INV-IDEM-05: competing release and consumption commit exactly one terminal result. */
+    @Test
+    void releaseAndFulfillmentRaceHasOneTerminalEffect() throws Exception {
+        receive(bulkSku, "TERM-RACE-RCV", "3", "4", null, null, List.of());
+        long reservation = inventory.reserve(ADMIN, entityId, "TERM-RACE", bulkSku,
+                new BigDecimal("3"), "EA", DATE, null, null);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var release = executor.submit(() -> tryReservationCompletion(ready, start, reservation, true));
+            var fulfill = executor.submit(() -> tryReservationCompletion(ready, start, reservation, false));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(1, (release.get(10, TimeUnit.SECONDS) ? 1 : 0)
+                    + (fulfill.get(10, TimeUnit.SECONDS) ? 1 : 0));
+        }
+        boolean fulfilled = "FULFILLED".equals(inventory.reservation(VIEWER, entityId, reservation).status());
+        var balances = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10).entries();
+        assertEquals(0, balances.stream().map(row -> row.reserved()).reduce(BigDecimal.ZERO, BigDecimal::add).signum());
+        assertEquals(0, (fulfilled ? BigDecimal.ZERO : new BigDecimal("3")).compareTo(
+                balances.stream().map(row -> row.onHand()).reduce(BigDecimal.ZERO, BigDecimal::add)));
+        assertEquals(new BigDecimal(fulfilled ? "0.00" : "12.00"),
+                inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(fulfilled ? 1 : 0,
+                inventory.searchMovements(VIEWER, entityId, "RSV-TERM-RACE", 0, 10).entries().size());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, reservation));
+    }
+
+    /** Attempts one synchronized terminal state without hiding unexpected errors. */
+    private boolean tryReservationCompletion(CountDownLatch ready, CountDownLatch start, long reservation,
+                                             boolean release) throws Exception {
+        ready.countDown();
+        assertTrue(start.await(5, TimeUnit.SECONDS));
+        try {
+            if (release) {
+                inventory.releaseReservation(ADMIN, entityId, reservation, "Cancelled demand");
+            } else {
+                inventory.fulfillReservation(ADMIN, entityId, reservation);
+            }
+            return true;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    /** Runs the same public command simultaneously and returns both real command results. */
+    private List<Long> simultaneousIds(java.util.concurrent.Callable<Long> command) throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        java.util.concurrent.Callable<Long> synchronizedCommand = () -> {
+            ready.countDown();
+            assertTrue(start.await(5, TimeUnit.SECONDS));
+            return command.call();
+        };
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(synchronizedCommand);
+            var second = executor.submit(synchronizedCommand);
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            return List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+        }
     }
 
     /** INV-TRANSFER-01: returned dispatch restores exact FIFO cents and serials without changing reservations. */

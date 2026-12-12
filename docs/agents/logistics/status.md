@@ -157,3 +157,31 @@ Next: terminal reservation/transfer retry contracts and remaining inventory
 negative/traceability coverage, followed by ready procurement/fulfillment slices.
 Workflow/Finance coupling and spec 00 end-to-end posting verification remain blocked
 on the owner-mediated integration work described in handoff.md.
+
+## Night continuation — base 6486e79
+
+Branch/worktree reverified clean at 6486e797bb496d7620b7eaa20ec83357b1d1b450
+(owner's master merge includes QA documentation and a Treasury regression).
+No merge, fetch, push or edit outside owned paths by this continuation.
+Published terminal-retry-proposal.md before implementing unchanged-signature
+reservation release/fulfillment and transfer dispatch/receipt retry semantics.
+INV-IDEM-03/04/05 verify concurrent duplicate effects and a release/consume race.
+The old repeated transfer-receipt failure assertion is intentionally updated to
+expect the original event, as specified by the proposal. Invalid/cancelled states
+remain rejected. Focused Java 25 verify/Javadoc running; no schema or wiring change.
+
+During verification, HEAD advanced externally to 7e53123b4c355a9ae2f7448bb90e5ad5e55042a1
+(`Merge remote-tracking branch origin/master into feature/logistics`); this agent
+did not issue that merge. Owned uncommitted changes remain present and are being
+reverified against that actual HEAD. Initial terminal test run had one fixture
+assertion failure: receipt reference overlapped the transfer search prefix (3
+matches versus intended 2). Renamed the fixture receipt reference; production
+behavior was not changed to satisfy that assertion. Final focused run includes
+that correction and the release/fulfillment race.
+
+Terminal retry focused result: Java 25 `./mvnw -pl erp-inventory -am verify
+javadoc:javadoc` PASS at 7e53123; Inventory 27, Catalog 12, Foundation 4 tests,
+zero failures/errors/skips. Existing Javadoc missing-tag warnings remain. Source,
+API documentation and tests form a passing owned checkpoint; full reactor will
+follow the next stock-adjustment validation slice. No disabled gates or schema
+change; this does not certify full scope or coupled journal effects.

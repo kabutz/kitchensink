@@ -105,3 +105,16 @@ alongside future journal orchestration; this checkpoint does not claim either.
 The existing packaged named-module suite passed unchanged. Review proposal and
 physical reversal before adding dependent accounting consumers. No schema/root
 registration change is needed. No shared or QA-owned files were edited.
+
+## Terminal retry checkpoint
+
+Baseline advanced externally to 7e53123 during this continuation; this agent did
+not merge branches. terminal-retry-proposal.md describes the unchanged-signature
+release/fulfill/dispatch/receive contracts. Completed effects return original IDs;
+released reservations require the original normalized reason; cancelled/incompatible
+states and unauthorized retries still fail. The old repeated receipt error assertion
+is intentionally changed to original-ID equality. Concurrent duplicates and competing
+release/consume tests verify quantities, costs, serial/history/event/layer counts.
+Focused Java 25 verify + Javadoc PASS: Inventory 27, Catalog 12, Foundation 4,
+zero failures/errors/skips; existing documentation warnings remain. No migration,
+wiring, dependency or dependent consumer changed. Proposal acceptance remains pending.
