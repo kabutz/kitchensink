@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/integration` / `/Users/heinz/git/kitchensink-integration`.
-- Previous Integration checkpoint: `79c4fdc1a9d633543f5c20119c645e73f9174e19` (`79c4fdc`). Current `feature/integration` HEAD and `origin/feature/integration` are both `61070317c9973f67dfd44f8e6d69145b41ab7adc` (`6107031`), an external master merge not initiated or pushed by Integration. The merge adds QA-owned notes and three regression tests, one of which currently fails.
+- Previous Integration checkpoint: `79c4fdc1a9d633543f5c20119c645e73f9174e19` (`79c4fdc`). The latest published baseline observed was external master merge `61070317c9973f67dfd44f8e6d69145b41ab7adc` (`6107031`), already present on `origin/feature/integration`; it was not initiated or pushed by Integration. It adds QA-owned notes and three regression tests, one of which currently fails. The Integration documentation checkpoint is committed locally and has not been pushed.
 - Current scope state: **PARTIAL / NOT READY_FOR_REVIEW**. Workflow and Reporting now have reviewable contract proposals, neither accepted or registered. Workflow and Reporting implementation, demo data, cross-module reconciliation, and release gates remain incomplete.
 
 ## Owned-scope inventory

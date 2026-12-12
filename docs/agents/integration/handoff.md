@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 ## Checkpoint and verification
 
 - Worktree/branch: `/Users/heinz/git/kitchensink-integration` / `feature/integration`.
-- Previous Integration checkpoint: `79c4fdc1a9d633543f5c20119c645e73f9174e19` (`79c4fdc`). Current `feature/integration` HEAD and `origin/feature/integration` are both external master merge `61070317c9973f67dfd44f8e6d69145b41ab7adc` (`6107031`). This merge was not initiated or pushed by Integration; its changes are QA-owned docs and three regression tests. Integration's current documentation changes remain separate.
+- Previous Integration checkpoint: `79c4fdc1a9d633543f5c20119c645e73f9174e19` (`79c4fdc`). The latest published baseline observed was external master merge `61070317c9973f67dfd44f8e6d69145b41ab7adc` (`6107031`), already present on `origin/feature/integration`. This merge was not initiated or pushed by Integration; its changes are QA-owned docs and three regression tests. The Reporting contract and evidence refresh are committed locally only; no Integration push was made.
 - Java 25 packaged verification passed previously on `6b8f9d8`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify`; 23 reactor projects, 59 app tests, and all 13 `DistributionIT` tests passed with 0 failures/errors/skips. Flyway applied 55 migrations through `V22001`. A rerun on `6107031` failed in Accounting before downstream and packaged tests: 19/20 Accounting tests passed, while `AccountingQaReversalInactiveAccountTest.postedJournalRemainsReversibleAfterItsAccountIsDeactivated` failed. This is not root `clean verify`, prior-revision upgrade, or cross-module financial acceptance.
 
 ## Contracts and dependencies
