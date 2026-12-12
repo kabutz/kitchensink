@@ -112,19 +112,34 @@ accounts, Sales, Inventory, Accounting and Storefront had no horizontal
 overflow.
 
 The current packaged smoke check returned HTTP 200 for `/accounting` and the
-shared theme CSS, shell JavaScript and SVG icon asset.
+shared theme CSS, shell JavaScript and SVG icon asset. On integrated HEAD
+`6103a86`, the packaged application was also checked in Chrome 158.0.8127.108
+using Node 22.24.0 and the isolated database
+`data/ui-responsive-check-20261212-2200`:
 
-No browser visual check or screenshot was performed for this continuation.
-The installed Chrome DevTools CLI cannot start with the available Node 18.17
-runtime because it uses the newer `/v` regular-expression flag; earlier
-screenshots and browser checks remain evidence for their recorded revisions,
-not this responsive-breakpoint change.
+- At 768x900 CSS pixels (DPR 1), `/dashboard` had a 768px document/client width
+  and no horizontal overflow. Tab reached the skip link and navigation toggle;
+  Enter opened the responsive sidebar, and Escape closed it and returned focus
+  to the toggle. Screenshot: `docs/screenshots/ui-dashboard-768-6103a86.png`.
+- At an emulated 360x900 CSS-pixel viewport (DPR 1), `/accounting` had no
+  document overflow. Four unwrapped tables received temporary `tabindex="0"`
+  and accessible names while overflowing; Account mappings measured 611px
+  content in a 320px viewport. Focusing Account mappings confirmed it was the
+  active element and had a 3px solid focus outline while retaining its native
+  table role. After resizing to 768px, the checked tables fit and those
+  temporary attributes were removed. Screenshot:
+  `docs/screenshots/accounting-responsive-360-6103a86.png`.
 
-Keyboard smoke checks confirmed Tab reaches the skip link and then the mobile
-navigation control with visible focus. At 390x844, Enter opened the mobile
-navigation and Escape closed it and restored focus. Prior checks also confirmed
-Space activation, desktop sidebar operation and keyboard opening of the
-entity/persona disclosures.
+The earlier Node 18.17 incompatibility delayed these checks; it is no longer a
+blocker. The new screenshots above are captured from the integrated revision,
+not the earlier responsive-table implementation revision.
+
+Keyboard smoke checks confirmed Tab reaches the skip link and then the
+responsive navigation control with visible focus. At 768x900, Enter opened the
+sidebar and Escape closed it and restored focus to the toggle. At 390x844,
+earlier checks confirmed the same behavior; prior checks also confirmed Space
+activation, desktop sidebar operation and keyboard opening of the entity/persona
+disclosures.
 With JavaScript disabled, `/projects?q=retain-this&page=0` still rendered the
 page, preserved the search value and exposed its forms.
 

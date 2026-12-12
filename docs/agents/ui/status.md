@@ -5,15 +5,19 @@ AI-generated educational example. Not production software.
 ## Current checkpoint
 
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
-- Current integration base: `1c59f69c1725cea79a1b087092fb84b0a650f442`
+- Current integrated HEAD: `6103a86f6edfef7fd644a348447f4799b7d84a4b`
+- Browser-evidence and documentation checkpoint: `e194a73d8e32ab0452be7d32ec7d1473147fd38d`
 - Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
 - Latest UI responsive-table commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`
-- State: PARTIAL. The shared UI remains applied across published pages. This checkpoint expands the platform-owned accessible table overflow fallback to tablet widths; feature-owned templates remain unchanged.
+- State: PARTIAL. The shared UI remains applied across published pages. The platform-owned accessible table overflow fallback covers tablet widths; feature-owned templates remain unchanged.
+- On integrated HEAD `6103a86`, Java 25 `./mvnw -B clean verify` passed. The current targeted `./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` run passed 7 tests, 0 failures, errors or skips.
 - On the working tree based on integration revision `1c59f69`, Java 25 `./mvnw -B clean verify` passed after the responsive-table changes: 363 Surefire and 13 Failsafe tests, 0 failures, errors or skips. This resolves the prior Demo Data lock timeout seen at `1f73bc2`; the concurrent seed test passed. Aggregate app/platform/foundation coverage is 95.4% line and 79.1% branch, not an all-module total.
-- The Java 25 targeted UI command passed after the changes: 7 `UiWebTest` tests, 0 failures, errors or skips. `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js` also passed.
+- `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js` passed at the responsive-table implementation checkpoint.
 - The prior 409/500 test-only MVC handlers are unchanged; these exercise shared safe error responses without adding production routes.
 - Packaged module-path smoke on `127.0.0.1:8081`: the branded safe view returned for 400 (`/?locationPage=-1`), 403 (`/personas/search`) and 404 (`/missing-ui-route`); no Whitelabel page or exception details. Platform CSS, local Bootstrap CSS and the supplied SVG icon returned HTTP 200.
 - Chrome 158.0.8127.108 at 390x844 CSS pixels, DPR 1: the packaged 404 page has no horizontal overflow; measured document width 375px and error card width 335px. Actual screenshot: `docs/screenshots/error-page-404-390.png`.
+- Current packaged browser checks used Chrome 158.0.8127.108 via Node 22.24.0 on port 8081 with the isolated database `data/ui-responsive-check-20261212-2200`. At 768x900 CSS pixels, the dashboard had no document overflow; Tab reached the skip link then the navigation toggle, Enter opened the sidebar and Escape closed it and restored toggle focus. Screenshot: `docs/screenshots/ui-dashboard-768-6103a86.png`.
+- At 360x900 CSS pixels, `/accounting` had no document overflow. Four unwrapped tables scroll within their containers and receive temporary `tabindex="0"` and accessible names; the Account mappings table measures 611px of content in a 320px viewport. Focusing it showed a 3px solid focus outline. At 768px all checked tables fit and the temporary attributes are removed. Screenshot: `docs/screenshots/accounting-responsive-360-6103a86.png`. The Accounting-owned template remains unchanged.
 - The 409-specific message and generic fallback are present in the shared template; 409/500 are covered by test-only HTTP handlers, not production paths. Dashboard metrics remain blocked on published Reporting contracts; real invoice/quotation print and POST validation-retention checks remain pending suitable fixtures and flows.
 - `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, but that file is absent in this checkout; this work follows the shared contract supplied in the task and the contract included in `specs/agents/02-ui.md`.
 
@@ -45,7 +49,7 @@ asset-serving, dependency, migration or domain API changes were needed.
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-shell.css`: no longer hides the implemented notifications route at phone widths.
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css`: uses the documented system-font stack.
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css`, `.../js/shell.js` and `.../fragments/module-header.html`: unwrapped tables scroll within the viewport on narrow screens; overflowing tables receive temporary keyboard focus and a useful accessible name. The standalone shared header loads the same local script.
-- Current follow-up widens the unwrapped-table overflow/focus fallback to 991.98px so tablet layouts such as the Inventory receipt can scroll without widening the page. It does not edit the Inventory-owned template. A local Chrome DevTools visual run was unavailable: the installed CLI fails to start under Node 18 because it uses the newer `/v` regular-expression flag; no new screenshot was captured.
+- The unwrapped-table overflow/focus fallback applies through 991.98px so tablet layouts such as the Inventory receipt can scroll without widening the page. It does not edit the Inventory-owned template. The latest browser evidence for the integrated HEAD is recorded above and in `docs/ui-testing.md`.
 - `erp-platform/src/main/resources/META-INF/kitchensink/templates/platform/fragments/module-header.html` and `erp-platform/src/main/resources/static/kitchensink/css/ks-module-pages.css`: shared standalone-page chrome and styling.
 - `erp-app/src/test/java/org/kitchensink/erp/app/UiWebTest.java`: checks dashboard navigation and store availability copy, plus shell rendering and current-page navigation for `/storefront`, `/assets`, `/workforce` and `/projects`.
 - `./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` — 5 tests, 0 failures, 0 errors, 0 skipped.
@@ -63,5 +67,6 @@ asset-serving, dependency, migration or domain API changes were needed.
 Dashboard metrics remain unavailable until real reporting contracts are
 published. Repeat actual document-print and POST error-retention checks when
 real invoice/quotation fixtures and a suitable test flow are available; feature
-templates retain their own page models and authorization. Capture a browser
-check at 768px when a compatible Chrome DevTools runtime is available.
+templates retain their own page models and authorization. No additional
+platform-owned UI change is indicated by the current tablet/mobile browser
+checks.
