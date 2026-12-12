@@ -408,6 +408,23 @@ class ManufacturingControllerTest {
         assertTrue(invalidDate.getFlashMap().containsKey("error"));
         assertFalse(invalidDate.getFlashMap().containsKey("schedulePlan"));
 
+        MvcResult invalidReleaseDate = mvc.perform(post("/manufacturing/schedule/preview")
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", 1L)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("reference", "WO-SCHEDULE-INVALID-RELEASE")
+                        .param("skuId", "1")
+                        .param("quantity", "1")
+                        .param("asOf", "2026-04-01")
+                        .param("routingEffectiveOn", "2026-04-01")
+                        .param("releaseOn", "2026-04-03")
+                        .param("dueDate", "2026-04-02")
+                        .param("capacities", ""))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        assertTrue(invalidReleaseDate.getFlashMap().containsKey("error"));
+        assertFalse(invalidReleaseDate.getFlashMap().containsKey("schedulePlan"));
+
         mvc.perform(get("/manufacturing/schedule").sessionAttr("persona", "admin").sessionAttr("entityId", 0L))
                 .andExpect(status().isBadRequest());
 

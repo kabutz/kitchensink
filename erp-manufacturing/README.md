@@ -98,7 +98,7 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Catalog/center ownership and bounded literal search | MFG-ROUTE-PERSIST-03 | `validatesCatalogReferencesWorkCenterOwnershipAndSearchBounds` |
 | Persisted-route scheduling preview and no-mutation boundary | MFG-ROUTE-PERSIST-04 | `previewsScheduleFromPersistedRouteAndCallerCapacityWithoutMutation` |
 | Work-center/routing UI creation and route listing, feasible schedule, shortage, malformed input, bounds and entity scope | MFG-SCHED-UI-01–04 | `ManufacturingControllerTest.rendersPersistedRouteAllocationsAndCapacityShortage`, `rejectsMalformedCapacityWindowInput`, `mapsInvalidScheduleDatesAndEntityScopeToRequestErrors`, `rejectsViewerWorkCenterCreationAndMalformedRoutingRevision` |
-| Optional release-date schedule form and date-range validation | MFG-SCHED-UI-05 | `ManufacturingControllerTest.rendersPersistedRouteAllocationsAndCapacityShortage`, `mapsInvalidScheduleDatesAndEntityScopeToRequestErrors` |
+| Optional release-date schedule form and date-range validation | MFG-SCHED-UI-05 | `ManufacturingControllerTest.rendersPersistedRouteAllocationsAndCapacityShortage`, `mapsInvalidScheduleDatesAndEntityScopeToRequestErrors`, `RoutingContractsTest` |
 | Atomic routing header/operation/audit rollback | MFG-ROUTE-ROLLBACK-01 | `rollsBackRoutingHeaderAndEarlierOperationsWhenALaterOperationFails` |
 | Routing input and immutable snapshot validation | MFG-ROUTE-CONTRACT-01 | `RoutingContractsTest` |
 | Work-order transitions and duplicate completion | MFG-WO-01 | `allowsOnlyTheDocumentedDraftReleaseStartCompleteAndCancelTransitions`, `rejectsSkippedStepsRepeatedCompletionAndTransitionsFromTerminalStates`, `requiresAnExplicitCurrentStateAndCommand` |
