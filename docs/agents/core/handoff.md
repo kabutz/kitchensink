@@ -2,12 +2,12 @@
 
 AI-generated educational example. Not production software.
 
-## Current Core handoff — e2cf95d
+## Current Core handoff — 4f726b4
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
   `feature/core`. Verified source revision:
-  `e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`, including the latest synchronized
-  owner changes; this checkpoint adds Core-owned documentation only.
+  `4f726b470bef8b8e3cd97695249e8efcf67a44b2`, including the latest synchronized
+  owner changes.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
   public signatures and semantics are documented below and in
@@ -35,12 +35,12 @@ AI-generated educational example. Not production software.
   scheduling, extra job types, attachment deletion/versioning and unrestricted
   outbound-network testing are not claimed. Storefront checkout and subscription
   billing still await Workflow/Receivables; no alternate posting path was added.
-- Pinned Java 25 `clean verify` from an archive of exact revision `e2cf95d`:
+- Pinned Java 25 `./mvnw -B clean verify` on exact revision `4f726b4`:
   337 Surefire and 13 Failsafe tests passed, with zero failures, errors or
   skips. The named-module distribution applied 58 migrations through V25001
   on a fresh database. This does not verify upgrades from an integrated DB at
-  V22001 with lower-numbered Operations migrations. Finance commit `efcab89`
-  fixed the inactive-account reversal regression; the test passes in this run.
+  V22001 with lower-numbered Operations migrations. Finance's inactive-account
+  reversal regression passes in this run.
 - `specs/agents/00-shared-contract.md` is absent from this checkout; the shared
   contract included in the continuation instructions was followed. Integration
   has published an unaccepted shipment-posting Workflow proposal; Workflow and
@@ -58,6 +58,14 @@ not accepted: Finance and Logistics must review its public contract and route
 boundary, Integration must supply the module source, and the migration-upgrade
 path must be agreed and verified before Core registers it. Workflow migrations
 are reserved at V23001–V23999; none currently exists.
+
+The proposed Reporting phase-one edges—Foundation, Platform and Accounting—
+are also a permitted subset of spec 00's graph, and its read-only query needs
+no migration. Core review does not accept the report contract on Finance's
+behalf: Finance must confirm statement labels and totals, and the implementation
+must prove the proposed read snapshot against the actual transaction manager.
+Reporting remains unregistered until those reviews and its implementation
+acceptance are complete.
 
 The public foundation signatures remain: `EntityId(long)`, `Money(BigDecimal,
 Currency)`, `Quantity(BigDecimal, String)`, `PageRequest(int, int)`,

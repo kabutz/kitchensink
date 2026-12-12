@@ -5,14 +5,15 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/core` / `/Users/heinz/git/kitchensink-core`.
-- Current verified source revision: `e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`
-  on `feature/core`; documentation-only Core updates follow this source.
+- Current verified source revision: `4f726b470bef8b8e3cd97695249e8efcf67a44b2`
+  on `feature/core`; the Java 25 full reactor and packaged acceptance run passed
+  at this exact revision.
 - The previous pinned build failure for inactive-account journal reversal was
   resolved by Finance commit `efcab89`; the regression passes in the current
   full reactor build.
-- Current verified slice: additive Catalog family/category facets are available
-  to Storefront search, with a Java 25 full reactor verification. The exact
-  contract and checkpoint details are recorded in `handoff.md`.
+- The prior Catalog/Storefront facet slice remains available and unchanged.
+  The latest integrated revision adds Manufacturing documentation/package
+  metadata only; no Manufacturing module registration or API was added.
 - Overall Agent 01 scope remains in progress: Platform prompt 01 is partial and
   Storefront prompt 21 remains partial pending Workflow integration and other
   requirements. Do not mark Core complete.
@@ -28,7 +29,7 @@ AI-generated educational example. Not production software.
 | Accounting, Inventory, Procurement, Fulfillment | OUTSIDE CURRENT CORE SLICE | Registered modules; Finance and Logistics own implementation. Current global status and dependency map distinguish partial source from cross-module blockers. The Financial postings note records that Accounting uses the Platform fiscal-period guard. |
 | Receivables, Payables, Treasury, Risk | OUTSIDE CURRENT CORE SLICE | Registered Finance-owned modules, all PARTIAL pending cross-module acceptance. QA-0001 is independently VERIFIED. |
 | Projects, Workforce, Assets | OUTSIDE CURRENT CORE SLICE | Registered Operations-owned modules, all PARTIAL. Projects migrations extend through V17005; upgrade from a previous integrated revision remains unverified because these versions are below V22001. |
-| Manufacturing, Quality, Service | OUTSIDE CURRENT CORE SLICE | Standalone module sources exist but are not registered in the current root reactor or canonical app composition. Manufacturing migrations V14001–V14002 are below V22001; registration awaits an agreed and tested migration-upgrade path. |
+| Manufacturing, Quality, Service | OUTSIDE CURRENT CORE SLICE | Standalone module sources exist but are not registered in the current root reactor or canonical app composition. Manufacturing migrations V14001–V14003 are below V22001; registration awaits an agreed and tested migration-upgrade path. |
 | Subscriptions | VERIFIED | Prompt 20 implementation and registration are present in master. V20001, public API, JDBC service, web workflow and documentation are present; service coverage is 99.5% lines / 89.2% branches. Renewals remain non-posting previews. |
 | Storefront | PARTIAL | Prompt 21 B2C catalog, cart, wish list and checkout simulation/history are present; Catalog-owned family/category facets are now wired through service, controller and UI. Approved simulations remain pending Workflow and do not create Sales orders or reserve stock. |
 | Demo Data | PARTIAL / REGISTERED | `erp-demo-data` is wired into the root and app with V25001, an explicit opt-in seed loader and `/demo-data` UI. The SMALL recipe and idempotent retry are verified by its owner; larger profile performance and broad transaction histories remain open. |
@@ -49,15 +50,13 @@ AI-generated educational example. Not production software.
 ## Verification
 
 - Java runtime: Amazon Corretto 25.0.4.1; Maven Wrapper 3.9.11.
-- `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` from
-  an archive of exact revision `e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`:
-  passed: 337 Surefire and 13 Failsafe tests; 0 failures, 0 errors, 0 skips.
-  Finance commit `efcab89` fixed the inactive-account reversal regression;
-  that test passes in this run.
-  The named-module distribution applied 58 migrations through V25001 on its
-  fresh-database path. This does not verify upgrades from an integrated DB
-  already at V22001 with lower-numbered Operations migrations. Demo Data's
-  focused module report is 97.63% line / 89.71% branch coverage.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` on
+  `4f726b470bef8b8e3cd97695249e8efcf67a44b2`: **337 Surefire and 13 Failsafe
+  tests passed**, with 0 failures, errors or skips. This includes the packaged
+  named-module distribution; its fresh-database path applied 58 migrations
+  through V25001. Finance's inactive-account reversal regression passes.
+  The run does not verify an upgrade from a previous integrated DB already at
+  V22001 with lower-numbered Operations migrations.
 - Focused Platform persistence, numbering and job-history tests from the
   preceding checkpoint: 52 passed. The focused Catalog/Storefront reactor test
   run passed, including 13 Catalog and 5 Storefront module tests.
@@ -66,9 +65,10 @@ AI-generated educational example. Not production software.
 - `JdbcSubscriptionService`: 387/389 lines (99.5%) and 157/176 branches
   (89.2%). The packaged acceptance suite enforces 90% line / 85% branch after
   combining module unit and distribution execution data; the gate passed.
-- Aggregate app/platform/foundation report: 1491/1551 lines (96.1%) and
-  701/815 branches (86.0%); platform is 875/876 lines (99.9%) and 570/603
-  branches (94.5%).
+- Current aggregate app/platform/foundation report: 1643/1723 lines (95.4%)
+  and 797/1007 branches (79.1%); platform is 875/876 lines (99.9%) and
+  570/603 branches (94.5%). The aggregate exceeds the spec 00 overall 80% line
+  and 70% branch targets.
 - `git diff --check` — passed.
 
 ## Next Core action
