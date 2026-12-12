@@ -5,8 +5,14 @@ import java.net.URI;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -53,6 +59,22 @@ class UiWebTest {
     void deniedAndMissingRoutesUseTheSharedSafeErrorView() throws Exception {
         assertErrorPage("/personas/search", 403, "Access denied");
         assertErrorPage("/missing-ui-route", 404, "Page not found");
+    }
+
+    @Test
+    void conflictAndUnexpectedFailuresUseSafeErrorCopy() throws Exception {
+        Response conflict = get("/__test/ui-errors/conflict");
+        assertEquals(409, conflict.statusCode());
+        assertTrue(conflict.body().contains("This item has changed"));
+        assertTrue(conflict.body().contains("Reload the page and review the current values"));
+        assertFalse(conflict.body().contains("sensitive conflict detail"));
+
+        Response failure = get("/__test/ui-errors/failure");
+        assertEquals(500, failure.statusCode());
+        assertTrue(failure.body().contains("Something went wrong"));
+        assertTrue(failure.body().contains("The application could not complete this request"));
+        assertFalse(failure.body().contains("sensitive failure detail"));
+        assertFalse(failure.body().contains("IllegalStateException"));
     }
 
     @Test
@@ -120,6 +142,27 @@ class UiWebTest {
         assertTrue(response.body().contains("AI-generated educational example for design patterns exercises."), path);
         assertFalse(response.body().contains("Whitelabel Error Page"), path);
         assertFalse(response.body().contains("java.lang."), path);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class UiErrorTestConfiguration {
+        @Bean
+        UiErrorTestController uiErrorTestController() {
+            return new UiErrorTestController();
+        }
+    }
+
+    @RestController
+    static class UiErrorTestController {
+        @GetMapping("/__test/ui-errors/conflict")
+        void conflict() {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "sensitive conflict detail");
+        }
+
+        @GetMapping("/__test/ui-errors/failure")
+        void failure() {
+            throw new IllegalStateException("sensitive failure detail");
+        }
     }
 
     private record Response(int statusCode, String contentType, String body) {}

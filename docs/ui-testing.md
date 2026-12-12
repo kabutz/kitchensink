@@ -29,8 +29,19 @@ Summing the line and branch counters from 22 module JaCoCo reports gives
 84.61% line and 75.31% branch coverage; these are per-module report totals,
 not a dedicated aggregate report.
 
-This verifies the current Maven build, existing tests and named-module
-distribution checks. For a live local run after verification:
+At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, the targeted
+Java 25 UI command passed all 7 `UiWebTest` tests, including test-only HTTP
+requests for 409 and 500 responses. The latest Java 25 `./mvnw -B clean verify`
+did not pass: `erp-demo-data` errored in
+`DemoDataServiceTest.seedRollbackRecoveryConcurrentRetryAndRealPages` on an
+H2 lock timeout for `demo_seed_control`. Running that single test in isolation
+reproduced the timeout (1 test, 0 failures, 1 error). The app and acceptance
+checks were not reached in the full run; the earlier passing full-build counts
+above apply only to `c7f6009`.
+
+The passing run at `c7f6009` verified that revision's Maven build, existing
+tests and named-module distribution checks. For a live local run after
+verification:
 
 ```sh
 SPRING_PROFILES_ACTIVE=ui ./scripts/run.sh
@@ -73,8 +84,11 @@ platform page CSS, local Bootstrap CSS and supplied SVG icon returned HTTP
 200. Chrome 158.0.8127.108 rendered the packaged 404 at a 390x844 CSS-pixel
 viewport (DPR 1); the document and card fit without horizontal overflow. The
 actual screenshot is `docs/screenshots/error-page-404-390.png`. The template
-also defines 409-specific copy and a generic fallback for other statuses, but
-real 409/500 responses were not triggered in this check.
+also defines 409-specific copy and a generic fallback for other statuses.
+`UiWebTest` now verifies 409 and 500 responses through a test-only nested
+controller and confirms neither conflict nor exception details leak into the
+rendered page; these are MVC test requests, not production routes or a
+packaged-runtime manual check.
 
 The packaged `/accounting` page was checked in Chrome 158.0.8127.108 at a
 360x900 CSS-pixel viewport (DPR 1). The shared fallback keeps the document
