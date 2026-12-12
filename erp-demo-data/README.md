@@ -27,7 +27,8 @@ The first usable spec 25 slice includes:
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
 | Direct customer sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 300 / 600 |
-| Discoverable guided scenarios | 25 | 25 |
+| Fictional employees / teams | 30 / 3 | 300 / 3 |
+| Discoverable guided scenarios | 26 | 26 |
 
 Master-data volume follows spec 25; transactional history is curated, not the full
 standard-volume history. Each entity has one non-posting two-sink draft and one
@@ -46,7 +47,11 @@ total), each with two `PLANNED` tasks (60 / 600 total). Project start dates use 
 deterministic offset of zero to 29 days after the reference date; each has a 1,500.00
 functional-currency budget ceiling. Task hours are plans, not attendance; no work,
 approved costs, billing preview, invoice, or journal is recorded.
-No employees, invoices/journals, assets, subscriptions,
+Small seeds 10 and Standard 100 fictional employees per entity (30 / 300 total),
+assigned to one entity-owned operations team. Their display labels and illustrative
+hourly rates contain no real personal, banking, or tax details. The directory is
+available at `/workforce`; no time entries, expenses, payroll run, or journal is created.
+No invoices/journals, assets, subscriptions,
 production orders or service tickets are seeded. Required Workflow, Quality,
 Service and Reporting orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
@@ -60,7 +65,7 @@ per entity; supplier contacts cover the first 20 suppliers per entity. This keep
 large profile navigable without repeating small-profile detail for every master row.
 Its 12,000 SKUs include 2,010 spare parts and 510 manufactured assemblies, close to
 spec 25's approximate category targets.
-Recipe v8 does not upgrade or reseed a database containing an earlier recipe; preserve
+Recipe v9 does not upgrade or reseed a database containing an earlier recipe; preserve
 that run and use a separate fresh database to load the updated recipe.
 
 ## Physical and purchasing examples
@@ -69,7 +74,7 @@ Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, a partial FIFO issue,
 an open count and an unstocked reorder shortage. Twenty-five named scenarios link real
 records, including both quotation states, a Sales draft, a credit-held Sales order,
-and a planned customer project. Their initial-state text does not claim
+a planned customer project, and the fictional employee directory. Their initial-state text does not claim
 that later operator changes are reflected. Follow the scenario's entity context
 before opening the link.
 
@@ -100,7 +105,8 @@ later still require Core/Integration migration coordination.
 recovery, simultaneous retry under a one-second database lock timeout, exact
 counts/quantities/valuation, draft and submitted quotation lifecycle, Sales draft and
 credit-hold states without reservation, planned project/task records without cost or
-billing previews, storefront publication, permission failures, changed parameters
+billing previews, fictional employee records without payroll, storefront publication,
+permission failures, changed parameters
 and rendered GET/POST routes.
 Its dataset lives in isolated in-memory H2; application data uses the configured
 file DB. Tests for unrelated modules do not load this dataset. Large optional

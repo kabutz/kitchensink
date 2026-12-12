@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:demo-data-standard-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
-        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
+        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
@@ -30,7 +30,7 @@ class DemoDataStandardProfileTest {
     void standardProfileCreatesDeclaredVolumeAndCuratedTransactions() {
         var run = demo.seed(ADMIN, DemoProfile.STANDARD, DATE);
 
-        assertEquals("master-and-scenarios-v8", run.version());
+        assertEquals("master-and-scenarios-v9", run.version());
         assertEquals(DemoProfile.STANDARD, run.profile());
         assertEquals(3, run.entities());
         assertEquals(12_000, run.skus());
@@ -40,7 +40,7 @@ class DemoDataStandardProfileTest {
         assertEquals(4, run.storeLocations());
         assertEquals(66, run.movements());
         assertEquals(3, run.purchaseOrders());
-        assertEquals(25, run.scenarios().size());
+        assertEquals(26, run.scenarios().size());
         assertEquals(12_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(2_010, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
                 + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
@@ -64,10 +64,13 @@ class DemoDataStandardProfileTest {
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation", Integer.class));
         assertEquals(300, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
         assertEquals(600, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_team", Integer.class));
+        assertEquals(300, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee", Integer.class));
+        assertEquals(300, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee WHERE active = TRUE", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project WHERE reference = 'DEMO-PROJECT-001'", Integer.class));
         assertEquals(600, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
-        assertEquals(25, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 }

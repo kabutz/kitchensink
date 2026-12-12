@@ -11,6 +11,7 @@ requires org.kitchensink.erp.procurement;
 requires org.kitchensink.erp.quotations;
 requires org.kitchensink.erp.sales;
 requires org.kitchensink.erp.projects;
+requires org.kitchensink.erp.workforce;
 requires spring.context;
 requires spring.beans;
 requires spring.core;
