@@ -86,6 +86,8 @@ class DemoDataServiceTest {
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(860, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
         assertEquals(66, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
+        assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
+        assertEquals(60, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
         long entity = run.scenarios().getFirst().entityId();
         var balance = inventory.searchStock(ADMIN, entity, "DEMO-SKU-00001", null, null, 0, 10).entries().getFirst();
         assertEquals(new BigDecimal("20.000000"), balance.onHand());

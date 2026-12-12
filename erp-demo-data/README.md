@@ -26,7 +26,7 @@ The first usable spec 25 slice includes:
 | Partially received purchase orders | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
 | Direct customer sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
-| Customer projects / planned tasks | 3 / 6 | 3 / 6 |
+| Customer projects / planned tasks | 30 / 60 | 300 / 600 |
 | Discoverable guided scenarios | 25 | 25 |
 
 Master-data volume follows spec 25; transactional history is curated, not the full
@@ -41,10 +41,11 @@ journal. Both quote valid-through dates are at least 30 days after the quotation
 service's current UTC date so the quotes remain actionable even when the selected
 historical seed date is in the past; other scenario dates still derive from the
 requested reference date.
-Each entity also has an `ACTIVE` customer-linked project with two `PLANNED` tasks.
-The 1,500.00 functional-currency budget is a ceiling, and the task hours are plans,
-not attendance; no work, approved costs, billing preview, invoice, or journal is
-recorded.
+Small seeds 10 and Standard 100 `ACTIVE` customer-linked projects per entity (30 / 300
+total), each with two `PLANNED` tasks (60 / 600 total). Project start dates use a
+deterministic offset of zero to 29 days after the reference date; each has a 1,500.00
+functional-currency budget ceiling. Task hours are plans, not attendance; no work,
+approved costs, billing preview, invoice, or journal is recorded.
 No employees, invoices/journals, assets, subscriptions,
 production orders or service tickets are seeded. Required Workflow, Quality,
 Service and Reporting orchestration is absent. This is not completion of spec 25.
@@ -59,7 +60,7 @@ per entity; supplier contacts cover the first 20 suppliers per entity. This keep
 large profile navigable without repeating small-profile detail for every master row.
 Its 12,000 SKUs include 2,010 spare parts and 510 manufactured assemblies, close to
 spec 25's approximate category targets.
-Recipe v7 does not upgrade or reseed a database containing an earlier recipe; preserve
+Recipe v8 does not upgrade or reseed a database containing an earlier recipe; preserve
 that run and use a separate fresh database to load the updated recipe.
 
 ## Physical and purchasing examples

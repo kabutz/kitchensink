@@ -30,7 +30,7 @@ class DemoDataStandardProfileTest {
     void standardProfileCreatesDeclaredVolumeAndCuratedTransactions() {
         var run = demo.seed(ADMIN, DemoProfile.STANDARD, DATE);
 
-        assertEquals("master-and-scenarios-v7", run.version());
+        assertEquals("master-and-scenarios-v8", run.version());
         assertEquals(DemoProfile.STANDARD, run.profile());
         assertEquals(3, run.entities());
         assertEquals(12_000, run.skus());
@@ -62,8 +62,10 @@ class DemoDataStandardProfileTest {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001' AND status = 'ON_HOLD'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation", Integer.class));
+        assertEquals(300, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
+        assertEquals(600, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project WHERE reference = 'DEMO-PROJECT-001'", Integer.class));
-        assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
+        assertEquals(600, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
         assertEquals(25, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
