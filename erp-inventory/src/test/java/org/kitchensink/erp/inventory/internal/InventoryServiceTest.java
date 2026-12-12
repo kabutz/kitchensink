@@ -328,6 +328,111 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
     }
 
+    /** INV-LOT-02: every lot selection accepts the same 60-character code grammar as receipts. */
+    @Test
+    void longDottedLotCodesWorkForReservationAndNegativeAdjustment() {
+        String lot = "lot." + "a".repeat(56);
+        receive(lotSku, "LONG-LOT-RCV", "4", "3", lot, DATE.plusDays(20), List.of());
+        long reservation = inventory.reserve(ADMIN, entityId, "LONG-LOT-RSV", lotSku,
+                BigDecimal.ONE, "EA", DATE, lot, null);
+        assertEquals(lot.toUpperCase(java.util.Locale.ROOT), inventory.reservation(VIEWER, entityId, reservation)
+                .allocations().getFirst().batchCode());
+        inventory.releaseReservation(ADMIN, entityId, reservation, "Unused demand");
+        inventory.adjust(ADMIN, entityId, "LONG-LOT-ADJ", bin, lotSku, BigDecimal.ONE.negate(), "EA",
+                BigDecimal.ZERO, DATE, lot, null, List.of(), "Damaged unit");
+        assertThrows(IllegalArgumentException.class, () -> inventory.reserve(ADMIN, entityId,
+                "LOT-TOO-LONG", lotSku, BigDecimal.ONE, "EA", DATE, lot + "X", null));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "LOT-BAD-ADJ",
+                bin, lotSku, BigDecimal.ONE.negate(), "EA", BigDecimal.ZERO, DATE, "bad lot!", null,
+                List.of(), "Invalid lot"));
+        var balance = inventory.searchStock(VIEWER, entityId, "INV-LOT", warehouse, bin, 0, 10)
+                .entries().getFirst();
+        assertEquals(new BigDecimal("3.000000"), balance.onHand());
+        assertEquals(0, balance.reserved().signum());
+        assertEquals(new BigDecimal("9.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-LOT-03: a reservation cannot smuggle a lot selector into bulk or serial allocation. */
+    @Test
+    void reservationRejectsLotSelectionsForOtherTrackingPolicies() {
+        receive(bulkSku, "FIELD-BULK", "1", "4", null, null, List.of());
+        receive(serialSku, "FIELD-SERIAL", "1", "7", null, null, List.of("FIELD-SER"));
+        var bulkBatch = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10)
+                .entries().getFirst().batchCode();
+        assertThrows(IllegalArgumentException.class, () -> inventory.reserve(ADMIN, entityId, "FIELD-BAD-BULK",
+                bulkSku, BigDecimal.ONE, "EA", DATE, bulkBatch, null));
+        assertThrows(IllegalArgumentException.class, () -> inventory.reserve(ADMIN, entityId, "FIELD-BAD-SERIAL",
+                serialSku, BigDecimal.ONE, "EA", DATE, "FIELD-SER", "FIELD-SER"));
+        assertTrue(inventory.searchReservations(VIEWER, entityId, "FIELD-BAD-", null, 0, 10).entries().isEmpty());
+        assertEquals("AVAILABLE", inventory.searchSerials(VIEWER, entityId, "FIELD-SER", 0, 10)
+                .entries().getFirst().status());
+        assertEquals(new BigDecimal("11.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(0, inventory.searchStock(VIEWER, entityId, "", warehouse, bin, 0, 10).entries().stream()
+                .map(row -> row.reserved()).reduce(BigDecimal.ZERO, BigDecimal::add).signum());
+    }
+
+    /** INV-IDEM-06: adjustment keys bind cost/date/reason and physical lot/serial selections. */
+    @Test
+    void adjustmentRetriesRejectChangedPhysicalAndCostSnapshots() {
+        catalog.createUnit(ADMIN, entityId, "BOX", "Box of two", "COUNT", new BigDecimal("2"));
+        long bulk = inventory.adjust(ADMIN, entityId, "ADJ-KEY", bin, bulkSku, new BigDecimal("2"), "EA",
+                new BigDecimal("4"), DATE, null, null, List.of(), "Opening stock");
+        assertEquals(bulk, inventory.adjust(ADMIN, entityId, "ADJ-KEY", bin, bulkSku, BigDecimal.ONE, "BOX",
+                new BigDecimal("4"), DATE, null, null, List.of(), "Opening stock"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-KEY", bin,
+                bulkSku, new BigDecimal("2"), "EA", new BigDecimal("5"), DATE, null, null,
+                List.of(), "Opening stock"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-KEY", bin,
+                bulkSku, new BigDecimal("2"), "EA", new BigDecimal("4"), DATE.plusDays(1), null, null,
+                List.of(), "Opening stock"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-KEY", bin,
+                bulkSku, new BigDecimal("2"), "EA", new BigDecimal("4"), DATE, null, null,
+                List.of(), "Changed reason"));
+        long serial = inventory.adjust(ADMIN, entityId, "ADJ-SERIAL", bin, serialSku, new BigDecimal("2"), "EA",
+                new BigDecimal("1.005"), DATE, null, null, List.of("ADJ-A", "ADJ-B"), "Serial opening");
+        assertEquals(serial, inventory.adjust(ADMIN, entityId, "ADJ-SERIAL", bin, serialSku,
+                new BigDecimal("2"), "EA", new BigDecimal("1.005"), DATE, null, null,
+                List.of("ADJ-B", "ADJ-A"), "Serial opening"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-SERIAL", bin,
+                serialSku, new BigDecimal("2"), "EA", new BigDecimal("1.005"), DATE, null, null,
+                List.of("ADJ-A", "ADJ-C"), "Serial opening"));
+        long lot = inventory.adjust(ADMIN, entityId, "ADJ-LOT", bin, lotSku, new BigDecimal("2"), "EA",
+                new BigDecimal("3"), DATE, "ADJ-LOT-A", DATE.plusDays(20), List.of(), "Lot opening");
+        assertEquals(lot, inventory.adjust(ADMIN, entityId, "ADJ-LOT", bin, lotSku, new BigDecimal("2"), "EA",
+                new BigDecimal("3"), DATE, "ADJ-LOT-A", DATE.plusDays(20), List.of(), "Lot opening"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-LOT", bin,
+                lotSku, new BigDecimal("2"), "EA", new BigDecimal("3"), DATE, "ADJ-LOT-B", DATE.plusDays(20),
+                List.of(), "Lot opening"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-LOT", bin,
+                lotSku, new BigDecimal("2"), "EA", new BigDecimal("3"), DATE, "ADJ-LOT-A", DATE.plusDays(21),
+                List.of(), "Lot opening"));
+        long decrease = inventory.adjust(ADMIN, entityId, "ADJ-LOT-OUT", bin, lotSku, BigDecimal.ONE.negate(),
+                "EA", BigDecimal.ZERO, DATE, "ADJ-LOT-A", null, List.of(), "Damage");
+        assertEquals(decrease, inventory.adjust(ADMIN, entityId, "ADJ-LOT-OUT", bin, lotSku, BigDecimal.ONE.negate(),
+                "EA", BigDecimal.ZERO, DATE, "ADJ-LOT-A", null, List.of(), "Damage"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-LOT-OUT", bin,
+                lotSku, BigDecimal.ONE.negate(), "EA", BigDecimal.ZERO, DATE, "ADJ-LOT-B", null,
+                List.of(), "Damage"));
+        assertEquals(4, inventory.searchMovements(VIEWER, entityId, "ADJ-", 0, 100).entries().size());
+        assertEquals(new BigDecimal("13.02"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-ADJ-01: the documented maximum reason fits its persisted movement without truncation. */
+    @Test
+    void adjustmentAcceptsFullReasonLengthAndPreservesItOnRetry() {
+        String reason = "R".repeat(240);
+        long movement = inventory.adjust(ADMIN, entityId, "ADJ-REASON", bin, bulkSku, BigDecimal.ONE,
+                "EA", new BigDecimal("4"), DATE, null, null, List.of(), reason);
+        assertEquals(reason, inventory.movement(VIEWER, entityId, movement).description());
+        assertEquals(reason, inventory.movement(VIEWER, entityId, movement).lines().getFirst().memo());
+        assertEquals(movement, inventory.adjust(ADMIN, entityId, "ADJ-REASON", bin, bulkSku, BigDecimal.ONE,
+                "EA", new BigDecimal("4"), DATE, null, null, List.of(), reason));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "ADJ-LONG-REASON",
+                bin, bulkSku, BigDecimal.ONE, "EA", new BigDecimal("4"), DATE, null, null, List.of(), reason + "R"));
+        assertEquals(new BigDecimal("4.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "ADJ-", 0, 100).entries().size());
+    }
+
     /** INV-IDEM-03: completed reservation retries preserve exact event, quantity, serial and history. */
     @Test
     void concurrentReservationTerminalRetriesHaveOnePhysicalEffect() throws Exception {

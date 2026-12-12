@@ -1138,15 +1138,34 @@ public class JdbcProcurementService implements ProcurementService {
         PurchaseOrder order = purchaseOrder(actor, entityId, receipt.purchaseOrderId());
         PurchaseOrderLine orderLine = orderLine(order, receivedLine.orderLineNumber());
         BigDecimal qty = positiveQuantity(quantity);
+        String ref = code(reference, "Vendor return reference", 40);
+        LocalDate date = date(returnedOn, "Return date");
+        String note = required(reason, 240, "Return reason");
+        List<SupplierReturn> previous = jdbc.query("SELECT id, reference, receipt_id, line_number, quantity, "
+                        + "returned_on, reason, status FROM procurement_supplier_return "
+                        + "WHERE entity_id = ? AND reference = ?",
+                (rs, row) -> new SupplierReturn(rs.getLong("id"), rs.getString("reference"),
+                        rs.getLong("receipt_id"), rs.getInt("line_number"), rs.getBigDecimal("quantity"),
+                        rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status")),
+                entityId, ref);
+        if (!previous.isEmpty()) {
+            SupplierReturn prior = previous.getFirst();
+            if (prior.receiptId() != receiptId || prior.lineNumber() != lineNumber
+                    || prior.quantity().compareTo(qty) != 0 || !prior.returnedOn().equals(date)
+                    || !prior.reason().equals(note)) {
+                throw new IllegalArgumentException("Vendor return reference already belongs to a different request.");
+            }
+            return prior.id();
+        }
+        if (date.isBefore(receipt.receivedOn())) {
+            throw new IllegalArgumentException("Vendor return date cannot precede receipt.");
+        }
         BigDecimal returned = jdbc.queryForObject("SELECT COALESCE(SUM(quantity), 0) "
                         + "FROM procurement_supplier_return WHERE entity_id = ? AND receipt_id = ? AND line_number = ?",
                 BigDecimal.class, entityId, receiptId, lineNumber);
         if (returned.add(qty).compareTo(receivedLine.quantity()) > 0) {
             throw new IllegalArgumentException("Vendor return quantity exceeds received quantity for this receipt line.");
         }
-        String ref = code(reference, "Vendor return reference", 40);
-        LocalDate date = date(returnedOn, "Return date");
-        String note = required(reason, 240, "Return reason");
         long id = insertId("INSERT INTO procurement_supplier_return "
                         + "(entity_id, reference, receipt_id, line_number, quantity, returned_on, reason, status, "
                         + "created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'RECORDED', ?)",
@@ -1155,7 +1174,7 @@ public class JdbcProcurementService implements ProcurementService {
         jdbc.update("UPDATE procurement_purchase_order_line SET returned_quantity = ? "
                 + "WHERE entity_id = ? AND purchase_order_id = ? AND line_number = ?",
                 cumulative, entityId, order.id(), orderLine.lineNumber());
-        history(actor, entityId, "RETURN", id, "RECORDED", note + " (stock reversal deferred to Workflow)");
+        history(actor, entityId, "RETURN", id, "RECORDED", note);
         audit(actor, "Vendor return recorded: " + ref + " (inventory reversal is pending Workflow integration)");
         return id;
     }
