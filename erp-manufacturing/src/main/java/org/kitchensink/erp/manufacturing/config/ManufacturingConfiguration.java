@@ -1,21 +1,35 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.manufacturing.config;
 
+import java.time.Clock;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.RoutingService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.internal.JdbcBomRevisionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcRoutingService;
+import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderService;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for persisted BOM and routing use cases. */
+/** Explicit composition for persisted BOM, routing and draft work-order use cases. */
 @Configuration(proxyBeanMethods = false)
 public class ManufacturingConfiguration {
     /** Creates manufacturing configuration. */
     public ManufacturingConfiguration() {}
+
+    /**
+     * Supplies a UTC clock for persisted work-order timestamps.
+     * @return UTC clock used for work-order timestamps
+     */
+    @Bean
+    @Qualifier("manufacturingClock")
+    public Clock manufacturingClock() {
+        return Clock.systemUTC();
+    }
 
     /**
      * Creates the entity-scoped BOM revision service.
@@ -39,5 +53,21 @@ public class ManufacturingConfiguration {
     @Bean
     public RoutingService routingService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog) {
         return new JdbcRoutingService(jdbc, platform, catalog);
+    }
+
+    /**
+     * Creates the entity-scoped draft work-order service.
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit operations
+     * @param catalog public Catalog SKU contract
+     * @param bomRevisions public persisted BOM contract
+     * @param clock deterministic UTC timestamp source
+     * @return persisted draft work-order commands and queries
+     */
+    @Bean
+    public WorkOrderService workOrderService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
+                                             BomRevisionService bomRevisions,
+                                             @Qualifier("manufacturingClock") Clock clock) {
+        return new JdbcWorkOrderService(jdbc, platform, catalog, bomRevisions, clock);
     }
 }
