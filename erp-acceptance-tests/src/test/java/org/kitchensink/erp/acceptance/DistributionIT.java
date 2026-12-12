@@ -2297,6 +2297,166 @@ class DistributionIT {
         }
     }
 
+    /**
+     * Exercises B2C catalog, authoritative review, idempotent checkout and history across a restart.
+     * @throws Exception if the named-module process or HTTP exchange fails
+     */
+    @Test
+    void storefrontCheckoutPersistsWithoutPostingOrReserving() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("storefront-server.log");
+        LocalDate receiptDate = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+        Process server = start(port, log);
+        String skuId;
+        String priceBookId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Online Store"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=SF-ACCEPT&name=Storefront+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=SF-ACCEPT&name=Storefront+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=SF-ACCEPT-1&name=Storefront+Acceptance+Pump&familyCode=SF-ACCEPT"
+                            + "&categoryCode=SF-ACCEPT&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=SF-ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> publicationList = get(client, base.resolve("/catalog/publications"));
+            HttpResponse<String> createdPublication = post(client, base.resolve("/catalog/publications"),
+                    "code=SF-ACCEPT&name=Storefront+Acceptance&channel=B2C&_csrf="
+                            + csrf(publicationList.body()));
+            assertEquals(302, createdPublication.statusCode());
+            URI publicationUri = base.resolve(createdPublication.headers().firstValue("location").orElseThrow());
+            Matcher publicationMatcher = Pattern.compile("/catalog/publications/(\\d+)$")
+                    .matcher(publicationUri.getPath());
+            assertTrue(publicationMatcher.find());
+            String publicationId = publicationMatcher.group(1);
+            HttpResponse<String> publicationPage = get(client, publicationUri);
+            assertEquals(302, post(client, base.resolve("/catalog/publications/include"),
+                    "publicationId=" + publicationId + "&skuId=" + skuId
+                            + "&_csrf=" + csrf(publicationPage.body())).statusCode());
+            publicationPage = get(client, publicationUri);
+            assertEquals(302, post(client, base.resolve("/catalog/publications/status"),
+                    "publicationId=" + publicationId + "&status=ACTIVE&_csrf="
+                            + csrf(publicationPage.body())).statusCode());
+
+            HttpResponse<String> pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books"),
+                    "code=SF-ACCEPT&name=Storefront+Acceptance+Book&channel=B2C&currency=EUR"
+                            + "&markupPercent=0&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            Matcher bookMatcher = Pattern.compile("Draft price book created \\(ID (\\d+)\\)\\.")
+                    .matcher(pricingPage.body());
+            assertTrue(bookMatcher.find(), pricingPage.body());
+            priceBookId = bookMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/pricing/books/item"),
+                    "priceBookId=" + priceBookId + "&skuId=" + skuId + "&unitPrice=25.00"
+                            + "&taxCategoryCode=STANDARD&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books/status"),
+                    "id=" + priceBookId + "&status=ACTIVE&_csrf=" + csrf(pricingPage.body())).statusCode());
+
+            HttpResponse<String> inventoryPage = get(client, base.resolve("/inventory"));
+            assertEquals(302, post(client, base.resolve("/inventory/warehouses"),
+                    "code=SF-WH&name=Storefront+Warehouse&_csrf=" + csrf(inventoryPage.body())).statusCode());
+            inventoryPage = get(client, base.resolve("/inventory"));
+            String warehouseId = optionId(inventoryPage.body(), "newBinWarehouse");
+            assertEquals(302, post(client, base.resolve("/inventory/bins"),
+                    "warehouseId=" + warehouseId + "&code=MAIN&name=Main+Bin&_csrf="
+                            + csrf(inventoryPage.body())).statusCode());
+            inventoryPage = get(client, base.resolve("/inventory"));
+            String binId = optionId(inventoryPage.body(), "receiptBin");
+            HttpResponse<String> receipt = post(client, base.resolve("/inventory/receipts"),
+                    "reference=SF-OPENING&binId=" + binId + "&date=" + receiptDate
+                            + "&description=Storefront+opening+stock&skuId=" + skuId
+                            + "&quantity=3&unitCode=EA&unitCost=4&_csrf=" + csrf(inventoryPage.body()));
+            assertEquals(302, receipt.statusCode());
+            URI receiptUri = base.resolve(receipt.headers().firstValue("location").orElseThrow());
+            String receiptId = receiptUri.getPath().substring(receiptUri.getPath().lastIndexOf('/') + 1);
+            HttpResponse<String> receiptPage = get(client, receiptUri);
+            assertEquals(302, post(client, base.resolve("/inventory/receipts/" + receiptId + "/post"),
+                    "_csrf=" + csrf(receiptPage.body())).statusCode());
+
+            URI storeUri = base.resolve("/storefront?text=SF-ACCEPT-1");
+            HttpResponse<String> store = get(client, storeUri);
+            assertEquals(200, store.statusCode());
+            assertTrue(store.body().contains("SF-ACCEPT-1"), store.body());
+            assertTrue(store.body().contains("3.000000"), store.body());
+            assertEquals(302, post(client, base.resolve("/storefront/cart"),
+                    "skuId=" + skuId + "&quantity=2&_csrf=" + csrf(store.body())).statusCode());
+
+            URI checkoutUri = base.resolve("/storefront/checkout?priceBookId=" + priceBookId
+                    + "&targetCurrency=EUR&countryCode=DE");
+            HttpResponse<String> checkoutReview = get(client, checkoutUri);
+            assertEquals(200, checkoutReview.statusCode());
+            assertTrue(checkoutReview.body().contains("current Pricing quote"), checkoutReview.body());
+            assertTrue(checkoutReview.body().contains("50.00 EUR"), checkoutReview.body());
+            String checkoutRequest = "requestKey=SF-ACCEPT-CHECKOUT&accountId=&priceBookId=" + priceBookId
+                    + "&couponCode=&targetCurrency=EUR&countryCode=DE&outcome=APPROVED&_csrf="
+                    + csrf(checkoutReview.body());
+            assertEquals(302, post(client, base.resolve("/storefront/checkout/simulate"),
+                    checkoutRequest).statusCode());
+            HttpResponse<String> history = get(client, base.resolve("/storefront/orders"));
+            assertTrue(history.body().contains("APPROVED_PENDING_WORKFLOW"), history.body());
+            assertTrue(history.body().contains("no payment was posted"), history.body());
+            assertTrue(history.body().contains("SF-ACCEPT-1"), history.body());
+            assertEquals(302, post(client, base.resolve("/storefront/checkout/simulate"),
+                    checkoutRequest.substring(0, checkoutRequest.lastIndexOf("_csrf="))
+                            + "_csrf=" + csrf(history.body())).statusCode());
+            history = get(client, base.resolve("/storefront/orders"));
+            Matcher checkoutMatches = Pattern.compile("Checkout \\d+").matcher(history.body());
+            assertTrue(checkoutMatches.find(), history.body());
+            assertFalse(checkoutMatches.find(), "An exact retry must not create another checkout.");
+            assertTrue(get(client, storeUri).body().contains("2.000"), "Approved simulation retains its cart.");
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> viewerStore = get(client, storeUri);
+            assertEquals(302, post(client, base.resolve("/storefront/cart"),
+                    "skuId=" + skuId + "&quantity=1&_csrf=" + csrf(viewerStore.body())).statusCode());
+            assertTrue(get(client, storeUri).body().contains("Only the local administrator may change Storefront state."));
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> persistedHistory = get(client, base.resolve("/storefront/orders"));
+            assertTrue(persistedHistory.body().contains("APPROVED_PENDING_WORKFLOW"), persistedHistory.body());
+            assertTrue(persistedHistory.body().contains("SF-ACCEPT-1"), persistedHistory.body());
+            assertTrue(persistedHistory.body().contains("no payment was posted"), persistedHistory.body());
+        } finally {
+            stop(server);
+        }
+    }
+
     private static void verifyCoverage() throws IOException {
         ExecFileLoader data = new ExecFileLoader();
         data.load(Path.of("..", "erp-app", "target", "jacoco.exec").toFile());
@@ -2308,8 +2468,10 @@ class DistributionIT {
         data.load(Path.of("..", "erp-accounting", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-sales", "target", "jacoco.exec").toFile());
         data.load(Path.of("..", "erp-subscriptions", "target", "jacoco.exec").toFile());
+        data.load(Path.of("..", "erp-storefront", "target", "jacoco.exec").toFile());
         for (String module : new String[]{"erp-app", "erp-platform", "erp-foundation", "erp-crm",
-                "erp-catalog", "erp-pricing", "erp-accounting", "erp-sales", "erp-subscriptions"}) {
+                "erp-catalog", "erp-pricing", "erp-accounting", "erp-sales", "erp-subscriptions",
+                "erp-storefront"}) {
             Path jar = moduleJar(module);
             new Analyzer(data.getExecutionDataStore(), total).analyzeAll(jar.toFile());
         }

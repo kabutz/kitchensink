@@ -347,3 +347,21 @@ Sales does not write Accounting journals, CRM credit state, Inventory stock,
 or Receivables documents. Order/return changes and Platform audit/history are
 committed in one local database transaction; Workflow prompt 23 is the future
 boundary for coordinated return receipts, receivables and financial postings.
+
+Storefront owns its `storefront_*` carts, wish lists, checkout simulations and
+line snapshots, introduced by V21001 and extended by V21002. Rows are scoped
+to the legal entity and local persona; CRM account, Pricing book and Catalog
+SKU references are validated through public APIs and are not written by
+Storefront. `source_currency` preserves the Price Book currency for discounts,
+while persisted line and total amounts use the quote target currency. V21002
+backfills existing checkout rows from their Pricing book where possible.
+
+Each cart is serialized by its entity/persona key. Checkout retry keys are
+unique to that owner and payload-hashed; exact retries return the original
+immutable snapshot, and changed retries fail. Storefront appends Platform
+audit entries in the same transaction as state changes. Inventory is read
+only for availability snapshots and a final simulation-time quantity check:
+Storefront does not reserve stock, create Sales orders, post payments or
+create journals. A decline is terminal; an approved simulation remains
+`APPROVED_PENDING_WORKFLOW`. Workflow prompt 23 owns the future coupled order,
+reservation and payment integration.

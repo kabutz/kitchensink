@@ -33,6 +33,8 @@ import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.risk.config.RiskConfiguration;
+import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.storefront.config.StorefrontConfiguration;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.ApplicationRunner;
@@ -48,7 +50,7 @@ import org.springframework.core.env.Environment;
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
         FulfillmentConfiguration.class, SubscriptionConfiguration.class,
         ReceivablesConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
-        RiskConfiguration.class})
+        RiskConfiguration.class, StorefrontConfiguration.class})
 public class KitchenSinkApplication {
     /**
      * Constructs the application configuration.
@@ -78,7 +80,7 @@ public class KitchenSinkApplication {
                     PricingService.class, AccountingService.class, InventoryService.class, ProcurementService.class,
                     QuotationService.class, SalesService.class, FulfillmentService.class,
                     SubscriptionService.class, ReceivablesService.class, PayablesService.class,
-                    TreasuryService.class, RiskService.class}) {
+                    TreasuryService.class, RiskService.class, StorefrontService.class}) {
                 if (!type.getModule().isNamed()) {
                     throw new IllegalStateException("Expected a named module for " + type.getName());
                 }
@@ -97,6 +99,7 @@ public class KitchenSinkApplication {
                 Module payables = PayablesService.class.getModule();
                 Module treasury = TreasuryService.class.getModule();
                 Module risk = RiskService.class.getModule();
+                Module storefront = StorefrontService.class.getModule();
                 if (!platform.canRead(Actor.class.getModule()) || platform.canRead(KitchenSinkApplication.class.getModule())
                         || !crm.canRead(PlatformService.class.getModule())
                         || !crm.canRead(Actor.class.getModule()) || crm.canRead(KitchenSinkApplication.class.getModule())
@@ -216,6 +219,23 @@ public class KitchenSinkApplication {
                         || risk.canRead(CatalogService.class.getModule())
                         || risk.canRead(QuotationService.class.getModule())
                         || risk.canRead(FulfillmentService.class.getModule())
+                        || !storefront.canRead(PlatformService.class.getModule())
+                        || !storefront.canRead(CrmService.class.getModule())
+                        || !storefront.canRead(CatalogService.class.getModule())
+                        || !storefront.canRead(PricingService.class.getModule())
+                        || !storefront.canRead(InventoryService.class.getModule())
+                        || !storefront.canRead(Actor.class.getModule())
+                        || storefront.canRead(AccountingService.class.getModule())
+                        || storefront.canRead(ProcurementService.class.getModule())
+                        || storefront.canRead(QuotationService.class.getModule())
+                        || storefront.canRead(SalesService.class.getModule())
+                        || storefront.canRead(FulfillmentService.class.getModule())
+                        || storefront.canRead(SubscriptionService.class.getModule())
+                        || storefront.canRead(ReceivablesService.class.getModule())
+                        || storefront.canRead(PayablesService.class.getModule())
+                        || storefront.canRead(TreasuryService.class.getModule())
+                        || storefront.canRead(RiskService.class.getModule())
+                        || storefront.canRead(KitchenSinkApplication.class.getModule())
                         || risk.canRead(KitchenSinkApplication.class.getModule())) {
                     throw new IllegalStateException("Platform module dependency boundaries are invalid");
                 }

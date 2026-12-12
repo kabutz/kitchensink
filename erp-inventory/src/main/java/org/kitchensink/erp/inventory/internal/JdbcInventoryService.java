@@ -724,6 +724,66 @@ public class JdbcInventoryService implements InventoryService {
 
     @Override
     @Transactional
+    public long reverseDispatchedTransfer(Actor actor, long entityId, long transferId,
+                                           LocalDate returnedOn, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        InventoryTransfer transfer = transfer(actor, entityId, transferId);
+        LocalDate date = requiredDate(returnedOn, "physical return date");
+        String note = required(reason, 240, "reversal reason");
+        InventoryMovement prior = findMovement(entityId, "TRANSFER_REVERSAL", Long.toString(transferId));
+        if (prior != null) {
+            if (!prior.movementDate().equals(date) || !prior.description().equals(note)) {
+                throw new IllegalArgumentException("Transfer reversal already belongs to a different request.");
+            }
+            return prior.id();
+        }
+        if (!"DISPATCHED".equals(transfer.status())) {
+            throw new IllegalArgumentException("Only a dispatched transfer can be returned to its source.");
+        }
+        if (date.isBefore(transfer.transferDate())) {
+            throw new IllegalArgumentException("Physical return date cannot precede dispatch.");
+        }
+        bin(actor, entityId, transfer.sourceBinId(), true);
+        List<TransferAllocation> allocations = jdbc.query("SELECT line_number, sku_id, batch_id, "
+                        + "quantity, unit_cost, extended_cost FROM inventory_transfer_allocation "
+                        + "WHERE entity_id = ? AND transfer_id = ? ORDER BY line_number, allocation_number",
+                (rs, row) -> new TransferAllocation(rs.getInt("line_number"), rs.getLong("sku_id"),
+                        rs.getLong("batch_id"), rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_cost"),
+                        rs.getBigDecimal("extended_cost")), entityId, transferId);
+        if (allocations.isEmpty()) {
+            throw new IllegalStateException("Dispatched transfer has no captured allocations.");
+        }
+        long movementId;
+        try {
+            movementId = createMovement(actor, entityId, transfer.reference() + "-REV", "TRANSFER_REVERSAL",
+                    Long.toString(transferId), date, note);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Transfer reversal movement reference already exists.", ex);
+        }
+        int lineNumber = 0;
+        for (TransferAllocation allocation : allocations) {
+            CatalogSku sku = catalog.sku(actor, entityId, allocation.skuId());
+            BatchHeader batch = batch(entityId, sku.id(), allocation.batchId());
+            addBalance(entityId, transfer.sourceBinId(), sku.id(), batch.id(),
+                    allocation.quantity(), BigDecimal.ZERO);
+            createLayerWithValue(entityId, transfer.sourceBinId(), sku.id(), batch.id(), movementId,
+                    ++lineNumber, allocation.quantity(), allocation.unitCost(), allocation.value());
+            insertMovementLine(entityId, movementId, lineNumber, sku, sku.unitCode(), null,
+                    transfer.sourceBinId(), batch.id(), batch.code(), batch.serialCode(),
+                    allocation.quantity(), allocation.unitCost(), allocation.value(), note, null, null);
+            setSerialState(entityId, sku.id(), batch.id(), batch.serialCode(), "AVAILABLE",
+                    transfer.sourceBinId(), date, transfer.reference());
+        }
+        jdbc.update("UPDATE inventory_transfer SET status = 'CANCELLED' WHERE entity_id = ? AND id = ?",
+                entityId, transferId);
+        documentHistory(entityId, "TRANSFER", transferId, "DISPATCHED", "CANCELLED", actor, note);
+        audit(actor, "Inventory dispatched transfer returned to source: " + transfer.reference());
+        return movementId;
+    }
+
+    @Override
+    @Transactional
     public void cancelTransfer(Actor actor, long entityId, long transferId, String reason) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
@@ -1086,6 +1146,7 @@ public class JdbcInventoryService implements InventoryService {
             return;
         }
         BigDecimal value = nonnegativeQuantity(threshold, "reorder threshold");
+        ensureSkuSnapshot(entityId, sku);
         jdbc.update("MERGE INTO inventory_reorder_point (entity_id, bin_id, sku_id, threshold, changed_by) "
                         + "KEY (entity_id, bin_id, sku_id) VALUES (?, ?, ?, ?, ?)",
                 entityId, binId, skuId, value, actor.id());
@@ -1097,15 +1158,8 @@ public class JdbcInventoryService implements InventoryService {
                                                         Long warehouseId, Long binId, int page, int size) {
         authorizeRead(actor, entityId);
         validateSearch(text, page, size);
-        List<Object> args = new ArrayList<>(List.of(entityId, text, text, text));
-        String filters = " AND (? IS NULL OR w.id = ?) AND (? IS NULL OR b.bin_id = ?)";
-        args.add(warehouseId);
-        args.add(warehouseId);
-        args.add(binId);
-        args.add(binId);
-        args.add(size + 1);
-        args.add((long) page * size);
-        List<InventoryBalance> rows = jdbc.query("SELECT s.sku_id, s.sku_code, s.product_name, s.unit_code, "
+        // Reorder-only rows must be filtered, sorted and paged with physical/transit rows.
+        List<InventoryBalance> rows = jdbc.query("WITH stock_rows AS (SELECT s.sku_id, s.sku_code, s.product_name, s.unit_code, "
                         + "w.id AS warehouse_id, w.code AS warehouse_code, b.bin_id, bn.code AS bin_code, "
                         + "bt.batch_code, bt.serial_code, b.on_hand, b.reserved, "
                         + "b.on_hand - b.reserved AS available, COALESCE(t.in_transit, 0) AS in_transit, "
@@ -1123,59 +1177,32 @@ public class JdbcInventoryService implements InventoryService {
                         + "a.sku_id, a.batch_id) t ON t.entity_id = b.entity_id AND t.destination_bin_id = b.bin_id "
                         + "AND t.sku_id = b.sku_id AND t.batch_id = b.batch_id "
                         + "WHERE b.entity_id = ? AND (b.on_hand > 0 OR b.reserved > 0 OR t.in_transit > 0) "
-                        + "AND (LOCATE(LOWER(?), LOWER(s.sku_code)) > 0 OR LOCATE(LOWER(?), "
-                        + "LOWER(s.product_name)) > 0 OR LOCATE(LOWER(?), LOWER(bn.code)) > 0) "
-                        + filters + " ORDER BY s.sku_code, w.code, bn.code, bt.batch_code LIMIT ? OFFSET ?",
+                        + "), all_rows AS (SELECT * FROM stock_rows UNION ALL "
+                        + "SELECT s.sku_id, s.sku_code, s.product_name, s.unit_code, "
+                        + "w.id, w.code, r.bin_id, bn.code, '', CAST(NULL AS VARCHAR(60)), "
+                        + "CAST(0 AS DECIMAL(24,6)), CAST(0 AS DECIMAL(24,6)), "
+                        + "CAST(0 AS DECIMAL(24,6)), CAST(0 AS DECIMAL(24,6)), r.threshold "
+                        + "FROM inventory_reorder_point r JOIN inventory_sku_snapshot s "
+                        + "ON s.entity_id = r.entity_id AND s.sku_id = r.sku_id "
+                        + "JOIN inventory_bin bn ON bn.entity_id = r.entity_id AND bn.id = r.bin_id "
+                        + "JOIN inventory_warehouse w ON w.entity_id = bn.entity_id AND w.id = bn.warehouse_id "
+                        + "WHERE r.entity_id = ? AND NOT EXISTS (SELECT 1 FROM stock_rows x "
+                        + "WHERE x.sku_id = r.sku_id AND x.bin_id = r.bin_id)) "
+                        + "SELECT * FROM all_rows WHERE (LOCATE(LOWER(?), LOWER(sku_code)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(product_name)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(bin_code)) > 0) "
+                        + "AND (? IS NULL OR warehouse_id = ?) AND (? IS NULL OR bin_id = ?) "
+                        + "ORDER BY sku_code, warehouse_code, bin_code, batch_code LIMIT ? OFFSET ?",
                 (rs, row) -> new InventoryBalance(rs.getLong("sku_id"), rs.getString("sku_code"),
                         rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("warehouse_id"),
                         rs.getString("warehouse_code"), rs.getLong("bin_id"), rs.getString("bin_code"),
                         rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("on_hand"),
                         rs.getBigDecimal("reserved"), rs.getBigDecimal("available"),
                         rs.getBigDecimal("in_transit"), rs.getBigDecimal("threshold")),
-                args.toArray());
+                entityId, entityId, text, text, text, warehouseId, warehouseId, binId, binId,
+                size + 1, (long) page * size);
         boolean hasNext = rows.size() > size && page < 1000;
-        List<InventoryBalance> results = new ArrayList<>(rows.subList(0, Math.min(size, rows.size())));
-        if (page == 0) {
-            appendEmptyReorderRows(entityId, text, warehouseId, binId, results, size);
-        }
-        return new InventoryPage<>(results, hasNext);
-    }
-
-    private void appendEmptyReorderRows(long entityId, String text, Long warehouseId, Long binId,
-                                        List<InventoryBalance> results, int limit) {
-        if (results.size() >= limit) {
-            return;
-        }
-        List<InventoryBalance> zeroRows = jdbc.query("SELECT r.sku_id, s.sku_code, s.product_name, s.unit_code, "
-                        + "w.id AS warehouse_id, w.code AS warehouse_code, r.bin_id, b.code AS bin_code, "
-                        + "r.threshold FROM inventory_reorder_point r JOIN inventory_sku_snapshot s "
-                        + "ON s.entity_id = r.entity_id AND s.sku_id = r.sku_id "
-                        + "JOIN inventory_bin b ON b.entity_id = r.entity_id AND b.id = r.bin_id "
-                        + "JOIN inventory_warehouse w ON w.entity_id = b.entity_id AND w.id = b.warehouse_id "
-                        + "WHERE r.entity_id = ? AND NOT EXISTS (SELECT 1 FROM inventory_balance x "
-                        + "WHERE x.entity_id = r.entity_id AND x.bin_id = r.bin_id AND x.sku_id = r.sku_id "
-                        + "AND x.on_hand > 0) AND (LOCATE(LOWER(?), LOWER(s.sku_code)) > 0 OR "
-                        + "LOCATE(LOWER(?), LOWER(s.product_name)) > 0 OR LOCATE(LOWER(?), LOWER(b.code)) > 0) "
-                        + "AND (? IS NULL OR w.id = ?) AND (? IS NULL OR r.bin_id = ?) "
-                        + "ORDER BY s.sku_code, w.code, b.code",
-                (rs, row) -> new InventoryBalance(rs.getLong("sku_id"), rs.getString("sku_code"),
-                        rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("warehouse_id"),
-                        rs.getString("warehouse_code"), rs.getLong("bin_id"), rs.getString("bin_code"),
-                        "", null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                        rs.getBigDecimal("threshold")),
-                entityId, text, text, text, warehouseId, warehouseId, binId, binId);
-        Set<String> existing = new HashSet<>();
-        for (InventoryBalance row : results) {
-            existing.add(row.skuId() + ":" + row.binId());
-        }
-        for (InventoryBalance row : zeroRows) {
-            if (results.size() >= limit) {
-                break;
-            }
-            if (existing.add(row.skuId() + ":" + row.binId())) {
-                results.add(row);
-            }
-        }
+        return new InventoryPage<>(rows.subList(0, Math.min(size, rows.size())), hasNext);
     }
 
     @Override
