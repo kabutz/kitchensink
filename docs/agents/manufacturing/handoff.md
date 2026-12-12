@@ -14,7 +14,7 @@ AI-generated educational example. Not production software.
 - Quality/Service pure-rule contract proposal commit: `5114d12`; verified implementation commit: `11ef323`.
 - Work-order transition rule proposal commit: `3a62f3a`; verified implementation commit: `548154b`.
 - Production cost preview implementation and proposed contract commit: `5b3f476`.
-- `feature/manufacturing` is the assigned worktree branch; `origin/master` was synchronized at `ec6d06a` with merge commit `4d82279` while the worktree was clean. The merge contained only UI status/handoff documentation; implementation verification has since been rerun on the merged branch.
+- `feature/manufacturing` is the assigned worktree branch; `origin/master` was synchronized at `ec6d06a` with merge commit `4d82279` while the worktree was clean. The merge contained only UI status/handoff documentation; implementation verification has since been rerun, and the feature branch was pushed with local HEAD matching its remote tip.
 - `docs/agents/manufacturing/contracts.md` is a PROPOSED contract, not an accepted or merged cross-module API.
 - Module migration range reserved by spec 14: `V14001`–`V14999`; `V14001__manufacturing_bom_revisions.sql` and `V14002__manufacturing_routings_and_work_centers.sql` are implemented.
 

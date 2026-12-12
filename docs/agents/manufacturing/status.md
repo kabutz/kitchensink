@@ -18,7 +18,7 @@ AI-generated educational example. Not production software.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
 - Synchronized with `origin/master` at `ec6d06a` by merge commit `4d82279`; the merge contained documentation-only changes outside this agent's scope.
-- The routing contract proposal was published in `8f6e792`; implementation and handoff commits are ready for `origin/feature/manufacturing`.
+- The routing contract proposal was published in `8f6e792`; implementation and handoff are pushed to `origin/feature/manufacturing`, with the local HEAD matching the remote tip.
 - The module remains unregistered in the root Maven reactor and canonical application.
 
 ## Module inventory
