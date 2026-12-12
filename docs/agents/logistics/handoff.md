@@ -166,3 +166,6 @@ issue business date. Stock-effect reads expose that original date faithfully; th
 do not replace it with shipment confirmation time. Agree a dated consumption and
 fiscal-period boundary before journal orchestration. This is an integration request,
 not a claim that the physical source date is already financially eligible.
+
+Vendor-return implementation committed as d4e240a. Fulfillment physical source reads, pages
+and final verification notes are included in the following checkpoint commit.

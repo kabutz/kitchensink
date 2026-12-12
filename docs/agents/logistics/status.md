@@ -257,3 +257,6 @@ errors/skips. Includes final Procurement entity/missing-line cases and the new
 Fulfillment source-read MVC rendering. Existing packaged JVM/HTTP/restart suite
 passed unchanged; no new journal-orchestrated scenario is claimed. No runtime was
 manually started or left running. No branch sync/push was issued by this agent.
+
+Vendor-return implementation committed as d4e240a. Fulfillment physical source reads, pages
+and final verification notes are included in the following checkpoint commit.
