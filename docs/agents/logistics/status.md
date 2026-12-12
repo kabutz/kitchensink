@@ -365,3 +365,85 @@ compile error (issue returns InventoryMovement, not long); its focused MVC rerun
 PASS, 1/0/0/0 at 15:13:05. Full immutable-reactor validation follows commit.
 Scope remains PARTIAL: coverage targets and accepted partial-consumption/date
 contracts, migration upgrade coordination, Workflow journal E2E remain open.
+
+## Exact trace full-reactor proof
+
+Immutable `76b7c00a8e5e78d7882547ae25f3d31340d4cc1e` passed Java 25
+`./mvnw clean verify` at 2026-12-12 15:19:24 Europe/Athens: 331 tests,
+zero failures/errors/skips; all report XMLs identify JVM 25.0.4.1. Archive
+`/tmp/kitchensink-logistics-76b7c00.lpnwr3a8`, log
+`/tmp/logistics-pinned-76b7c00-verify.log`. Module line/branch coverage:
+Inventory 88.03%/74.38%, Procurement 83.57%/59.37%, Fulfillment 83.16%/62.09%.
+Existing module-path/HTTP/restart checks pass. This pin precedes the subsequent
+Procurement historical-replay fix and external 8b2eb85 Core-docs merge.
+No journal E2E, full coverage compliance or whole-scope READY claim.
+
+New Procurement review identified a receipt-time monetary snapshot gap: receipt
+lines retain quantities/identities but not original price/FX/landed cost. Current
+PO price changes with amendment. See procurement-matching-snapshot-gap.md for the
+concrete EUR 160 versus EUR 180 case and proposed owner/Finance decision. Do not
+use amended PO prices as historical receipt value. Append-only migration ordering
+and prior-integration upgrade verification must be coordinated before that slice.
+
+## Procurement historical replay / amendment reason checkpoint
+
+Base 8b2eb85 (external Core docs merge, no Logistics source change). Published
+procurement-receipt-replay-proposal.md before implementation. Two regressions
+failed against original code: discontinued SKU prevented exact receipt replay;
+240-character amendment reason failed prefixed history validation. Existing
+signatures now compare stored receipt snapshots for known source keys, retaining
+current Catalog eligibility for new keys. Amendment history stores accepted reason
+verbatim; structured prior/new line values remain immutable. No migration/journal.
+
+Focused regression command using `-Dtest=ProcurementServiceTest#receiptReplaySurvivesSkuRetirementAndClosedOrderWithoutNewEffects+maximumAmendmentReasonFitsHistoryAndPreservesOriginalSnapshot`
+PASS 2/0/0/0. Added explicit new-key/open-order/discontinued-SKU rejection and ran
+Java 25 `./mvnw -pl erp-procurement -am verify javadoc:javadoc`: service/database
+12/0/0/0 PASS, but existing random-port HTTP test context failed 3 tests with
+SocketException: Operation not permitted in sandbox. Required outside-sandbox
+rerun is running; no test disabled or binding restriction bypassed.
+
+Outside-sandbox Java 25 Procurement verify/Javadoc PASS at 15:25:47: Procurement
+15, Inventory 37, Pricing 10, Catalog 13, CRM 16, Foundation 4 tests, all zero
+failures/errors/skips (85 total). Log
+`/tmp/logistics-procurement-replay-verify-unrestricted.log`. Existing Javadoc
+warnings remain; no suppression. This includes final active-SKU enforcement case.
+Fulfillment field-boundary proposal is published for the next independent slice;
+no Fulfillment behavior changes are part of this Procurement checkpoint.
+
+## Fulfillment retry continuation — base 4458674
+
+Verified `/Users/heinz/git/kitchensink-logistics`, `feature/logistics`, base
+44586746902d39d67d528c3491b89cac667d4620. Initial working tree already contained
+FulfillmentServiceTest changes for committed fulfillment-retry-field-proposal.md;
+these were preserved and completed. Inventory PARTIAL (existing 37-test checkpoint),
+Procurement PARTIAL (existing 15-test checkpoint), Fulfillment PARTIAL, coupled
+journal posting BLOCKED on Workflow/Accounting. No source was regenerated.
+Referenced specs/agents/00-shared-contract.md is absent; the logistics role spec
+contains the supplied shared contract. No shared instruction file was changed.
+
+FUL-IDEM-03: reproduced two expected-exception failures with the two targeted
+service/database tests (2 failures, zero errors/skips) before the correction.
+Shipment and carrier-event replays now compare persisted text fields independently
+in addition to compatible legacy hashes. FUL-EXCEPTION-02: resolution history
+retains the accepted 240-character notes verbatim, structured resolution stays on
+the exception. Exact retries retain IDs/history/physical effects. No public
+signature, schema, migration, dependency, journal or shared UI change.
+
+Java 25 focused regression command:
+`./mvnw -pl erp-fulfillment -am test -Dtest=FulfillmentServiceTest#shipmentReplayComparesAddressFieldsIndependently+trackingReplayComparesTextFieldsAndResolutionRetainsMaximumNotes -Dsurefire.failIfNoSpecifiedTests=false`
+PASS 2/0/0/0 after correction (before extra maximum-plus-one/changed-notes
+assertions). Logs /tmp/logistics-fulfillment-field-before.log and
+/tmp/logistics-fulfillment-field-after.log. Full focused verify/Javadoc is running;
+final proof below must supersede this pending statement. No runtime was started.
+
+Fulfillment focused checkpoint: Java 25
+`./mvnw -pl erp-fulfillment -am verify javadoc:javadoc` PASS outside sandbox at
+2026-12-12 15:36:26 Europe/Athens. Surefire XML: Foundation 4, CRM 16, Catalog 13,
+Pricing 10, Inventory 37, Quotations 9, Sales 9, Fulfillment 9: 107 total,
+zero failures/errors/skips. Includes the added 241-character rejection and changed
+terminal resolution-note checks. Existing Javadoc missing-tag warnings remain.
+Log /tmp/logistics-fulfillment-field-verify.log. Fulfillment JaCoCo unit/database/MVC:
+889/1060 lines (83.87%), 237/376 branches (63.03%); targets remain unmet.
+Owned files: Fulfillment API/service/test/README, logistics status/handoff.
+Next: pin this commit and run clean reactor/module-path verification; then resume
+inventory rule/negative-path audit while awaiting accepted cross-owner contracts.

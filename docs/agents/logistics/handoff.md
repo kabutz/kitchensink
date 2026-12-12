@@ -239,3 +239,66 @@ compile error (issue returns InventoryMovement, not long); its focused MVC rerun
 PASS, 1/0/0/0 at 15:13:05. Full immutable-reactor validation follows commit.
 Scope remains PARTIAL: coverage targets and accepted partial-consumption/date
 contracts, migration upgrade coordination, Workflow journal E2E remain open.
+
+## Exact trace full-reactor proof
+
+Immutable `76b7c00a8e5e78d7882547ae25f3d31340d4cc1e` passed Java 25
+`./mvnw clean verify` at 2026-12-12 15:19:24 Europe/Athens: 331 tests,
+zero failures/errors/skips; all report XMLs identify JVM 25.0.4.1. Archive
+`/tmp/kitchensink-logistics-76b7c00.lpnwr3a8`, log
+`/tmp/logistics-pinned-76b7c00-verify.log`. Module line/branch coverage:
+Inventory 88.03%/74.38%, Procurement 83.57%/59.37%, Fulfillment 83.16%/62.09%.
+Existing module-path/HTTP/restart checks pass. This pin precedes the subsequent
+Procurement historical-replay fix and external 8b2eb85 Core-docs merge.
+No journal E2E, full coverage compliance or whole-scope READY claim.
+
+New Procurement review identified a receipt-time monetary snapshot gap: receipt
+lines retain quantities/identities but not original price/FX/landed cost. Current
+PO price changes with amendment. See procurement-matching-snapshot-gap.md for the
+concrete EUR 160 versus EUR 180 case and proposed owner/Finance decision. Do not
+use amended PO prices as historical receipt value. Append-only migration ordering
+and prior-integration upgrade verification must be coordinated before that slice.
+
+## Procurement historical replay / amendment reason checkpoint
+
+Base 8b2eb85 (external Core docs merge, no Logistics source change). Published
+procurement-receipt-replay-proposal.md before implementation. Two regressions
+failed against original code: discontinued SKU prevented exact receipt replay;
+240-character amendment reason failed prefixed history validation. Existing
+signatures now compare stored receipt snapshots for known source keys, retaining
+current Catalog eligibility for new keys. Amendment history stores accepted reason
+verbatim; structured prior/new line values remain immutable. No migration/journal.
+
+Focused regression command using `-Dtest=ProcurementServiceTest#receiptReplaySurvivesSkuRetirementAndClosedOrderWithoutNewEffects+maximumAmendmentReasonFitsHistoryAndPreservesOriginalSnapshot`
+PASS 2/0/0/0. Added explicit new-key/open-order/discontinued-SKU rejection and ran
+Java 25 `./mvnw -pl erp-procurement -am verify javadoc:javadoc`: service/database
+12/0/0/0 PASS, but existing random-port HTTP test context failed 3 tests with
+SocketException: Operation not permitted in sandbox. Required outside-sandbox
+rerun is running; no test disabled or binding restriction bypassed.
+
+Outside-sandbox Java 25 Procurement verify/Javadoc PASS at 15:25:47: Procurement
+15, Inventory 37, Pricing 10, Catalog 13, CRM 16, Foundation 4 tests, all zero
+failures/errors/skips (85 total). Log
+`/tmp/logistics-procurement-replay-verify-unrestricted.log`. Existing Javadoc
+warnings remain; no suppression. This includes final active-SKU enforcement case.
+Fulfillment field-boundary proposal is published for the next independent slice;
+no Fulfillment behavior changes are part of this Procurement checkpoint.
+
+## Fulfillment retry field boundaries — continuation from 4458674
+
+Committed proposal fulfillment-retry-field-proposal.md remains PROPOSED pending
+owner acceptance. Unchanged FulfillmentService signatures; exact request retries
+must preserve text-field boundaries. Implementation retains old hashes, compares
+stored destination/evidence fields, and retains full accepted exception notes in
+history. New regression tests reproduce both old hash-boundary failures, then
+verify unchanged physical effects, exact retries and max-length resolution.
+No migration/root registration/module edge/UI contract change needed. Review this
+owned correction after 4458674; no automatic push or merge. Full-scope blockers
+remain: dated partial reservation consumption/ownership, immutable receipt-time
+monetary matching snapshots with coordinated migration upgrade, Workflow/Finance
+atomic posting and Integration numerical E2E, and business coverage targets.
+
+Java 25 focused verify/Javadoc PASS 2026-12-12 15:36:26 Europe/Athens:
+107 tests, zero failures/errors/skips, Fulfillment 9. Coverage line/branch
+83.87%/63.03%, below targets. See status for exact command/log. Full reactor
+proof will follow on an immutable archive; no journal E2E claim.

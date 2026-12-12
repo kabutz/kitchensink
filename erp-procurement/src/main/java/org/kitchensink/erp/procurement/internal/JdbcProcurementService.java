@@ -977,7 +977,7 @@ public class JdbcProcurementService implements ProcurementService {
         jdbc.update("UPDATE procurement_purchase_order SET functional_amount = ? "
                         + "WHERE entity_id = ? AND id = ?",
                 money(amendedTotal.multiply(approvalRate)), entityId, purchaseOrderId);
-        history(actor, entityId, "ORDER", purchaseOrderId, order.status(), "Line " + lineNumber + " amended: " + note);
+        history(actor, entityId, "ORDER", purchaseOrderId, order.status(), note);
         audit(actor, "Purchase order line amended: " + order.reference() + "/" + lineNumber);
     }
 
@@ -1038,17 +1038,18 @@ public class JdbcProcurementService implements ProcurementService {
         String ref = code(reference, "Supplier receipt reference", 40);
         LocalDate date = date(receivedOn, "Receipt date");
         PurchaseOrder order = purchaseOrder(actor, entityId, purchaseOrderId);
-        List<ReceiptInput> lines = receiptLines(actor, entityId, purchaseOrderId, requested);
         List<Long> priorIds = jdbc.query("SELECT id FROM procurement_receipt WHERE entity_id = ? AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key);
         if (!priorIds.isEmpty()) {
             PurchaseReceipt prior = receipt(actor, entityId, priorIds.getFirst());
-            verifyReceiptRetry(prior, purchaseOrderId, ref, date, lines);
+            verifyReceiptRetry(prior, purchaseOrderId, ref, date,
+                    receiptLines(actor, entityId, purchaseOrderId, requested, false));
             return prior.id();
         }
         if (!(order.status().equals("ACKNOWLEDGED") || order.status().equals("PARTIALLY_RECEIVED"))) {
             throw new IllegalArgumentException("Only an acknowledged open purchase order can be received.");
         }
+        List<ReceiptInput> lines = receiptLines(actor, entityId, purchaseOrderId, requested, true);
         BigDecimal tolerance = overReceiptPercent(entityId).movePointLeft(2);
         long receiptId = insertId("INSERT INTO procurement_receipt "
                         + "(entity_id, purchase_order_id, source_key, reference, received_on, status, created_by) "
@@ -1201,7 +1202,7 @@ public class JdbcProcurementService implements ProcurementService {
     }
 
     private List<ReceiptInput> receiptLines(Actor actor, long entityId, long orderId,
-                                           List<PurchaseReceiptLineRequest> requested) {
+                                           List<PurchaseReceiptLineRequest> requested, boolean validateCurrentEligibility) {
         if (requested == null || requested.isEmpty() || requested.size() > 100) {
             throw new IllegalArgumentException("A receipt must contain between 1 and 100 lines.");
         }
@@ -1215,7 +1216,10 @@ public class JdbcProcurementService implements ProcurementService {
             PurchaseOrderLine line = orderLine(order, request.orderLineNumber());
             BigDecimal qty = positiveQuantity(request.quantity());
             String unitCode = unit(request.unitCode());
-            requireSkuUnit(actor, entityId, activeSku(actor, entityId, line.skuId()), unitCode);
+            // Historical retries compare the original PO/receipt snapshots; only new receipts need eligibility.
+            if (validateCurrentEligibility) {
+                requireSkuUnit(actor, entityId, activeSku(actor, entityId, line.skuId()), unitCode);
+            }
             if (!unitCode.equals(line.unitCode())) {
                 throw new IllegalArgumentException("Receipt unit must match the purchase-order line unit.");
             }
