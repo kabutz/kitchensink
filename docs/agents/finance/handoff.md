@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified source revision: `efcab894f217bad39ddce577cf30a2545729f506` on `feature/finance`; inactive-account reversal, Accounting reactor, and packaged acceptance verification passed. See `status.md` for exact commands and counts.
-- `feature/finance` contains `origin/master` `a588ae1ceb94aba31429aeb1ca2d7191c97af201` with 0 commits behind. The Accounting fix is committed as `efcab89`.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but Integration/Workflow’s real cross-module numerical flow remains absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`; the new Accounting reversal regression passed within the 20 Accounting tests and packaged acceptance passed all 13 `DistributionIT` tests.
+- Latest verified source revision: `a23c55b708a93b8e922e9af0ebdbc98ac8560f90` on `feature/finance`; the focused Finance reactor passed across 16 reactor projects with 229 tests and no failures, errors, or skips. See `status.md` for exact command and module breakdown.
+- Local and remote `feature/finance` are aligned; the branch contains `origin/master` `4f726b470bef8b8e3cd97695249e8efcf67a44b2` with no commits behind. The Accounting fix is committed as `efcab89`.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but Integration/Workflow’s real cross-module numerical flow remains absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`; QA-0002’s Finance-side regression and 24-test Accounting reactor passed, with independent QA closure still pending. Packaged acceptance previously passed all 13 `DistributionIT` tests.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
@@ -115,7 +115,7 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow. All five assigned module coverage gates pass, and QA-0001 is independently verified/closed. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow and QA independently verifies and closes QA-0002. All five assigned module coverage gates pass, and QA-0001 is independently verified/closed. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
 
 ### Global docs
 
@@ -152,5 +152,5 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
-12. Accounting inactive-reference reversal regression — fixed in Finance commit `efcab89`; normal journal validation still rejects inactive references.
-13. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance. `feature/finance` contains `origin/master` (`a588ae1`) with 0 commits behind; Workflow owns receipt accrual+stock coupling.
+12. QA-0002 — Finance fix `efcab89` passed its targeted regression and Accounting reactor at `4f726b4`; independent QA verification and official finding closure remain with QA.
+13. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance, and QA still needs to independently verify QA-0002. `feature/finance` contains `origin/master` with no commits behind; Workflow owns receipt accrual+stock coupling.
