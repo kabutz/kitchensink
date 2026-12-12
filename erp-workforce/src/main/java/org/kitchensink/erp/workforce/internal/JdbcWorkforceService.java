@@ -21,6 +21,9 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workforce.api.WorkforceApprovalStatus;
 import org.kitchensink.erp.workforce.api.WorkforceEmployee;
 import org.kitchensink.erp.workforce.api.WorkforceExpenseClaim;
+import org.kitchensink.erp.workforce.api.WorkforceExpenseReimbursementLine;
+import org.kitchensink.erp.workforce.api.WorkforceExpenseReimbursementRun;
+import org.kitchensink.erp.workforce.api.WorkforceExpenseReimbursementStatus;
 import org.kitchensink.erp.workforce.api.WorkforceLeaveBalance;
 import org.kitchensink.erp.workforce.api.WorkforceLeaveRequest;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollLine;
@@ -98,6 +101,23 @@ public class JdbcWorkforceService implements WorkforceService {
                     rs.getString("currency"), WorkforceApprovalStatus.valueOf(rs.getString("status")),
                     rs.getString("decided_by"), rs.getString("decision_note"),
                     rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforceExpenseReimbursementRun> REIMBURSEMENT_RUN_ROW = (rs, row) -> {
+        OffsetDateTime approvedAt = rs.getObject("approved_at", OffsetDateTime.class);
+        OffsetDateTime cancelledAt = rs.getObject("cancelled_at", OffsetDateTime.class);
+        return new WorkforceExpenseReimbursementRun(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
+                rs.getBigDecimal("total_amount"), rs.getString("currency"), rs.getInt("claim_count"),
+                WorkforceExpenseReimbursementStatus.valueOf(rs.getString("status")),
+                rs.getString("idempotency_key"), rs.getString("created_by"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getString("approved_by"),
+                approvedAt == null ? null : approvedAt.toInstant(), rs.getString("cancelled_by"),
+                rs.getString("cancellation_reason"), cancelledAt == null ? null : cancelledAt.toInstant());
+    };
+    private static final RowMapper<WorkforceExpenseReimbursementLine> REIMBURSEMENT_LINE_ROW = (rs, row) ->
+            new WorkforceExpenseReimbursementLine(rs.getLong("entity_id"), rs.getLong("reimbursement_run_id"),
+                    rs.getLong("expense_claim_id"), rs.getLong("employee_id"), rs.getString("claim_reference"),
+                    rs.getDate("incurred_on").toLocalDate(), rs.getString("category"), rs.getString("description"),
+                    rs.getString("receipt_reference"), rs.getBigDecimal("amount"), rs.getString("currency"));
     private static final RowMapper<WorkforcePayrollRun> PAYROLL_ROW = (rs, row) -> {
         OffsetDateTime cancelledAt = rs.getObject("cancelled_at", OffsetDateTime.class);
         return new WorkforcePayrollRun(rs.getLong("id"), rs.getLong("entity_id"),
@@ -733,6 +753,11 @@ public class JdbcWorkforceService implements WorkforceService {
             }
             throw new IllegalArgumentException("Expense idempotency key was reused with a different payload.");
         }
+        LocalDate periodStartsOn = incurredOn.withDayOfMonth(1);
+        LocalDate periodEndsOn = incurredOn.with(TemporalAdjusters.lastDayOfMonth());
+        if (lockExpenseReimbursementPeriod(entityId, periodStartsOn, periodEndsOn) != null) {
+            throw new IllegalStateException("An active reimbursement preview locks this expense month.");
+        }
         if (exists("SELECT id FROM workforce_expense_claim WHERE entity_id = ? AND reference = ?",
                 entityId, expenseReference)) {
             throw new IllegalArgumentException("Expense reference already exists in this legal entity.");
@@ -766,6 +791,11 @@ public class JdbcWorkforceService implements WorkforceService {
             }
             throw new IllegalStateException("Only submitted expense claims can receive a new decision.");
         }
+        LocalDate periodStartsOn = claim.incurredOn().withDayOfMonth(1);
+        LocalDate periodEndsOn = claim.incurredOn().with(TemporalAdjusters.lastDayOfMonth());
+        if (lockExpenseReimbursementPeriod(entityId, periodStartsOn, periodEndsOn) != null) {
+            throw new IllegalStateException("An active reimbursement preview locks this expense month.");
+        }
         Instant now = clock.instant();
         jdbc.update("""
                 UPDATE workforce_expense_claim SET status = ?, decided_by = ?, decision_note = ?
@@ -783,6 +813,177 @@ public class JdbcWorkforceService implements WorkforceService {
         platform.legalEntity(actor, entityId);
         return jdbc.query("SELECT * FROM workforce_expense_claim WHERE entity_id = ? ORDER BY incurred_on, id",
                 EXPENSE_ROW, entityId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceExpenseReimbursementRun generateExpenseReimbursementPreview(
+            Actor actor, long entityId, LocalDate periodStartsOn, LocalDate periodEndsOn, String idempotencyKey) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        validateMonthlyPeriod(periodStartsOn, periodEndsOn);
+        String key = idempotencyKey(idempotencyKey);
+        List<WorkforceExpenseReimbursementRun> replays = jdbc.query("""
+                SELECT * FROM workforce_expense_reimbursement_run WHERE entity_id = ? AND idempotency_key = ?
+                """, REIMBURSEMENT_RUN_ROW, entityId, key);
+        if (!replays.isEmpty()) {
+            WorkforceExpenseReimbursementRun existing = replays.getFirst();
+            if (existing.periodStartsOn().equals(periodStartsOn) && existing.periodEndsOn().equals(periodEndsOn)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Reimbursement idempotency key was reused for another period.");
+        }
+        if (lockExpenseReimbursementPeriod(entityId, periodStartsOn, periodEndsOn) != null) {
+            throw new IllegalStateException("An active reimbursement preview already locks this entity month.");
+        }
+        if (exists("""
+                SELECT id FROM workforce_expense_claim WHERE entity_id = ? AND incurred_on BETWEEN ? AND ?
+                    AND status = 'SUBMITTED'
+                """, entityId, periodStartsOn, periodEndsOn)) {
+            throw new IllegalStateException("Resolve all submitted expense claims before generating a monthly preview.");
+        }
+        List<WorkforceExpenseClaim> claims = jdbc.query("""
+                SELECT * FROM workforce_expense_claim WHERE entity_id = ? AND incurred_on BETWEEN ? AND ?
+                    AND status = 'APPROVED' ORDER BY incurred_on, id
+                """, EXPENSE_ROW, entityId, periodStartsOn, periodEndsOn);
+        if (claims.isEmpty()) {
+            throw new IllegalStateException("The month has no approved expense claims to preview.");
+        }
+        BigDecimal totalAmount = BigDecimal.ZERO.setScale(2);
+        for (WorkforceExpenseClaim claim : claims) {
+            if (!claim.currency().equals(entity.currency())) {
+                throw new IllegalStateException("Expense currency differs from the entity functional currency.");
+            }
+            totalAmount = totalAmount.add(claim.amount());
+        }
+        totalAmount = exact(totalAmount, 2, 19, "Reimbursement preview total", false);
+        Instant now = clock.instant();
+        long runId = insert("""
+                INSERT INTO workforce_expense_reimbursement_run
+                    (entity_id, period_starts_on, period_ends_on, total_amount, currency, claim_count,
+                     status, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'DRAFT_PREVIEW', ?, ?, ?)
+                """, entityId, periodStartsOn, periodEndsOn, totalAmount, entity.currency(), claims.size(),
+                key, actor.id(), offset(now));
+        for (WorkforceExpenseClaim claim : claims) {
+            jdbc.update("""
+                    INSERT INTO workforce_expense_reimbursement_line
+                        (entity_id, reimbursement_run_id, expense_claim_id, employee_id, claim_reference,
+                         incurred_on, category, description, receipt_reference, amount, currency)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, entityId, runId, claim.id(), claim.employeeId(), claim.reference(), claim.incurredOn(),
+                    claim.category(), claim.description(), claim.receiptReference(), claim.amount(), claim.currency());
+        }
+        jdbc.update("""
+                UPDATE workforce_expense_reimbursement_period_lock SET active_run_id = ?
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? AND active_run_id IS NULL
+                """, runId, entityId, periodStartsOn, periodEndsOn);
+        event(actor, entityId, "EXPENSE_REIMBURSEMENT", runId, "REIMBURSEMENT_PREVIEW_CREATED",
+                claims.size() + " approved expense claims snapshotted; no payment or journal.", now);
+        return requireExpenseReimbursementRun(entityId, runId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceExpenseReimbursementRun approveExpenseReimbursementPreview(
+            Actor actor, long entityId, long reimbursementRunId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceExpenseReimbursementRun initial = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        Long activeRunId = lockExpenseReimbursementPeriod(entityId,
+                initial.periodStartsOn(), initial.periodEndsOn());
+        WorkforceExpenseReimbursementRun run = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        if (run.status() == WorkforceExpenseReimbursementStatus.APPROVED_PREVIEW) {
+            return run;
+        }
+        if (run.status() != WorkforceExpenseReimbursementStatus.DRAFT_PREVIEW || activeRunId == null
+                || activeRunId != run.id()) {
+            throw new IllegalStateException("Only the active draft reimbursement preview can be approved.");
+        }
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE workforce_expense_reimbursement_run
+                SET status = 'APPROVED_PREVIEW', approved_by = ?, approved_at = ?
+                WHERE entity_id = ? AND id = ? AND status = 'DRAFT_PREVIEW'
+                """, actor.id(), offset(now), entityId, reimbursementRunId);
+        event(actor, entityId, "EXPENSE_REIMBURSEMENT", reimbursementRunId, "REIMBURSEMENT_PREVIEW_APPROVED",
+                "Expense reimbursement snapshot approved; no payment or journal.", now);
+        return requireExpenseReimbursementRun(entityId, reimbursementRunId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceExpenseReimbursementRun cancelExpenseReimbursementPreview(
+            Actor actor, long entityId, long reimbursementRunId, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String cancellationReason = text(reason, 300, "Reimbursement cancellation reason");
+        WorkforceExpenseReimbursementRun initial = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        if (initial.status() == WorkforceExpenseReimbursementStatus.CANCELLED_PREVIEW) {
+            if (actor.id().equals(initial.cancelledBy())
+                    && cancellationReason.equals(initial.cancellationReason())) {
+                return initial;
+            }
+            throw new IllegalStateException("Cancelled reimbursement previews retain their original audit record.");
+        }
+        Long activeRunId = lockExpenseReimbursementPeriod(entityId,
+                initial.periodStartsOn(), initial.periodEndsOn());
+        WorkforceExpenseReimbursementRun run = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        if (run.status() == WorkforceExpenseReimbursementStatus.CANCELLED_PREVIEW) {
+            if (actor.id().equals(run.cancelledBy()) && cancellationReason.equals(run.cancellationReason())) {
+                return run;
+            }
+            throw new IllegalStateException("Cancelled reimbursement previews retain their original audit record.");
+        }
+        if (activeRunId == null || activeRunId != run.id()) {
+            throw new IllegalStateException("Only the active reimbursement preview can be cancelled.");
+        }
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE workforce_expense_reimbursement_run
+                SET status = 'CANCELLED_PREVIEW', cancelled_by = ?, cancellation_reason = ?, cancelled_at = ?
+                WHERE entity_id = ? AND id = ? AND status IN ('DRAFT_PREVIEW', 'APPROVED_PREVIEW')
+                """, actor.id(), cancellationReason, offset(now), entityId, reimbursementRunId);
+        jdbc.update("""
+                UPDATE workforce_expense_reimbursement_period_lock SET active_run_id = NULL
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? AND active_run_id = ?
+                """, entityId, run.periodStartsOn(), run.periodEndsOn(), run.id());
+        event(actor, entityId, "EXPENSE_REIMBURSEMENT", reimbursementRunId, "REIMBURSEMENT_PREVIEW_CANCELLED",
+                cancellationReason + "; snapshot retained, no payment or journal to reverse.", now);
+        return requireExpenseReimbursementRun(entityId, reimbursementRunId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceExpenseReimbursementRun> expenseReimbursementRuns(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("""
+                SELECT * FROM workforce_expense_reimbursement_run WHERE entity_id = ?
+                ORDER BY period_starts_on DESC, id DESC
+                """, REIMBURSEMENT_RUN_ROW, entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public WorkforceExpenseReimbursementRun expenseReimbursementRun(Actor actor, long entityId,
+                                                                      long reimbursementRunId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return requireExpenseReimbursementRun(entityId, reimbursementRunId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceExpenseReimbursementLine> expenseReimbursementLines(
+            Actor actor, long entityId, long reimbursementRunId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        return jdbc.query("""
+                SELECT * FROM workforce_expense_reimbursement_line
+                WHERE entity_id = ? AND reimbursement_run_id = ? ORDER BY incurred_on, expense_claim_id
+                """, REIMBURSEMENT_LINE_ROW, entityId, reimbursementRunId);
     }
 
     @Override
@@ -1155,6 +1356,26 @@ public class JdbcWorkforceService implements WorkforceService {
         return activeRunIds.getFirst();
     }
 
+    private Long lockExpenseReimbursementPeriod(long entityId, LocalDate startsOn, LocalDate endsOn) {
+        try {
+            jdbc.update("""
+                    INSERT INTO workforce_expense_reimbursement_period_lock
+                        (entity_id, period_starts_on, period_ends_on, active_run_id)
+                    VALUES (?, ?, ?, NULL)
+                    """, entityId, startsOn, endsOn);
+        } catch (DuplicateKeyException ignored) {
+            // Existing period rows are locked by the following query.
+        }
+        List<Long> activeRunIds = jdbc.query("""
+                SELECT active_run_id FROM workforce_expense_reimbursement_period_lock
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? FOR UPDATE
+                """, (rs, row) -> rs.getObject("active_run_id", Long.class), entityId, startsOn, endsOn);
+        if (activeRunIds.isEmpty()) {
+            throw new IllegalStateException("Expense reimbursement period lock could not be acquired.");
+        }
+        return activeRunIds.getFirst();
+    }
+
     private int weekdays(LocalDate startsOn, LocalDate endsOn) {
         int days = 0;
         for (LocalDate day = startsOn; !day.isAfter(endsOn); day = day.plusDays(1)) {
@@ -1307,6 +1528,16 @@ public class JdbcWorkforceService implements WorkforceService {
                 """, EXPENSE_ROW, entityId, claimId);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Expense claim does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceExpenseReimbursementRun requireExpenseReimbursementRun(long entityId, long runId) {
+        List<WorkforceExpenseReimbursementRun> rows = jdbc.query("""
+                SELECT * FROM workforce_expense_reimbursement_run WHERE entity_id = ? AND id = ?
+                """, REIMBURSEMENT_RUN_ROW, entityId, runId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Expense reimbursement preview does not exist in the selected entity.");
         }
         return rows.getFirst();
     }

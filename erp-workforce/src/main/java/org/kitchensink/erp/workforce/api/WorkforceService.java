@@ -280,6 +280,69 @@ public interface WorkforceService {
     List<WorkforceExpenseClaim> expenseClaims(Actor actor, long entityId);
 
     /**
+     * Snapshots approved claims for one complete month into a non-posting reimbursement preview.
+     * Generation requires all claims in the month to be resolved and locks that month against later
+     * claim submission or approval until the preview is cancelled; no payment or journal is created.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param periodStartsOn first day of a month
+     * @param periodEndsOn last day of the same month
+     * @param idempotencyKey stable exact-period replay key
+     * @return draft reimbursement calculation, not a payment or journal
+     */
+    WorkforceExpenseReimbursementRun generateExpenseReimbursementPreview(
+            Actor actor, long entityId, LocalDate periodStartsOn, LocalDate periodEndsOn, String idempotencyKey);
+
+    /**
+     * Approves the reimbursement preview as a register snapshot only; no payout or journal is initiated.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param reimbursementRunId draft preview to approve
+     * @return approved non-posting snapshot
+     */
+    WorkforceExpenseReimbursementRun approveExpenseReimbursementPreview(
+            Actor actor, long entityId, long reimbursementRunId);
+
+    /**
+     * Cancels and retains an active reimbursement preview, releasing the period for a fresh snapshot.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param reimbursementRunId preview to cancel
+     * @param reason fictional cancellation explanation
+     * @return retained cancelled preview
+     */
+    WorkforceExpenseReimbursementRun cancelExpenseReimbursementPreview(
+            Actor actor, long entityId, long reimbursementRunId, String reason);
+
+    /**
+     * Lists monthly non-posting reimbursement snapshots in descending period order.
+     * @param actor administrator because amounts and claim references are sensitive
+     * @param entityId owning legal entity
+     * @return entity-scoped reimbursement snapshots
+     */
+    List<WorkforceExpenseReimbursementRun> expenseReimbursementRuns(Actor actor, long entityId);
+
+    /**
+     * Reads one reimbursement snapshot owned by the selected entity.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param reimbursementRunId preview identifier
+     * @return reimbursement preview
+     */
+    WorkforceExpenseReimbursementRun expenseReimbursementRun(Actor actor, long entityId,
+                                                               long reimbursementRunId);
+
+    /**
+     * Lists immutable approved claim snapshots included in a reimbursement preview.
+     * @param actor administrator because claim values are sensitive
+     * @param entityId owning legal entity
+     * @param reimbursementRunId preview identifier
+     * @return source claim lines in incurred-date/ID order
+     */
+    List<WorkforceExpenseReimbursementLine> expenseReimbursementLines(
+            Actor actor, long entityId, long reimbursementRunId);
+
+    /**
      * Creates a unique monthly non-posting payroll snapshot from approved time entries.
      * @param actor administrator
      * @param entityId owning legal entity

@@ -92,7 +92,8 @@
 
     <section class="mb-4" aria-labelledby="schedule-form-heading">
       <h2 id="schedule-form-heading">Preview one planned order</h2>
-      <p>Choose an active Catalog SKU and a persisted route. Enter one line per available work-center date using
+      <p>Choose an active Catalog SKU and a persisted route. An optional release date prevents allocation before that date;
+        if omitted, the first schedulable date applies. Enter one line per available work-center date using
         <code>workCenterId,date,totalCapacityMinutes,alreadyCommittedMinutes</code>. Include every date that may be
         needed by the routing. A capacity shortage returns conflicts with no partial schedule retained.</p>
       <form method="post" th:action="@{/manufacturing/schedule/preview}">
@@ -112,6 +113,8 @@
         <label for="routingEffectiveOn">Routing selection date</label>
         <input class="form-control" id="routingEffectiveOn" name="routingEffectiveOn" type="date"
                th:value="${asOf}" required>
+        <label for="releaseOn">Earliest production date (optional)</label>
+        <input class="form-control" id="releaseOn" name="releaseOn" type="date">
         <label for="dueDate">Required completion date</label>
         <input class="form-control" id="dueDate" name="dueDate" type="date"
                th:value="${defaultDueDate}" required>

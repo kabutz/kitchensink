@@ -52,6 +52,37 @@ class CapacitySchedulerTest {
     }
 
     @Test
+    void doesNotBorrowCapacityFromBeforeItsReleaseDate() {
+        RoutingSnapshot routing = routing(100, "EA", operation(1, 1, "0", "5"));
+        CapacityWorkOrder order = order("WO-RELEASE", 100, "EA", "2", "2026-04-04",
+                "2026-04-03", routing);
+
+        WorkOrderSchedule result = scheduler.schedule(request("2026-04-01", List.of(order), List.of(
+                capacity(1, "2026-04-02", "5", "0"), capacity(1, "2026-04-03", "5", "0"))))
+                .workOrders().getFirst();
+
+        assertFalse(result.scheduled());
+        assertTrue(result.operations().isEmpty());
+        decimal("5", result.conflicts().getFirst().availableMinutes());
+        decimal("5", result.conflicts().getFirst().shortageMinutes());
+    }
+
+    @Test
+    void canScheduleUsingCapacityOnTheInclusiveReleaseDate() {
+        LocalDate releaseOn = LocalDate.parse("2026-04-03");
+        RoutingSnapshot routing = routing(100, "EA", operation(1, 1, "0", "5"));
+        CapacityWorkOrder order = order("WO-RELEASE-BOUNDARY", 100, "EA", "2",
+                "2026-04-03", "2026-04-03", routing);
+
+        WorkOrderSchedule result = scheduler.schedule(request("2026-04-01", List.of(order), List.of(
+                capacity(1, "2026-04-02", "10", "0"), capacity(1, "2026-04-03", "10", "0"))))
+                .workOrders().getFirst();
+
+        assertTrue(result.scheduled());
+        assertEquals(releaseOn, result.operations().getFirst().startOn());
+    }
+
+    @Test
     void enforcesRoutingSequenceDateDeadline() {
         RoutingSnapshot routing = routing(100, "EA",
                 operation(1, 1, "0", "5"), operation(2, 2, "0", "5"));
@@ -160,6 +191,12 @@ class CapacitySchedulerTest {
                 List.of(validWindow, validWindow)));
         assertThrows(IllegalArgumentException.class, () -> new CapacityPlanRequest(date,
                 List.of(order("WO-8", 100, "EA", "1", "2026-03-31", validRouting)), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new CapacityPlanRequest(date,
+                List.of(order("WO-RELEASE-OLD", 100, "EA", "1", "2026-04-02", "2026-03-31", validRouting)),
+                List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new CapacityPlanRequest(date,
+                List.of(order("WO-RELEASE-LATE", 100, "EA", "1", "2026-04-02", "2026-04-03", validRouting)),
+                List.of()));
         assertThrows(IllegalArgumentException.class, () -> new CapacityPlanRequest(date, List.of(),
                 List.of(capacity(1, "2026-03-31", "1", "0"))));
         assertThrows(IllegalArgumentException.class, () -> new DailyCapacityAllocation(date, zero));
@@ -200,6 +237,12 @@ class CapacitySchedulerTest {
                                     String dueDate, RoutingSnapshot routing) {
         return new CapacityWorkOrder(reference, skuId, unit, new BigDecimal(quantity),
                 LocalDate.parse(dueDate), routing);
+    }
+
+    private CapacityWorkOrder order(String reference, long skuId, String unit, String quantity,
+                                    String dueDate, String releaseOn, RoutingSnapshot routing) {
+        return new CapacityWorkOrder(reference, skuId, unit, new BigDecimal(quantity),
+                LocalDate.parse(dueDate), LocalDate.parse(releaseOn), routing);
     }
 
     private WorkCenterCapacity capacity(long workCenterId, String date, String minutes, String committed) {

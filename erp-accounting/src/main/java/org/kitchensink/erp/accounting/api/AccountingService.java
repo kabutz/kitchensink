@@ -65,6 +65,20 @@ public interface AccountingService {
     long postOpeningBalances(Actor actor, long entityId, String reference, String sourceReference,
                              LocalDate date, String description, List<JournalLineRequest> lines);
 
+    /**
+     * Posts a batch of balanced journals atomically for one entity and date.
+     * An identical retry of the batch source returns the persisted batch; changed
+     * batch content or any invalid journal rejects the whole transaction.
+     */
+    PostingBatch postBalancedBatch(Actor actor, long entityId, PostingBatchRequest request);
+
+    /** Reads one persisted posting batch and its ordered journal identifiers. */
+    PostingBatch postingBatch(Actor actor, long entityId, long batchId);
+
+    /** Searches posting batches by batch reference, source reference or description. */
+    AccountingPage<PostingBatch> searchPostingBatches(Actor actor, long entityId, String text,
+                                                       int page, int size);
+
     /** Cancels an unposted draft; posted journals are never deleted or edited. */
     void cancelDraft(Actor actor, long entityId, long journalId, String reason);
 

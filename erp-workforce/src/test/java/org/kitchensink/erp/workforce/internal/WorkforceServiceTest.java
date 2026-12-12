@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workforce.api.WorkforceApprovalStatus;
+import org.kitchensink.erp.workforce.api.WorkforceExpenseReimbursementStatus;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollStatus;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -899,6 +901,83 @@ class WorkforceServiceTest {
     private long employee(long entityId, BigDecimal hourlyRate, int leaveDays) {
         return workforce.createEmployee(ADMIN, entityId, team(entityId), reference("EMP"),
                 "Fictional Example " + reference("PER"), hourlyRate, leaveDays);
+    }
+
+    @Test
+    void reimbursementPreviewSnapshotsApprovedClaimsAndRetainsCancelledHistory() throws Exception {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var claim = workforce.submitExpenseClaim(ADMIN, entityId, employeeId, reference("EXP"),
+                LocalDate.of(2028, 11, 7), "TRAVEL", "Fictional local travel", "RECEIPT-EDU-REIMBURSE",
+                new BigDecimal("25.00"), "reimbursement-source-" + UUID.randomUUID());
+        workforce.decideExpenseClaim(ADMIN, entityId, claim.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional expense approved");
+        var unresolved = workforce.submitExpenseClaim(ADMIN, entityId, employeeId, reference("EXP"),
+                LocalDate.of(2028, 11, 8), "MEALS", "Fictional submitted meal", "RECEIPT-EDU-PENDING",
+                new BigDecimal("12.50"), "reimbursement-pending-" + UUID.randomUUID());
+        String key = "reimbursement-preview-" + UUID.randomUUID();
+        assertThrows(IllegalStateException.class, () -> workforce.generateExpenseReimbursementPreview(ADMIN,
+                entityId, PERIOD_START, PERIOD_END, key));
+        workforce.decideExpenseClaim(ADMIN, entityId, unresolved.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional pending claim rejected");
+
+        mvc.perform(post("/workforce/expense-reimbursements")
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("periodStartsOn", PERIOD_START.toString())
+                        .param("periodEndsOn", PERIOD_END.toString())
+                        .param("idempotencyKey", key))
+                .andExpect(status().is3xxRedirection());
+
+        var preview = workforce.expenseReimbursementRuns(ADMIN, entityId).getFirst();
+        assertEquals(WorkforceExpenseReimbursementStatus.DRAFT_PREVIEW, preview.status());
+        assertEquals(new BigDecimal("25.00"), preview.totalAmount());
+        assertEquals(1, preview.claimCount());
+        assertEquals("EUR", preview.currency());
+        var lines = workforce.expenseReimbursementLines(ADMIN, entityId, preview.id());
+        assertEquals(1, lines.size());
+        assertEquals(claim.id(), lines.getFirst().expenseClaimId());
+        assertEquals(claim.employeeId(), lines.getFirst().employeeId());
+        assertEquals(claim.reference(), lines.getFirst().claimReference());
+        assertEquals(claim.description(), lines.getFirst().description());
+        assertEquals(claim.receiptReference(), lines.getFirst().receiptReference());
+        assertEquals(claim.amount(), lines.getFirst().amount());
+        assertEquals(preview, workforce.generateExpenseReimbursementPreview(ADMIN, entityId,
+                PERIOD_START, PERIOD_END, key));
+        assertThrows(IllegalArgumentException.class, () -> workforce.generateExpenseReimbursementPreview(ADMIN,
+                entityId, LocalDate.of(2028, 12, 1), LocalDate.of(2028, 12, 31), key));
+        assertThrows(IllegalStateException.class, () -> workforce.generateExpenseReimbursementPreview(ADMIN,
+                entityId, PERIOD_START, PERIOD_END, "other-reimbursement-key-" + UUID.randomUUID()));
+        assertThrows(SecurityException.class, () -> workforce.expenseReimbursementRuns(VIEWER, entityId));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.expenseReimbursementRun(ADMIN, newEntity(), preview.id()));
+
+        mvc.perform(post("/workforce/expense-reimbursements/{runId}/approve", preview.id())
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().is3xxRedirection());
+        var approved = workforce.expenseReimbursementRun(ADMIN, entityId, preview.id());
+        assertEquals(WorkforceExpenseReimbursementStatus.APPROVED_PREVIEW, approved.status());
+        assertEquals(ADMIN.id(), approved.approvedBy());
+        mvc.perform(post("/workforce/expense-reimbursements/{runId}/cancel", preview.id())
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("reason", "Fictional preview correction"))
+                .andExpect(status().is3xxRedirection());
+        var cancelled = workforce.expenseReimbursementRun(ADMIN, entityId, preview.id());
+        assertEquals(WorkforceExpenseReimbursementStatus.CANCELLED_PREVIEW, cancelled.status());
+        assertEquals("Fictional preview correction", cancelled.cancellationReason());
+        assertEquals(lines, workforce.expenseReimbursementLines(ADMIN, entityId, preview.id()));
+
+        var replacement = workforce.generateExpenseReimbursementPreview(ADMIN, entityId,
+                PERIOD_START, PERIOD_END, "replacement-reimbursement-" + UUID.randomUUID());
+        assertNotEquals(cancelled.id(), replacement.id());
+        assertEquals(new BigDecimal("25.00"), replacement.totalAmount());
+        assertEquals(1, workforce.expenseReimbursementLines(ADMIN, entityId, replacement.id()).size());
+
+        String page = mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(page.contains("Simulated reimbursement register"));
+        assertTrue(page.contains("Fictional local travel"));
+        assertTrue(page.contains("RECEIPT-EDU-REIMBURSE"));
+        assertTrue(page.contains("does not pay, reimburse, or post a journal"));
     }
 
     private long team(long entityId) {
