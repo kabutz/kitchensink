@@ -40,28 +40,28 @@ is not a production security boundary or an ERP feature baseline.
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Its migrations now extend through V17005. Resource allocation, accepted upstream integrations, migration-upgrade and packaged acceptance remain open; the migration-upgrade path is especially important because V17004–V17005 are below the integrated V22001 head. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, and non-posting monthly payroll. Corrections/deactivation, payroll lifecycle, migration-upgrade and packaged acceptance remain open. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references and register close are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone module sources and pure calculation slices exist, but these modules are not in the root reactor or canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes V14001–V14002, below the integrated V22001 migration head; defer registration until the owner-approved upgrade path is verified. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone module sources and pure calculation slices exist, but these modules are not in the root reactor or canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing now includes persisted BOM/routings, BOM-to-MRP preview and draft work-order pages, with migrations V14001–V14003 below integrated V22001; defer registration until the owner-approved upgrade path is verified. Quality and Service remain pure rule slices pending their owning-module dependencies. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Three service/database tests plus packaged module-path/restart acceptance pass. `JdbcSubscriptionService` coverage is 387/389 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
-| workflow, reporting, demo-data | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API, migration or production implementation is registered. Reporting and Demo Data are not started. Workflow remains the named dependency for coordinated cross-module effects. |
+| demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
+| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
 
-### Current pinned verification — a7a73d2
+### Current pinned verification — e2cf95d
 
-`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` was run
-from an archive of exact commit `a7a73d2e92cc2181534cc90a93066b2b00050f3e`,
-including the latest synchronized owner changes.
-It failed in `erp-accounting` before packaged acceptance: 20 tests ran, with
-1 failure, 0 errors and 0 skips. `AccountingQaReversalInactiveAccountTest
-.postedJournalRemainsReversibleAfterItsAccountIsDeactivated` expected a posted
-journal reversal to remain possible after account deactivation, but Accounting
-threw `IllegalArgumentException: Inactive accounts cannot be used for new
-journals.` This is Finance/QA-owned work; Core made no Accounting changes.
-Do not treat the earlier successful full-reactor result below as verification
-of this pinned revision.
+`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` was run from
+an archive of exact commit
+`e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`, including the Finance fix for
+reversing journals after a referenced account is deactivated. The build passed:
+337 Surefire tests and 13 packaged Failsafe tests, 0 failures, 0 errors and
+0 skips. The packaged distribution applied 58 migrations through V25001 in its
+fresh-database scenario. This does not verify upgrading an existing database
+that has already applied V22001 with lower-numbered Operations migrations.
+Demo Data module coverage is reported separately above; aggregate coverage was
+not measured in this run.
 
-### Previous successful verification — e2e61e2
+### Earlier successful verification — e2e61e2
 
 With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B clean verify`
 passed: 312 Surefire unit, database, MVC, concurrency and contract tests and
