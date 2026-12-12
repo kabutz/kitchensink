@@ -2,7 +2,80 @@
 
 AI-generated educational example. Not production software.
 
-## Current verified checkpoint — 2026-12-12 23:59 Europe/Athens
+## Current verified checkpoint — 2026-12-13 00:36 Europe/Athens
+
+Assigned worktree kitchensink-logistics / branch feature/logistics; continuation
+base f2382269aadcb5656a9a85ef3f14d1228908b425. Verified source
+347bfde769a0e015809d40cd817005127c21c3a7. Inventory, Procurement and Fulfillment
+remain PARTIAL for whole-scope acceptance; implemented validation/operation/read
+slices READY_FOR_REVIEW. All three measured module/business coverage floors met.
+Coupled physical/journal E2E remains BLOCKED on Core/Finance/Integration contracts.
+
+Owned implementation/review order since base:
+
+1. 053806c Inventory scalar/converted quantity, base-unit cost and captured-value bounds.
+2. 52c4434 parcel measurement persistence bounds; 9d756c4 records combined evidence.
+3. 42ea2f1 supplier catalog update code collisions return friendly errors atomically.
+4. 6e0786c Procurement supplier/document/input/search/permission/immutable read matrix.
+5. 1dae9e7 dated approval FX selection across supported public Pricing pages.
+6. ee83b24 null return payload business validation and disposable context lifetime.
+7. 4b340ef reservation-safe picking, split parcel correction, exceptions and return genealogy matrix.
+8. 347bfde exact long page arithmetic and all four Fulfillment public read families.
+
+Public signatures, DTO identities, quantity precision, existing rounding, stock
+ownership and journal boundaries unchanged. New proposals remain PROPOSED until
+external owner acceptance. Failed physical/receiving inputs preserve transactional
+effects; corrected references/retries and original issue genealogy are verified.
+Supplier-catalog replacement retains its ID. FX capture preserves existing submission/
+order dates and approval snapshots. Fulfillment packing/tracking never reissues stock.
+
+Exact source archived via git archive to
+/var/folders/lh/tf5dfyms2nzb48m0n_qm2lwm0000gn/T/kitchensink-logistics-347bfde-m62usda7.
+Explicit Java 25 `./mvnw clean verify` PASS 2026-12-13 00:36:31 Europe/Athens:
+426 tests, zero failures/errors/skips. Inventory 64, Procurement 28, Fulfillment 25,
+DistributionIT 13. All XML reports identify JVM 25.0.4.1. Packaged named-module,
+real HTTP and restart persistence acceptance passed. Log
+/tmp/logistics-pinned-347bfde-verify.log. This is a local immutable feature-source
+verification; owner integration/release validation on its final merged source remains.
+
+Clean full-pin coverage:
+
+| Module | Module lines | Module branches | Business service lines | Business service branches |
+| --- | --- | --- | --- | --- |
+| Inventory | 1368/1489 (91.87%) | 537/627 (85.65%) | 1212/1270 (95.43%) | 527/613 (85.97%) |
+| Procurement | 1063/1196 (88.88%) | 354/423 (83.69%) | 962/989 (97.27%) | 349/397 (87.91%) |
+| Fulfillment | 967/1063 (90.97%) | 309/380 (81.32%) | 813/837 (97.13%) | 304/350 (86.86%) |
+
+Final same-source `./mvnw -pl erp-inventory,erp-procurement,erp-fulfillment -am
+verify javadoc:javadoc` PASS at 2026-12-13 00:38:23 Europe/Athens: 181/0/0/0.
+Log /tmp/logistics-pinned-347bfde-owned-verify-javadoc.log. The preceding standalone
+javadoc:javadoc invocation failed dependency resolution because reactor artifacts
+were not packaged in that invocation (log /tmp/logistics-pinned-347bfde-javadoc.log).
+Corrected by running the lifecycle and Javadoc together, without shared artifact
+installation, skipped tests or dependency changes. Earlier focused verification/
+Javadoc and baseline defect evidence are recorded in the continuation sections below. Existing missing-tag warnings remain; no tests, doclint,
+module checks or coverage thresholds disabled. Owner baseline Boot 4.2.0 / JaCoCo
+0.8.16 untouched; tests explicitly use Java 25, not a 26/27 compatibility claim.
+
+Changed files are confined to the three owned modules and docs/agents/logistics.
+No POM/module descriptor, migration, shared presentation, Accounting, Sales,
+Workflow, Integration or demo-data file changed. No standalone server, developer DB
+reset, shared snapshot install, branch sync/merge/switch or push issued. Test databases
+are disposable; full acceptance subprocesses completed. UI evidence is real MVC/HTTP,
+not manual browser/responsive inspection. The older committed Fulfillment rollback
+test now closes its context too, preventing fixtures leaking into later read tests.
+
+Next owner actions: review proposals/commits and integrate through the owner process;
+resolve dated partial reserve/release/consume and immutable Sales reservation ownership;
+agree receipt-time price/FX/landed-cost snapshots and Finance matching/source references;
+complete atomic receipt/COGS/return workflow and real-API numerical journal E2E.
+Core/Integration still own migration ordering/upgrade from the previous integration
+revision. No upgrade proof is claimed here. The requisition rounding discrepancy
+(README vs PC-005/current calculation) is recorded in handoff without changing policy.
+Pricing's public page ceiling remains; a targeted as-of contract for larger histories
+requires its owner. Preserve existing physical-only/pending-accounting labels.
+
+## Previous verified checkpoint — 2026-12-12 23:59 Europe/Athens
 
 Assigned worktree/branch reverified at clean continuation base
 f2382269aadcb5656a9a85ef3f14d1228908b425. Implementation commits 053806c

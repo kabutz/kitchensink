@@ -670,3 +670,41 @@ transaction test now dirties its context after completion, with DB_CLOSE_DELAY=0
 so committed fixtures are actually isolated. Missing assertFalse import corrected
 before regression measurement. No checks disabled. Combined immutable full-reactor
 verification follows the commit; whole-scope financial E2E is still pending.
+
+## Final combined review pin — 347bfde
+
+Base f2382269aadcb5656a9a85ef3f14d1228908b425; final tested source
+347bfde769a0e015809d40cd817005127c21c3a7. Review in branch history order:
+053806c, 52c4434, 9d756c4, 42ea2f1, 6e0786c, 1dae9e7, ee83b24, 4b340ef,
+347bfde. Source corrections and the public database/service/form/permission/read
+matrices are READY_FOR_REVIEW; external proposals stay PROPOSED until accepted.
+The final status/contract evidence is documentation only after this source pin.
+
+Java 25 `./mvnw clean verify` from immutable archive
+/var/folders/lh/tf5dfyms2nzb48m0n_qm2lwm0000gn/T/kitchensink-logistics-347bfde-m62usda7
+PASS at 2026-12-13 00:36:31 Europe/Athens: 426/0/0/0, including Inventory 64,
+Procurement 28, Fulfillment 25, DistributionIT 13. All XMLs identify JVM 25.0.4.1.
+Log /tmp/logistics-pinned-347bfde-verify.log. Packaged JPMS/actual HTTP/restart
+persistence tests passed. Module/service coverage floors met for all three owned
+modules; exact numerators/denominators are at the top of status.md. This local
+feature pin does not replace owner validation after merging other agents' work.
+
+No new migration/registration, module edge, journal, precision/rounding or other-owner
+source change. No push, merge, DB reset or shared snapshot install. Financial E2E
+remains pending Core reservation/date/ownership and Finance immutable receipt-value
+contracts plus Integration's atomic workflow and migration upgrade policy. Review
+source identity/cost contracts in contracts.md; do not infer historical receipt price
+from amended PO lines. Preserve explicit physical/pending-accounting states.
+
+Separate owner decisions: requisition estimate rounding discrepancy described above;
+Pricing targeted as-of lookup beyond supported page limits. Current behavior is
+preserved for the former; the latter now works throughout supported result pages.
+No alternate production API, private Pricing access or made-up fallback rate added.
+
+Final exact 347bfde combined owned-module verify/Javadoc PASS on Java 25 at
+2026-12-13 00:38:23 Europe/Athens: 181/0/0/0. Command
+`./mvnw -pl erp-inventory,erp-procurement,erp-fulfillment -am verify javadoc:javadoc`;
+log /tmp/logistics-pinned-347bfde-owned-verify-javadoc.log. Existing missing-tag
+warnings remain. Standalone Javadoc first failed to resolve an uninstalled reactor
+artifact; the lifecycle invocation resolved it without installing artifacts or
+skipping tests. Full clean reactor remains 426/0/0/0 at the same source pin.
