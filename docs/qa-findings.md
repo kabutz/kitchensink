@@ -3,7 +3,7 @@
 AI-generated QA record maintained by Junie Lite.
 
 As of 2026-12-12, Treasury finding `QA-0001` and Accounting finding `QA-0002`
-are VERIFIED. The Treasury regression was
+are VERIFIED; Workforce finding `QA-0003` is OPEN. The Treasury regression was
 added against source baseline
 `cfb790c5c021e6d06169b5b7dafe52e522794b13` in test commit `1b70af4`; Treasury
 fixed it in `e7e49503fb8ec7b38ae6a941d893989da7f09125`, independently verified
@@ -68,3 +68,19 @@ no business-logic, schema, API, POM or coverage-gate changes.
 - Evidence/test: `AccountingQaReversalInactiveAccountTest.postedJournalRemainsReversibleAfterItsAccountIsDeactivated`; test-only regression commit `00743fd`. Baseline execution: 1 test, 1 assertion failure, 0 errors and 0 skips; the expected assertion failure wraps the inactive-account rejection, not a setup failure. Independent verification at `e61a34dfb7c98ec43986397cac3313c0c63e1b5d`: the targeted command passed 1/1 and `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am verify` passed 24 tests (4 Foundation, 20 Accounting), 0 failures, errors or skips.
 - Business impact: before the fix, deactivating an account after posting could prevent an authorized accounting correction from reversing that entry through the public service, leaving the original amount and status in the ledger unless the account was reactivated or another workaround was used. The verified fix resolves this impact for the regression scenario.
 - Fix/verification SHA: Finance fix `efcab894f217bad39ddce577cf30a2545729f506`; independently verified at tested source revision `e61a34dfb7c98ec43986397cac3313c0c63e1b5d`.
+
+## QA-0003 — Concurrent payroll preview replay is rejected
+
+- Severity: Medium — one otherwise valid caller receives a failed command response during concurrent duplicate submission; the payroll remains a draft simulation and no journal/payment is produced.
+- Confidence: Confirmed.
+- Module/owner: Workforce / Workforce module owner.
+- Status: OPEN (history: OPEN, 2026-12-12).
+- Base commit: `b02e155a558e03b9f4ad651ef953cffc0f4c0db8`.
+- Spec/rule: `specs/18-workforce.md`, payroll preview/idempotency invariants; `WorkforceService.generatePayrollPreview` documents a “stable period replay key”; `specs/00-architecture.md` § Common contracts requires idempotent repeated commands and concurrent request tests. `erp-workforce/README.md` WF-007 requires one active payroll preview per entity/period.
+- Relevant source: `JdbcWorkforceService.generatePayrollPreview` checks `idempotency_key` before acquiring the payroll-period row lock. If another same-key request creates the run while the caller waits, `lockPayrollPeriod` returns its active run ID and the caller throws `IllegalStateException` instead of rechecking the key and returning the existing run.
+- Expected: two concurrent commands with identical entity, period and key both return the same persisted `WorkforcePayrollRun`; exactly one draft run and its lines/history remain.
+- Actual: the new test ran 8 concurrent same-key pairs. In two separate executions, 4/8 and 2/8 competing calls were rejected with `IllegalStateException: A payroll preview already locks this entity pay period.` Each period retained exactly one run with one payroll line and one history/audit effect; no duplicate payroll was created.
+- Reproduction: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-workforce -am -Dtest=WorkforceQaConcurrentPayrollIdempotencyTest -Dsurefire.failIfNoSpecifiedTests=false test`.
+- Evidence/test: `WorkforceQaConcurrentPayrollIdempotencyTest.concurrentRequestsWithSameKeyReturnTheSamePayrollRun`, test-only commit `5b6b87f`. Two targeted runs each executed 1 test with 1 assertion failure, 0 errors and 0 skips; the assertion reports the rejected same-key calls and their lock exception. Fixtures and requests were valid; failures occurred after one preview was created, not during setup. Existing `WorkforceServiceTest` passed 20/20 in `erp-workforce -am verify` with 0 failures, errors or skips. The full root `verify` passed before adding this deliberate reproduction.
+- Business impact: an administrator submitting an equivalent payroll preview concurrently can see an error from one request despite a valid preview being created by the other. The simulation does not post payroll, initiate payment or create a journal, so the reproduced impact is limited to command reliability; duplicate financial effects were not observed.
+- Fix/verification SHA: no owner fix supplied; OPEN, awaiting Workforce owner remediation and independent QA rerun.
