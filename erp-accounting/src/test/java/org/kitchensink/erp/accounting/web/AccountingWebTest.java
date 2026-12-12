@@ -3,6 +3,9 @@ package org.kitchensink.erp.accounting.web;
 
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.internal.AccountingTestApplication;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -10,6 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -28,6 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(AccountingTestCsrfAdvice.class)
 class AccountingWebTest {
     @Autowired MockMvc mvc;
+    @Autowired AccountingService accounting;
+    @Autowired PlatformService platform;
 
     /** Renders the chart/journal pages and posts an administrator-created account. */
     @Test
@@ -37,6 +43,7 @@ class AccountingWebTest {
                 .andExpect(content().string(containsString("General ledger")))
                 .andExpect(content().string(containsString("Cash")))
                 .andExpect(content().string(containsString("Account mappings")))
+                .andExpect(content().string(containsString("Post a batch")))
                 .andExpect(content().string(containsString("ACCOUNTS_RECEIVABLE")));
         mvc.perform(get("/accounting/reports").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
@@ -51,5 +58,33 @@ class AccountingWebTest {
         mvc.perform(get("/accounting").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("WEB-ACCOUNT")));
+    }
+
+    /** Posts a batch through the local form and renders its linked journal details. */
+    @Test
+    void postsAndDisplaysAccountingBatch() throws Exception {
+        Actor admin = platform.localActor("admin");
+        if (platform.fiscalPeriods(admin, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
+            platform.createFiscalPeriod(admin, 1, "FY30", java.time.LocalDate.of(2030, 1, 1),
+                    java.time.LocalDate.of(2030, 12, 31));
+        }
+        long cash = accounting.requireMappedAccount(admin, 1,
+                org.kitchensink.erp.accounting.api.AccountRole.CASH).id();
+        long equity = accounting.createAccount(admin, 1, "WEB-BATCH-EQUITY", "Web batch equity",
+                org.kitchensink.erp.accounting.api.AccountType.EQUITY, null);
+        var result = mvc.perform(post("/accounting/batches").sessionAttr("persona", "admin")
+                        .param("reference", "WEB-BATCH").param("sourceType", "WEB-BATCH")
+                        .param("sourceReference", "WEB-BATCH-1").param("date", "2030-06-15")
+                        .param("description", "Web batch")
+                        .param("journals", "WEB-JOURNAL|WEB|WEB-JOURNAL-1|Web journal|"
+                                + cash + ":10.00:0:Cash;" + equity + ":0:10.00:Equity"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        String redirect = result.getResponse().getRedirectedUrl();
+        assertTrue(redirect.startsWith("/accounting/batch/"));
+        mvc.perform(get(redirect).sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("WEB-BATCH")))
+                .andExpect(content().string(containsString("WEB-JOURNAL")));
     }
 }

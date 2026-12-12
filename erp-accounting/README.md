@@ -25,6 +25,15 @@ accounting close overlay and Platform's open fiscal period inside one
 transaction. Posting, close and other accounting writes serialize on the
 legal-entity row.
 
+`postBalancedBatch` accepts 1–100 balanced journals for the same entity and
+date, records the batch and its ordered journal identifiers, and commits the
+batch only when every journal posts. Its entity/source-type/source-reference
+key covers the entire request: an exact retry returns the saved batch, while
+changed content, duplicate child references/sources, a closed period or any
+invalid journal rolls back all batch and journal writes. This public command is
+the explicit entry point for import and scheduled posting jobs; the linked
+journal records remain the ledger's authoritative entries.
+
 ## Reports and worked example
 
 Trial balance totals only POSTED and REVERSED journal lines through the
