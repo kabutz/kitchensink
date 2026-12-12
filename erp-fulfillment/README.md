@@ -86,3 +86,18 @@ classification immutability, exact retries, actual detail-page rendering and
 separate dispositions: restock at original 20.00/unit restores 5.00; damage restores
 zero. Shipment effects remain unchanged. These are physical results pending the
 existing Workflow/Finance accounting integration.
+
+FF-RANGE-01: parcel measurements must fit the existing weight/dimension columns.
+Gross weight is positive through 999,999,999.999 kg with exact three-place precision;
+length/width/height are positive through 9,999,999,999.99 cm with exact two-place
+precision. Over-range, nonpositive and excess nonzero fractional digits reject as
+business validation errors before insertion/audit. No truncation, carrier call,
+stock effect, schema expansion or journal is introduced. Measurement acceptance
+alone does not waive later rate-result representability.
+
+Four independent public-command cases verify each maximum, one-past, positivity/
+precision and failed-reference recovery; full shipment snapshots, stock and history
+remain unchanged on failure. The actual parcel form tests overflow feedback, then
+accepts minimum representable measurements (0.001 kg / 0.01 cm) with the same
+reference and renders the real stored parcel. Existing entity/state/uniqueness rules
+and packing/confirmation ownership remain unchanged.

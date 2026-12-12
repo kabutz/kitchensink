@@ -67,6 +67,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class JdbcFulfillmentService implements FulfillmentService {
     private static final BigDecimal MAX_QUANTITY = new BigDecimal("9999999999999.999999");
+    /** Existing DECIMAL(12,3) gross-weight storage bound in kilograms. */
+    private static final BigDecimal MAX_WEIGHT_KG = new BigDecimal("999999999.999");
+    /** Existing DECIMAL(12,2) outer-dimension storage bound in centimetres. */
+    private static final BigDecimal MAX_DIMENSION_CM = new BigDecimal("9999999999.99");
     private static final int MAX_PAGE_SIZE = 100;
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -357,10 +361,10 @@ public class JdbcFulfillmentService implements FulfillmentService {
         requireStatus(shipment.status(), "PACKING", "Parcels can only be changed before packing is frozen.");
         String ref = reference(reference, "parcel reference");
         String packageType = required(packaging, 60, "packaging type");
-        BigDecimal weight = positiveDecimal(weightKg, "parcel weight", 3);
-        BigDecimal length = positiveDecimal(lengthCm, "parcel length", 2);
-        BigDecimal width = positiveDecimal(widthCm, "parcel width", 2);
-        BigDecimal height = positiveDecimal(heightCm, "parcel height", 2);
+        BigDecimal weight = positiveDecimal(weightKg, "parcel weight", 3, MAX_WEIGHT_KG);
+        BigDecimal length = positiveDecimal(lengthCm, "parcel length", 2, MAX_DIMENSION_CM);
+        BigDecimal width = positiveDecimal(widthCm, "parcel width", 2, MAX_DIMENSION_CM);
+        BigDecimal height = positiveDecimal(heightCm, "parcel height", 2, MAX_DIMENSION_CM);
         try {
             long id = insertId("INSERT INTO fulfillment_parcel "
                             + "(entity_id, shipment_id, reference, packaging, weight_kg, length_cm, width_cm, height_cm) "
@@ -1441,9 +1445,18 @@ public class JdbcFulfillmentService implements FulfillmentService {
         }
     }
 
-    private static BigDecimal positiveDecimal(BigDecimal value, String field, int scale) {
-        if (value == null || value.signum() <= 0) {
-            throw new IllegalArgumentException("Invalid " + field + ".");
+    /**
+     * Validates one exact positive measurement against its existing storage precision/range.
+     * @param value supplied measurement
+     * @param field operator-facing measurement name
+     * @param scale supported decimal places, without rounding nonzero digits
+     * @param maximum largest representable value in the existing column
+     * @return the normalized exact measurement
+     * @throws IllegalArgumentException if positivity, range or precision fails
+     */
+    private static BigDecimal positiveDecimal(BigDecimal value, String field, int scale, BigDecimal maximum) {
+        if (value == null || value.signum() <= 0 || value.compareTo(maximum) > 0) {
+            throw new IllegalArgumentException(field + " must be positive and no greater than " + maximum + ".");
         }
         try {
             return value.setScale(scale, RoundingMode.UNNECESSARY);

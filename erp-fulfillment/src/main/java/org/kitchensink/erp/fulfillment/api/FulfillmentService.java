@@ -107,10 +107,10 @@ public interface FulfillmentService {
      * @param shipmentId shipment identifier
      * @param reference parcel reference, unique in the entity
      * @param packaging packaging type
-     * @param weightKg positive gross weight in kilograms
-     * @param lengthCm positive outside length in centimetres
-     * @param widthCm positive outside width in centimetres
-     * @param heightCm positive outside height in centimetres
+     * @param weightKg positive gross weight, up to 999999999.999 kg with exact three-place precision
+     * @param lengthCm positive outside length, up to 9999999999.99 cm with exact two-place precision
+     * @param widthCm positive outside width, up to 9999999999.99 cm with exact two-place precision
+     * @param heightCm positive outside height, up to 9999999999.99 cm with exact two-place precision
      * @return parcel identifier
      */
     long createParcel(Actor actor, long entityId, long shipmentId, String reference, String packaging,

@@ -796,3 +796,24 @@ rollback test (its SQL-constraint behavior is intentionally unchanged). No sourc
 outside Inventory and Logistics notes changed; no check disabled. Shared JaCoCo
 0.8.16 came from owner baseline, not a local version edit. Existing missing-tag
 Javadoc warnings remain. Parcel range proposal is pending as the next owned slice.
+
+Inventory range committed as 053806c; clean focused verify/Javadoc PASS 82/0/0/0.
+Inventory service coverage 95.43%/85.97%, module 91.87%/85.65% line/branch.
+
+FF-RANGE-01 parcel proposal precedes the next correction. Four independent
+weight/dimension regressions reproduced 4/4/0/0 on baseline, all leaked SQL
+DataIntegrityViolationException instead of business validation. Log
+/tmp/logistics-parcel-range-before.log. Correction reuses the existing exact-decimal
+helper with explicit weight/dimension maxima; no schema/rounding/signature change.
+Tests cover each maximum, overflow, positivity/precision, unchanged snapshots/
+audit/stock, reference correction and actual parcel form rendering. Focused verify
+is running; final result below supersedes pending. Owner baseline pins Boot 4.2.0,
+JaCoCo 0.8.16; these are not Logistics version changes. Runtime remains Java 25.
+
+FF-RANGE-01 Java 25 `./mvnw -pl erp-fulfillment -am verify javadoc:javadoc`
+PASS at 2026-12-12 23:53:12 Europe/Athens: 143/0/0/0 total, including Fulfillment
+15 (13 service/parameterized/MVC cases, 1 controller, 1 separate QA) and Inventory
+64. Log /tmp/logistics-parcel-range-verify.log. All four measurement maxima and
+independent rejection paths, minimum form recovery and unchanged stock/history are
+included. Existing Javadoc missing-tag warnings remain. No test/module/coverage/
+doclint check disabled. Combined immutable full-reactor proof follows the commit.

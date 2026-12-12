@@ -536,3 +536,21 @@ Europe/Athens; log /tmp/logistics-inventory-range-clean-verify.log. All current
 Inventory unit/database/concurrency/MVC tests included. No schema expansion or
 rounding change; existing cumulative-capacity rollback behavior remains tested.
 No whole-scope financial E2E or external proposal acceptance is implied.
+
+## Parcel numeric bound slice
+
+FF-RANGE-01 proposal parcel-numeric-range-proposal.md precedes correction to existing
+createParcel. Weight caps at existing DECIMAL(12,3); dimensions at DECIMAL(12,2).
+Four public-command cases reproduced independent SQL overflow failures (4/4/0/0),
+log /tmp/logistics-parcel-range-before.log. New bounds reject as business errors,
+exact maxima remain valid, no rounding/schema/consumer signature or stock/journal
+change. Additional cases exercise positivity/precision, duplicate reference behavior,
+unchanged shipment/audit/stock evidence and actual form correction/minimum rendering.
+Focused verification is running. Boot 4.2.0/JaCoCo 0.8.16 are owner-baseline pins,
+not changes made here; Java 25 is the actual test runtime.
+
+Parcel focused verify/Javadoc PASS on Java 25 at 2026-12-12 23:53:12 Europe/Athens:
+143/0/0/0 total; Fulfillment 15, Inventory 64. Log
+/tmp/logistics-parcel-range-verify.log. This includes all four parameterized field
+cases plus actual parcel POST/error/correction/rendering. Existing Javadoc warnings
+remain; no disabled checks. No external acceptance or whole financial E2E claim.

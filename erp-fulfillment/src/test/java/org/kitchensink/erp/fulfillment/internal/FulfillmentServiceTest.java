@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,6 +22,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -348,6 +352,98 @@ class FulfillmentServiceTest {
                     .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString(notes)));
         }
         assertEquals(1, fulfillment.shipmentStockEffects(VIEWER, 1, shipment).size());
+    }
+
+    /** FF-RANGE-01: every measurement enforces its own column bound and allows exact-bound reference recovery. */
+    @ParameterizedTest(name = "{0} parcel bound")
+    @ValueSource(strings = {"weight", "length", "width", "height"})
+    void parcelMeasurementsRejectOverflowAndAcceptExactBoundary(String field) {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-PAR-W-" + suffix, orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = fulfillment.createShipment(ADMIN, 1, "FF-PAR-S-" + suffix, wave,
+                "Receiving", "Example Street", "Example City", "12345", "GB");
+        var original = fulfillment.shipment(VIEWER, 1, shipment);
+        var stock = stockBalance();
+        int auditBefore = platform.audit(ADMIN).size();
+        BigDecimal over = new BigDecimal(field.equals("weight") ? "1000000000" : "10000000000");
+        BigDecimal weight = field.equals("weight") ? over : BigDecimal.ONE;
+        BigDecimal length = field.equals("length") ? over : new BigDecimal("30");
+        BigDecimal width = field.equals("width") ? over : new BigDecimal("20");
+        BigDecimal height = field.equals("height") ? over : new BigDecimal("15");
+        String ref = "FF-PAR-P-" + suffix;
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createParcel(ADMIN, 1, shipment,
+                ref, "Carton", weight, length, width, height));
+        for (BigDecimal invalid : java.util.Arrays.asList(null, BigDecimal.ZERO, new BigDecimal("-1"),
+                new BigDecimal(field.equals("weight") ? "1.0001" : "1.001"))) {
+            assertThrows(IllegalArgumentException.class, () -> fulfillment.createParcel(ADMIN, 1, shipment, ref, "Carton",
+                    field.equals("weight") ? invalid : BigDecimal.ONE,
+                    field.equals("length") ? invalid : new BigDecimal("30"),
+                    field.equals("width") ? invalid : new BigDecimal("20"),
+                    field.equals("height") ? invalid : new BigDecimal("15")));
+        }
+        assertEquals(original, fulfillment.shipment(VIEWER, 1, shipment));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(stock, stockBalance());
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).isEmpty());
+        BigDecimal maximum = new BigDecimal(field.equals("weight") ? "999999999.999" : "9999999999.99");
+        long parcel = fulfillment.createParcel(ADMIN, 1, shipment, ref, "Carton",
+                field.equals("weight") ? maximum : BigDecimal.ONE,
+                field.equals("length") ? maximum : new BigDecimal("30"),
+                field.equals("width") ? maximum : new BigDecimal("20"),
+                field.equals("height") ? maximum : new BigDecimal("15"));
+        var snapshot = fulfillment.shipment(VIEWER, 1, shipment);
+        assertEquals(1, snapshot.parcels().size());
+        var stored = snapshot.parcels().getFirst();
+        assertEquals(parcel, stored.id());
+        BigDecimal measured = switch (field) {
+            case "weight" -> stored.weightKg();
+            case "length" -> stored.lengthCm();
+            case "width" -> stored.widthCm();
+            case "height" -> stored.heightCm();
+            default -> throw new AssertionError("Unknown measurement fixture");
+        };
+        assertEquals(maximum, measured);
+        assertEquals(original.history(), snapshot.history());
+        assertEquals(stock, stockBalance());
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createParcel(ADMIN, 1, shipment, ref,
+                "Carton", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE));
+        assertEquals(snapshot, fulfillment.shipment(VIEWER, 1, shipment));
+    }
+
+    /** FF-RANGE-01: actual parcel forms show range errors and preserve the request reference for correction. */
+    @Test
+    void parcelRangeFormRejectsOverflowAndAcceptsMinimumMeasurements() throws Exception {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-PFORM-W-" + suffix, orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = fulfillment.createShipment(ADMIN, 1, "FF-PFORM-S-" + suffix, wave,
+                "Receiving", "Example Street", "Example City", "12345", "GB");
+        var original = fulfillment.shipment(VIEWER, 1, shipment);
+        var stock = stockBalance();
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", "admin");
+        session.setAttribute("entityId", 1L);
+        String ref = "FF-PFORM-P-" + suffix;
+        for (String[] values : List.of(new String[]{"1000000000", "1"}, new String[]{"1", "10000000000"})) {
+            mvc.perform(post("/fulfillment/shipments/" + shipment + "/parcels").session(session)
+                            .param("reference", ref).param("packaging", "Carton").param("weightKg", values[0])
+                            .param("lengthCm", values[1]).param("widthCm", "1").param("heightCm", "1"))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString("no greater than")));
+        }
+        assertEquals(original, fulfillment.shipment(VIEWER, 1, shipment));
+        mvc.perform(post("/fulfillment/shipments/" + shipment + "/parcels").session(session)
+                        .param("reference", ref).param("packaging", "Carton").param("weightKg", "0.001")
+                        .param("lengthCm", "0.01").param("widthCm", "0.01").param("heightCm", "0.01"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        var parcel = fulfillment.shipment(VIEWER, 1, shipment).parcels().getFirst();
+        assertEquals(new BigDecimal("0.001"), parcel.weightKg());
+        assertEquals(new BigDecimal("0.01"), parcel.heightCm());
+        assertEquals(stock, stockBalance());
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).isEmpty());
+        mvc.perform(get("/fulfillment/shipments/" + shipment).session(session))
+                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("0.001")));
     }
 
     /** Covers approved partial return receipts, quarantine, damage disposition and restock. */
