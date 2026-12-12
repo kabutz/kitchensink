@@ -4,6 +4,7 @@ AI-generated educational example. Not production software.
 
 ## Latest checkpoint
 
+- UI test/documentation commit: `ba9bbef60d61dc8bfb6c0e7e40359aefcca7d357`.
 - At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, the `UiWebTest`
   addition exercises test-only 409 and 500 responses against the shared safe
   error page. Java 25 targeted UI tests pass 7/7. The test controller is nested

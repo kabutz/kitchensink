@@ -7,6 +7,7 @@ AI-generated educational example. Not production software.
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
 - Current integration HEAD: `1f73bc2fcc90573011e73e54708218ec50d102b2`
 - Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
+- Latest UI test/documentation commit: `ba9bbef60d61dc8bfb6c0e7e40359aefcca7d357`
 - State: PARTIAL. The shared UI remains applied across published pages. The branded, safe Spring error view is committed and packaged 400/403/404 responses are browser-verified. This continuation adds test-only MVC coverage for 409 and 500 responses; no production route, domain behavior, platform Java, migration, or dependency changed.
 - Java 25 targeted UI check: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" PATH="$(/usr/libexec/java_home -v 25)/bin:$PATH" ./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` — BUILD SUCCESS; 7 tests, 0 failures, 0 errors, 0 skipped.
 - At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, Java 25 `./mvnw -B clean verify` did not pass: `erp-demo-data` errored in `DemoDataServiceTest.seedRollbackRecoveryConcurrentRetryAndRealPages` after an H2 lock timeout on `SELECT id FROM demo_seed_control WHERE id = 1 FOR UPDATE`; downstream app and acceptance checks were not reached. Running that test alone reproduced the same lock timeout (1 test, 0 failures, 1 error). This is outside the UI-owned change and remains an integration/Demo Data blocker.
