@@ -7,7 +7,7 @@ AI-generated educational example. Not production software.
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
 - Current integration base: `1c59f69c1725cea79a1b087092fb84b0a650f442`
 - Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
-- Latest UI test/documentation commit: `ba9bbef60d61dc8bfb6c0e7e40359aefcca7d357`
+- Latest UI responsive-table commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`
 - State: PARTIAL. The shared UI remains applied across published pages. This checkpoint expands the platform-owned accessible table overflow fallback to tablet widths; feature-owned templates remain unchanged.
 - On the working tree based on integration revision `1c59f69`, Java 25 `./mvnw -B clean verify` passed after the responsive-table changes: 363 Surefire and 13 Failsafe tests, 0 failures, errors or skips. This resolves the prior Demo Data lock timeout seen at `1f73bc2`; the concurrent seed test passed. Aggregate app/platform/foundation coverage is 95.4% line and 79.1% branch, not an all-module total.
 - The Java 25 targeted UI command passed after the changes: 7 `UiWebTest` tests, 0 failures, errors or skips. `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js` also passed.

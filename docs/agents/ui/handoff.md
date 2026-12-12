@@ -4,6 +4,7 @@ AI-generated educational example. Not production software.
 
 ## Latest checkpoint
 
+- UI implementation commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`.
 - Current integration base: `1c59f69c1725cea79a1b087092fb84b0a650f442`.
 - After the responsive-table change on that base, Java 25 `./mvnw -B clean
   verify` passed: 363 Surefire tests and 13 Failsafe tests, 0 failures, errors
