@@ -1,0 +1,87 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.service.config;
+
+import java.time.Clock;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
+import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
+import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Explicit composition for installed assets, diagnostic tickets, warranty and SLA queries. */
+@Configuration(proxyBeanMethods = false)
+public class ServiceConfiguration {
+    /** Creates Service configuration. */
+    public ServiceConfiguration() {}
+
+    /**
+     * Supplies a UTC clock for immutable asset registration history.
+     * @return UTC timestamp source
+     */
+    @Bean
+    @Qualifier("serviceClock")
+    public Clock serviceClock() {
+        return Clock.systemUTC();
+    }
+
+    /**
+     * Creates the shared same-entity transaction lock for Service-owned writes.
+     * @param jdbc transaction-aware local persistence
+     * @return Service-owned entity serialization helper
+     */
+    @Bean
+    public ServiceEntityWriteLock serviceEntityWriteLock(JdbcTemplate jdbc) {
+        return new ServiceEntityWriteLock(jdbc);
+    }
+
+    /**
+     * Creates persisted entity-scoped installed-asset use cases.
+     * @param jdbc transaction-aware local persistence
+     * @param entityWriteLock same-entity Service write serialization
+     * @param platform entity access and shared audit
+     * @param catalog public SKU tracking policy and snapshot
+     * @param crm public customer identity lookup
+     * @param sales public order and line snapshots
+     * @param fulfillment public delivered shipment and issue genealogy
+     * @param inventory public latest serial trace
+     * @param clock deterministic UTC timestamp source
+     * @return installed asset commands, search and warranty eligibility
+     */
+    @Bean
+    public InstalledAssetService installedAssetService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
+                                                       PlatformService platform,
+                                                       CatalogService catalog, CrmService crm,
+                                                       SalesService sales, FulfillmentService fulfillment,
+                                                       InventoryService inventory,
+                                                       @Qualifier("serviceClock") Clock clock) {
+        return new JdbcInstalledAssetService(jdbc, entityWriteLock, platform, catalog, crm, sales, fulfillment,
+                inventory, clock);
+    }
+
+    /**
+     * Creates persisted entity-scoped diagnostic tickets and SLA monitoring.
+     * @param jdbc transaction-aware local persistence
+     * @param platform entity access and shared audit
+     * @param installedAssets public Service asset read contract
+     * @param entityWriteLock shared same-entity transaction lock
+     * @param clock deterministic UTC timestamp source
+     * @return ticket commands, search, history and SLA queries
+     */
+    @Bean
+    public ServiceTicketService serviceTicketService(JdbcTemplate jdbc, PlatformService platform,
+                                                     InstalledAssetService installedAssets,
+                                                     ServiceEntityWriteLock entityWriteLock,
+                                                     @Qualifier("serviceClock") Clock clock) {
+        return new JdbcServiceTicketService(jdbc, platform, installedAssets, entityWriteLock, clock);
+    }
+}

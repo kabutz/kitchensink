@@ -1,0 +1,458 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.service.internal;
+
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.Time;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.service.api.BusinessHoursCalendar;
+import org.kitchensink.erp.service.api.InstalledAsset;
+import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.api.ServiceSlaCalculator;
+import org.kitchensink.erp.service.api.ServiceSlaEvaluation;
+import org.kitchensink.erp.service.api.ServiceSlaPolicy;
+import org.kitchensink.erp.service.api.ServiceTicket;
+import org.kitchensink.erp.service.api.ServiceTicketCommand;
+import org.kitchensink.erp.service.api.ServiceTicketHistoryEntry;
+import org.kitchensink.erp.service.api.ServiceTicketLifecycle;
+import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
+import org.kitchensink.erp.service.api.ServiceTicketPage;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketSlaStatus;
+import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
+import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
+import org.kitchensink.erp.service.api.WarrantyCoverageCalculator;
+import org.kitchensink.erp.service.api.WarrantyCoverageResult;
+import org.kitchensink.erp.service.api.WarrantyEvaluationRequest;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** JDBC persistence adapter for diagnostic-only tickets, immutable history and SLA monitoring. */
+public class JdbcServiceTicketService implements ServiceTicketService {
+    private static final String HEADER_COLUMNS = "entity_id, id, request_key, asset_id, customer_account_id, "
+            + "customer_reference, customer_name, sku_id, sku_code, sku_name, serial_code, source_sales_order_id, "
+            + "source_sales_order_reference, source_shipment_id, source_shipment_reference, issue_code, description, "
+            + "opened_at, opened_on, state, warranty_status, warranty_evidence_reference, warranty_coverage_starts_on, "
+            + "warranty_coverage_ends_on_inclusive, sla_target_seconds, sla_target_nanos, sla_zone_id, "
+            + "sla_opens_at, sla_closes_at, sla_evidence_reference";
+    private static final RowMapper<TicketHeader> HEADER_MAPPER = (rs, row) -> new TicketHeader(
+            rs.getLong("entity_id"), rs.getLong("id"), rs.getString("request_key"), rs.getLong("asset_id"),
+            rs.getLong("customer_account_id"), rs.getString("customer_reference"), rs.getString("customer_name"),
+            rs.getLong("sku_id"), rs.getString("sku_code"), rs.getString("sku_name"), rs.getString("serial_code"),
+            rs.getLong("source_sales_order_id"), rs.getString("source_sales_order_reference"),
+            rs.getLong("source_shipment_id"), rs.getString("source_shipment_reference"), rs.getString("issue_code"),
+            rs.getString("description"), Instant.parse(rs.getString("opened_at")), rs.getDate("opened_on").toLocalDate(),
+            ServiceTicketState.valueOf(rs.getString("state")),
+            org.kitchensink.erp.service.api.WarrantyCoverageStatus.valueOf(rs.getString("warranty_status")),
+            rs.getString("warranty_evidence_reference"),
+            rs.getDate("warranty_coverage_starts_on").toLocalDate(),
+            rs.getDate("warranty_coverage_ends_on_inclusive").toLocalDate(), rs.getLong("sla_target_seconds"),
+            rs.getInt("sla_target_nanos"), rs.getString("sla_zone_id"), rs.getTime("sla_opens_at").toLocalTime(),
+            rs.getTime("sla_closes_at").toLocalTime(), rs.getString("sla_evidence_reference"));
+
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final InstalledAssetService installedAssets;
+    private final ServiceEntityWriteLock entityWriteLock;
+    private final Clock clock;
+    private final ServiceTicketLifecycle lifecycle = new ServiceTicketLifecycle();
+    private final WarrantyCoverageCalculator warranty = new WarrantyCoverageCalculator();
+    private final ServiceSlaCalculator sla = new ServiceSlaCalculator();
+
+    /** Creates the adapter using Service APIs and an injected clock. */
+    public JdbcServiceTicketService(JdbcTemplate jdbc, PlatformService platform, InstalledAssetService installedAssets,
+                                    ServiceEntityWriteLock entityWriteLock, Clock clock) {
+        this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+        this.platform = Objects.requireNonNull(platform, "platform");
+        this.installedAssets = Objects.requireNonNull(installedAssets, "installedAssets");
+        this.entityWriteLock = Objects.requireNonNull(entityWriteLock, "entityWriteLock");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket openTicket(Actor actor, long entityId, ServiceTicketOpenRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        Objects.requireNonNull(request, "request");
+        entityWriteLock.lock(entityId);
+
+        TicketHeader existing = findByRequestKey(entityId, request.requestKey());
+        if (existing != null) {
+            ServiceTicket ticket = loadTicket(entityId, existing.id());
+            if (!matches(ticket, request)) {
+                throw new IllegalArgumentException("Ticket request key was already used with different content");
+            }
+            return ticket;
+        }
+
+        InstalledAsset asset = installedAssets.installedAsset(actor, entityId, request.assetId());
+        Instant openedAt = clock.instant();
+        LocalDate openedOn = openedAt.atZone(request.businessHoursCalendar().zoneId()).toLocalDate();
+        WarrantyEvaluationRequest coverageRequest = new WarrantyEvaluationRequest(entityId,
+                asset.snapshot().customerAccountId(), asset.snapshot().skuId(), asset.snapshot().serialCode(),
+                openedOn, request.issueCode());
+        WarrantyCoverageResult coverage = warranty.evaluate(asset.snapshot(), coverageRequest);
+        long ticketId = insertTicket(entityId, request, asset, openedAt, openedOn, coverage);
+        insertCalendar(entityId, ticketId, request.businessHoursCalendar());
+        insertEvent(entityId, ticketId, 1, request.requestKey(), "OPENED", null, ServiceTicketState.OPEN,
+                "Ticket opened", actor.id(), openedAt);
+        platform.recordAuditEvent(actor, "Service ticket opened: " + reference(ticketId));
+        return loadTicket(entityId, ticketId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public ServiceTicket ticket(Actor actor, long entityId, long ticketId) {
+        requireEntityAccess(actor, entityId);
+        if (ticketId < 1) {
+            throw new IllegalArgumentException("Service ticket identifier must be positive");
+        }
+        return loadTicket(entityId, ticketId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public ServiceTicketPage searchTickets(Actor actor, long entityId, String text, String state, int page, int size) {
+        requireEntityAccess(actor, entityId);
+        if (page < 0 || page > 1000 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Service ticket search is outside its supported page bounds");
+        }
+        String filter = text == null ? "" : text.strip();
+        if (filter.length() > 100) {
+            throw new IllegalArgumentException("Service ticket search text must not exceed 100 characters");
+        }
+        ServiceTicketState requestedState = parseState(state);
+        StringBuilder where = new StringBuilder(" WHERE entity_id = ?");
+        List<Object> parameters = new ArrayList<>(List.of(entityId));
+        if (requestedState != null) {
+            where.append(" AND state = ?");
+            parameters.add(requestedState.name());
+        }
+        if (!filter.isEmpty()) {
+            String pattern = "%" + escapeLike(filter.toUpperCase(Locale.ROOT)) + "%";
+            where.append(" AND (UPPER('SRV-' || CAST(id AS VARCHAR)) LIKE ? ESCAPE '!'")
+                    .append(" OR UPPER(serial_code) LIKE ? ESCAPE '!' OR UPPER(issue_code) LIKE ? ESCAPE '!'")
+                    .append(" OR UPPER(customer_reference) LIKE ? ESCAPE '!' OR UPPER(customer_name) LIKE ? ESCAPE '!'")
+                    .append(" OR UPPER(sku_code) LIKE ? ESCAPE '!' OR UPPER(sku_name) LIKE ? ESCAPE '!'")
+                    .append(" OR UPPER(source_sales_order_reference) LIKE ? ESCAPE '!'")
+                    .append(" OR UPPER(source_shipment_reference) LIKE ? ESCAPE '!')");
+            for (int i = 0; i < 9; i++) {
+                parameters.add(pattern);
+            }
+        }
+        List<Object> pageParameters = new ArrayList<>(parameters);
+        pageParameters.add(size + 1);
+        pageParameters.add((long) page * size);
+        List<Long> ids = jdbc.query("SELECT id FROM service_ticket" + where
+                        + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong("id"), pageParameters.toArray());
+        boolean hasNext = ids.size() > size;
+        List<ServiceTicket> entries = ids.stream().limit(size).map(id -> loadTicket(entityId, id)).toList();
+        return new ServiceTicketPage(entries, page, size, hasNext);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket transition(Actor actor, long entityId, long ticketId,
+                                    ServiceTicketTransitionRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        Objects.requireNonNull(request, "request");
+        requirePositiveTicketId(ticketId);
+        entityWriteLock.lock(entityId);
+        TicketHeader header = findHeader(entityId, ticketId, true);
+        TicketEvent existing = findEventByRequestKey(entityId, ticketId, request.requestKey());
+        if (existing != null) {
+            if (existing.eventType().equals(request.command().name()) && existing.detail().equals(request.detail())) {
+                return loadTicket(entityId, ticketId);
+            }
+            throw new IllegalArgumentException("Ticket event request key was already used with different content");
+        }
+        ServiceTicketState next = lifecycle.transition(header.state(), request.command());
+        int changed = jdbc.update("UPDATE service_ticket SET state = ? WHERE entity_id = ? AND id = ? AND state = ?",
+                next.name(), entityId, ticketId, header.state().name());
+        if (changed != 1) {
+            throw new IllegalStateException("Service ticket state changed while applying the command");
+        }
+        insertEvent(entityId, ticketId, nextEventNumber(entityId, ticketId), request.requestKey(),
+                request.command().name(), header.state(), next, request.detail(), actor.id(), clock.instant());
+        platform.recordAuditEvent(actor, "Service ticket " + reference(ticketId) + " transitioned to " + next);
+        return loadTicket(entityId, ticketId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket addWorkNote(Actor actor, long entityId, long ticketId, ServiceTicketWorkNoteRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        Objects.requireNonNull(request, "request");
+        requirePositiveTicketId(ticketId);
+        entityWriteLock.lock(entityId);
+        TicketHeader header = findHeader(entityId, ticketId, true);
+        TicketEvent existing = findEventByRequestKey(entityId, ticketId, request.requestKey());
+        if (existing != null) {
+            if (existing.eventType().equals("WORK_NOTE") && existing.detail().equals(request.note())) {
+                return loadTicket(entityId, ticketId);
+            }
+            throw new IllegalArgumentException("Ticket event request key was already used with different content");
+        }
+        if (header.state() == ServiceTicketState.CANCELLED) {
+            throw new IllegalArgumentException("Cancelled service tickets cannot receive new work notes");
+        }
+        insertEvent(entityId, ticketId, nextEventNumber(entityId, ticketId), request.requestKey(), "WORK_NOTE",
+                header.state(), header.state(), request.note(), actor.id(), clock.instant());
+        platform.recordAuditEvent(actor, "Service ticket work note added: " + reference(ticketId));
+        return loadTicket(entityId, ticketId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public ServiceTicketSlaStatus slaStatus(Actor actor, long entityId, long ticketId, Instant measuredAt) {
+        requireEntityAccess(actor, entityId);
+        requirePositiveTicketId(ticketId);
+        TicketHeader header = findHeader(entityId, ticketId, false);
+        BusinessHoursCalendar calendar = loadCalendar(entityId, ticketId, header);
+        ServiceSlaPolicy policy = policy(header);
+        ServiceSlaEvaluation evaluation = sla.evaluate(header.openedAt(), measuredAt, policy, calendar);
+        return new ServiceTicketSlaStatus(ticketId, measuredAt, evaluation);
+    }
+
+    private void requireAdministrator(Actor actor) {
+        Objects.requireNonNull(actor, "actor");
+        if (actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only an administrator may change service tickets");
+        }
+    }
+
+    private void requireEntityAccess(Actor actor, long entityId) {
+        Objects.requireNonNull(actor, "actor");
+        if (entityId < 1 || platform.legalEntity(actor, entityId).id() != entityId) {
+            throw new IllegalArgumentException("Legal entity does not exist");
+        }
+    }
+
+    private void requirePositiveTicketId(long ticketId) {
+        if (ticketId < 1) {
+            throw new IllegalArgumentException("Service ticket identifier must be positive");
+        }
+    }
+
+    private TicketHeader findByRequestKey(long entityId, String requestKey) {
+        List<TicketHeader> headers = jdbc.query("SELECT " + HEADER_COLUMNS + " FROM service_ticket"
+                        + " WHERE entity_id = ? AND request_key = ? FOR UPDATE",
+                HEADER_MAPPER, entityId, requestKey);
+        return headers.isEmpty() ? null : headers.getFirst();
+    }
+
+    private boolean matches(ServiceTicket ticket, ServiceTicketOpenRequest request) {
+        return ticket.assetId() == request.assetId() && ticket.issueCode().equals(request.issueCode())
+                && ticket.description().equals(request.description()) && ticket.slaPolicy().equals(request.slaPolicy())
+                && ticket.businessHoursCalendar().equals(request.businessHoursCalendar())
+                && ticket.slaEvidenceReference().equals(request.slaEvidenceReference());
+    }
+
+    private long insertTicket(long entityId, ServiceTicketOpenRequest request, InstalledAsset asset,
+                              Instant openedAt, LocalDate openedOn, WarrantyCoverageResult coverage) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("INSERT INTO service_ticket"
+                    + " (entity_id, request_key, asset_id, customer_account_id, customer_reference, customer_name,"
+                    + " sku_id, sku_code, sku_name, serial_code, source_sales_order_id, source_sales_order_reference,"
+                    + " source_shipment_id, source_shipment_reference, issue_code, description, opened_at, opened_on,"
+                    + " state, warranty_status, warranty_coverage_starts_on, warranty_coverage_ends_on_inclusive,"
+                    + " warranty_evidence_reference, sla_target_seconds, sla_target_nanos, sla_zone_id,"
+                    + " sla_opens_at, sla_closes_at, sla_evidence_reference)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    new String[] {"ID"});
+            statement.setLong(1, entityId);
+            statement.setString(2, request.requestKey());
+            statement.setLong(3, asset.id());
+            statement.setLong(4, asset.snapshot().customerAccountId());
+            statement.setString(5, asset.customerReference());
+            statement.setString(6, asset.customerName());
+            statement.setLong(7, asset.snapshot().skuId());
+            statement.setString(8, asset.skuCode());
+            statement.setString(9, asset.skuName());
+            statement.setString(10, asset.snapshot().serialCode());
+            statement.setLong(11, asset.snapshot().sourceSalesOrderId());
+            statement.setString(12, asset.sourceSalesOrderReference());
+            statement.setLong(13, asset.snapshot().sourceShipmentId());
+            statement.setString(14, asset.sourceShipmentReference());
+            statement.setString(15, request.issueCode());
+            statement.setString(16, request.description());
+            statement.setString(17, openedAt.toString());
+            statement.setDate(18, Date.valueOf(openedOn));
+            statement.setString(19, ServiceTicketState.OPEN.name());
+            statement.setString(20, coverage.status().name());
+            statement.setDate(21, Date.valueOf(coverage.coverageStartsOn()));
+            statement.setDate(22, Date.valueOf(coverage.coverageEndsOnInclusive()));
+            statement.setString(23, asset.warrantyEvidenceReference());
+            statement.setLong(24, request.slaPolicy().targetBusinessTime().getSeconds());
+            statement.setInt(25, request.slaPolicy().targetBusinessTime().getNano());
+            statement.setString(26, request.businessHoursCalendar().zoneId().getId());
+            statement.setTime(27, Time.valueOf(request.businessHoursCalendar().opensAt()));
+            statement.setTime(28, Time.valueOf(request.businessHoursCalendar().closesAt()));
+            statement.setString(29, request.slaEvidenceReference());
+            return statement;
+        }, key);
+        Number generatedId = key.getKey();
+        if (generatedId == null) {
+            throw new IllegalStateException("Database did not return a Service ticket identifier");
+        }
+        return generatedId.longValue();
+    }
+
+    private void insertCalendar(long entityId, long ticketId, BusinessHoursCalendar calendar) {
+        calendar.workingDays().stream().sorted().forEach(day -> jdbc.update("INSERT INTO service_ticket_working_day"
+                        + " (entity_id, ticket_id, day_of_week) VALUES (?, ?, ?)", entityId, ticketId, day.name()));
+        calendar.holidays().stream().sorted().forEach(holiday -> jdbc.update("INSERT INTO service_ticket_holiday"
+                        + " (entity_id, ticket_id, holiday_date) VALUES (?, ?, ?)",
+                entityId, ticketId, Date.valueOf(holiday)));
+    }
+
+    private void insertEvent(long entityId, long ticketId, int eventNumber, String requestKey, String eventType,
+                             ServiceTicketState fromState, ServiceTicketState toState, String detail,
+                             String actorId, Instant occurredAt) {
+        jdbc.update("INSERT INTO service_ticket_event"
+                        + " (entity_id, ticket_id, event_number, request_key, event_type, from_state, to_state,"
+                        + " detail, actor_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, ticketId, eventNumber, requestKey, eventType,
+                fromState == null ? null : fromState.name(), toState.name(), detail, actorId, occurredAt.toString());
+    }
+
+    private TicketHeader findHeader(long entityId, long ticketId, boolean forUpdate) {
+        String sql = "SELECT " + HEADER_COLUMNS + " FROM service_ticket WHERE entity_id = ? AND id = ?"
+                + (forUpdate ? " FOR UPDATE" : "");
+        try {
+            return jdbc.queryForObject(sql, HEADER_MAPPER, entityId, ticketId);
+        } catch (EmptyResultDataAccessException exception) {
+            throw new IllegalArgumentException("Service ticket does not exist for this legal entity", exception);
+        }
+    }
+
+    private TicketEvent findEventByRequestKey(long entityId, long ticketId, String requestKey) {
+        List<TicketEvent> events = jdbc.query("SELECT event_number, request_key, event_type, from_state, to_state,"
+                        + " detail, actor_id, occurred_at FROM service_ticket_event"
+                        + " WHERE entity_id = ? AND ticket_id = ? AND request_key = ?",
+                (rs, row) -> {
+                    String fromState = rs.getString("from_state");
+                    return new TicketEvent(rs.getInt("event_number"), rs.getString("request_key"),
+                            rs.getString("event_type"), fromState == null ? null : ServiceTicketState.valueOf(fromState),
+                            ServiceTicketState.valueOf(rs.getString("to_state")), rs.getString("detail"),
+                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")));
+                }, entityId, ticketId, requestKey);
+        return events.isEmpty() ? null : events.getFirst();
+    }
+
+    private int nextEventNumber(long entityId, long ticketId) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM service_ticket_event"
+                + " WHERE entity_id = ? AND ticket_id = ?", Integer.class, entityId, ticketId);
+        if (count == null || count == Integer.MAX_VALUE) {
+            throw new IllegalStateException("Service ticket history event number cannot be allocated");
+        }
+        return count + 1;
+    }
+
+    private ServiceTicket loadTicket(long entityId, long ticketId) {
+        TicketHeader header = findHeader(entityId, ticketId, false);
+        BusinessHoursCalendar calendar = loadCalendar(entityId, ticketId, header);
+        List<ServiceTicketHistoryEntry> history = jdbc.query("SELECT event_number, request_key, event_type,"
+                        + " from_state, to_state, detail, actor_id, occurred_at FROM service_ticket_event"
+                        + " WHERE entity_id = ? AND ticket_id = ? ORDER BY event_number",
+                (rs, row) -> {
+                    String fromState = rs.getString("from_state");
+                    return new ServiceTicketHistoryEntry(rs.getInt("event_number"), rs.getString("request_key"),
+                            rs.getString("event_type"), fromState == null ? null : ServiceTicketState.valueOf(fromState),
+                            ServiceTicketState.valueOf(rs.getString("to_state")), rs.getString("detail"),
+                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")));
+                }, entityId, ticketId);
+        WarrantyCoverageResult coverage = new WarrantyCoverageResult(header.warrantyStatus(),
+                header.sourceSalesOrderId(), header.sourceShipmentId(), header.serialCode(), header.issueCode(),
+                header.openedOn(), header.warrantyCoverageStartsOn(), header.warrantyCoverageEndsOnInclusive());
+        return new ServiceTicket(header.id(), header.entityId(), reference(header.id()), header.assetId(),
+                header.customerAccountId(), header.customerReference(), header.customerName(), header.skuId(),
+                header.skuCode(), header.skuName(), header.serialCode(), header.sourceSalesOrderId(),
+                header.sourceSalesOrderReference(), header.sourceShipmentId(), header.sourceShipmentReference(),
+                header.issueCode(), header.description(), header.openedAt(), header.openedOn(), header.state(),
+                coverage, header.warrantyEvidenceReference(), policy(header), calendar,
+                header.slaEvidenceReference(), history);
+    }
+
+    private BusinessHoursCalendar loadCalendar(long entityId, long ticketId, TicketHeader header) {
+        Set<DayOfWeek> workingDays = new TreeSet<>(jdbc.query("SELECT day_of_week FROM service_ticket_working_day"
+                        + " WHERE entity_id = ? AND ticket_id = ? ORDER BY day_of_week",
+                (rs, row) -> DayOfWeek.valueOf(rs.getString("day_of_week")), entityId, ticketId));
+        Set<LocalDate> holidays = new TreeSet<>(jdbc.query("SELECT holiday_date FROM service_ticket_holiday"
+                        + " WHERE entity_id = ? AND ticket_id = ? ORDER BY holiday_date",
+                (rs, row) -> rs.getDate("holiday_date").toLocalDate(), entityId, ticketId));
+        return new BusinessHoursCalendar(ZoneId.of(header.slaZoneId()), workingDays,
+                header.slaOpensAt(), header.slaClosesAt(), holidays);
+    }
+
+    private ServiceSlaPolicy policy(TicketHeader header) {
+        return new ServiceSlaPolicy(Duration.ofSeconds(header.slaTargetSeconds(), header.slaTargetNanos()));
+    }
+
+    private ServiceTicketState parseState(String state) {
+        if (state == null || state.isBlank()) {
+            return null;
+        }
+        try {
+            return ServiceTicketState.valueOf(state.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Unknown service ticket state", exception);
+        }
+    }
+
+    private static String reference(long ticketId) {
+        return "SRV-" + ticketId;
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
+    private record TicketEvent(int eventNumber, String requestKey, String eventType,
+                               ServiceTicketState fromState, ServiceTicketState toState,
+                               String detail, String actorId, Instant occurredAt) {}
+
+    private record TicketHeader(long entityId, long id, String requestKey, long assetId,
+                                long customerAccountId, String customerReference, String customerName,
+                                long skuId, String skuCode, String skuName, String serialCode,
+                                long sourceSalesOrderId, String sourceSalesOrderReference,
+                                long sourceShipmentId, String sourceShipmentReference,
+                                String issueCode, String description, Instant openedAt, LocalDate openedOn,
+                                ServiceTicketState state,
+                                org.kitchensink.erp.service.api.WarrantyCoverageStatus warrantyStatus,
+                                String warrantyEvidenceReference,
+                                LocalDate warrantyCoverageStartsOn, LocalDate warrantyCoverageEndsOnInclusive,
+                                long slaTargetSeconds, int slaTargetNanos, String slaZoneId,
+                                LocalTime slaOpensAt, LocalTime slaClosesAt, String slaEvidenceReference) {}
+}

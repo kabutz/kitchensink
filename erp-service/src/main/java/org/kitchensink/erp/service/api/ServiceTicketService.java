@@ -1,0 +1,67 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.service.api;
+
+import java.time.Instant;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Entity-scoped diagnostic ticket persistence, history and SLA monitoring without stock/billing effects. */
+public interface ServiceTicketService {
+    /** Opens a ticket for a registered asset and snapshots warranty and evidenced SLA terms.
+     * @param actor administrator opening the ticket
+     * @param entityId owning legal entity
+     * @param request asset, issue and SLA evidence
+     * @return persisted ticket and initial history
+     * @throws IllegalArgumentException for invalid, missing, foreign, or changed idempotency content
+     * @throws SecurityException when the actor is not an administrator
+     */
+    ServiceTicket openTicket(Actor actor, long entityId, ServiceTicketOpenRequest request);
+
+    /** Reads one entity-owned ticket.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param ticketId persisted ticket ID
+     * @return immutable ticket and history
+     * @throws IllegalArgumentException when no entity-owned ticket exists
+     */
+    ServiceTicket ticket(Actor actor, long entityId, long ticketId);
+
+    /** Searches by literal ticket reference, customer/SKU, serial, issue or source reference.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param text optional literal substring
+     * @param state optional state name
+     * @param page zero-based page, 0 through 1000
+     * @param size page size, 1 through 100
+     * @return bounded ordered result page
+     */
+    ServiceTicketPage searchTickets(Actor actor, long entityId, String text, String state, int page, int size);
+
+    /** Applies an allowed transition and appends exactly one immutable event.
+     * @param actor administrator changing ticket state
+     * @param entityId owning legal entity
+     * @param ticketId persisted ticket ID
+     * @param request idempotent command and required explanation
+     * @return ticket after the command or exact retry
+     * @throws IllegalArgumentException for invalid state/command, missing ticket or changed retry content
+     * @throws SecurityException when the actor is not an administrator
+     */
+    ServiceTicket transition(Actor actor, long entityId, long ticketId, ServiceTicketTransitionRequest request);
+
+    /** Appends an idempotent work note without changing ticket state.
+     * @param actor administrator recording the note
+     * @param entityId owning legal entity
+     * @param ticketId persisted ticket ID
+     * @param request idempotent note request
+     * @return ticket with appended history or exact retry
+     */
+    ServiceTicket addWorkNote(Actor actor, long entityId, long ticketId, ServiceTicketWorkNoteRequest request);
+
+    /** Measures the persisted ticket SLA at a caller-selected instant using its stored calendar snapshot.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param ticketId persisted ticket ID
+     * @param measuredAt explicit measurement instant
+     * @return exact business-time SLA result
+     */
+    ServiceTicketSlaStatus slaStatus(Actor actor, long entityId, long ticketId, Instant measuredAt);
+}

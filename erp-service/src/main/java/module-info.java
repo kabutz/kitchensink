@@ -1,5 +1,27 @@
 // AI-generated educational example. Not production software.
-/** Service warranty and SLA calculation module. */
+/** Service asset persistence, warranty eligibility and SLA calculation module. */
 module org.kitchensink.erp.service {
+    requires transitive org.kitchensink.erp.foundation;
+    requires org.kitchensink.erp.platform;
+    requires org.kitchensink.erp.catalog;
+    requires org.kitchensink.erp.crm;
+    requires org.kitchensink.erp.inventory;
+    requires org.kitchensink.erp.sales;
+    requires org.kitchensink.erp.fulfillment;
+    requires spring.context;
+    requires spring.beans;
+    requires spring.core;
+    requires spring.jdbc;
+    requires spring.tx;
+    requires spring.expression;
+    requires spring.web;
+    requires spring.webmvc;
+    requires org.apache.tomcat.embed.core;
+    requires java.sql;
+
     exports org.kitchensink.erp.service.api;
+    exports org.kitchensink.erp.service.config;
+    opens org.kitchensink.erp.service.internal to spring.core, spring.beans, spring.context;
+    opens org.kitchensink.erp.service.web to spring.core, spring.beans, spring.context, spring.expression,
+            spring.web, spring.webmvc;
 }

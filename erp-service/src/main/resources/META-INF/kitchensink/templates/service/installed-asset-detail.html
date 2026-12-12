@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Installed asset details | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Installed asset</h1>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/service/assets}">Installed equipment</a> ·
+      <span th:text="${asset.snapshot().serialCode()}"></span>
+    </nav>
+
+    <section aria-labelledby="asset-identity-heading" class="mb-4">
+      <h2 id="asset-identity-heading">Equipment and owner</h2>
+      <dl class="row">
+        <dt class="col-sm-4">Serial</dt><dd class="col-sm-8" th:text="${asset.snapshot().serialCode()}"></dd>
+        <dt class="col-sm-4">Catalog SKU</dt><dd class="col-sm-8" th:text="${asset.skuCode() + ' — ' + asset.skuName()}"></dd>
+        <dt class="col-sm-4">Customer</dt><dd class="col-sm-8" th:text="${asset.customerReference() + ' — ' + asset.customerName()}"></dd>
+        <dt class="col-sm-4">Sales order</dt><dd class="col-sm-8" th:text="${asset.sourceSalesOrderReference()}"></dd>
+        <dt class="col-sm-4">Delivered shipment</dt><dd class="col-sm-8" th:text="${asset.sourceShipmentReference()}"></dd>
+        <dt class="col-sm-4">Warranty evidence</dt><dd class="col-sm-8" th:text="${asset.warrantyEvidenceReference()}"></dd>
+        <dt class="col-sm-4">Coverage start</dt><dd class="col-sm-8" th:text="${asset.snapshot().coverageStartsOn()}"></dd>
+        <dt class="col-sm-4">Inclusive expiry</dt><dd class="col-sm-8" th:text="${asset.snapshot().coverageEndsOnInclusive()}"></dd>
+        <dt class="col-sm-4">Excluded issues</dt>
+        <dd class="col-sm-8"><span th:if="${#sets.isEmpty(asset.snapshot().excludedIssueCodes())}">None recorded</span>
+          <ul th:if="${!#sets.isEmpty(asset.snapshot().excludedIssueCodes())}">
+            <li th:each="issue : ${asset.snapshot().excludedIssueCodes()}" th:text="${issue}"></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="warranty-preview-heading" class="mb-4">
+      <h2 id="warranty-preview-heading">Warranty eligibility preview</h2>
+      <p>This date/exclusion check is informational only. It does not create a service ticket, approve a repair,
+        estimate a charge, or bill the customer.</p>
+      <form method="get" th:action="@{/service/assets/{id}(id=${asset.id()})}">
+        <label for="ticketOpenedOn">Ticket date</label>
+        <input class="form-control" id="ticketOpenedOn" name="ticketOpenedOn" type="date" required>
+        <label for="issueCode">Issue code</label>
+        <input class="form-control" id="issueCode" name="issueCode" maxlength="40" required>
+        <button class="btn btn-secondary mt-2" type="submit">Preview eligibility</button>
+      </form>
+      <p class="alert alert-info mt-3" role="status" th:if="${coverage}">
+        <span th:text="${coverage.status()}"></span> for serial
+        <span th:text="${coverage.serialCode()}"></span> on
+        <span th:text="${coverage.ticketOpenedOn()}"></span>; source order
+        <span th:text="${coverage.sourceSalesOrderId()}"></span>, shipment
+        <span th:text="${coverage.sourceShipmentId()}"></span>.
+      </p>
+    </section>
+
+    <section aria-labelledby="asset-history-heading">
+      <h2 id="asset-history-heading">Immutable registration history</h2>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Service asset events in recorded order</caption>
+          <thead><tr><th scope="col">Event</th><th scope="col">Detail</th><th scope="col">Recorded by</th>
+            <th scope="col">Occurred at (UTC)</th></tr></thead>
+          <tbody>
+          <tr th:each="event : ${asset.history()}">
+            <td th:text="${event.eventType()}"></td><td th:text="${event.detail()}"></td>
+            <td th:text="${event.actorId()}"></td><td th:text="${event.occurredAt()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
