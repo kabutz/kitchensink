@@ -13,7 +13,7 @@ AI-generated educational example. Not production software.
 - Employee profile update and deactivation slice: implementation and handoff commit `1d552b3` (`feat(workforce): manage employee lifecycle`).
 - Submitted time-correction slice: commit `23465bf` (`feat(workforce): record submitted time corrections`); the updated consumer contract remains PROPOSED until acceptance.
 - Payroll cancellation/reopen slice: implementation, migration, tests and handoff commit `65fe55c` (`feat(workforce): manage payroll preview lifecycle`).
-- Approved-time reversal slice: source-preserving reversal event, entity-scoped idempotency, payroll lock handling and administrator UI are implemented; final Workforce tests and Javadoc passed, with commit/push pending.
+- Approved-time reversal slice: source-preserving reversal event, entity-scoped idempotency, payroll lock handling, administrator UI and handoff are implemented and verified in commit `fde65e8` (`feat(workforce): record approved time reversals`). The branch push and a status-only checkpoint commit are pending.
 
 ## Module inventory
 
