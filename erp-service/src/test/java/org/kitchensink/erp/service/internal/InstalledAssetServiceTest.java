@@ -29,6 +29,11 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -279,6 +284,20 @@ class InstalledAssetServiceTest {
         assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
                 request("wrong-order-" + fixture, shipmentId, serial)));
 
+        long foreignShipmentId = shipmentId + 10;
+        String foreignSerial = "FOREIGN-SHIPMENT-" + fixture;
+        source(ENTITY_ID, foreignShipmentId, foreignSerial, TrackingPolicy.SERIAL, "DELIVERED", null, true,
+                ENTITY_ID + 1, foreignShipmentId);
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("foreign-shipment-" + fixture, foreignShipmentId, foreignSerial)));
+
+        long mismatchedShipmentId = shipmentId + 11;
+        String mismatchedSerial = "MISMATCHED-SHIPMENT-" + fixture;
+        source(ENTITY_ID, mismatchedShipmentId, mismatchedSerial, TrackingPolicy.SERIAL, "DELIVERED", null, true,
+                ENTITY_ID, mismatchedShipmentId + 1);
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("mismatched-shipment-" + fixture, mismatchedShipmentId, mismatchedSerial)));
+
         long secondShipment = shipmentId + 1;
         String secondSerial = "BUYER-" + fixture;
         SourceFixture buyer = source(ENTITY_ID, secondShipment, secondSerial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
@@ -361,6 +380,49 @@ class InstalledAssetServiceTest {
                 request("wrong-trace-line-" + fixture, tenthShipment, tenthSerial)));
         assertEquals(0, count("service_installed_asset"));
         verify(platform, times(0)).recordAuditEvent(any(Actor.class), anyString());
+    }
+
+    /** SRV-ASSET-08: concurrent exact request retries persist one asset and one audit event. */
+    @Test
+    void concurrentIdenticalRequestsProduceOneInstalledAsset() throws Exception {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        long shipmentId = 1000L + fixture;
+        String serial = "CONCURRENT-" + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAssetRegistrationRequest request = request("concurrent-request-" + fixture, shipmentId, serial);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch startGate = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<InstalledAsset> first = executor.submit(() -> registerAfterBarrier(ready, startGate, request));
+            Future<InstalledAsset> second = executor.submit(() -> registerAfterBarrier(ready, startGate, request));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            startGate.countDown();
+            InstalledAsset firstResult = first.get(10, TimeUnit.SECONDS);
+            InstalledAsset secondResult = second.get(10, TimeUnit.SECONDS);
+            assertEquals(firstResult, secondResult);
+            assertEquals(1, count("service_installed_asset"));
+            assertEquals(1, count("service_installed_asset_event"));
+            verify(platform, times(1)).recordAuditEvent(eq(ADMIN), anyString());
+            verify(fulfillment, times(1)).shipment(eq(ADMIN), eq(ENTITY_ID), eq(shipmentId));
+        } finally {
+            startGate.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private InstalledAsset registerAfterBarrier(CountDownLatch ready, CountDownLatch startGate,
+                                                InstalledAssetRegistrationRequest request) {
+        ready.countDown();
+        try {
+            if (!startGate.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Concurrent registration start barrier timed out");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Concurrent registration was interrupted", exception);
+        }
+        return assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID, request);
     }
 
     /** SRV-ASSET-03: rejects missing, stale or non-serialized physical source evidence before persistence. */
@@ -520,10 +582,17 @@ class InstalledAssetServiceTest {
 
     private SourceFixture source(long entityId, long shipmentId, String serial, TrackingPolicy policy,
                                  String shipmentStatus, Long latestMovementOverride, boolean includeEffect) {
+        return source(entityId, shipmentId, serial, policy, shipmentStatus, latestMovementOverride, includeEffect,
+                entityId, shipmentId);
+    }
+
+    private SourceFixture source(long entityId, long shipmentId, String serial, TrackingPolicy policy,
+                                 String shipmentStatus, Long latestMovementOverride, boolean includeEffect,
+                                 long shipmentEntityId, long shipmentRecordId) {
         long orderId = shipmentId + 2000;
         long movementId = shipmentId + 4000;
         String skuCode = "SKU-SERIAL-EQUIPMENT";
-        Shipment shipment = new Shipment(shipmentId, entityId, "SHIP-" + shipmentId, shipmentId + 1,
+        Shipment shipment = new Shipment(shipmentRecordId, shipmentEntityId, "SHIP-" + shipmentId, shipmentId + 1,
                 "WAVE-" + shipmentId, orderId, "SO-" + orderId, shipmentStatus, "Recipient", "1 Main Street",
                 "Town", "10000", "US", "LOCAL", "STANDARD", "EUR", null, "TRACK-" + shipmentId, NOW,
                 List.of(new Parcel(1, "BOX", "", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,

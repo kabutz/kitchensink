@@ -89,12 +89,13 @@ public class JdbcInstalledAssetService implements InstalledAssetService {
 
     /** {@inheritDoc} */
     @Override
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public InstalledAsset registerFromDeliveredShipment(Actor actor, long entityId,
                                                         InstalledAssetRegistrationRequest request) {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         Objects.requireNonNull(request, "request");
+        lockEntityForAssetWrite(entityId);
 
         AssetHeader existing = findByRequestKey(entityId, request.requestKey());
         if (existing != null) {
@@ -270,6 +271,19 @@ public class JdbcInstalledAssetService implements InstalledAssetService {
                         + " WHERE entity_id = ? AND request_key = ? FOR UPDATE",
                 HEADER_MAPPER, entityId, requestKey);
         return matches.isEmpty() ? null : matches.getFirst();
+    }
+
+    private void lockEntityForAssetWrite(long entityId) {
+        try {
+            jdbc.update("INSERT INTO service_asset_entity_write_lock (entity_id) VALUES (?)", entityId);
+        } catch (DuplicateKeyException ignored) {
+            // The persistent entity row is the serialization point for all asset registrations in this entity.
+        }
+        Long lockedEntityId = jdbc.queryForObject("SELECT entity_id FROM service_asset_entity_write_lock"
+                + " WHERE entity_id = ? FOR UPDATE", Long.class, entityId);
+        if (lockedEntityId == null || lockedEntityId != entityId) {
+            throw new IllegalStateException("Could not acquire the Service asset write lock");
+        }
     }
 
     private Long findBySerial(long entityId, long skuId, String serialCode) {
