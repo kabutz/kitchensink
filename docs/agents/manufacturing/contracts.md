@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-Status: PROPOSED; pending Core, Catalog, Logistics and Integration review. No dependent production adapter is implemented.
+Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM service and schema described below are implemented in this module, but remain an unregistered module API pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
 
 ## Pure BOM calculation API
 
@@ -99,9 +99,9 @@ Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warr
 
 The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Instant measuredAt, ServiceSlaPolicy, BusinessHoursCalendar) -> ServiceSlaEvaluation`. `BusinessHoursCalendar(ZoneId, Set<DayOfWeek>, LocalTime opensAt, LocalTime closesAt, Set<LocalDate> holidays)` defines one same-day local work window; overnight windows and breaks are not modeled. It sums exact elapsed `Duration` intersections with working, non-holiday windows after resolving local boundaries with Java `atZone`. The positive `ServiceSlaPolicy(Duration targetBusinessTime)` is met through the exact target boundary; `breached` becomes true only when elapsed business time is greater than the target. Reversed instants and invalid calendars/policies are rejected. Reopening/pause intervals, technician assignment, persistence and actual SLA dashboards remain outside this pure rule slice.
 
-## Proposed persisted BOM revision API
+## Persisted BOM revision API — implemented here; cross-module proposal pending review
 
-Status: PROPOSED; the service and schema are not implemented yet. This proposal is limited to entity-scoped BOM revision persistence and explosion; work orders and all stock/accounting effects remain out of scope.
+Status: IMPLEMENTED in `feature/manufacturing`; cross-module contract remains PROPOSED pending owner review and Core reactor/app registration. This slice is limited to entity-scoped BOM revision persistence and explosion; work orders and all stock/accounting effects remain out of scope.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`. Direct upstream dependencies are the existing public `CatalogService`, `PlatformService`, and Foundation `Actor` contract; Manufacturing owns all BOM tables and does not read or write Catalog tables directly.
 
@@ -109,7 +109,7 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 - `BomRevisionService.createRevision(Actor, long entityId, BomRevisionRequest) -> BomRevision` is administrator-only. It validates the parent and every component via entity-scoped `CatalogService.sku`, requires active SKUs, validates Catalog base units through `CatalogService.unit`, and requires each component line to use its component SKU base unit. Quantities are per one parent base unit; no implicit unit conversion or rounding occurs.
 - `BomRevisionService.revision(Actor, long entityId, long revisionId) -> BomRevision`, `searchRevisions(Actor, long entityId, Long parentSkuId, String text, int page, int size) -> BomRevisionPage`, and `explode(Actor, long entityId, long rootSkuId, BigDecimal quantity, LocalDate requiredOn) -> BomExplosion` are entity-scoped queries. Search is literal and bounded to pages 0–1000 and sizes 1–100. Explosion snapshots every revision in the entity and delegates all effectivity, unit, cycle and quantity rules to `BomExplosionCalculator`.
 - Revision content is append-only; corrections require a new revision. Inclusive effective-date ranges for one parent may not overlap, while adjacent dates are permitted. Creation persists header and component lines and appends the Platform audit event in one transaction. Reads and calculation never mutate data.
-- Migration `V14001` is under `META-INF/kitchensink/manufacturing/db/migration/`. Required tests cover exact retry/conflicting retry, same-entity active SKU and unit validation, inclusive effectivity overlap, persistence reload, multi-level Catalog-backed explosion, cycle rejection, entity isolation, read/write roles and transactional failure behavior.
+- Migration `V14001` is under `META-INF/kitchensink/manufacturing/db/migration/`. `BomRevisionServiceTest` verifies exact retry/conflicting retry, active Catalog SKU and base-unit validation, inclusive effectivity selection/overlap, persistence reload, multi-level Catalog-backed explosion, cycle rejection, entity isolation, read/write roles, bounded literal search, and rollback after a later component insert fails after an earlier line has been written.
 
 This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and an app page remain a separate required handoff.
 
@@ -118,8 +118,8 @@ This proposal adds no Inventory, Procurement, Quality, or Accounting dependency 
 - Catalog is present at this base. `CatalogService.sku(Actor, long entityId, long skuId)` returns an entity-scoped `CatalogSku` including SKU code and `unitCode`; `unit` and `convertQuantity` provide entity-owned conversions rounded once to six places `HALF_UP`. A future BOM editor must validate active Catalog SKUs, snapshot SKU identity and convert user quantities to base units at the documented boundary. No Catalog implementation is copied here.
 - Inventory is present, but component reservations/issues must remain blocked pending Logistics acceptance of the required whole/partial work-order issue and rollback contract. `InventoryService` owns stock; no manufacturing method may duplicate inventory tables, movement writes, or cost layers. Existing `fulfillReservation` consumes a whole reservation, so it is not silently treated as a partial work-order issue API.
 - Procurement exposes entity-scoped purchase-order and receipt snapshots; receipts are purchasing records only and do not imply physical stock or accounting effects. MRP suggestions must not create supplier commitments until a separately accepted orchestration flow exists.
-- No root/app/module-path registration, database schema, work-order lifecycle, production page or Quality/Integration publication is included in this contract. Core owns the minimal reactor/app registration. Workflow owns coupled production stock/accounting effects.
+- No root/app/module-path registration, work-order persistence/lifecycle, production page or Quality/Integration publication is included in this contract. Core owns the minimal reactor/app registration. Workflow owns coupled production stock/accounting effects.
 
 ## Expected verification when expanded
 
-Pure calculation tests cover dated revisions, multi-level paths, scrap, unit mismatches and cycle rejection. Future adapters require entity isolation, persistence reload, idempotency, transaction rollback, audit/history, and named-module launch tests before they can be described as ready.
+The focused standalone module verification covers pure calculations and the implemented BOM persistence tests, including reload, idempotency, entity isolation, audit, cycle handling and rollback. Root-reactor integration, named-module canonical-app launch, UI behavior and manufacturing-to-Inventory/Quality end-to-end workflows remain unverified and require owner registration and accepted transaction/stock contracts.
