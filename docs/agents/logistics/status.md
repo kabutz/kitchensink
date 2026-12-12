@@ -2,7 +2,67 @@
 
 AI-generated educational example. Not production software.
 
-## Current verified checkpoint — 2026-12-12 21:50 Europe/Athens
+## Current verified checkpoint — 2026-12-12 23:59 Europe/Athens
+
+Assigned worktree/branch reverified at clean continuation base
+f2382269aadcb5656a9a85ef3f14d1228908b425. Implementation commits 053806c
+(Inventory scalar/captured-value bounds) and 52c4434 (parcel measurement bounds).
+Inventory PARTIAL, numeric validation slice READY_FOR_REVIEW and measured coverage
+floors met. Procurement/Fulfillment PARTIAL; parcel slice READY_FOR_REVIEW, broader
+branch coverage below targets. Coupled journal E2E BLOCKED on owner contracts.
+
+INV-RANGE-01/02 now reject quantities/base-unit costs outside existing DECIMAL(19,6)
+and rounded captured values outside DECIMAL(19,2) with business validation errors.
+Tests cover exact maxima, converted overflow, multiple-line transaction rollback,
+full FIFO depletion, cancelled-draft correction/retry, counts/reorder/reservations
+and actual form errors. Existing cumulative-capacity constraint rollback remains
+unchanged and tested. FF-RANGE-01 independently validates each parcel field against
+existing DECIMAL(12,3) kg / DECIMAL(12,2) cm bounds; exact maxima, minimum measurements,
+precision/positivity, duplicate references and real form correction are tested.
+No quantity precision, rounding, migration, consumer signature or journal changes.
+
+Exact source 52c44340a5621ab53ca4995e2f303e117b31f650, archived via git archive to
+/tmp/kitchensink-logistics-52c4434-c_v5lwp9. Explicit Java 25 `./mvnw clean verify`
+PASS at 2026-12-12 23:59:52 Europe/Athens: 406 tests, zero failures/errors/skips.
+Inventory 64, Procurement 18, Fulfillment 15, DistributionIT 13. All report XMLs
+identify JVM 25.0.4.1. Packaged named-module/real HTTP/restart persistence acceptance
+passed. Log /tmp/logistics-pinned-52c4434-verify.log. Owner baseline Boot 4.2.0 /
+JaCoCo 0.8.16 untouched; no Java 26/27 verification claim.
+
+Focused Inventory `./mvnw -pl erp-inventory -am clean verify javadoc:javadoc`
+PASS 82/0/0/0 at 23:47:44, log /tmp/logistics-inventory-range-clean-verify.log.
+Focused Fulfillment `./mvnw -pl erp-fulfillment -am verify javadoc:javadoc`
+PASS 143/0/0/0 at 23:53:12, log /tmp/logistics-parcel-range-verify.log. Both use
+JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home. Existing
+missing-tag Javadoc warnings remain; no checks disabled or thresholds weakened.
+Baseline expected red regressions: Inventory 3/3/0/0 and parcel fields 4/4/0/0,
+logs /tmp/logistics-inventory-range-before.log and /tmp/logistics-parcel-range-before.log.
+Both leaked SQL overflow where tests expected IllegalArgumentException.
+
+Clean-pin coverage (module line/branch; business service line/branch):
+
+| Module | Module lines | Module branches | Service lines | Service branches |
+| --- | --- | --- | --- | --- |
+| Inventory | 1368/1489 (91.87%) | 537/627 (85.65%) | 1212/1270 (95.43%) | 527/613 (85.97%) |
+| Procurement | 999/1189 (84.02%) | 253/413 (61.26%) | 905/982 (92.16%) | 250/387 (64.60%) |
+| Fulfillment | 906/1061 (85.39%) | 246/378 (65.08%) | 752/835 (90.06%) | 241/348 (69.25%) |
+
+No POM/module descriptor, shared presentation, migration, Accounting, Sales, Workflow,
+Integration or demo-data file changed. No standalone server, persistent DB reset,
+shared snapshot install, branch sync/merge/switch or push issued. Test databases
+are disposable; packaged subprocesses completed. UI evidence is real MVC/HTTP,
+not manual browser/responsive inspection. Proposals remain PROPOSED externally;
+local implementation and verification do not imply owner acceptance.
+
+Next ready work: Procurement/Fulfillment public-command/state/read matrices and
+business branch targets. Core agreement still needed on dated partial consume/release
+and immutable Sales reservation ownership. Finance/Core/Integration receipt-time
+price/FX/landed-cost snapshot and migration upgrade policy remain dependencies.
+Integration owns coupled physical/journal orchestration and real-API numerical E2E.
+Preserve physical-only pending-accounting labels and do not infer historical prices
+from subsequently amended purchase orders.
+
+## Previous verified checkpoint — 2026-12-12 21:50 Europe/Athens
 
 Assigned worktree/branch reverified clean at continuation base
 cdfbef63b319c4534b5c09179186686308833931. Implementation commit bbb83d6 fixes

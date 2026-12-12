@@ -554,3 +554,27 @@ Parcel focused verify/Javadoc PASS on Java 25 at 2026-12-12 23:53:12 Europe/Athe
 /tmp/logistics-parcel-range-verify.log. This includes all four parameterized field
 cases plus actual parcel POST/error/correction/rendering. Existing Javadoc warnings
 remain; no disabled checks. No external acceptance or whole financial E2E claim.
+
+## Combined numeric-bound handoff — 52c4434
+
+Review order: 053806cf391ac1943bd7f5c4cf637ca4081d1b5c (Inventory), then
+52c44340a5621ab53ca4995e2f303e117b31f650 (Fulfillment). Both owned slices are
+READY_FOR_REVIEW; proposals remain PROPOSED until owner acceptance. No root wiring,
+migration, public signature, DAG, rounding or journal changes. Existing cumulative
+capacity overflow rollback behavior remains tested; only scalar/derived captured
+value validation and parcel field bounds change.
+
+Exact 52c4434 archive /tmp/kitchensink-logistics-52c4434-c_v5lwp9 Java 25
+`./mvnw clean verify` PASS 2026-12-12 23:59:52 Europe/Athens: 406/0/0/0,
+including Inventory 64, Procurement 18, Fulfillment 15 and DistributionIT 13.
+Log /tmp/logistics-pinned-52c4434-verify.log; all XML reports JVM 25.0.4.1.
+Focused Inventory clean verify/Javadoc 82/0/0/0; Fulfillment verify/Javadoc
+143/0/0/0. Existing missing-tag warnings remain. See current status for exact
+commands, baseline failures and module/business coverage numerators/denominators.
+
+Inventory floors met; Procurement/Fulfillment branch floors still unmet. No full
+receipt/COGS/return journal E2E or migration-upgrade proof claimed. Existing Core
+reservation ownership/date/partial consumption and Finance historical receipt-value
+snapshot contracts remain blockers for Integration's atomic orchestration. No
+other-owner source or demo-data edits, persistent DB reset, snapshot install, merge
+or push. Next ready work: Procurement/Fulfillment public boundary/state/read matrices.

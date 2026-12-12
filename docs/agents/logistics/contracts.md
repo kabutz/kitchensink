@@ -178,3 +178,32 @@ Real service/form tests verify failure/recovery, stock/cost/retry preservation a
 public boundary/isolation matrices. Combined exact bbb83d6 clean verify passed
 386 tests with zero failures/errors/skips, DistributionIT 13. Inventory service
 coverage 95.41% lines/85.79% branches; whole financial integration remains pending.
+
+## Scalar and parcel persistence bounds
+
+External status: PROPOSED pending owner review. Local implementation
+053806cf391ac1943bd7f5c4cf637ca4081d1b5c (Inventory) and
+52c44340a5621ab53ca4995e2f303e117b31f650 (Fulfillment). Signatures, DTO shapes,
+entity scope, role checks and REQUIRED transaction ownership are unchanged.
+See inventory-numeric-range-proposal.md and parcel-numeric-range-proposal.md.
+
+Inventory input/converted quantities and nonnegative base-unit costs have maximum
+9999999999999.999999 at existing six-place precision; rounded captured line/layer
+value maximum 99999999999999999.99 at existing HALF_UP cents. An oversized derived
+value rolls the entire posting back, including previous lines. Aggregate valuation
+is not limited to one captured line. Existing cumulative bin-capacity constraints
+and rollback remain. Stable movement/line and reservation IDs are unchanged;
+no journal or new idempotency key semantics.
+
+FulfillmentService.createParcel retains positive exact measurements: weight maximum
+999999999.999 kg (three places), each dimension maximum 9999999999.99 cm (two).
+Invalid fields raise IllegalArgumentException before parcel/audit effects; exact
+maxima remain valid. Failed references remain reusable; successful duplicate parcel
+references retain their existing rejection behavior. No rounding, stock movement,
+carrier network call, schema expansion or registration required. Later derived
+values/rates must independently fit their own result representation.
+
+Combined immutable Java 25 clean verify at 52c4434 passed 406/0/0/0, including
+13 packaged acceptance tests. Service/form maximum, one-past, positivity/precision,
+transaction rollback/recovery and unchanged physical evidence are verified. No
+external acceptance, full scope completion or coupled financial E2E is claimed.
