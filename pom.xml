@@ -7,7 +7,7 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.0.9</version>
+    <version>4.2.0</version>
     <relativePath/>
   </parent>
   <groupId>org.kitchensink.erp</groupId>
@@ -17,7 +17,7 @@
   <name>KitchenSink ERP</name>
   <properties>
     <java.version>25</java.version>
-    <h2.version>2.3.232</h2.version>
+    <h2.version>2.5.252</h2.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
   <modules>
@@ -62,7 +62,7 @@
         </executions>
       </plugin>
       <plugin>
-        <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.14</version>
+        <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.16</version>
         <executions>
           <execution><id>prepare-agent</id><goals><goal>prepare-agent</goal></goals></execution>
           <execution><id>report</id><phase>verify</phase><goals><goal>report</goal></goals></execution>
