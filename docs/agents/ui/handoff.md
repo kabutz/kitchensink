@@ -25,6 +25,7 @@ destination without embedding unverified metrics.
 
 - Earlier verified UI shell fix: `acae8ceac8b921b4fc9e000bab4990b00a607634`.
 - Standalone-page styling and fragment adoption were committed as `3a033f2`; this checkpoint starts from integration point `5f75c44`.
+- Navigation reconciliation and UI test updates are committed as `570b44d4102544b93309c8e068c0d544b75e0c38`.
 - `JAVA_HOME` set to Amazon Corretto 25.0.4.1 for the current `./mvnw -B clean verify`: 301 Surefire and 13 Failsafe tests passed, with no failures, errors or skips.
 - Responsive screenshots are captured in `docs/screenshots/`; the remaining interaction, zoom, print and offline checks are listed in `docs/ui-testing.md`.
 - Worktree: `/Users/heinz/git/kitchensink-ui`, branch `feature/ui`.
@@ -38,3 +39,6 @@ destination without embedding unverified metrics.
   validation reports unapplied resolved migration `05002`. It was preserved;
   browser checks used a separate fresh database. See `docs/ui-testing.md` and
   `docs/agents/ui/status.md` for exact verification and remaining acceptance.
+- Review order: the navigation reconciliation is UI-only and can be reviewed
+  after the shared presentation changes; it requires no Core registration or
+  domain API follow-up.

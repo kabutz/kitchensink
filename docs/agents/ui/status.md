@@ -9,6 +9,7 @@ AI-generated educational example. Not production software.
 - Earlier UI shell fix: `acae8ceac8b921b4fc9e000bab4990b00a607634`
 - Shared standalone-page styling commit: `3a033f2`
 - Current branch integration point before this checkpoint: `5f75c44`
+- Navigation reconciliation commit: `570b44d4102544b93309c8e068c0d544b75e0c38`
 - State: PARTIAL; the shared look and feel is applied to standalone pages, and the navigation/dashboard have been reconciled with modules integrated since the earlier UI checkpoint. Targeted UI tests and Java 25 reactor verification pass. Broader interaction, zoom, print and offline acceptance remain pending.
 
 ## Inventory
