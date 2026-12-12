@@ -193,3 +193,22 @@ lot/serial set and addition cost/lot expiry. Equivalent converted units and seri
 order are accepted; changed effective snapshots fail without another movement.
 INV-ADJ-01: a 240-character adjustment reason fits both memo and movement description;
 new descriptions store the reason directly. Existing history is not rewritten.
+
+INV-IDEM-07/08: count posting and physical returns now return their original event
+on exact retries. Historical retries do not replay variance, FIFO restoration or
+serial availability, even after stock has moved or a returned serial is reissued.
+Return keys bind original issue/line, quantity, bin, date, restock/scrap and reason.
+A new return cannot predate issue; a 240-character reason fits without truncation.
+
+INV-COUNT-02: posting checks the opening on-hand snapshot, including newly stocked
+batches. If stock changed, cancel the stale sheet, open a new reference and recount;
+changing only the counted number does not refresh its opening snapshot. Reservation
+changes alone do not stale physical stock, but negative variance cannot consume
+reserved units. A posted count retry is historical and does not repeat those checks.
+
+INV-SERIAL-02: a counted serial is exactly zero or one. A positive adjustment may
+add a new serial or recover one marked MISSING with zero on-hand across all bins.
+It cannot duplicate an available, reserved, issued, scrapped or in-transit serial.
+Use the original bounded return/transfer workflow for issued or moving serials.
+Tests cover duplicate/fractional rejection, missing/found recovery, in-transit
+protection, stale-count recovery and concurrent returns/counts with exact costs.

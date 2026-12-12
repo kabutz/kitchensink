@@ -328,6 +328,144 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
     }
 
+    /** INV-SERIAL-02: adjustments and counts cannot create two or fractional units of one serial. */
+    @Test
+    void serializedAdjustmentsAndCountsCannotDuplicateOrFractionalizeSerials() {
+        receive(serialSku, "SCOUNT-RCV", "1", "7", null, null, List.of("SCOUNT-A"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "SCOUNT-DUP",
+                bin, serialSku, BigDecimal.ONE, "EA", new BigDecimal("7"), DATE, null, null,
+                List.of("SCOUNT-A"), "Cannot add the same serial twice"));
+        long count = inventory.createCount(ADMIN, entityId, "SCOUNT", bin, DATE);
+        assertThrows(IllegalArgumentException.class, () -> inventory.recordCount(ADMIN, entityId, count,
+                serialSku, "SCOUNT-A", new BigDecimal("2")));
+        assertThrows(IllegalArgumentException.class, () -> inventory.recordCount(ADMIN, entityId, count,
+                serialSku, "SCOUNT-A", new BigDecimal("0.5")));
+        assertTrue(inventory.count(VIEWER, entityId, count).lines().getFirst().countedQuantity() == null);
+        inventory.recordCount(ADMIN, entityId, count, serialSku, "SCOUNT-A", BigDecimal.ONE);
+        inventory.postCount(ADMIN, entityId, count);
+        long addition = inventory.adjust(ADMIN, entityId, "SCOUNT-NEW", bin, serialSku, BigDecimal.ONE,
+                "EA", new BigDecimal("7"), DATE, null, null, List.of("SCOUNT-B"), "New serial");
+        assertEquals(addition, inventory.adjust(ADMIN, entityId, "SCOUNT-NEW", bin, serialSku, BigDecimal.ONE,
+                "EA", new BigDecimal("7"), DATE, null, null, List.of("SCOUNT-B"), "New serial"));
+        long transfer = inventory.createTransfer(ADMIN, entityId, "SCOUNT-TR", bin, secondBin, DATE,
+                "Serial in transit", List.of(item(serialSku, "1", "EA", "0", null, null, List.of("SCOUNT-A"))));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "SCOUNT-IN-TRANSIT",
+                bin, serialSku, BigDecimal.ONE, "EA", new BigDecimal("7"), DATE, null, null,
+                List.of("SCOUNT-A"), "Cannot duplicate an in-transit serial"));
+        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        var stock = inventory.searchStock(VIEWER, entityId, "INV-SERIAL", warehouse, null, 0, 10).entries();
+        assertEquals(2, stock.size());
+        assertTrue(stock.stream().allMatch(row -> row.onHand().compareTo(BigDecimal.ONE) == 0));
+        assertEquals(new BigDecimal("14.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        long missing = inventory.createCount(ADMIN, entityId, "SCOUNT-MISSING", secondBin, DATE);
+        inventory.recordCount(ADMIN, entityId, missing, serialSku, "SCOUNT-A", BigDecimal.ZERO);
+        inventory.postCount(ADMIN, entityId, missing);
+        assertEquals("MISSING", inventory.searchSerials(VIEWER, entityId, "SCOUNT-A", 0, 10)
+                .entries().getFirst().status());
+        inventory.adjust(ADMIN, entityId, "SCOUNT-FOUND", secondBin, serialSku, BigDecimal.ONE,
+                "EA", new BigDecimal("7"), DATE.plusDays(1), null, null, List.of("SCOUNT-A"), "Found missing serial");
+        assertEquals("AVAILABLE", inventory.searchSerials(VIEWER, entityId, "SCOUNT-A", 0, 10)
+                .entries().getFirst().status());
+        assertEquals(new BigDecimal("14.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(2, inventory.searchSerials(VIEWER, entityId, "SCOUNT-", 0, 10).entries().size());
+    }
+
+    /** INV-IDEM-07: posted count retries preserve one variance even after subsequent issues. */
+    @Test
+    void concurrentCountPostingReusesOriginalVarianceEvent() throws Exception {
+        receive(bulkSku, "CRETRY-RCV", "5", "4", null, null, List.of());
+        long count = inventory.createCount(ADMIN, entityId, "CRETRY", bin, DATE);
+        inventory.recordCount(ADMIN, entityId, count, bulkSku, "@BULK", new BigDecimal("4"));
+        var ids = simultaneousIds(() -> inventory.postCount(ADMIN, entityId, count));
+        assertEquals(ids.getFirst(), ids.getLast());
+        assertEquals(new BigDecimal("4.000000"), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(new BigDecimal("16.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        inventory.issue(ADMIN, entityId, "CRETRY-ISS", bin, DATE.plusDays(1), "Later issue",
+                List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        assertEquals(ids.getFirst().longValue(), inventory.postCount(ADMIN, entityId, count));
+        assertEquals(new BigDecimal("3.000000"), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(new BigDecimal("12.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'COUNT' AND document_id = ?", Integer.class, entityId, count));
+        assertThrows(SecurityException.class, () -> inventory.postCount(VIEWER, entityId, count));
+    }
+
+    /** INV-COUNT-02: stock changes stale a count before posting; reopening recovers without double variance. */
+    @Test
+    void staleCountRejectsChangedAndNewBatchesWithoutPartialEffects() {
+        receive(bulkSku, "CSTALE-RCV", "5", "4", null, null, List.of());
+        long stale = inventory.createCount(ADMIN, entityId, "CSTALE", bin, DATE);
+        inventory.recordCount(ADMIN, entityId, stale, bulkSku, "@BULK", new BigDecimal("4"));
+        inventory.issue(ADMIN, entityId, "CSTALE-ISS", bin, DATE, "Movement after opening count",
+                List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        var error = assertThrows(IllegalArgumentException.class, () -> inventory.postCount(ADMIN, entityId, stale));
+        assertTrue(error.getMessage().contains("changed"));
+        assertEquals("DRAFT", inventory.count(VIEWER, entityId, stale).status());
+        assertTrue(inventory.searchMovements(VIEWER, entityId, "CSTALE-VAR", 0, 10).entries().isEmpty());
+        assertEquals(new BigDecimal("16.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        inventory.cancelCount(ADMIN, entityId, stale, "Reopen against current stock");
+        assertThrows(IllegalArgumentException.class, () -> inventory.postCount(ADMIN, entityId, stale));
+        long fresh = inventory.createCount(ADMIN, entityId, "CFRESH", bin, DATE);
+        inventory.recordCount(ADMIN, entityId, fresh, bulkSku, "@BULK", new BigDecimal("4"));
+        long event = inventory.postCount(ADMIN, entityId, fresh);
+        assertTrue(inventory.movement(VIEWER, entityId, event).lines().isEmpty());
+        assertEquals(event, inventory.postCount(ADMIN, entityId, fresh));
+        long newBatch = inventory.createCount(ADMIN, entityId, "CNEW-BATCH", bin, DATE);
+        inventory.recordCount(ADMIN, entityId, newBatch, bulkSku, "@BULK", new BigDecimal("4"));
+        receive(lotSku, "CNEW-RCV", "1", "4", "CNEW-LOT", DATE.plusDays(20), List.of());
+        assertThrows(IllegalArgumentException.class, () -> inventory.postCount(ADMIN, entityId, newBatch));
+        assertEquals("DRAFT", inventory.count(VIEWER, entityId, newBatch).status());
+        assertTrue(inventory.searchMovements(VIEWER, entityId, "CNEW-BATCH-VAR", 0, 10).entries().isEmpty());
+        assertEquals(new BigDecimal("20.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-IDEM-08: a serial return replay cannot make a subsequently reissued serial available again. */
+    @Test
+    void physicalReturnRetryPreservesSerialReissueAndOriginalCost() throws Exception {
+        receive(serialSku, "RRETRY-RCV", "1", "7", null, null, List.of("RRETRY-SERIAL"));
+        var firstIssue = inventory.issue(ADMIN, entityId, "RRETRY-ISS-1", bin, DATE, "First issue",
+                List.of(item(serialSku, "1", "EA", "0", null, null, List.of("RRETRY-SERIAL"))));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId,
+                "RRETRY-EARLY", firstIssue.id(), 1, bin, BigDecimal.ONE, DATE.minusDays(1), true, "Too early"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId,
+                "RRETRY-ISS-1", firstIssue.id(), 1, bin, BigDecimal.ONE, DATE, true, "Conflicting event reference"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_return WHERE entity_id = ?",
+                Integer.class, entityId));
+        String reason = "R".repeat(240);
+        var ids = simultaneousIds(() -> inventory.receiveReturn(ADMIN, entityId, "RRETRY-RETURN",
+                firstIssue.id(), 1, bin, BigDecimal.ONE, DATE, true, reason));
+        assertEquals(ids.getFirst(), ids.getLast());
+        assertEquals(reason, inventory.movement(VIEWER, entityId, ids.getFirst()).description());
+        assertEquals(new BigDecimal("7.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        var secondIssue = inventory.issue(ADMIN, entityId, "RRETRY-ISS-2", bin, DATE.plusDays(1), "Reissue",
+                List.of(item(serialSku, "1", "EA", "0", null, null, List.of("RRETRY-SERIAL"))));
+        inventory.setBinActive(ADMIN, entityId, bin, false);
+        assertEquals(ids.getFirst().longValue(), inventory.receiveReturn(ADMIN, entityId, "RRETRY-RETURN",
+                firstIssue.id(), 1, bin, BigDecimal.ONE, DATE, true, reason));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId, "RRETRY-RETURN",
+                secondIssue.id(), 1, bin, BigDecimal.ONE, DATE, true, reason));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId, "RRETRY-RETURN",
+                firstIssue.id(), 1, secondBin, BigDecimal.ONE, DATE, true, reason));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId, "RRETRY-RETURN",
+                firstIssue.id(), 1, bin, BigDecimal.ONE, DATE.plusDays(1), true, reason));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId, "RRETRY-RETURN",
+                firstIssue.id(), 1, bin, BigDecimal.ONE, DATE, false, reason));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, entityId, "RRETRY-RETURN",
+                firstIssue.id(), 1, bin, BigDecimal.ONE, DATE, true, "Different reason"));
+        assertThrows(SecurityException.class, () -> inventory.receiveReturn(VIEWER, entityId, "RRETRY-RETURN",
+                firstIssue.id(), 1, bin, BigDecimal.ONE, DATE, true, reason));
+        var serial = inventory.searchSerials(VIEWER, entityId, "RRETRY-SERIAL", 0, 10).entries().getFirst();
+        assertEquals("ISSUED", serial.status());
+        assertEquals(DATE.plusDays(1), serial.lastMovementDate());
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "RRETRY-RETURN", 0, 10).entries().size());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_return WHERE entity_id = ?",
+                Integer.class, entityId));
+    }
+
     /** INV-LOT-02: every lot selection accepts the same 60-character code grammar as receipts. */
     @Test
     void longDottedLotCodesWorkForReservationAndNegativeAdjustment() {

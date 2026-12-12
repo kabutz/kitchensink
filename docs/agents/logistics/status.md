@@ -305,3 +305,25 @@ verification copy remains available for review; no persistent demo database was 
 or reset. No sync/merge/push was initiated here. Next: coverage/negative/traceability
 work, accepted partial-consumption ownership/date contract and Core-coordinated
 migration upgrade ordering; then Workflow's journal orchestration/reconciliation.
+
+## Count / physical return completion — base e2e61e2
+
+Current branch/worktree reverified; no logistics source difference from pinned
+prior code before this slice. Published count-and-physical-return-proposal.md.
+Three initial tests reproduced two assertion failures (stale count and pre-issue
+return accepted) and a duplicate-count retry error. Separate serial regression
+reproduced duplicate serial stock from a positive adjustment. Implementation adds
+exact count/return retries, count snapshot staleness checks, new-return date/reason
+boundaries, serial counted 0/1 validation and duplicate-add protection with explicit
+MISSING/zero-stock recovery. INV-IDEM-07/08, INV-COUNT-02 and INV-SERIAL-02 cover
+these rules. Focused Java 25 verification/Javadoc is running; final missing/found
+recovery addition will be included in the next complete verification. No migration,
+wiring, module edge or journal changes. Proposal external acceptance remains pending.
+
+Count/return/serial focused result: Java 25 `./mvnw -pl erp-inventory -am verify
+javadoc:javadoc` PASS at e2e61e2: Inventory 35, Catalog 13 and Foundation 4 tests,
+zero failures/errors/skips; existing Javadoc warnings remain. After adding explicit
+MISSING/found serial recovery assertions, a focused public-API regression run
+also passed (1 test, zero failures/errors/skips). Production source is unchanged
+between those checks. This passing slice is being committed before immutable
+full-reactor validation. Full-scope coverage and journal orchestration remain open.

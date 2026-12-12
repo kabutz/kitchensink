@@ -113,7 +113,8 @@ public interface InventoryService {
     /** Records counted base quantity for a captured SKU/batch line. */
     void recordCount(Actor actor, long entityId, long countId, long skuId, String batchCode,
                      BigDecimal countedQuantity);
-    /** Posts count variances as audited stock adjustments against the current balances. */
+    /** Posts count variances only if opening on-hand snapshots still match current stock.
+     * Posted retries return their original movement; stale drafts require cancellation/recount. */
     long postCount(Actor actor, long entityId, long countId);
     /** Cancels an unposted count sheet. */
     void cancelCount(Actor actor, long entityId, long countId, String reason);
@@ -122,7 +123,8 @@ public interface InventoryService {
     long adjust(Actor actor, long entityId, String reference, long binId, long skuId,
                 BigDecimal signedQuantity, String unitCode, BigDecimal unitCost, LocalDate date,
                 String lotCode, LocalDate expiresOn, List<String> serialNumbers, String reason);
-    /** Receives a return against an earlier issue line, within its unreturned quantity. */
+    /** Receives a bounded return; exact entity/reference retries return the original movement ID.
+     * Changed source/quantity/bin/date/disposition/reason is rejected. New dates cannot precede issue. */
     long receiveReturn(Actor actor, long entityId, String reference, long issueMovementId, int issueLineNumber,
                        long destinationBinId, BigDecimal quantity, LocalDate date, boolean restockable,
                        String reason);

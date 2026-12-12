@@ -196,3 +196,17 @@ The archive is under /tmp/kitchensink-logistics-verify.NTxcLd; its disposable te
 DBs and generated build outputs are not committed. Logistics source is unchanged
 between e5bb396 and the later b67fc5a sync; later Accounting QA work belongs to QA.
 No merge/reset/rebase/push was issued by this agent to force a stable tree.
+
+## Count / physical return / serial completion proposal
+
+count-and-physical-return-proposal.md covers unchanged-signature exact count/return
+retries, stale opening-count snapshots and serial 0/1 rules. Positive adjustments
+cannot duplicate known serials, including in-transit ones. MISSING serials with
+zero on-hand across bins can be recovered explicitly; other known serials must use
+bounded return/transfer paths. Exact historical retries never restore reissued
+serial availability or redo count variance. Maximum return reason fits without
+truncation; new returns cannot precede original issue. No migration or journals.
+Four regressions reproduced the prior stale/duplicate/date defects. Focused Java 25
+verify/Javadoc PASS (Inventory 35, Catalog 13, Foundation 4); final MISSING/found
+recovery regression separately PASS. Immutable full-reactor verification follows
+this checkpoint. External acceptance/consumer coordination remains pending.
