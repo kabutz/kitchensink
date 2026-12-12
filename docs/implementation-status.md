@@ -20,34 +20,40 @@ is not a production security boundary or an ERP feature baseline.
 | Module | Current scope and test status |
 | --- | --- |
 | foundation | Actor, entity ID, exact money and quantity, bounded page, and audit contracts. Four focused contract tests pass. Existing module signatures retain their established primitive IDs and paging DTOs. |
-| platform | Basic organization and units, audit search, legal entities, display time zones, locations, notifications, number series, fiscal calendar, configuration snapshots, readiness checks, monitored job failure history and local attachments; role, validation, transaction and concurrency checks |
+| platform | Prompt 01 remains PARTIAL. The local identity, entity, audit, hierarchy, notification, location, fiscal calendar, number series, configuration snapshot/readiness, monitored job-history and attachment workflows are implemented and covered by database/MVC and packaged restart checks. Remaining staff, stock and financial orchestration stays at owning-module boundaries; background scheduling and other job types are not implemented. |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Eleven service/database and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 303/356 branches (85.1%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
-| accounting | Prompt 05 general ledger: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Includes database, MVC, concurrency, numerical reference-case and packaged restart tests; see completion section below for verification evidence and pending cross-module orchestration. |
+| accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Its single-module journal posting uses the Platform fiscal-period guard. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
 | app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP |
 | acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations, Sales and Subscriptions integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
-| procurement | Prompt 07 complete: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit; documented policy, MVC and packaged restart coverage |
+| procurement | PARTIAL: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit are implemented. Purchasing receipts/returns still do not create Inventory or Accounting effects; see Logistics handoff for current tests and coverage. |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
-| fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present; five module tests and packaged module-path acceptance pass. The existing status entry had called it not started; its scope and remaining requirements need confirmation by its owner. No Fulfillment source was changed in this checkpoint. |
-| receivables, payables, treasury | Not started |
-| manufacturing, quality, service, projects, workforce, assets | Not started |
+| fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
+| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Posting currently follows the module's single-subledger path; shared Workflow acceptance remains open. See Finance handoff. |
+| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Receipt-accrual/stock coupling and complete Workflow acceptance remain open. See Finance handoff. |
+| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
+| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Full integration acceptance remains open. See Finance handoff. |
+| projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocation, accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
+| workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, and non-posting monthly payroll. Corrections/deactivation, payroll lifecycle, migration-upgrade and packaged acceptance remain open. |
+| assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references and register close are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone module sources and pure calculation slices exist, but these modules are not in the root reactor or canonical app composition; no integrated runtime or acceptance claim is made. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Three service/database tests plus packaged module-path/restart acceptance pass. `JdbcSubscriptionService` coverage is 387/389 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
-| risk, workflow, reporting, demo-data | Not started |
+| workflow, reporting, demo-data | Not started; Workflow is the named dependency for coordinated cross-module effects. |
 
 ## Verified results
 
 ### Latest verification
 
 With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B clean verify`
-passed: 301 Surefire unit, database, MVC, concurrency and contract tests and
-13 packaged Failsafe acceptance tests; no
-failures, errors or skips. The subprocess runs the actual named-module
-application, verifies the named first-party modules, checks Bootstrap, CSRF, session roles, rename and
+passed: 312 Surefire unit, database, MVC, concurrency and contract tests and
+13 packaged Failsafe acceptance tests; no failures, errors or skips. Aggregate
+JaCoCo coverage was 95.68% line and 79.20% branch. The subprocess runs the
+actual named-module application, verifies the named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
 isolation, read state and paginated read-filtered search, persona creation, activation, roles, membership, paged management, off-page selection and notification recipients, time zones, configurable page sizes, paged unit, location, fiscal-period and number-series management and search,
 fiscal periods and date lookup, configuration snapshots, readiness failure/recovery, failure-history access, local attachments, archive-status filters and off-page location links, optional sample creation and retries, and restarts against
@@ -381,16 +387,17 @@ have not been performed. The runtime graph check covers the implemented
 first-party dependencies. Document and test each new dependency edge and
 extend the coverage gate and acceptance suite as modules are implemented.
 Platform prompt 01 still has open requirements; do not treat its current slice
-as complete. Prompts 03 through 09 and 20 are implemented; prompt 10
-(Fulfillment) remains owner-confirmation work, and prompt 21 (Storefront) now
+as complete. Prompts 03, 04, 08, 09 and 20 have implemented module slices;
+other registered modules remain PARTIAL as listed above. Prompt 21 (Storefront)
 has a registered safe intermediate checkout slice. Entity
 time-zone and page-size settings are implemented; other settings are not
 specified yet. The monitored runner covers the existing snapshot and readiness
 jobs only; background scheduling and other job types are not implemented.
 Organizational units lack staff links,
 and their status is informational. Locations lack integration with stock
-workflows. The fiscal-period guard still needs integration into future posting
-workflows. The dashboard shows only the latest 100 notifications;
+workflows. Accounting invokes the fiscal-period guard when posting journals;
+Workflow must preserve this guard for any future cross-module posting
+transaction. The dashboard shows only the latest 100 notifications;
 the separate search page provides bounded pagination. Dashboard management
 lists and job histories have bounded pages and applicable search or status
 filters. Attachments lack permanent
