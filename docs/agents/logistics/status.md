@@ -2,7 +2,64 @@
 
 AI-generated educational example. Not production software.
 
-## Current verified checkpoint — 2026-12-12 20:15 Europe/Athens
+## Current verified checkpoint — 2026-12-12 21:50 Europe/Athens
+
+Assigned worktree/branch reverified clean at continuation base
+cdfbef63b319c4534b5c09179186686308833931. Implementation commit bbb83d6 fixes
+serialized quantity validation and expands the public Inventory boundary matrix.
+Inventory PARTIAL, with this slice READY_FOR_REVIEW and business coverage floors
+met. Procurement/Fulfillment PARTIAL, preserved and covered by the combined reactor.
+Financial E2E remains BLOCKED on Workflow/Core/Finance owner contracts.
+
+INV-VALID-01: receipt, issue, transfer, reservation and positive/negative adjustment
+compare exact converted base quantity to serial count rather than narrowing it to
+int. Fractional base units and integer-overflow-sized requests now reject with a
+business validation error instead of ArithmeticException/HTTP 500. Valid fractional
+package conversion, captured costs and retry IDs remain unchanged. Baseline 2-test
+run had 1 assertion failure on unexpected ArithmeticException; valid package control
+passed. Log /tmp/logistics-serial-quantity-before.log. No schema/API signature,
+quantity precision, rounding, journal path, wiring or module edge changed.
+
+INV-VALID-02/03/04, INV-READ-04/05, INV-STATE-01 verify malformed receipt payloads
+with no document/layer/audit residue, valid 100-line recovery, exact unit/tracking
+rules, warehouse location/entity constraints, scoped code uniqueness, activation
+no-ops, adjustment/count/reorder boundaries, closed-state refusal, eight search
+families' filter bounds and membership, and entity-scoped immutable document reads.
+Actual receipt POST rejects invalid serial quantities and accepts correction under
+the same reference. StockItemRequest lot-field Javadoc now matches existing rules.
+
+Exact source bbb83d6e3e15ec2a164bcd146517d14520f30d06, archived via git archive to
+/tmp/kitchensink-logistics-bbb83d6-22i48mue. Java 25 `./mvnw clean verify` PASS
+at 2026-12-12 21:50:23 Europe/Athens: 386/0/0/0. Inventory 60 (51 service,
+8 MVC, 1 separate QA), Procurement 18, Fulfillment 10, DistributionIT 13. All report
+XMLs identify JVM 25.0.4.1. Packaged named-module, actual HTTP and restart persistence
+checks passed. Log /tmp/logistics-pinned-bbb83d6-verify.log. Final focused Inventory
+verify/Javadoc PASS 77/0/0/0 at 21:43:45; prior clean verify/Javadoc PASS 74/0/0/0
+at 21:39:45. Existing Javadoc missing-tag warnings remain. One earlier matrix run
+assumed unsupported surrounding whitespace on reservation status; corrected the test
+to the supported case-insensitive value without changing filtering semantics.
+
+Clean full-pin coverage: Inventory module 1361/1483 lines (91.77%), 528/619
+branches (85.30%); JdbcInventoryService 1206/1264 lines (95.41%), 519/605 branches
+(85.79%). Inventory now meets module and business floors in this measured pin.
+Coverage is evidence, not proof of whole-scope acceptance or financial integration.
+No test, module, coverage or doclint check was disabled or threshold weakened.
+
+No POM/module descriptor, migration, shared presentation, Accounting, Sales,
+Workflow, Integration or demo-data file changed. No standalone server, persistent
+DB reset/upgrade experiment, Maven snapshot install, branch sync/merge/switch or
+push issued. Tests use disposable databases; packaged subprocesses completed.
+UI evidence is real MVC/HTTP, not manual browser/responsive inspection.
+
+Next ready work: review schema-range input validation for bulk quantities and
+parcel dimensions (reproduce before changing policy), then Procurement/Fulfillment
+public-command/state/read matrices and their remaining business coverage targets.
+Await Core agreement on dated partial consume/release and immutable Sales reservation
+ownership; await Finance/Core/Integration receipt-time price/FX/landed-cost snapshot
+and migration upgrade policy. Integration owns atomic physical/journal orchestration
+and real-API numerical E2E. Preserve physical-only pending-accounting labels.
+
+## Previous verified checkpoint — 2026-12-12 20:15 Europe/Athens
 
 Assigned worktree/branch reverified clean at continuation base
 1f73bc2fcc90573011e73e54708218ec50d102b2. Owned implementation commits:
