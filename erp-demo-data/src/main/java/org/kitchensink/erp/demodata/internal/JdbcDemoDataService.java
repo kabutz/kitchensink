@@ -1,0 +1,240 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.demodata.internal;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.catalog.api.*;
+import org.kitchensink.erp.crm.api.*;
+import org.kitchensink.erp.pricing.api.*;
+import org.kitchensink.erp.inventory.api.*;
+import org.kitchensink.erp.procurement.api.*;
+import org.kitchensink.erp.demodata.api.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+/** DEMO-01/02: one serialized transaction owns the manifest and joins public business commands. */
+public class JdbcDemoDataService implements DemoDataService {
+    private static final String VERSION = "master-and-scenarios-v1";
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final CrmService crm;
+    private final CatalogService catalog;
+    private final PricingService pricing;
+    private final InventoryService inventory;
+    private final ProcurementService procurement;
+
+    /** Captures transaction-aware persistence and public business services. */
+    public JdbcDemoDataService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
+                              CatalogService catalog, PricingService pricing,
+                              InventoryService inventory, ProcurementService procurement) {
+        this.jdbc = jdbc; this.platform = platform; this.crm = crm; this.catalog = catalog;
+        this.pricing = pricing; this.inventory = inventory; this.procurement = procurement;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional
+    public DemoRun seed(Actor actor, DemoProfile profile, LocalDate referenceDate) {
+        authorize(actor);
+        if (profile == null || referenceDate == null || referenceDate.getYear() < 2000
+                || referenceDate.getYear() > 2099) {
+            throw new IllegalArgumentException("Select a profile and reference date between 2000 and 2099.");
+        }
+        jdbc.queryForObject("SELECT id FROM demo_seed_control WHERE id = 1 FOR UPDATE", Integer.class);
+        Optional<DemoRun> previous = current(actor);
+        if (previous.isPresent()) {
+            DemoRun run = previous.orElseThrow();
+            if (run.profile() != profile || !run.referenceDate().equals(referenceDate)
+                    || !run.version().equals(VERSION)) {
+                throw new IllegalArgumentException("Demo data already exists with different parameters; use a separate database.");
+            }
+            return run;
+        }
+        int scale = profile == DemoProfile.SMALL ? 1 : 10;
+        List<DemoScenario> scenarios = new ArrayList<>();
+        for (int entityIndex = 0; entityIndex < 3; entityIndex++) {
+            populateEntity(actor, entityIndex, scale, referenceDate, scenarios);
+        }
+        String fingerprint = fingerprint(profile, referenceDate);
+        jdbc.update("INSERT INTO demo_seed_run VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                VERSION, profile.name(), referenceDate, fingerprint, 3, 1200 * scale, 800 * scale,
+                60 * scale, 6, 4, 66, 3);
+        for (DemoScenario scenario : scenarios) {
+            jdbc.update("INSERT INTO demo_seed_scenario VALUES(?, ?, ?, ?, ?)", scenario.number(),
+                    scenario.entityId(), scenario.title(), scenario.expected(), scenario.path());
+        }
+        platform.recordAuditEvent(actor, "Completed fictional demo seed " + VERSION + " " + profile);
+        return current(actor).orElseThrow();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<DemoRun> current(Actor actor) {
+        authorize(actor);
+        List<DemoScenario> scenarios = jdbc.query("SELECT * FROM demo_seed_scenario ORDER BY scenario_number",
+                (rs, row) -> new DemoScenario(rs.getInt("scenario_number"), rs.getLong("entity_id"),
+                        rs.getString("title"), rs.getString("expected_state"), rs.getString("path")));
+        return jdbc.query("SELECT * FROM demo_seed_run WHERE id = 1", (rs, row) -> new DemoRun(
+                rs.getString("seed_version"), DemoProfile.valueOf(rs.getString("profile")),
+                rs.getDate("reference_date").toLocalDate(), rs.getString("fingerprint"),
+                rs.getInt("entities"), rs.getInt("skus"), rs.getInt("customers"), rs.getInt("suppliers"),
+                rs.getInt("warehouses"), rs.getInt("stores"), rs.getInt("movements"),
+                rs.getInt("purchase_orders"), scenarios)).stream().findFirst();
+    }
+
+    /** Creates correlated master records and physical-only examples in a new entity. */
+    private void populateEntity(Actor actor, int index, int scale, LocalDate date, List<DemoScenario> scenarios) {
+        String[] codes = {"DEMO-MFG", "DEMO-WHOLESALE", "DEMO-RETAIL"};
+        String[] names = {"Everything But the Kitchen Sink Ltd — Manufacturing",
+                "Everything But the Kitchen Sink Ltd — Wholesale", "Everything But the Kitchen Sink Ltd — Retail"};
+        String[] currencies = {"EUR", "GBP", "USD"};
+        platform.createLegalEntity(actor, codes[index], names[index], currencies[index]);
+        long entity = platform.legalEntities(actor).stream().filter(e -> e.code().equals(codes[index]))
+                .findFirst().orElseThrow().id();
+        if (catalog.searchUnits(actor, entity, "EA", 0, 100).entries().stream().noneMatch(u -> u.code().equals("EA"))) {
+            catalog.createUnit(actor, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        catalog.createFamily(actor, entity, "DEMO-KITCHEN", "Kitchen fixtures and repair parts");
+        catalog.createCategory(actor, entity, "DEMO-SPARES", "Replacement valves, seals and fittings", null);
+        catalog.createCategory(actor, entity, "DEMO-ASSEMBLIES", "Manufactured sink assemblies", null);
+        catalog.createCategory(actor, entity, "DEMO-FIXTURES", "Sinks, taps and accessories", null);
+        List<Long> skus = new ArrayList<>();
+        String[] products = {"Brushed steel sink", "Mixer tap", "Drain assembly", "Valve cartridge", "Silicone seal kit",
+                "Waste trap", "Mounting bracket", "Flexible connector", "Ceramic basin", "Filter housing"};
+        pricing.createTaxCategory(actor, entity, "DEMO-STANDARD", "Illustrative standard tax");
+        pricing.createTaxRule(actor, entity, "DEMO-STANDARD", new BigDecimal("20"), false, date.minusYears(2), date.plusYears(5));
+        long book = pricing.createPriceBook(actor, entity, "DEMO-TRADE", "Fictional trade prices",
+                PricingChannel.WHOLESALE, currencies[index], null, BigDecimal.ZERO);
+        long retailBook = pricing.createPriceBook(actor, entity, "DEMO-RETAIL", "Fictional showroom prices",
+                PricingChannel.B2C, currencies[index], null, BigDecimal.ZERO);
+        long publication = catalog.createPublication(actor, entity, "DEMO-SHOP", "Fictional kitchen shop", CatalogChannel.B2C);
+        for (int n = 0; n < 400 * scale; n++) {
+            String category = n < 67 * scale ? "DEMO-SPARES" : n < 84 * scale ? "DEMO-ASSEMBLIES" : "DEMO-FIXTURES";
+            TrackingPolicy tracking = n == 1 ? TrackingPolicy.LOT : n == 2 ? TrackingPolicy.SERIAL : TrackingPolicy.BULK;
+            long sku = catalog.createProduct(actor, entity, "DEMO-SKU-" + String.format(java.util.Locale.ROOT, "%05d", n + 1),
+                    products[n % products.length] + " — model " + (n + 1), "DEMO-KITCHEN", category,
+                    "EA", tracking, null, null, null, null, null, Map.of());
+            catalog.changeLifecycle(actor, entity, sku, CatalogLifecycle.ACTIVE);
+            pricing.setBookItem(actor, entity, book, sku, BigDecimal.valueOf(25L + n % 175), "DEMO-STANDARD");
+            pricing.setBookItem(actor, entity, retailBook, sku, BigDecimal.valueOf(35L + n % 175), "DEMO-STANDARD");
+            catalog.includeSku(actor, entity, publication, sku);
+            skus.add(sku);
+        }
+        pricing.changePriceBookStatus(actor, entity, book, PricingStatus.ACTIVE);
+        pricing.changePriceBookStatus(actor, entity, retailBook, PricingStatus.ACTIVE);
+        catalog.changePublicationStatus(actor, entity, publication, PublicationStatus.ACTIVE);
+        int customers = (800 * scale) / 3 + (index < (800 * scale) % 3 ? 1 : 0);
+        for (int n = 0; n < customers; n++) {
+            long account = crm.createAccount(actor, entity, "DEMO-CUST-" + (n + 1),
+                    "Fictional " + new String[]{"Copperbrook", "Willowhaven", "Alderquay", "Cobalt Vale"}[n % 4]
+                            + " Kitchens " + (n + 1), AccountType.ORGANIZATION, null, "DEMO-C-" + (n + 1), null);
+            crm.createContact(actor, entity, account, "Demo buyer " + (n + 1), "Fictional purchasing contact",
+                    "buyer" + (n + 1) + "@example.invalid", "", false);
+            crm.createAddress(actor, entity, account, AddressType.SHIPPING, (n + 1) + " Example Lane", "",
+                    "Fictional Harbour", "", "DEMO1", "GB");
+        }
+        long supplier = 0;
+        for (int n = 0; n < 20 * scale; n++) {
+            long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1),
+                    "Fictional Foundry Supply " + (n + 1), AccountType.ORGANIZATION, null, null, "DEMO-S-" + (n + 1));
+            if (n == 0) supplier = account;
+            crm.createContact(actor, entity, account, "Demo supplier desk " + (n + 1), "Order desk",
+                    "supplier" + (n + 1) + "@example.invalid", "", false);
+        }
+        for (int n = 0; n < (index < 2 ? 2 : 0); n++) {
+            platform.createLocation(actor, entity, "DEMO-STORE-" + (n + 1), "Fictional kitchen showroom " + (n + 1));
+        }
+        long main = inventory.createWarehouse(actor, entity, "DEMO-MAIN", "Main distribution warehouse", null);
+        long branch = inventory.createWarehouse(actor, entity, "DEMO-BRANCH", "Regional replenishment warehouse", null);
+        long bin = inventory.createBin(actor, entity, main, "DEMO-RACK", "Receiving and picking rack");
+        long other = inventory.createBin(actor, entity, branch, "DEMO-RACK", "Branch receiving rack");
+        for (int n = 0; n < 20; n++) {
+            List<String> serials = n == 2 ? List.of("DEMO-SERIAL-001", "DEMO-SERIAL-002") : List.of();
+            long receipt = inventory.createReceipt(actor, entity, "DEMO-OPEN-" + (n + 1), bin,
+                    date.minusDays(30), "Fictional opening stock — physical only, pending accounting",
+                    List.of(new StockItemRequest(skus.get(n), BigDecimal.valueOf(n == 2 ? 2 : 20), "EA",
+                            BigDecimal.valueOf(10L + n), n == 1 ? "DEMO-LOT-001" : null,
+                            n == 1 ? date.plusDays(90) : null, serials, "Opening fixture")));
+            inventory.postReceipt(actor, entity, receipt);
+        }
+        long reservation = inventory.reserve(actor, entity, "DEMO-RESERVED", skus.get(0),
+                BigDecimal.valueOf(5), "EA", date, null, null);
+        long transfer = inventory.createTransfer(actor, entity, "DEMO-IN-TRANSIT", bin, other, date,
+                "Fictional branch replenishment", List.of(new StockItemRequest(skus.get(3),
+                        BigDecimal.valueOf(4), "EA", BigDecimal.ZERO, null, null, List.of(), "Transfer fixture")));
+        inventory.dispatchTransfer(actor, entity, transfer);
+        inventory.issue(actor, entity, "DEMO-PARTIAL-FIFO", bin, date, "Physical-only demonstration issue",
+                List.of(new StockItemRequest(skus.get(4), BigDecimal.valueOf(3), "EA", BigDecimal.ZERO,
+                        null, null, List.of(), "Pending accounting")));
+        inventory.setReorderPoint(actor, entity, bin, skus.get(20), BigDecimal.TEN);
+        long count = inventory.createCount(actor, entity, "DEMO-COUNT-OPEN", bin, date);
+        procurement.configure(actor, entity, new BigDecimal("10000"), BigDecimal.ZERO);
+        procurement.setSupplierCatalogItem(actor, entity, supplier, skus.get(0), "DEMO-SUP-SINK", "EA",
+                new BigDecimal("40"), currencies[index], 7);
+        long po = procurement.createPurchaseOrder(actor, entity, "DEMO-PO-PARTIAL", supplier, currencies[index],
+                date.minusDays(15), List.of(new PurchaseOrderLineRequest(skus.get(0), BigDecimal.TEN, "EA",
+                        new BigDecimal("40"), "Fictional replenishment — purchasing only")));
+        procurement.submitPurchaseOrder(actor, entity, po);
+        if ("SUBMITTED".equals(procurement.purchaseOrder(actor, entity, po).status())) {
+            procurement.approvePurchaseOrder(actor, entity, po, "Demo approval");
+        }
+        procurement.acknowledgePurchaseOrder(actor, entity, po, "DEMO-ACK-001", date.minusDays(14));
+        procurement.recordReceipt(actor, entity, po, "DEMO-DELIVERY-001", "DEMO-PURCHASE-RECEIPT",
+                date.minusDays(10), List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", null, null)));
+        if (index == 0) {
+            scenario(scenarios, entity, "Reserved sink demand", "20 on hand, 5 reserved, 15 available; no journal.", "/inventory/reservations/" + reservation);
+            scenario(scenarios, entity, "Branch goods in transit", "Four valve cartridges dispatched; destination not on hand.", "/inventory/transfers/" + transfer);
+            scenario(scenarios, entity, "Open cycle count", "Opening stock snapshot captured; count is not posted.", "/inventory/counts/" + count);
+            scenario(scenarios, entity, "Partial supplier delivery", "10 ordered, 4 received, 6 outstanding; purchasing only, no stock/journal coupling.", "/procurement/orders/" + po);
+            scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
+            scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
+            scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
+            scenario(scenarios, entity, "Never-stocked reorder shortage", "SKU 21 has zero on hand against threshold 10.", "/inventory?text=DEMO-SKU-00021");
+            scenario(scenarios, entity, "Online kitchen shop", "Active B2C catalog with real products and retail prices; checkout is simulated.", "/storefront");
+            scenario(scenarios, entity, "Trade and showroom price comparison", "Two active price books; illustrative 20% tax, no accounting entries.", "/pricing");
+            scenario(scenarios, entity, "Fictional customer contacts", "Customer organizations have shipping addresses and example.invalid buyer emails.", "/crm/accounts?text=DEMO-CUST");
+            scenario(scenarios, entity, "Supplier sourcing catalog", "First supplier offers sink SKU 1 at 40 each with a seven-day lead time.", "/procurement");
+            scenario(scenarios, entity, "Spare parts master", "Replacement parts are categorized independently from manufactured assemblies.", "/catalog?text=DEMO-SKU-00001");
+            scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; no fabricated BOM or production order.", "/catalog/sku/" + skus.get(70 * scale));
+            scenario(scenarios, entity, "Serial product master", "Serial policy is explicit on SKU 3, independent of physical serial history.", "/catalog/sku/" + skus.get(2));
+            scenario(scenarios, entity, "Physical FIFO valuation", "On-hand layer value 7490.00 in this entity currency; 52.00 remains in transit. No journal reconciliation claim.", "/inventory/valuation");
+            scenario(scenarios, entity, "Opening receipt audit", "Twenty historical receipts remain immutable, each with a real source document.", "/inventory/movements?text=DEMO-OPEN");
+            scenario(scenarios, entity, "Fictional showroom locations", "Two platform locations represent this entity's showrooms.", "/locations/search");
+            scenario(scenarios, entity, "Regional warehouse arrival", "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory");
+            scenario(scenarios, entity, "Unstocked online product", "Published SKU 21 has a reorder shortage; catalog publication does not invent availability.", "/catalog/sku/" + skus.get(20));
+        }
+    }
+
+    /** Adds a stable, ordered scenario referencing a real entity-owned record. */
+    private static void scenario(List<DemoScenario> scenarios, long entity, String title, String expected, String path) {
+        scenarios.add(new DemoScenario(scenarios.size() + 1, entity, title, expected, path));
+    }
+
+    /** Rejects forged/stale administrator personas before reading global seed metadata. */
+    private void authorize(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN || !platform.localActor(actor.id()).equals(actor)) {
+            throw new SecurityException("Only a registered local administrator may load or inspect demo data.");
+        }
+    }
+
+    /** Hashes the deterministic recipe identity, not database-generated IDs or elapsed time. */
+    private static String fingerprint(DemoProfile profile, LocalDate date) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest((VERSION + "|" + profile + "|" + date).getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("Required SHA-256 is unavailable.", ex);
+        }
+    }
+}
