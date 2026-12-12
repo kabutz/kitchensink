@@ -5,9 +5,9 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/core` / `/Users/heinz/git/kitchensink-core`.
-- Current verified source revision: `4ab4f81508dd9f3a53c63cc968e1aa986322ee30`
-  on `feature/core`; the Java 25 full reactor and packaged acceptance run passed
-  at this exact revision.
+- Current verified source revision: `f2382269aadcb5656a9a85ef3f14d1228908b425`
+  on `feature/core`, synchronized with `origin/feature/core`; the Java 25 full
+  reactor and packaged acceptance run passed at this exact revision.
 - The previous pinned build failure for inactive-account journal reversal was
   resolved by Finance commit `efcab89`; the regression passes in the current
   full reactor build.
@@ -27,9 +27,9 @@ AI-generated educational example. Not production software.
 | platform | PARTIAL | Existing local identity, entity, audit, hierarchy, notification, location, fiscal calendar, number series, attachments and job-history implementation remains. Prompt 01 is not complete; see `docs/implementation-status.md` for known deferred behavior. `PlatformService` implements the foundation `AuditTrail` contract. |
 | CRM, Catalog, Pricing | AVAILABLE | Current APIs and implementations were exercised by full reactor and packaged module-path acceptance tests. Catalog now exposes an additive channel-search family/category facet overload; filtering occurs before pagination and is covered by Catalog and Storefront tests. |
 | Quotations, Sales | AVAILABLE | Existing implementation and tests remain unchanged. Order, quote, reservation, fulfillment and billing-allocation boundaries are recorded in the existing status and dependency documents. |
-| Accounting, Inventory, Procurement, Fulfillment | OUTSIDE CURRENT CORE SLICE | Registered modules; Finance and Logistics own implementation. Current global status and dependency map distinguish partial source from cross-module blockers. The Financial postings note records that Accounting uses the Platform fiscal-period guard. |
+| Accounting, Inventory, Procurement, Fulfillment | OUTSIDE CURRENT CORE SLICE | Registered modules; Finance and Logistics own implementation. Accounting V05003 adds atomic idempotent posting batches and persisted batch queries; the additive consumer contract remains PROPOSED pending review. Current global status and dependency map distinguish partial source from cross-module blockers. |
 | Receivables, Payables, Treasury, Risk | OUTSIDE CURRENT CORE SLICE | Registered Finance-owned modules, all PARTIAL pending cross-module acceptance. QA-0001 is independently VERIFIED. |
-| Projects, Workforce, Assets | OUTSIDE CURRENT CORE SLICE | Registered Operations-owned modules, all PARTIAL. Projects migrations extend through V17005; Workforce now extends through V18004. Workforce V18002–V18004 postdate the prior integrated V25001; upgrade behavior remains unverified. |
+| Projects, Workforce, Assets | OUTSIDE CURRENT CORE SLICE | Registered Operations-owned modules, all PARTIAL. Projects migrations extend through V17005; Workforce extends through V18005, including approved-claim reimbursement previews; Assets adds a current cost-center report. Late migrations V18002–V18005 postdate the prior integrated V25001; upgrade behavior remains unverified. |
 | Manufacturing, Quality, Service | OUTSIDE CURRENT CORE SLICE | Standalone module sources exist but are not registered in the current root reactor or canonical app composition. Manufacturing migrations V14001–V14003 and Service migrations V16001–V16003 are below V25001; registration awaits owner review and an agreed, tested migration-upgrade path. |
 | Subscriptions | VERIFIED | Prompt 20 implementation and registration are present in the current branch. V20001, public API, JDBC service, web workflow and documentation are present; service coverage is 99.5% lines / 89.2% branches. Concurrent exact plan/contract create retries return original IDs; conflicting plan terms fail without duplicate rows. Renewals remain non-posting previews. |
 | Storefront | PARTIAL | Prompt 21 B2C catalog, cart, wish list and checkout simulation/history are present; Catalog-owned family/category facets are now wired through service, controller and UI. Approved simulations remain pending Workflow and do not create Sales orders or reserve stock. |
@@ -55,17 +55,25 @@ AI-generated educational example. Not production software.
   Core handoff, dependency map, and global implementation status. No production
   code, public API, module edge, or root/app registration changed in this
   documentation checkpoint.
+- Verified the newly integrated source at `f238226` with a clean Java 25
+  reactor/package run and refreshed the Core status, migration heads and
+  late-migration caveat. Added the Accounting V05003 posting-batch consumer
+  contract to the dependency map as PROPOSED and updated the global Accounting
+  scope and Catalog branch-coverage measurement. The clean run does not
+  establish upgrade behavior for migration versions added below V25001.
 
 ## Verification
 
 - Java runtime: Amazon Corretto 25.0.4.1; Maven Wrapper 3.9.11.
 - `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` on
-  `4ab4f81508dd9f3a53c63cc968e1aa986322ee30`: **366 Surefire and 13 Failsafe
-  tests passed**, with 0 failures, errors or skips. This includes all 13
-  packaged named-module distribution tests. The fresh packaged database applied
-  61 registered migrations through V25001, including Workforce V18002–V18004.
+  `f2382269aadcb5656a9a85ef3f14d1228908b425`: **384 Surefire and 13 Failsafe
+  tests passed**, with 0 failures, errors or skips. All 13 packaged named-module
+  distribution tests passed. The fresh packaged database applied **63
+  registered migrations through V25001**, including Accounting V05003 and
+  Workforce V18002–V18005.
 - This clean-database run does not verify upgrading an existing database that
-  already applied V25001 with later-arriving Workforce V18002–V18004.
+  already applied V25001 with later-arriving Accounting V05003 and Workforce
+  V18002–V18005.
   Manufacturing V14001–V14003 and Service V16001–V16003 remain unregistered
   and were not part of this reactor or packaged run.
 - The aggregate app/platform/foundation JaCoCo report remains 1643/1723 lines
@@ -82,7 +90,7 @@ AI-generated educational example. Not production software.
 - Focused Platform persistence, numbering and job-history tests from the
   preceding checkpoint: 52 passed. The focused Catalog/Storefront reactor test
   run passed, including 13 Catalog and 5 Storefront module tests.
-- `JdbcCatalogService`: 698/727 lines (96.0%) and 303/356 branches (85.1%),
+- `JdbcCatalogService`: 698/727 lines (96.0%) and 304/356 branches (85.4%),
   meeting the 90%/85% service floor.
 - `JdbcSubscriptionService`: 399/401 lines (99.5%) and 157/176 branches
   (89.2%). The packaged acceptance suite enforces 90% line / 85% branch after
@@ -98,13 +106,12 @@ AI-generated educational example. Not production software.
 
 ## Next Core action
 
-Keep the Projects migration head at V17005 and Workforce head at V18004 in the
-graph. Spec 00's dependency list is the allowed direct-edge graph, so a phased
-Workflow slice may declare only the allowed edges it actually uses;
-the current shipment proposal's Foundation, Platform, Fulfillment and
-Accounting edges are allowed. Do not register or implement that proposal until
-Finance/Logistics accept the contract and route boundary, Integration supplies
-the module source, and the migration-upgrade path is verified. Platform prompt
+Keep Projects through V17005 and Workforce through V18005 in the graph; include
+Accounting V05003. Coordinate a deterministic upgrade path for these migrations
+that arrived after the integrated V25001 before claiming persistent-database
+upgrade support. Do not register or implement the proposed Workflow shipment
+slice until Finance/Logistics accept the contract and route boundary, Integration
+supplies the module source, and migration ordering is verified. Platform prompt
 01 remains partial; Storefront checkout and subscription billing still require
 accepted Workflow/Receivables contracts. Do not add a competing posting or
 order-creation path.
