@@ -63,6 +63,16 @@ Allowed transitions are `DRAFT + RELEASE -> RELEASED`, `DRAFT + CANCEL -> CANCEL
 
 This status transition is descriptive only: `RELEASE` does not reserve components, `START` does not issue stock, `COMPLETE` does not receive finished goods or post WIP/cost, and `CANCEL` does not unwind prior operations. Production adapters must couple these changes to real Inventory/Accounting effects under the owner-approved transaction boundary before exposing them as operational lifecycle actions.
 
+## Proposed production cost variance API
+
+Status: PROPOSED; the pure calculator is implemented, but no production cost source, work-order reporting adapter or posting operation exists.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`; the module now has a direct, transitive public dependency on Foundation for `Money` and `Quantity`.
+
+The entry point is `ProductionCostCalculator.calculate(ProductionCostRequest) -> ProductionCostReport`. The caller supplies the work-order reference, planned/good/scrapped output quantities in one Catalog base unit, and material/labor/overhead `ProductionCostInput(standardCostPerUnit, actualCost)` values in one explicit currency. `ProductionCostReport` returns those quantities, `unreportedPlannedOutput`, ordered category comparisons and exact standard/actual/variance totals. Planned quantity must equal good plus scrap plus unreported output; reported output must be positive and no greater than plan. Costs must be non-negative and currency-consistent.
+
+For each category, `standardCost = standardCostPerUnit × (goodOutput + scrappedOutput)` and `variance = actualCost − standardCost`; positive variance is unfavorable. Totals are exact `Money` sums; this pure preview does not round, inspect Inventory movement costs, post WIP/finished goods, mutate stock or write journals. Its caller must supply actual cost snapshots matching the reported output, and this calculation does not allocate rework or costs to unreported output. The worked EUR example and rule/test IDs are documented in `erp-manufacturing/README.md`.
+
 ## Proposed Quality inspection sample API
 
 Status: PROPOSED; the pure sample calculator is implemented on this branch, but no inspection persistence, quarantine control, disposition workflow or trace adapter exists.
