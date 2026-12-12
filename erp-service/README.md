@@ -65,11 +65,21 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-ESTIMATE-02 non-covered results and input bounds | `ServiceEstimateCalculatorTest.classifiesNoncoveredWarrantyResultsAsCustomerChargeReview`, `rejectsMalformedEstimateInputsAndMixedCurrencies` |
 | SRV-ESTIMATE-CONTRACT-01 public estimate snapshots | `ServiceEstimateCalculatorTest.rejectsInconsistentPublicPreviewValuesAndPartExtensions` |
 | SRV-ESTIMATE-UI-01–02 admin preview, Catalog validation and no side effects | `InstalledAssetServiceTest.previewsEvidenceBasedEstimateWithoutPersistingOrTouchingStock`, `rejectsViewerAndInactiveSkuEstimatePreviewsWithoutSideEffects` |
+| SRV-DISPATCH-01 skill matching and deterministic selection | `ServiceDispatchPlannerTest.selectsLowestIdTechnicianWithAllSkillsRegardlessOfInputOrder` |
+| SRV-DISPATCH-02 half-open booking availability | `ServiceDispatchPlannerTest.allowsExactBookingBoundariesAndRejectsOverlappingAvailability` |
+| SRV-DISPATCH-03 unavailable and unqualified roster outcomes | `ServiceDispatchPlannerTest.classifiesMissingSkillsAndAcceptsAnUnskilledSnapshot` |
+| SRV-DISPATCH-CONTRACT-01–02 validation and immutable snapshots | `ServiceDispatchPlannerTest.rejectsInvalidDispatchInputsAndInconsistentResultSnapshots`, `sortsAndDefensivelyCopiesCallerSnapshots` |
 | SRV-WARRANTY-01 inclusive expiry and start | `treatsCoverageStartAndExpiryAsInclusive` |
 | SRV-WARRANTY-02 exclusions and ownership | `excludedIssueRemainsChargeableDuringActiveWarrantyDates`, `rejectsDifferentEntityCustomerSkuOrSerial`, `rejectsInvalidAssetTermsAndTicketIdentity` |
 | SRV-SLA-01 business hours/holiday/zone arithmetic | `excludesClosedHoursWeekendsAndConfiguredHolidays`, `resolvesBusinessWindowsInTheCalendarZoneAcrossDaylightSavingChange`, `returnsZeroBusinessTimeOutsideTheWorkingCalendar` |
 | SRV-SLA-02 exact target boundary and validation | `targetBoundaryIsMetAndOneSecondAfterIsBreached`, `rejectsReversedIntervalsInvalidPoliciesAndInvalidCalendars` |
 
+## Non-persisting technician dispatch eligibility preview (`SRV-DISPATCH-01`–`SRV-DISPATCH-03`)
+
+- `ServiceDispatchPlanner.preview(ServiceDispatchRequest)` selects the lowest technician ID whose supplied skill snapshot contains every required skill and whose supplied bookings do not overlap the proposed interval. Both proposed and existing intervals are half-open `[start, end)`, so exact adjacency is available.
+- `NO_SKILLED_TECHNICIAN` means no supplied snapshot has all required skills; `NO_AVAILABLE_TECHNICIAN` means at least one skilled snapshot exists but each overlaps a booking; `ASSIGNABLE` carries the selected ID. Technicians with no skill codes are valid snapshots but cannot satisfy a non-empty requirement.
+- Roster/skill/booking snapshots are caller-provided, bounded, and defensively copied. The calculation does not verify the ticket, entity ownership, technician employment or skills, roster completeness, booking freshness, business hours, travel time or qualifications against Workforce. It has no controller or persistence, does not reserve a time slot, and is not an authoritative dispatch; availability can change immediately after preview.
+
 ## Blocked integrations
 
-Technician dispatch and skills, actual parts reservation/consumption rollback, repair/return outcomes, persisted estimate/customer-approval workflows and billing remain unimplemented. The non-persisting estimate preview does not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.
+Authoritative technician roster/skill management and persisted dispatch, actual parts reservation/consumption rollback, repair/return outcomes, persisted estimate/customer-approval workflows and billing remain unimplemented. The dispatch and estimate previews do not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.
