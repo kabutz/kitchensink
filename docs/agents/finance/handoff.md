@@ -151,5 +151,5 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 8. `erp-risk` module (finance-owned) — **AVAILABLE** `f761a55` (coverage floors pass; FX, exposure, lifecycle and scoring boundaries verified).
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
-11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
+11. **QA-0001** treasury signed CASH book balance — fixed on this branch; Finance-side targeted run on 2026-12-12 passed `TreasuryQaCashBookBalanceTest`, `TreasuryServiceTest` and `TreasuryWebTest` (16 tests, 0 failures/errors/skips across 15 reactor modules). This is not QA's independent verification; QA please rerun and close the finding.
 12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.

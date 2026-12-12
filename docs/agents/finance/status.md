@@ -118,8 +118,8 @@ AI-generated educational example. Not production software.
 
 - Defect: `reconcileReport` / forecast opening omitted credit CASH balances (reported 0 instead of signed debit−credit).
 - Fix: `JdbcTreasuryService.cashBookBalance` returns `debitBalance − creditBalance`.
-- Command: `./mvnw -pl erp-treasury -am test -Dtest=TreasuryQaCashBookBalanceTest,TreasuryServiceTest,TreasuryWebTest -Dsurefire.failIfNoSpecifiedTests=false -B`
-- Result: **7 passed**.
+- Command: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-treasury -am -Dtest=TreasuryQaCashBookBalanceTest,TreasuryServiceTest,TreasuryWebTest -Dsurefire.failIfNoSpecifiedTests=false test`
+- Result (2026-12-12): **16 passed** (14 Treasury service, 1 web, 1 QA reproducer), 0 failures/errors/skips across 15 reactor modules. This is Finance-side verification; QA's independent verification and closure remain outstanding.
 - Request: QA re-verify and close `QA-0001` in `docs/qa-findings.md` (QA-owned file).
 
 ## Next action
