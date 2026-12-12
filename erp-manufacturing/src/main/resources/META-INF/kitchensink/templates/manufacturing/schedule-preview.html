@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Scheduling preview | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Scheduling preview</h1>
+    <p>This read-only preview resolves a persisted effective routing against the capacity snapshots entered below.
+      Capacity and existing commitments are caller-supplied, not live calendar data. A result reserves no minutes,
+      creates no work order, and does not authorize or release production.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Manufacturing pages" class="mb-3">
+      <a th:href="@{/}">Home</a> · <a th:href="@{/manufacturing/boms}">BOM revisions</a> ·
+      <a th:href="@{/manufacturing/work-orders}">Work orders</a> ·
+      <a th:href="@{/manufacturing/schedule}">Scheduling preview</a>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="capacity-reference-heading">
+      <h2 id="capacity-reference-heading">Entity-owned work centers</h2>
+      <p th:if="${#lists.isEmpty(workCenters)}">No work centers are configured for this entity.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>First 100 entity-owned work centers; use the IDs in route and capacity inputs</caption>
+          <thead><tr><th scope="col">ID</th><th scope="col">Code</th><th scope="col">Name</th></tr></thead>
+          <tbody><tr th:each="center : ${workCenters}">
+            <td th:text="${center.id()}"></td>
+            <td th:text="${center.code()}"></td>
+            <td th:text="${center.name()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/manufacturing/work-centers}" class="mt-3">
+        <h3>Create a work center</h3>
+        <p>Work-center references are entity-unique. This saves configuration only; it creates no capacity calendar.</p>
+        <label for="centerCode">Work-center code</label>
+        <input class="form-control" id="centerCode" name="code" maxlength="40" required>
+        <label for="centerName">Work-center name</label>
+        <input class="form-control" id="centerName" name="name" maxlength="120" required>
+        <button class="btn btn-secondary mt-2" type="submit">Create work center</button>
+      </form>
+    </section>
+
+    <section class="mb-4" aria-labelledby="routing-revisions-heading">
+      <h2 id="routing-revisions-heading">Persisted routing revisions</h2>
+      <p th:if="${#lists.isEmpty(routingRevisions)}">No routing revisions are recorded for this entity.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>First 100 immutable, effective-dated route revisions</caption>
+          <thead><tr><th scope="col">SKU ID</th><th scope="col">Revision</th><th scope="col">Effective window</th>
+            <th scope="col">Operations and work centers</th></tr></thead>
+          <tbody><tr th:each="revision : ${routingRevisions}">
+            <td th:text="${revision.skuId()}"></td>
+            <td th:text="${revision.revisionCode()}"></td>
+            <td th:text="${revision.effectiveFrom() + ' through ' + (revision.effectiveThrough() == null ? 'open' : revision.effectiveThrough())}"></td>
+            <td><ul class="mb-0"><li th:each="operation : ${revision.operations()}"
+                    th:text="${operation.sequence() + ': work center ' + operation.workCenterId() + ', setup ' + operation.setupMinutes() + ' min, run ' + operation.runMinutesPerUnit() + ' min/unit'}"></li></ul></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/manufacturing/routings}" class="mt-3">
+        <h3>Create an effective-dated routing revision</h3>
+        <p>Enter one operation per line as <code>sequence,workCenterId,setupMinutes,runMinutesPerUnit</code>.
+          Sequence and work-center IDs must be unique/existing; all operation lines are required and no capacity is reserved.</p>
+        <input type="hidden" name="requestKey" th:value="${routingRequestKey}">
+        <label for="routeSkuId">Active Catalog SKU</label>
+        <select class="form-select" id="routeSkuId" name="skuId" required>
+          <option value="">Choose an active Catalog SKU</option>
+          <option th:each="sku : ${skus}" th:value="${sku.id()}"
+                  th:text="${'SKU #' + sku.id() + ' — ' + sku.sku() + ' — ' + sku.name()}"></option>
+        </select>
+        <label for="revisionCode">Revision code</label>
+        <input class="form-control" id="revisionCode" name="revisionCode" maxlength="40" required>
+        <label for="effectiveFrom">Inclusive effective start</label>
+        <input class="form-control" id="effectiveFrom" name="effectiveFrom" type="date" th:value="${asOf}" required>
+        <label for="effectiveThrough">Inclusive effective end (optional)</label>
+        <input class="form-control" id="effectiveThrough" name="effectiveThrough" type="date">
+        <label for="operations">Routing operations</label>
+        <textarea class="form-control" id="operations" name="operations" rows="4" maxlength="16000" required></textarea>
+        <button class="btn btn-secondary mt-2" type="submit">Save routing revision</button>
+      </form>
+    </section>
+
+    <section class="mb-4" aria-labelledby="schedule-form-heading">
+      <h2 id="schedule-form-heading">Preview one planned order</h2>
+      <p>Choose an active Catalog SKU and a persisted route. Enter one line per available work-center date using
+        <code>workCenterId,date,totalCapacityMinutes,alreadyCommittedMinutes</code>. Include every date that may be
+        needed by the routing. A capacity shortage returns conflicts with no partial schedule retained.</p>
+      <form method="post" th:action="@{/manufacturing/schedule/preview}">
+        <label for="reference">Preview reference</label>
+        <input class="form-control" id="reference" name="reference" maxlength="100"
+               pattern="[A-Za-z0-9][A-Za-z0-9._:-]*" required>
+        <label for="skuId">Catalog SKU</label>
+        <select class="form-select" id="skuId" name="skuId" required>
+          <option value="">Choose an active Catalog SKU</option>
+          <option th:each="sku : ${skus}" th:value="${sku.id()}"
+                  th:text="${'SKU #' + sku.id() + ' — ' + sku.sku() + ' — ' + sku.name() + ' (' + sku.unitCode() + ')'}"></option>
+        </select>
+        <label for="quantity">Planned output quantity</label>
+        <input class="form-control" id="quantity" name="quantity" type="number" min="0" step="any" required>
+        <label for="asOf">First schedulable date</label>
+        <input class="form-control" id="asOf" name="asOf" type="date" th:value="${asOf}" required>
+        <label for="routingEffectiveOn">Routing selection date</label>
+        <input class="form-control" id="routingEffectiveOn" name="routingEffectiveOn" type="date"
+               th:value="${asOf}" required>
+        <label for="dueDate">Required completion date</label>
+        <input class="form-control" id="dueDate" name="dueDate" type="date"
+               th:value="${defaultDueDate}" required>
+        <label for="capacities">Daily work-center capacity windows</label>
+        <textarea class="form-control" id="capacities" name="capacities" rows="6" maxlength="16000"></textarea>
+        <button class="btn btn-primary mt-2" type="submit">Calculate scheduling preview</button>
+      </form>
+    </section>
+
+    <section th:if="${schedulePlan != null}" aria-labelledby="schedule-result-heading" class="mb-4">
+      <h2 id="schedule-result-heading">Preview result</h2>
+      <article th:each="schedule : ${schedulePlan.workOrders()}" class="mb-4">
+        <h3 th:text="${schedule.workOrderReference()}"></h3>
+        <p>Catalog SKU ID <span th:text="${schedule.skuId()}"></span>; due
+          <span th:text="${schedule.dueDate()}"></span>;
+          <strong th:text="${schedule.scheduled() ? 'SCHEDULED IN SUPPLIED SNAPSHOTS' : 'CAPACITY SHORTAGE'}"></strong>.</p>
+        <p th:if="${!schedule.scheduled()}">No partial operation allocations were retained.</p>
+        <div th:if="${schedule.scheduled()}" class="table-responsive">
+          <table class="table table-striped">
+            <caption>Complete route allocations; this preview reserves no capacity</caption>
+            <thead><tr><th scope="col">Operation</th><th scope="col">Work center ID</th>
+              <th scope="col">Required minutes</th><th scope="col">Start</th><th scope="col">Finish</th>
+              <th scope="col">Daily allocations</th></tr></thead>
+            <tbody><tr th:each="operation : ${schedule.operations()}">
+              <td th:text="${operation.sequence()}"></td>
+              <td th:text="${operation.workCenterId()}"></td>
+              <td th:text="${operation.requiredMinutes()}"></td>
+              <td th:text="${operation.startOn()}"></td>
+              <td th:text="${operation.finishOn()}"></td>
+              <td><ul class="mb-0"><li th:each="allocation : ${operation.dailyAllocations()}"
+                      th:text="${allocation.operatingDate() + ': ' + allocation.minutes() + ' min'}"></li></ul></td>
+            </tr></tbody>
+          </table>
+        </div>
+        <div th:if="${!schedule.scheduled()}" class="table-responsive">
+          <table class="table table-striped">
+            <caption>Capacity shortages by blocked route operation</caption>
+            <thead><tr><th scope="col">Operation</th><th scope="col">Work center ID</th>
+              <th scope="col">Required minutes</th><th scope="col">Available minutes</th>
+              <th scope="col">Shortage minutes</th></tr></thead>
+            <tbody><tr th:each="conflict : ${schedule.conflicts()}">
+              <td th:text="${conflict.sequence()}"></td>
+              <td th:text="${conflict.workCenterId()}"></td>
+              <td th:text="${conflict.requiredMinutes()}"></td>
+              <td th:text="${conflict.availableMinutes()}"></td>
+              <td th:text="${conflict.shortageMinutes()}"></td>
+            </tr></tbody>
+          </table>
+        </div>
+      </article>
+      <p>Confirm live calendars, commitments and production readiness before acting; this preview makes no reservation or order.</p>
+    </section>
+  </main>
+</body>
+</html>

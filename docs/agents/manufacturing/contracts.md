@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
+Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and module-owned BOM/work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
 
 ## Pure BOM calculation API
 
@@ -103,7 +103,7 @@ These are illustrative deterministic sample rules, not a statistical/industry sa
 
 ## Service warranty, SLA and diagnostic-ticket integration status
 
-Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators and Service-owned installed-asset/diagnostic-ticket persistence are implemented in `erp-service`; technician dispatch, parts, repair returns and billing are not.
+Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators, Service-owned installed-asset/diagnostic-ticket persistence, and a non-persisting estimate preview are implemented in `erp-service`; technician dispatch, parts, repair returns, persisted quotes and billing are not.
 
 Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warranty entry point is `WarrantyCoverageCalculator.evaluate(InstalledAssetSnapshot, WarrantyEvaluationRequest) -> WarrantyCoverageResult`:
 
@@ -113,6 +113,14 @@ Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warr
 - The calculator result is a coverage classification only; it creates no work order, estimate, reservation, parts consumption or invoice. `InstalledAssetService` persists a snapshot only after resolving the customer through the source Sales order/CRM account and validating the delivered serialized Fulfillment effect against the latest Inventory trace. Warranty dates/exclusions and evidence references are supplied by an administrator because Catalog has no published warranty term.
 
 The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Instant measuredAt, ServiceSlaPolicy, BusinessHoursCalendar) -> ServiceSlaEvaluation`. `BusinessHoursCalendar(ZoneId, Set<DayOfWeek>, LocalTime opensAt, LocalTime closesAt, Set<LocalDate> holidays)` defines one same-day local work window; overnight windows and breaks are not modeled. It sums exact elapsed `Duration` intersections with working, non-holiday windows after resolving local boundaries with Java `atZone`. The positive `ServiceSlaPolicy(Duration targetBusinessTime)` is met through the exact target boundary; `breached` becomes true only when elapsed business time is greater than the target. Reversed instants and invalid calendars/policies are rejected. `ServiceTicketService` persists the evidenced SLA/calendar snapshot, opening warranty classification, append-only diagnostic ticket history and exact business-time SLA query. Technician assignment, dispatch, actual parts effects and billing remain outside this slice.
+
+### Service estimate preview — safe intermediate operation
+
+`ServiceEstimateCalculator.calculate(ServiceEstimateRequest) -> ServiceEstimatePreview` calculates an exact, pre-tax amount breakdown without persistence or posting. The administrator-only `POST /service/tickets/{id}/estimate-preview` accepts operator-entered evidence reference, labor hours/hourly charge and up to 100 part rows (`lineNumber,skuId,quantity,unitCharge`). `CatalogService.sku` resolves each part within the actor's entity; only active SKUs are accepted and quantities use their Catalog base unit. The entity's functional currency is applied to labor and part charges.
+
+Formula: `laborAmount = laborHourlyCharge × laborHours`; `partExtension = unitCharge × quantity`; `totalAmount = laborAmount + sum(partExtensions)`. `BigDecimal` calculations are exact with no rounding; tax, discounts, FX and price-source verification are excluded. The preview uses the ticket's immutable warranty-eligibility snapshot from opening. `COVERED` requires `WARRANTY_REVIEW_REQUIRED`; all other eligibility results require `CUSTOMER_CHARGE_REVIEW_REQUIRED`. Neither review state decides coverage, customer liability or billing.
+
+The preview is flash-only: it creates no estimate document/history, customer approval, work authorization, stock reservation/consumption, invoice or journal. A persisted quote and approval workflow, authoritative price/terms, and charge handoff remain follow-up contracts. The worked example `1.25 × EUR 80.00 + 2 EA × EUR 12.50 + 0.5 EA × EUR 5.25 = EUR 127.6250` is before tax. `SRV-ESTIMATE-01`–`03`, `SRV-ESTIMATE-CONTRACT-01` and `SRV-ESTIMATE-UI-01`–`02` map to calculator and route tests in `erp-service/README.md`.
 
 ## Persisted BOM revision API — implemented here; cross-module proposal pending review
 
@@ -126,7 +134,15 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 - Revision content is append-only; corrections require a new revision. Inclusive effective-date ranges for one parent may not overlap, while adjacent dates are permitted. Creation persists header and component lines and appends the Platform audit event in one transaction. Reads and calculation never mutate data.
 - Migration `V14001` is under `META-INF/kitchensink/manufacturing/db/migration/`. `BomRevisionServiceTest` verifies exact retry/conflicting retry, active Catalog SKU and base-unit validation, inclusive effectivity selection/overlap, persistence reload, multi-level Catalog-backed explosion, cycle rejection, entity isolation, read/write roles, bounded literal search, and rollback after a later component insert fails after an earlier line has been written.
 
-This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and canonical navigation for the module-owned page remain a separate required handoff.
+This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and canonical navigation for the module-owned pages remain a separate required handoff.
+
+## BOM revision and explosion pages — module-owned UI, canonical registration pending
+
+The module-owned Thymeleaf pages are served at `GET /manufacturing/boms` and `GET /manufacturing/boms/explosion`. `BomRevisionController` obtains the session persona/entity through `PlatformService`, loads active Catalog SKUs through `CatalogService`, and delegates revision persistence and explosion to `BomRevisionService`; it does not query upstream tables. Revision searches support parent SKU, literal revision text and bounded pagination. The page lists saved component snapshots and exposes a revision form only to administrators.
+
+`POST /manufacturing/boms` accepts a stable request key, parent SKU ID, revision code, inclusive effective dates and at most 100 component lines, each encoded as line number, Catalog SKU ID, base unit, quantity per parent and expected scrap fraction. `BomRevisionRequest` and the persistence API validate the authoritative inputs, entity ownership, Catalog lifecycle/units and immutable effective-date rules. The controller displays input or authorization errors without claiming a save; successful revisions redirect to their parent-SKU list. The explosion form selects a finished SKU, positive quantity and required date, then renders aggregated gross requirements and each nested BOM path. This operation is read-only and does not reserve stock, create work orders/procurement, or post cost.
+
+`ManufacturingControllerTest` verifies real page rendering and database-backed revision creation followed by a persisted multilevel explosion (`MFG-BOM-UI-01`), plus malformed component input and rejection of viewer submission (`MFG-BOM-UI-02`). The pages remain module-owned: canonical route registration, navigation, CSRF and application security behavior must be verified by Core after module registration.
 
 ## Persisted routing and work-center API — implemented here; cross-module proposal pending review
 
@@ -140,6 +156,12 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 - `routingRevision(Actor, long entityId, long routingRevisionId) -> RoutingRevision`, `searchRoutingRevisions(Actor, long entityId, Long skuId, String text, int page, int size) -> RoutingRevisionPage`, and `effectiveRouting(Actor, long entityId, long skuId, LocalDate effectiveOn) -> RoutingSnapshot` are entity-scoped reads. The effective lookup requires exactly one matching route.
 - `RoutingWorkOrderRequest(String workOrderReference, long skuId, BigDecimal quantity, LocalDate routingEffectiveOn, LocalDate dueDate)` supplies an explicitly selected route date, rather than assuming it equals the due date. `RoutingScheduleRequest(LocalDate asOf, List<RoutingWorkOrderRequest> workOrders, List<WorkCenterCapacity> capacities)` combines these requests with caller-supplied daily capacity/commitment snapshots. `previewSchedule(Actor, long entityId, RoutingScheduleRequest) -> CapacityPlan` resolves the Catalog base unit and effective persisted route, verifies all centers belong to the entity, then delegates to `CapacityScheduler`.
 - Work-center and routing mutations require an administrator, append Platform audit history in the same transaction, and write only Manufacturing-owned tables. Read and schedule operations require entity access. Migration `V14002` is under `META-INF/kitchensink/manufacturing/db/migration/`. `RoutingServiceTest` covers exact retry/conflict, inclusive overlap/effectivity, Catalog/center ownership, bounded literal search, schedule determinism, no-mutation behavior and rollback after a later operation insert fails; `RoutingContractsTest` covers invalid snapshots and defensive copies. This API never reserves capacity, persists work orders, reads/writes stock or posts cost; capacity/commitment snapshots remain inputs until a work-order owner is integrated.
+
+### Routing configuration and schedule preview pages — canonical registration pending
+
+The module-owned `GET /manufacturing/schedule` page displays up to 100 entity-owned work centers, routing revisions and active Catalog SKUs. Administrators may submit `POST /manufacturing/work-centers` and `POST /manufacturing/routings`; both call `RoutingService` so service-level ownership, role checks, idempotency, Catalog validation and same-transaction Platform audit remain authoritative. Route operation rows are entered as `sequence,workCenterId,setupMinutes,runMinutesPerUnit`; a stable request key is included for revision retry handling.
+
+The same page posts a single planned request to `/manufacturing/schedule/preview` with explicit first schedulable, route-effective and due dates plus at most 100 caller-supplied capacity windows (`workCenterId,date,totalCapacityMinutes,alreadyCommittedMinutes`). It renders complete allocations or conflicts with shortage minutes; a shortage retains no partial allocation. No capacity is reserved and no work order, audit entry, stock movement or accounting effect is created. `ManufacturingControllerTest` covers setup form persistence, valid and shortage rendering, malformed/bounded input and entity/role access (`MFG-SCHED-UI-01`–`04`). Core must register the module, expose Flyway migrations and verify canonical navigation, CSRF and application security before integrated use.
 
 ## Proposed persisted draft work-order API
 

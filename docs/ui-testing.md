@@ -29,8 +29,24 @@ Summing the line and branch counters from 22 module JaCoCo reports gives
 84.61% line and 75.31% branch coverage; these are per-module report totals,
 not a dedicated aggregate report.
 
-This verifies the current Maven build, existing tests and named-module
-distribution checks. For a live local run after verification:
+On the working tree based on integration revision
+`1c59f69c1725cea79a1b087092fb84b0a650f442`, Java 25 `./mvnw -B clean verify`
+passed after the responsive-table change with 363 Surefire tests and 13
+Failsafe tests; failures, errors and skips were all zero. The aggregate
+app/platform/foundation JaCoCo report measured 95.4% line and 79.1% branch
+coverage. This is not an all-business-module aggregate. The targeted
+`UiWebTest` passed all 7 tests, including test-only HTTP requests for 409 and
+500 responses; `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js`
+also passed.
+
+The shared responsive-table CSS/JS behavior now covers viewport widths up to
+991.98px instead of phone-only widths. The earlier full run at `1f73bc2`
+failed in Demo Data on an H2 row-lock timeout, also reproducible in isolation;
+that failure did not recur in the full run at `1c59f69`.
+
+The passing run at `c7f6009` verified that revision's Maven build, existing
+tests and named-module distribution checks. For a live local run after
+verification:
 
 ```sh
 SPRING_PROFILES_ACTIVE=ui ./scripts/run.sh
@@ -73,8 +89,11 @@ platform page CSS, local Bootstrap CSS and supplied SVG icon returned HTTP
 200. Chrome 158.0.8127.108 rendered the packaged 404 at a 390x844 CSS-pixel
 viewport (DPR 1); the document and card fit without horizontal overflow. The
 actual screenshot is `docs/screenshots/error-page-404-390.png`. The template
-also defines 409-specific copy and a generic fallback for other statuses, but
-real 409/500 responses were not triggered in this check.
+also defines 409-specific copy and a generic fallback for other statuses.
+`UiWebTest` now verifies 409 and 500 responses through a test-only nested
+controller and confirms neither conflict nor exception details leak into the
+rendered page; these are MVC test requests, not production routes or a
+packaged-runtime manual check.
 
 The packaged `/accounting` page was checked in Chrome 158.0.8127.108 at a
 360x900 CSS-pixel viewport (DPR 1). The shared fallback keeps the document
@@ -94,6 +113,12 @@ overflow.
 
 The current packaged smoke check returned HTTP 200 for `/accounting` and the
 shared theme CSS, shell JavaScript and SVG icon asset.
+
+No browser visual check or screenshot was performed for this continuation.
+The installed Chrome DevTools CLI cannot start with the available Node 18.17
+runtime because it uses the newer `/v` regular-expression flag; earlier
+screenshots and browser checks remain evidence for their recorded revisions,
+not this responsive-breakpoint change.
 
 Keyboard smoke checks confirmed Tab reaches the skip link and then the mobile
 navigation control with visible focus. At 390x844, Enter opened the mobile

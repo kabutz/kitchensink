@@ -74,6 +74,58 @@
     </section>
     <p th:if="${actor.role().name() != 'ADMIN'}">Ticket changes are administrator-only in this demo.</p>
 
+    <section th:if="${actor.role().name() == 'ADMIN' and ticket.state().name() != 'CANCELLED' and ticket.state().name() != 'COMPLETED_NO_PARTS'}"
+             aria-labelledby="estimate-preview-heading" class="mb-4">
+      <h2 id="estimate-preview-heading">Non-posting estimate preview</h2>
+      <p>Enter labor and part charges from the cited price evidence. Values are operator-supplied and their source is
+        not verified; this produces an unrounded pre-tax review only. Warranty eligibility is not a coverage
+        authorization, and an ineligible result is not a final customer charge. This preview is not saved, does not
+        authorize work, reserve parts, change stock, or create an invoice.</p>
+      <p>Ticket-date warranty eligibility on <span th:text="${estimateCoverage.ticketOpenedOn()}"></span>:
+        <strong th:text="${estimateCoverage.status().name()}"></strong>;
+        entity currency: <strong th:text="${entityCurrency}"></strong>.</p>
+      <form method="post" th:action="@{/service/tickets/{id}/estimate-preview(id=${ticket.id()})}">
+        <label for="priceEvidenceReference">Price evidence reference</label>
+        <input class="form-control" id="priceEvidenceReference" name="priceEvidenceReference" maxlength="160" required>
+        <label for="laborHours">Estimated labor hours (enter zero when no labor is estimated)</label>
+        <input class="form-control" id="laborHours" name="laborHours" type="number" min="0" step="any" required>
+        <label for="laborHourlyCharge">Operator-entered labor charge per hour (<span th:text="${entityCurrency}"></span>)</label>
+        <input class="form-control" id="laborHourlyCharge" name="laborHourlyCharge" type="number" min="0" step="any" required>
+        <label for="estimateParts">Part lines</label>
+        <p>Optional lines use <code>lineNumber,skuId,quantity,unitCharge</code>. Use an active SKU ID from this
+          entity's Catalog; quantity uses the SKU base
+          unit and the unit charge uses <span th:text="${entityCurrency}"></span>.</p>
+        <textarea class="form-control" id="estimateParts" name="parts" rows="4" maxlength="16000"></textarea>
+        <button class="btn btn-primary mt-2" type="submit">Calculate estimate preview</button>
+      </form>
+    </section>
+
+    <section th:if="${estimatePreview != null}" aria-labelledby="estimate-result-heading" class="mb-4">
+      <h2 id="estimate-result-heading">Estimate amount for review</h2>
+      <p>Price evidence reference: <span th:text="${estimatePreview.priceEvidenceReference()}"></span>;
+        warranty result: <span th:text="${estimatePreview.warrantyCoverage().status().name()}"></span>;
+        disposition: <strong th:text="${estimatePreview.reviewStatus().name()}"></strong>.</p>
+      <p>Labor: <span th:text="${estimatePreview.laborHours() + ' hours × ' + estimatePreview.laborHourlyCharge().amount() + ' = ' + estimatePreview.laborAmount().amount() + ' ' + estimatePreview.laborAmount().currency().getCurrencyCode()}"></span></p>
+      <p>Parts: <span th:text="${estimatePreview.partsAmount().amount() + ' ' + estimatePreview.partsAmount().currency().getCurrencyCode()}"></span></p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Operator-entered part estimate lines; no quantities are reserved or consumed</caption>
+          <thead><tr><th scope="col">Line</th><th scope="col">Catalog SKU</th><th scope="col">Quantity</th>
+            <th scope="col">Unit charge</th><th scope="col">Estimated amount</th></tr></thead>
+          <tbody><tr th:each="line : ${estimatePreview.partLines()}">
+            <td th:text="${line.part().lineNumber()}"></td>
+            <td th:text="${line.part().skuCode() + ' — ' + line.part().skuName()}"></td>
+            <td th:text="${line.part().quantity().amount() + ' ' + line.part().quantity().unitCode()}"></td>
+            <td th:text="${line.part().unitCharge().amount() + ' ' + line.part().unitCharge().currency().getCurrencyCode()}"></td>
+            <td th:text="${line.extendedCharge().amount() + ' ' + line.extendedCharge().currency().getCurrencyCode()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <p><strong>Total before tax for review:</strong>
+        <span th:text="${estimatePreview.totalAmount().amount() + ' ' + estimatePreview.totalAmount().currency().getCurrencyCode()}"></span></p>
+      <p>Human coverage/charge disposition and customer approval are still required; no invoice or accounting entry was created.</p>
+    </section>
+
     <section aria-labelledby="ticket-history-heading">
       <h2 id="ticket-history-heading">Append-only ticket history</h2>
       <div class="table-responsive">

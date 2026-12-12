@@ -1,12 +1,12 @@
 // AI-generated educational example. Not production software.
 (() => {
-  const narrowViewport = window.matchMedia("(max-width: 575.98px)");
+  const responsiveTableViewport = window.matchMedia("(max-width: 991.98px)");
   const tables = document.querySelectorAll(
     ".ks-main table:not(.table-responsive table), body > main table:not(.table-responsive table)"
   );
   const updateScrollableTables = () => {
     tables.forEach((table) => {
-      const needsScroll = narrowViewport.matches && table.scrollWidth > table.clientWidth;
+      const needsScroll = responsiveTableViewport.matches && table.scrollWidth > table.clientWidth;
       if (needsScroll) {
         if (!table.hasAttribute("tabindex")) {
           table.setAttribute("tabindex", "0");
@@ -31,7 +31,7 @@
     });
   };
   updateScrollableTables();
-  narrowViewport.addEventListener("change", updateScrollableTables);
+  responsiveTableViewport.addEventListener("change", updateScrollableTables);
 
   const toggle = document.querySelector("[data-ks-sidebar-toggle]");
   const sidebar = document.getElementById("ks-sidebar");

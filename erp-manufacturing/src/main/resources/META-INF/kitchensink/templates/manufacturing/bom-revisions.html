@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>BOM revisions | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Bill of materials</h1>
+    <p>Revisions are immutable, entity-scoped Catalog snapshots with inclusive effective dates. Explosion is a planning
+      preview only: it does not reserve inventory, release work, or create procurement orders.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Manufacturing pages" class="mb-3">
+      <a th:href="@{/}">Home</a> · <a th:href="@{/manufacturing/boms}">BOM revisions</a> ·
+      <a th:href="@{/manufacturing/schedule}">Scheduling preview</a> ·
+      <a th:href="@{/manufacturing/work-orders}">Work orders</a>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="bom-search-heading">
+      <h2 id="bom-search-heading">Search effective-dated revisions</h2>
+      <form method="get" th:action="@{/manufacturing/boms}" class="row g-2">
+        <label for="parentSkuId">Parent Catalog SKU</label>
+        <select class="form-select" id="parentSkuId" name="parentSkuId">
+          <option value="">All parent SKUs</option>
+          <option th:each="sku : ${skus}" th:value="${sku.id()}"
+                  th:selected="${parentSkuId != null and parentSkuId == sku.id()}"
+                  th:text="${'SKU #' + sku.id() + ' — ' + sku.sku() + ' — ' + sku.name()}"></option>
+        </select>
+        <label for="revisionText">Revision code</label>
+        <input class="form-control" id="revisionText" name="text" maxlength="100" th:value="${text}">
+        <button class="btn btn-primary" type="submit">Search revisions</button>
+      </form>
+      <p th:if="${#lists.isEmpty(revisions.entries())}">No BOM revisions match this search.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Persisted entity-owned BOM snapshots and component quantities per parent base unit</caption>
+          <thead><tr><th scope="col">Parent SKU ID</th><th scope="col">Revision</th>
+            <th scope="col">Effective window</th><th scope="col">Component lines</th></tr></thead>
+          <tbody>
+          <tr th:each="revision : ${revisions.entries()}">
+            <td th:text="${revision.parentSkuId()}"></td>
+            <td th:text="${revision.revisionCode()}"></td>
+            <td th:text="${revision.effectiveFrom() + ' through ' + (revision.effectiveThrough() == null ? 'open' : revision.effectiveThrough())}"></td>
+            <td><ul class="mb-0">
+              <li th:each="component : ${revision.components()}"
+                  th:text="${'Line ' + component.lineNumber() + ': Catalog SKU #' + component.skuId() + ', ' + component.quantityPer() + ' ' + component.unitCode() + ' per parent, expected scrap ' + component.expectedScrapFraction()}"></li>
+            </ul></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="BOM revision pages">
+        <a th:if="${page > 0}" th:href="@{/manufacturing/boms(parentSkuId=${parentSkuId},text=${text},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${revisions.hasNext()}" th:href="@{/manufacturing/boms(parentSkuId=${parentSkuId},text=${text},page=${page + 1})}">Next</a>
+      </nav>
+    </section>
+
+    <section class="mb-4" aria-labelledby="create-bom-heading">
+      <h2 id="create-bom-heading">Create a revision</h2>
+      <p>Enter one component per line as <code>line number, SKU ID, unit, quantity per parent, scrap fraction</code>.
+        For example, <code>1,42,EA,2,0.05</code> means two each per parent with five percent expected scrap.</p>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/manufacturing/boms}">
+        <input type="hidden" name="requestKey" th:value="${requestKey}">
+        <label for="createParentSkuId">Parent Catalog SKU</label>
+        <select class="form-select" id="createParentSkuId" name="parentSkuId" required>
+          <option value="">Choose an active parent SKU</option>
+          <option th:each="sku : ${skus}" th:value="${sku.id()}"
+                  th:text="${'SKU #' + sku.id() + ' — ' + sku.sku() + ' — ' + sku.name() + ' (' + sku.unitCode() + ')'}"></option>
+        </select>
+        <label for="revisionCode">Revision code</label>
+        <input class="form-control" id="revisionCode" name="revisionCode" maxlength="40" required>
+        <label for="effectiveFrom">Inclusive effective start</label>
+        <input class="form-control" id="effectiveFrom" name="effectiveFrom" type="date" required>
+        <label for="effectiveThrough">Inclusive effective end (leave blank for open-ended)</label>
+        <input class="form-control" id="effectiveThrough" name="effectiveThrough" type="date">
+        <label for="components">Component lines</label>
+        <p>Use the visible Catalog SKU IDs above for each component line.</p>
+        <textarea class="form-control" id="components" name="components" rows="6" maxlength="16000" required></textarea>
+        <button class="btn btn-primary mt-2" type="submit">Save immutable revision</button>
+      </form>
+      <p th:if="${actor.role().name() != 'ADMIN'}">Only an administrator can create a BOM revision.</p>
+    </section>
+
+    <section aria-labelledby="explosion-heading">
+      <h2 id="explosion-heading">Preview multilevel component requirements</h2>
+      <form method="get" th:action="@{/manufacturing/boms/explosion}" class="row g-2">
+        <label for="rootSkuId">BOM root Catalog SKU</label>
+        <select class="form-select" id="rootSkuId" name="rootSkuId" required>
+          <option value="">Choose an active BOM root SKU</option>
+          <option th:each="sku : ${skus}" th:value="${sku.id()}"
+                  th:text="${'SKU #' + sku.id() + ' — ' + sku.sku() + ' — ' + sku.name() + ' (' + sku.unitCode() + ')'}"></option>
+        </select>
+        <label for="quantity">Finished quantity</label>
+        <input class="form-control" id="quantity" name="quantity" type="number" min="0" step="any" required>
+        <label for="requiredOn">Required date</label>
+        <input class="form-control" id="requiredOn" name="requiredOn" type="date" required>
+        <button class="btn btn-primary" type="submit">Preview component requirements</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

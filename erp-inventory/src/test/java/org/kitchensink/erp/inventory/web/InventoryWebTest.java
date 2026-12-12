@@ -45,6 +45,46 @@ class InventoryWebTest {
     @Autowired PlatformService platform;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    /** INV-ELIG-01: an inactive receipt destination can recover without duplicate effects. */
+    @Test
+    void inactiveReceiptDestinationRejectsPostingAndRecoversWithoutDuplicateEffects() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "WEB-RCV-ELIG", "Receiving eligibility entity", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("WEB-RCV-ELIG"))
+                .findFirst().orElseThrow().id();
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        catalog.createFamily(admin, entity, "WEB-ELIG-F", "Receiving family");
+        catalog.createCategory(admin, entity, "WEB-ELIG-C", "Receiving category", null);
+        long sku = catalog.createProduct(admin, entity, "WEB-ELIG-SKU", "Receiving product", "WEB-ELIG-F",
+                "WEB-ELIG-C", "EA", TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "WEB-ELIG-WH", "Receiving warehouse", null);
+        long bin = inventory.createBin(admin, entity, warehouse, "WEB-ELIG-BIN", "Receiving bin");
+        long receipt = inventory.createReceipt(admin, entity, "WEB-ELIG-RCV", bin, java.time.LocalDate.of(2030, 6, 15),
+                "Receiving eligibility", java.util.List.of(new org.kitchensink.erp.inventory.api.StockItemRequest(
+                        sku, BigDecimal.ONE, "EA", BigDecimal.TEN, null, null, java.util.List.of(), "Receipt")));
+        MockHttpSession session = session("admin");
+        session.setAttribute("entityId", entity);
+        inventory.setWarehouseActive(admin, entity, warehouse, false);
+        mvc.perform(post("/inventory/receipts/" + receipt + "/post").session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString("inactive")));
+        assertEquals("DRAFT", inventory.receipt(admin, entity, receipt).status());
+        assertTrue(inventory.searchMovements(admin, entity, "WEB-ELIG-RCV", 0, 10).entries().isEmpty());
+        mvc.perform(get("/inventory/receipts/" + receipt).session(session))
+                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("active storage")));
+        inventory.setWarehouseActive(admin, entity, warehouse, true);
+        mvc.perform(post("/inventory/receipts/" + receipt + "/post").session(session))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        inventory.setWarehouseActive(admin, entity, warehouse, false);
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.DISCONTINUED);
+        mvc.perform(post("/inventory/receipts/" + receipt + "/post").session(session))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        assertEquals("POSTED", inventory.receipt(admin, entity, receipt).status());
+        assertEquals(1, inventory.searchMovements(admin, entity, "WEB-ELIG-RCV", 0, 10).entries().size());
+        assertEquals(new BigDecimal("10.00"), inventory.valuation(admin, entity, warehouse).totalValue());
+    }
+
     /** INV-SERIAL-04: posting an invalid saved receipt returns an actionable error without stock effects. */
     @Test
     void duplicateSerialReceiptPostingShowsErrorAndRetainsDraft() throws Exception {

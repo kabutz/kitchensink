@@ -22,6 +22,7 @@ import org.kitchensink.erp.workforce.api.WorkforcePayrollRun;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
+import org.kitchensink.erp.workforce.api.WorkforceTimeEntryReversal;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -78,11 +79,14 @@ public class WorkforceController {
         model.addAttribute("leaveRequests", workforce.leaveRequests(actor, entityId));
         List<WorkforceTimeEntry> timeEntries = workforce.timeEntries(actor, entityId);
         Map<Long, List<WorkforceTimeEntryCorrection>> timeCorrections = new HashMap<>();
+        Map<Long, List<WorkforceTimeEntryReversal>> timeReversals = new HashMap<>();
         for (WorkforceTimeEntry entry : timeEntries) {
             timeCorrections.put(entry.id(), workforce.timeEntryCorrections(actor, entityId, entry.id()));
+            timeReversals.put(entry.id(), workforce.timeEntryReversals(actor, entityId, entry.id()));
         }
         model.addAttribute("timeEntries", timeEntries);
         model.addAttribute("timeCorrections", timeCorrections);
+        model.addAttribute("timeReversals", timeReversals);
         model.addAttribute("expenseClaims", workforce.expenseClaims(actor, entityId));
         List<WorkforcePayrollRun> payrollRuns = workforce.payrollRuns(actor, entityId);
         Map<Long, List<WorkforcePayrollLine>> payrollLines = new HashMap<>();
@@ -96,6 +100,7 @@ public class WorkforceController {
         model.addAttribute("leaveKey", "leave-" + nonce);
         model.addAttribute("timeKey", "time-" + nonce);
         model.addAttribute("timeCorrectionNonce", nonce);
+        model.addAttribute("timeReversalNonce", nonce);
         model.addAttribute("expenseKey", "expense-" + nonce);
         model.addAttribute("payrollKey", "payroll-" + nonce);
         model.addAttribute("payrollReopenNonce", nonce);
@@ -204,6 +209,16 @@ public class WorkforceController {
         return action(session, redirect, "Submitted timesheet corrected; previous values are retained.",
                 () -> workforce.correctSubmittedTimeEntry(actor(session), selectedEntityId(session), entryId,
                         workDate, hours, projectReference, taskReference, reason, idempotencyKey));
+    }
+
+    /** Fully reverses approved time while retaining the source approval and values. */
+    @PostMapping("/workforce/time/{entryId}/reverse")
+    public String reverseTime(@PathVariable long entryId, @RequestParam String reason,
+                              @RequestParam String idempotencyKey,
+                              HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Approved timesheet reversed; original entry retained.",
+                () -> workforce.reverseApprovedTimeEntry(actor(session), selectedEntityId(session), entryId,
+                        reason, idempotencyKey));
     }
 
     /** Approves or rejects a submitted timesheet line. */

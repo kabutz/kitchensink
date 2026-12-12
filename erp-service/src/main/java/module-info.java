@@ -1,5 +1,5 @@
 // AI-generated educational example. Not production software.
-/** Service asset persistence, warranty eligibility and SLA calculation module. */
+/** Service asset/ticket persistence, warranty/SLA and estimate preview module. */
 module org.kitchensink.erp.service {
     requires transitive org.kitchensink.erp.foundation;
     requires org.kitchensink.erp.platform;
