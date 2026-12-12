@@ -46,3 +46,11 @@ AI-generated educational example. Not production software.
 - Quality: pure sampling is implemented. Needs actual Inventory receipt, manufacturing batch/serial and Fulfillment shipment lineage before persistent quarantine, release, CAPA and recall behavior can be implemented safely. Own migration range is `V15001`–`V15999`.
 - Service: pure warranty/SLA rules are implemented. Needs approved CRM, Fulfillment and Inventory references/reservation-consumption behavior, plus receivables or Workflow billing contract; no competing invoice generator will be created. Own migration range is `V16001`–`V16999`.
 - Do not claim the multilevel scenario as full end-to-end production: there is no persistence, UI, real stock movement/cost posting, Quality trace, Service lifecycle, or registered-app launch for this new module.
+
+## Continuation from `e2e61e2` — persisted BOM contract proposal
+
+- The active `feature/manufacturing` worktree is clean at `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`. Manufacturing remains absent from root Maven and app/JPMS registration; do not edit Core-owned wiring here.
+- Catalog's existing `CatalogService.sku` and `unit` APIs are available for same-entity active-SKU/base-unit validation. Platform's `recordAuditEvent` is the proposed transactional audit boundary. Neither contract requires direct reads or writes to another module's tables.
+- `contracts.md` now proposes an entity-scoped immutable `BomRevisionService`, exact request-key retry semantics, inclusive non-overlapping effectivity, paged reads, and a Catalog-backed explosion preview. It is **PROPOSED** until owner review; no dependent service implementation should be treated as an accepted cross-module contract.
+- The proposed schema uses this module's reserved `V14001` migration. Requested tests include persistence reload, idempotency/conflict, unit/ownership checks, effectivity boundaries, multilevel explosion/cycle, roles, and rollback. This slice deliberately creates no stock, MRP firm order, work order, or accounting effect.
+- Core handoff remains necessary for reactor/app/JPMS registration, startup boundary verification, and navigation before any live page or canonical-app claim. Logistics/Workflow acceptance is still required before component reservation, issue, WIP, finished receipt, or cost posting.
