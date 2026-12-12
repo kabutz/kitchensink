@@ -163,6 +163,31 @@
         </tr></tbody></table></div>
     </section>
 
+    <section class="ks-panel mb-4" aria-labelledby="reimbursement-title">
+      <div class="ks-panel-heading"><div><h2 id="reimbursement-title">Simulated reimbursement register</h2><p>Monthly snapshots include approved claims only. Approval is illustrative and does not pay, reimburse, or post a journal; cancelled snapshots are retained.</p></div></div>
+      <form method="post" th:action="@{/workforce/expense-reimbursements}" class="row g-2 mb-3">
+        <div class="col-md-4"><label class="form-label" for="reimbursement-start">Period start</label><input class="form-control" id="reimbursement-start" type="date" name="periodStartsOn" th:value="${expenseReimbursementStart}" required></div>
+        <div class="col-md-4"><label class="form-label" for="reimbursement-end">Period end</label><input class="form-control" id="reimbursement-end" type="date" name="periodEndsOn" th:value="${expenseReimbursementEnd}" required></div>
+        <input type="hidden" name="idempotencyKey" th:value="${expenseReimbursementKey}">
+        <div class="col-md-4 align-self-end"><button class="btn btn-primary w-100" type="submit">Generate register preview</button></div>
+      </form>
+      <div class="table-responsive" th:if="${!#lists.isEmpty(expenseReimbursementRuns)}"><table class="table table-hover align-middle"><thead><tr><th>Period</th><th>Claims</th><th class="text-end">Total</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody><th:block th:each="run : ${expenseReimbursementRuns}">
+          <tr><td th:text="${run.periodStartsOn() + ' – ' + run.periodEndsOn()}">Period</td><td th:text="${run.claimCount()}">0</td><td class="text-end" th:text="${run.currency() + ' ' + #numbers.formatDecimal(run.totalAmount(), 1, 2)}">EUR 0.00</td><td th:text="${run.status()}">DRAFT_PREVIEW</td>
+            <td>
+              <form method="post" th:if="${run.status().name() == 'DRAFT_PREVIEW'}" th:action="@{/workforce/expense-reimbursements/{id}/approve(id=${run.id()})}" class="mb-2"><button class="btn btn-sm btn-outline-primary" type="submit">Approve simulation</button></form>
+              <form method="post" th:if="${run.status().name() == 'DRAFT_PREVIEW' or run.status().name() == 'APPROVED_PREVIEW'}" th:action="@{/workforce/expense-reimbursements/{id}/cancel(id=${run.id()})}" class="mb-2">
+                <input type="hidden" name="reason" value="Fictional reimbursement preview correction"><button class="btn btn-sm btn-outline-secondary" type="submit">Cancel preview</button>
+              </form>
+              <small th:if="${run.status().name() == 'CANCELLED_PREVIEW'}" class="text-body-secondary" th:text="${run.cancelledBy() + ': ' + run.cancellationReason()}">Cancellation reason</small>
+            </td>
+          </tr>
+          <tr><td colspan="5"><details><summary>Snapshot lines</summary><table class="table table-sm"><thead><tr><th>Claim</th><th>Employee ID</th><th>Incurred</th><th>Category</th><th>Description</th><th>Receipt ref</th><th class="text-end">Amount</th></tr></thead><tbody>
+            <tr th:each="line : ${expenseReimbursementLines.get(run.id())}"><td th:text="${line.claimReference()}">EXP-1</td><td th:text="${line.employeeId()}">1</td><td th:text="${line.incurredOn()}">Date</td><td th:text="${line.category()}">Category</td><td th:text="${line.description()}">Description</td><td th:text="${line.receiptReference()}">Receipt</td><td class="text-end" th:text="${line.currency() + ' ' + #numbers.formatDecimal(line.amount(), 1, 2)}">EUR 0.00</td></tr>
+          </tbody></table></details></td></tr>
+        </th:block></tbody></table></div>
+    </section>
+
     <section class="ks-panel" aria-labelledby="payroll-title">
       <div class="ks-panel-heading"><div><h2 id="payroll-title">Simulated payroll</h2><p>Gross = approved hours × illustrative hourly rate, rounded HALF_UP to cents per employee. Illustrative withholding = 10% of gross, rounded HALF_UP. An active preview locks the period; cancelling releases it, and reopening creates a new snapshot while retaining the cancelled run. No jurisdictional tax calculation, journal or payment.</p></div></div>
       <form method="post" th:action="@{/workforce/payroll}" class="row g-2 mb-3">
