@@ -11,3 +11,16 @@ and never claim unverified behavior.
 For UI work, follow `specs/30-ui-design.md`: shared shell fragments and assets
 belong to `erp-platform`, examples must be labeled as examples, and dashboard
 values must come from real public services or be shown as unavailable.
+
+# Mandatory project instructions
+
+Read and follow /AGENTS.md in the repository root.
+
+Read specs/agents/00-shared-contract.md.
+
+Determine your assigned role from your current Git branch
+and follow the corresponding specification in specs/agents/.
+
+Never commit or push directly to master.
+
+These rules override previous development assignments.
