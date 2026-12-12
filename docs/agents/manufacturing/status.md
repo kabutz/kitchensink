@@ -6,6 +6,7 @@ AI-generated educational example. Not production software.
 
 - Branch: `feature/manufacturing`
 - Manufacturing BOM-to-MRP continuation base: `695ebfe`; implementation commit: `6fa37e9`.
+- Latest master-sync merge: `1206b6d`, second parent `4326cf6` (`origin/master`).
 - Latest verification runtime: Amazon Corretto `25.0.4.1`; Java 25 is available and used explicitly for Maven builds.
 - Routing implementation checkpoint base: `8f6e792` (published routing contract proposal).
 - Persisted routing and schedule-preview implementation commit: `b25bc2a`.
@@ -19,7 +20,7 @@ AI-generated educational example. Not production software.
 - Persisted BOM (`V14001`) and routing/work-center (`V14002`) services and integration tests are implemented. The pure BOM-to-MRP preview is implemented at `6fa37e9`; all new/cross-module contracts remain PROPOSED pending owner review.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
-- Synchronized with `origin/master` at `ec6d06a` by merge commit `4d82279`; the merge contained documentation-only changes outside this agent's scope.
+- Latest `origin/master` synchronization includes Logistics/Integration documentation and Fulfillment/Procurement changes only; no Manufacturing source files changed.
 - At the routing checkpoint, implementation and handoff were pushed to `origin/feature/manufacturing` at `695ebfe`; the later BOM-to-MRP implementation is committed on the same assigned branch.
 - The module remains unregistered in the root Maven reactor and canonical application.
 
@@ -52,7 +53,7 @@ AI-generated educational example. Not production software.
 
 ## Verification
 
-- Latest Java 25 verification: after installing the local parent, Foundation, Platform and Catalog prerequisites into the isolated `target/manufacturing-m2repo`, `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed 49 tests (0 failures/errors/skips); JAR and Javadocs generated. JaCoCo analyzed 58 classes and reports 1262/1289 lines (97.9%) and 617/722 branches (85.5%), with no unsupported-class errors. Maven emitted upstream Unsafe/reflection, missing-template-directory and Mockito/Byte Buddy agent-attachment warnings.
+- Latest Java 25 verification after merge `1206b6d`: after installing the local parent, Foundation, Platform and Catalog prerequisites into the isolated `target/manufacturing-m2repo`, `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed 49 tests (0 failures/errors/skips); JAR and Javadocs generated. JaCoCo analyzed 58 classes and reports 1262/1289 lines (97.9%) and 617/722 branches (85.5%), with no unsupported-class errors. Maven emitted upstream Unsafe/reflection, missing-template-directory and Mockito/Byte Buddy agent-attachment warnings.
 - Earlier Java 27 verification after merge commit `4d82279` passed 45 tests and generated a report, but JaCoCo 0.8.14 logged unsupported class-file major 71 for JDK classes; this was resolved for current verification by explicitly running Java 25, without changing the pinned JaCoCo version.
 - IntelliJ build for the new six Java files: PASS. IntelliJ lint reported them outside project content roots, so it did not inspect them; the standalone Maven compile/test/Javadoc is the relevant validation.
 - `./mvnw -B -f erp-foundation/pom.xml install -Dmaven.repo.local=target/manufacturing-m2repo`: PASS; 4 tests, 0 failures/errors/skips. Parent, Platform and Catalog prerequisite installs succeeded.
@@ -61,7 +62,7 @@ AI-generated educational example. Not production software.
 - `./mvnw -f erp-service/pom.xml clean verify javadoc:javadoc`: PASS; 9 tests, 0 failures/errors/skips; 100% line coverage (114/114), 98.1% branch coverage (102/104), no Javadoc warnings.
 - IntelliJ inspections reported these files outside project content roots, so they were not analyzed there.
 - Root reactor, canonical-app launch, UI and end-to-end production/Inventory/Quality checks remain unverified because Core has not registered this module; isolated Spring tests applied `V14001` and `V14002` with Platform and Catalog migrations.
-- The post-merge diff from `origin/master` changed only UI handoff/status documentation; the full standalone module verification was rerun on the merged branch.
+- After merge `1206b6d` from `origin/master` `4326cf6`, upstream changes were confined to Logistics/Integration docs and Fulfillment/Procurement code; Manufacturing verification passed again on the merged branch.
 
 ## Blockers and next actions
 
