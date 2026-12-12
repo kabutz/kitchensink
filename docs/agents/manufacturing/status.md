@@ -2,6 +2,13 @@
 
 AI-generated educational example. Not production software.
 
+## Current continuation
+
+- Verified baseline: `4f726b4` on `feature/manufacturing`; local feature, remote feature and `origin/master` were aligned before this documentation change.
+- Service source review found usable read-only serial lineage in `FulfillmentService.shipmentStockEffects` and `InventoryService.traceBatch`; the older blocker stating that no serial-to-shipment link exists is superseded.
+- `docs/agents/manufacturing/service-asset-contract.md` proposes a delivered-shipment-based installed-asset slice. It is PROPOSED; Service still contains only pure warranty/SLA code and no asset persistence has been implemented in this checkpoint.
+- Catalog does not publish warranty terms. The proposed registration records operator-entered dates and a required evidence reference; no term is fabricated.
+
 ## Checkpoint
 
 - Branch: `feature/manufacturing`
@@ -32,7 +39,7 @@ AI-generated educational example. Not production software.
 | --- | --- | --- |
 | Manufacturing | PARTIAL | Provides pure BOM explosion, combined BOM-to-MRP planning, MRP netting, capacity scheduling, work-order transition and cost-preview rules; entity-scoped BOM revisions (`V14001`), routings/work centers (`V14002`) and draft work orders (`V14003`) use Catalog and Platform APIs. Drafts snapshot active finished SKUs and immutable multilevel BOM paths; create/cancel audit, idempotency, entity/role access, bounded search, rollback and validation are tested. Module-owned list/detail pages are tested but await Core root/app registration and navigation; release/start/completion, Inventory/Accounting effects and production genealogy remain unimplemented. |
 | Quality | PARTIAL | Standalone `erp-quality` implements deterministic sample-size and cumulative finding rules. Inventory receipt/stock APIs have no general quarantine dimension; Fulfillment inspection/quarantine is specific to returned goods, and Manufacturing has no released production batch/serial lineage. Persistent inspection, release, recall and UI remain blocked on source and stock-boundary contracts. |
-| Service | PARTIAL | Standalone `erp-service` implements inclusive warranty eligibility and business-hours SLA calculation. Fulfillment parcels do not map serials to shipments, Inventory serial snapshots contain no shipment ID, and Catalog SKUs contain no warranty term; asset/ticket persistence, parts rollback, billing and UI cannot be safely wired yet. |
+| Service | PARTIAL | Standalone `erp-service` implements inclusive warranty eligibility and business-hours SLA calculation. Current public Fulfillment stock-effect reads map a confirmed shipment to exact serial, Sales line, SKU and Inventory movement; Inventory trace reads can check whether that issue remains the latest physical event. Asset persistence is not implemented yet; Catalog still has no warranty term, and ticket, parts rollback, billing and UI workflows remain incomplete. |
 
 ## Changed files
 
