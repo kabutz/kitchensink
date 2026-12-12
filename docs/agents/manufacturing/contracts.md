@@ -103,7 +103,7 @@ These are illustrative deterministic sample rules, not a statistical/industry sa
 
 ## Service warranty, SLA and diagnostic-ticket integration status
 
-Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators and Service-owned installed-asset/diagnostic-ticket persistence are implemented in `erp-service`; technician dispatch, parts, repair returns and billing are not.
+Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators, Service-owned installed-asset/diagnostic-ticket persistence, and a non-persisting estimate preview are implemented in `erp-service`; technician dispatch, parts, repair returns, persisted quotes and billing are not.
 
 Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warranty entry point is `WarrantyCoverageCalculator.evaluate(InstalledAssetSnapshot, WarrantyEvaluationRequest) -> WarrantyCoverageResult`:
 
@@ -113,6 +113,14 @@ Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warr
 - The calculator result is a coverage classification only; it creates no work order, estimate, reservation, parts consumption or invoice. `InstalledAssetService` persists a snapshot only after resolving the customer through the source Sales order/CRM account and validating the delivered serialized Fulfillment effect against the latest Inventory trace. Warranty dates/exclusions and evidence references are supplied by an administrator because Catalog has no published warranty term.
 
 The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Instant measuredAt, ServiceSlaPolicy, BusinessHoursCalendar) -> ServiceSlaEvaluation`. `BusinessHoursCalendar(ZoneId, Set<DayOfWeek>, LocalTime opensAt, LocalTime closesAt, Set<LocalDate> holidays)` defines one same-day local work window; overnight windows and breaks are not modeled. It sums exact elapsed `Duration` intersections with working, non-holiday windows after resolving local boundaries with Java `atZone`. The positive `ServiceSlaPolicy(Duration targetBusinessTime)` is met through the exact target boundary; `breached` becomes true only when elapsed business time is greater than the target. Reversed instants and invalid calendars/policies are rejected. `ServiceTicketService` persists the evidenced SLA/calendar snapshot, opening warranty classification, append-only diagnostic ticket history and exact business-time SLA query. Technician assignment, dispatch, actual parts effects and billing remain outside this slice.
+
+### Service estimate preview — safe intermediate operation
+
+`ServiceEstimateCalculator.calculate(ServiceEstimateRequest) -> ServiceEstimatePreview` calculates an exact, pre-tax amount breakdown without persistence or posting. The administrator-only `POST /service/tickets/{id}/estimate-preview` accepts operator-entered evidence reference, labor hours/hourly charge and up to 100 part rows (`lineNumber,skuId,quantity,unitCharge`). `CatalogService.sku` resolves each part within the actor's entity; only active SKUs are accepted and quantities use their Catalog base unit. The entity's functional currency is applied to labor and part charges.
+
+Formula: `laborAmount = laborHourlyCharge × laborHours`; `partExtension = unitCharge × quantity`; `totalAmount = laborAmount + sum(partExtensions)`. `BigDecimal` calculations are exact with no rounding; tax, discounts, FX and price-source verification are excluded. The preview uses the ticket's immutable warranty-eligibility snapshot from opening. `COVERED` requires `WARRANTY_REVIEW_REQUIRED`; all other eligibility results require `CUSTOMER_CHARGE_REVIEW_REQUIRED`. Neither review state decides coverage, customer liability or billing.
+
+The preview is flash-only: it creates no estimate document/history, customer approval, work authorization, stock reservation/consumption, invoice or journal. A persisted quote and approval workflow, authoritative price/terms, and charge handoff remain follow-up contracts. The worked example `1.25 × EUR 80.00 + 2 EA × EUR 12.50 + 0.5 EA × EUR 5.25 = EUR 127.6250` is before tax. `SRV-ESTIMATE-01`–`03`, `SRV-ESTIMATE-CONTRACT-01` and `SRV-ESTIMATE-UI-01`–`02` map to calculator and route tests in `erp-service/README.md`.
 
 ## Persisted BOM revision API — implemented here; cross-module proposal pending review
 
