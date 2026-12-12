@@ -37,6 +37,8 @@ public interface InventoryService {
      * Repeating a successfully posted receipt returns its original movement identifier without
      * changing stock, cost layers or audit history. Cancelled receipts cannot be posted.
      * This physical-stock operation joins the caller transaction and writes no accounting journal.
+     * New posting rechecks active destination storage and ACTIVE Catalog SKUs. Rejected drafts
+     * have no physical effects; historical successful retries remain valid after deactivation.
      *
      * @param actor local administrator with access to the entity
      * @param entityId owning legal entity
@@ -78,10 +80,13 @@ public interface InventoryService {
     InventoryPage<InventoryTransfer> searchTransfers(Actor actor, long entityId, String text, String status,
                                                       int page, int size);
     /** Dispatches FIFO allocations atomically; DISPATCHED/RECEIVED retries return the original outward ID.
-     * CANCELLED transfers, including returned dispatches, cannot be dispatched again. */
+     * CANCELLED transfers, including returned dispatches, cannot be dispatched again.
+     * New dispatch rechecks active source and destination storage. */
     long dispatchTransfer(Actor actor, long entityId, long transferId);
     /** Receives all dispatched stock atomically; RECEIVED retries return the original inward movement ID.
-     * DRAFT/CANCELLED transfers cannot be received; retries create no additional layers. */
+     * DRAFT/CANCELLED transfers cannot be received; retries create no additional layers.
+     * New receipt requires active destination storage but may relocate dispatched goods after
+     * source storage or SKU retirement. Historical retries do not recheck current eligibility. */
     long receiveTransfer(Actor actor, long entityId, long transferId);
     /**
      * Confirms all dispatched goods have physically returned to the original source bin.

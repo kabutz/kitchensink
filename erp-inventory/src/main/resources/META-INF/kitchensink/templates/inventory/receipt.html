@@ -24,6 +24,8 @@
     </tr></tbody>
   </table>
   <div th:if="${receipt.status() == 'DRAFT'}">
+    <p>Posting requires active storage and active catalog items. Reactivate eligible records,
+      or cancel this draft and create a receipt for replacement items.</p>
     <p>Each serial must be unique for its SKU across all receipt lines. If serials repeat,
       cancel this draft and create a receipt with corrected supplier serials.</p>
     <form method="post" th:action="@{/inventory/receipts/{id}/post(id=${receipt.id()})}">

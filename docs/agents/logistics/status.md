@@ -591,3 +591,27 @@ FF-RETURN-03 focused Java 25
 Includes max-note correction, both partial disposition paths, no stock effects on
 inspection, stable full snapshots/retries and real detail-page notes. Existing
 missing-tag Javadoc warnings remain. No test/coverage/doclint gate disabled.
+
+## Next continuation — base 1f73bc2
+
+Verified clean assigned worktree/branch at 1f73bc2fcc90573011e73e54708218ec50d102b2.
+Earlier Logistics fixes are merged in this owner-synchronized baseline; no merge,
+fetch or branch switch issued here. Inventory, Procurement and Fulfillment PARTIAL;
+existing cross-owner dated/partial-consumption, matching valuation migration and
+Workflow journal E2E blockers remain. Demo-data stays with Integration.
+
+Published posting-eligibility-proposal.md before implementing INV-ELIG-01/02.
+Draft receipt posting currently bypasses storage/Catalog eligibility rechecks;
+transfer destination storage can also change after draft/dispatch. Historical
+successful retries must remain valid after eligibility changes. Regression first.
+
+INV-ELIG-01/02/03 focused Java 25 `./mvnw -pl erp-inventory -am verify
+javadoc:javadoc` PASS at 2026-12-12 19:56:11 Europe/Athens. Log
+/tmp/logistics-eligibility-verify-complete.log. All current service/concurrency/MVC
+cases passed, including form reactivation/historical retry. Baseline 3/3/0/0
+proved stale receipt and transfer destination acceptance. Initial corrected run
+exposed the separate generated-reference-length defect in the race fixture; the
+next run's race assertion assumed SQL zero had scale six. Corrected that assertion
+to numeric equality; no production quantity or scale policy changed. The reference
+issue is explicitly proposed in generated-movement-reference-proposal.md for the
+next slice. Existing Javadoc missing-tag warnings remain; no checks disabled.

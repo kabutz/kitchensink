@@ -395,3 +395,30 @@ No public API signature, module edge, root wiring, applied migration or journal
 path changed. No demo-data changes, branch sync, merge or push. Updated status
 contains actual module/business coverage and continuation instructions. These
 owned corrections are ready for review, not full scope acceptance or financial E2E.
+
+## Posting eligibility continuation — base 1f73bc2
+
+Proposal posting-eligibility-proposal.md precedes correction to unchanged Inventory
+postReceipt/dispatchTransfer/receiveTransfer APIs. New effects recheck active storage;
+new acquisition receipt also rechecks ACTIVE Catalog SKUs. Existing terminal retries
+remain historical and bypass current eligibility. Transfer receipt may finish after
+source/SKU retirement because it relocates previously dispatched stock.
+
+Baseline three regressions failed expected-exception assertions (3/3/0/0), log
+/tmp/logistics-eligibility-before.log. Correction tests multi-line no-effect rejection,
+reactivation, discontinued cancellation, immutable retries, serial transit and cost,
+warehouse/bin deactivation, synchronized receipt/deactivation and real form feedback.
+No migration/dependency/wiring/journal change. First focused verification exposed
+an existing generated movement-reference limit: a valid 18-character transfer ref
+plus suffix was rejected by the 20-character movement validator despite VARCHAR(40).
+Shortened only the eligibility race fixture to isolate that separate defect; its
+explicit boundary proposal/regression is the next slice, not discarded evidence.
+
+Eligibility final Java 25 focused verify/Javadoc PASS 2026-12-12 19:56:11 Europe/
+Athens, log /tmp/logistics-eligibility-verify-complete.log. Includes independent
+saved-draft revalidation, multi-line atomic rejection, active storage recovery,
+retired-SKU transit completion, synchronized destination deactivation and real MVC
+error/retry behavior. Race zero uses numeric comparison (SQL returns scale-zero
+COALESCE), without imposing a new public decimal-scale contract. Existing Javadoc
+warnings and overall coverage backlog remain. Generated movement-reference fix is
+separately proposed next; do not broaden public 20-character business codes.

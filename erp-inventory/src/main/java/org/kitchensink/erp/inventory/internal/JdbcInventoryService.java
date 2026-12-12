@@ -271,9 +271,10 @@ public class JdbcInventoryService implements InventoryService {
         if (!"DRAFT".equals(receipt.status())) {
             throw new IllegalArgumentException("Only a draft receipt can be posted.");
         }
+        bin(actor, entityId, receipt.binId(), true);
         Map<Long, Set<String>> receiptSerials = new HashMap<>();
         for (InventoryReceiptLine line : receipt.lines()) {
-            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            CatalogSku sku = requireSku(actor, entityId, line.skuId(), true);
             if (sku.trackingPolicy() == TrackingPolicy.SERIAL) {
                 for (String serial : line.serialNumbers()) {
                     requireUniqueReceiptSerial(receiptSerials, sku.id(), serial);
@@ -679,6 +680,8 @@ public class JdbcInventoryService implements InventoryService {
         if (!"DRAFT".equals(transfer.status())) {
             throw new IllegalArgumentException("Only a draft transfer can be dispatched.");
         }
+        bin(actor, entityId, transfer.sourceBinId(), true);
+        bin(actor, entityId, transfer.destinationBinId(), true);
         long movementId = createMovement(actor, entityId, transfer.reference() + "-OUT", "TRANSFER_OUT",
                 Long.toString(transferId), transfer.transferDate(), transfer.description());
         int movementLine = 0;
@@ -729,6 +732,7 @@ public class JdbcInventoryService implements InventoryService {
         if (!"DISPATCHED".equals(transfer.status())) {
             throw new IllegalArgumentException("Only a dispatched transfer can be received.");
         }
+        bin(actor, entityId, transfer.destinationBinId(), true);
         long movementId = createMovement(actor, entityId, transfer.reference() + "-IN", "TRANSFER_IN",
                 Long.toString(transferId), transfer.transferDate(), transfer.description());
         List<TransferAllocation> allocations = jdbc.query("SELECT a.line_number, a.sku_id, a.batch_id, "
