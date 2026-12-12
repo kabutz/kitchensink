@@ -12,6 +12,7 @@ AI-generated educational example. Not production software.
 - Packaged module-path smoke on `127.0.0.1:8081`: the branded safe view returned for 400 (`/?locationPage=-1`), 403 (`/personas/search`) and 404 (`/missing-ui-route`); no Whitelabel page or exception details. Platform CSS, local Bootstrap CSS and the supplied SVG icon returned HTTP 200.
 - Chrome 158.0.8127.108 at 390x844 CSS pixels, DPR 1: the packaged 404 page has no horizontal overflow; measured document width 375px and error card width 335px. Actual screenshot: `docs/screenshots/error-page-404-390.png`.
 - The 409-specific message and generic fallback for other statuses are present in the shared template, but no real 409/500 response path was triggered. Dashboard metrics remain blocked on published Reporting contracts; real invoice/quotation print and POST validation-retention checks remain pending suitable fixtures and flows.
+- `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, but that file is absent in this checkout; this work follows the shared contract supplied in the task and the contract included in `specs/agents/02-ui.md`.
 
 ## Prior UI checkpoints
 

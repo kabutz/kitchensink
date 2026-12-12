@@ -8,6 +8,7 @@ AI-generated educational example. Not production software.
 - Packaged runtime checks verified safe branded HTML for 400, 403 and 404, plus local Bootstrap, shared CSS and SVG asset loading. The template supplies a dedicated 409 message and a generic message for other statuses; actual 409/500 responses were not available to trigger.
 - Java 25 `./mvnw -B clean verify` passed: 338 Surefire and 13 Failsafe tests, with no failures, errors or skips; `UiWebTest` passed all 6 tests. Counters summed across 22 per-module JaCoCo reports measured 84.61% line and 75.31% branch coverage.
 - No new fragment/API contract, Java route, asset-serving change, dependency, migration, or root/app registration is required. The change is ready for UI review on `feature/ui`; do not cherry-pick or merge it into `master`.
+- Repository note: `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, which is absent in this checkout. The supplied task contract and `specs/agents/02-ui.md` were used; owner may restore the referenced shared file.
 - Remaining dependencies: Reporting contracts for real dashboard values; suitable invoice/quotation fixtures and validation flows for print and POST-retention checks. The 28-route responsive sweep and earlier interaction checks are recorded in `docs/ui-testing.md`.
 
 ## Shared presentation contract
