@@ -188,7 +188,9 @@ pagination links. No migration or root registration change was needed.
 Checkout remains a pending-Workflow simulation: this slice adds no Sales order,
 payment posting or stock reservation.
 
-The reported `V05002` Flyway validation failure on an existing file database
-remains unresolved. It was not repaired, ignored, or run out of order; the
-successful full verification does not establish that the existing database can
-start.
+The reported `V05002` Flyway validation failure was resolved for the default
+demo database after the user reset it. The application responds with HTTP 200
+at `http://127.0.0.1:8080/`, confirming startup with the fresh migration
+history. A second launch attempt failed only because the already-running
+instance holds the H2 file lock. No migration was repaired, ignored or run out
+of order.
