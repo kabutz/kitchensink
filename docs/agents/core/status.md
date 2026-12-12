@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/core` / `/Users/heinz/git/kitchensink-core`.
-- Current verified source revision: `1f73bc2fcc90573011e73e54708218ec50d102b2`
+- Current verified source revision: `4ab4f81508dd9f3a53c63cc968e1aa986322ee30`
   on `feature/core`; the Java 25 full reactor and packaged acceptance run passed
   at this exact revision.
 - The previous pinned build failure for inactive-account journal reversal was
@@ -29,9 +29,9 @@ AI-generated educational example. Not production software.
 | Quotations, Sales | AVAILABLE | Existing implementation and tests remain unchanged. Order, quote, reservation, fulfillment and billing-allocation boundaries are recorded in the existing status and dependency documents. |
 | Accounting, Inventory, Procurement, Fulfillment | OUTSIDE CURRENT CORE SLICE | Registered modules; Finance and Logistics own implementation. Current global status and dependency map distinguish partial source from cross-module blockers. The Financial postings note records that Accounting uses the Platform fiscal-period guard. |
 | Receivables, Payables, Treasury, Risk | OUTSIDE CURRENT CORE SLICE | Registered Finance-owned modules, all PARTIAL pending cross-module acceptance. QA-0001 is independently VERIFIED. |
-| Projects, Workforce, Assets | OUTSIDE CURRENT CORE SLICE | Registered Operations-owned modules, all PARTIAL. Projects migrations extend through V17005; Workforce now extends through V18003. The new Workforce V18002–V18003 migrations postdate the prior integrated V25001; upgrade behavior remains unverified. |
+| Projects, Workforce, Assets | OUTSIDE CURRENT CORE SLICE | Registered Operations-owned modules, all PARTIAL. Projects migrations extend through V17005; Workforce now extends through V18004. Workforce V18002–V18004 postdate the prior integrated V25001; upgrade behavior remains unverified. |
 | Manufacturing, Quality, Service | OUTSIDE CURRENT CORE SLICE | Standalone module sources exist but are not registered in the current root reactor or canonical app composition. Manufacturing migrations V14001–V14003 and Service migrations V16001–V16003 are below V25001; registration awaits owner review and an agreed, tested migration-upgrade path. |
-| Subscriptions | VERIFIED | Prompt 20 implementation and registration are present in master. V20001, public API, JDBC service, web workflow and documentation are present; service coverage is 99.5% lines / 89.2% branches. Renewals remain non-posting previews. |
+| Subscriptions | VERIFIED | Prompt 20 implementation and registration are present in the current branch. V20001, public API, JDBC service, web workflow and documentation are present; service coverage is 99.5% lines / 89.2% branches. Concurrent exact plan/contract create retries return original IDs; conflicting plan terms fail without duplicate rows. Renewals remain non-posting previews. |
 | Storefront | PARTIAL | Prompt 21 B2C catalog, cart, wish list and checkout simulation/history are present; Catalog-owned family/category facets are now wired through service, controller and UI. Approved simulations remain pending Workflow and do not create Sales orders or reserve stock. |
 | Demo Data | PARTIAL / REGISTERED | `erp-demo-data` is wired into the root and app with V25001, an explicit opt-in seed loader and `/demo-data` UI. The SMALL recipe and idempotent retry are verified by its owner; larger profile performance and broad transaction histories remain open. |
 
@@ -47,6 +47,9 @@ AI-generated educational example. Not production software.
 - No migration or root registration change was needed. Catalog and Storefront
   continue to own their respective persistence; checkout remains a safe
   pending-Workflow simulation.
+- Fixed concurrent exact-retry races in Subscriptions plan and contract
+  creation. Real-H2 concurrency tests cover exact retries and conflicting plan
+  terms; no migration or public API signature change was needed.
 - Reconciled the current Operations and standalone Manufacturing/Quality/Service
   inventory, migration heads, and latest full-verification evidence across the
   Core handoff, dependency map, and global implementation status. No production
@@ -57,13 +60,12 @@ AI-generated educational example. Not production software.
 
 - Java runtime: Amazon Corretto 25.0.4.1; Maven Wrapper 3.9.11.
 - `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` on
-  `1f73bc2fcc90573011e73e54708218ec50d102b2`: **348 Surefire and 13 Failsafe
-  tests passed**, with 0 failures, errors or skips. This includes 60 app tests
-  and all 13 packaged named-module distribution tests. The fresh packaged
-  database applied 60 migrations through V25001. The registered Operations
-  migrations V17004–V17005 and V18002–V18003 were included.
+  `4ab4f81508dd9f3a53c63cc968e1aa986322ee30`: **366 Surefire and 13 Failsafe
+  tests passed**, with 0 failures, errors or skips. This includes all 13
+  packaged named-module distribution tests. The fresh packaged database applied
+  61 registered migrations through V25001, including Workforce V18002–V18004.
 - This clean-database run does not verify upgrading an existing database that
-  already applied V25001 with later-arriving Workforce V18002–V18003.
+  already applied V25001 with later-arriving Workforce V18002–V18004.
   Manufacturing V14001–V14003 and Service V16001–V16003 remain unregistered
   and were not part of this reactor or packaged run.
 - The aggregate app/platform/foundation JaCoCo report remains 1643/1723 lines
@@ -82,9 +84,11 @@ AI-generated educational example. Not production software.
   run passed, including 13 Catalog and 5 Storefront module tests.
 - `JdbcCatalogService`: 698/727 lines (96.0%) and 303/356 branches (85.1%),
   meeting the 90%/85% service floor.
-- `JdbcSubscriptionService`: 387/389 lines (99.5%) and 157/176 branches
+- `JdbcSubscriptionService`: 399/401 lines (99.5%) and 157/176 branches
   (89.2%). The packaged acceptance suite enforces 90% line / 85% branch after
   combining module unit and distribution execution data; the gate passed.
+- `SubscriptionConcurrencyTest` verifies simultaneous exact retries for plans
+  and contracts and rejection of conflicting concurrent plan terms.
 - Current aggregate app/platform/foundation report: 1643/1723 lines (95.4%)
   and 797/1007 branches (79.1%); platform is 875/876 lines (99.9%) and
   570/603 branches (94.5%). The aggregate clears spec 00's 80% line / 70%
@@ -94,7 +98,7 @@ AI-generated educational example. Not production software.
 
 ## Next Core action
 
-Keep the Projects migration head at V17005 and Workforce head at V18003 in the
+Keep the Projects migration head at V17005 and Workforce head at V18004 in the
 graph. Spec 00's dependency list is the allowed direct-edge graph, so a phased
 Workflow slice may declare only the allowed edges it actually uses;
 the current shipment proposal's Foundation, Platform, Fulfillment and
