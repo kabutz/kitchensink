@@ -357,3 +357,20 @@ PROC-SOURCE-02 focused verify/Javadoc PASS 2026-12-12 18:38:07 Europe/Athens,
 log /tmp/logistics-sourcing-notes-verify.log. Reproduced baseline 2/0/2/0; correction
 covers valid 240 and rejected 241 notes, RFQ/bid/decision/PO snapshots and no stock
 writes. Existing Javadoc warnings remain. Whole-scope coverage/posting gates remain.
+
+## Fulfillment inspection note boundary
+
+FF-RETURN-03 proposal return-inspection-note-proposal.md precedes correction to
+unchanged inspectReturnLine signature. Accepted 240-character notes are retained
+on the line and in history without overflowing a prefix. Classification/line ID
+remain in the return snapshot and line-specific audit. Baseline regression errored
+on history detail length; corrected focused build is running. Covers two partial
+quarantine receipts, 241 rejection, immutable classification, pre/post-disposition
+retries, restock/scrap exact effects and real rendered notes. No journal, new
+route, migration, dependency or root change.
+
+FF-RETURN-03 focused verify/Javadoc PASS 2026-12-12 18:42:15 Europe/Athens,
+log /tmp/logistics-inspection-notes-verify.log. Valid 240-char observations retained;
+241 rejects; .25 restock restores 5.00 and .25 damaged restores 0.00; repeated
+inspection/disposition adds nothing. No new journal path or schema. Proposal stays
+PROPOSED for external acceptance; full assigned scope remains PARTIAL.

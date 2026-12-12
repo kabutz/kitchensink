@@ -522,3 +522,25 @@ real-database boundary/recovery cases, actual RFQ/bid states, selected PO price/
 quantity evidence and zero Inventory movements. Existing Javadoc missing-tag
 warnings remain. Log /tmp/logistics-sourcing-notes-verify.log. No schema or
 contract signature changed. New Integration review is in shipment-workflow-review.md.
+
+Procurement committed as 11b17cc. Focused verify/Javadoc: 103/0/0/0 total, including
+Procurement 17, Inventory 42; Procurement coverage 999/1189 lines (84.02%),
+253/413 branches (61.26%), below targets. No module registration/schema change.
+
+FF-RETURN-03 is the next ready unchanged-signature Fulfillment correction.
+Published return-inspection-note-proposal.md before code. The new real database/MVC
+regression reproduced 1 test / zero assertion failures / 1 error / zero skips on
+valid 240-character inspection notes: Invalid history detail. Log
+/tmp/logistics-inspection-notes-before.log. Correction removes the history prefix;
+structured line identity/condition/notes and per-line audit remain. Tests verify
+RESTOCKABLE and DAMAGED partial receipts, overflow quarantine preservation,
+classification immutability, exact pre/post-disposition retries, full note rendering,
+5.00 restock cost versus zero damaged on-hand value, and unchanged shipment issue.
+Focused Fulfillment verify/Javadoc is running. No demo-data or shared file changed.
+
+FF-RETURN-03 focused Java 25
+`./mvnw -pl erp-fulfillment -am verify javadoc:javadoc` PASS outside sandbox at
+2026-12-12 18:42:15 Europe/Athens. Log /tmp/logistics-inspection-notes-verify.log.
+Includes max-note correction, both partial disposition paths, no stock effects on
+inspection, stable full snapshots/retries and real detail-page notes. Existing
+missing-tag Javadoc warnings remain. No test/coverage/doclint gate disabled.
