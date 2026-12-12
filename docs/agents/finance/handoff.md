@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified code revision: `141cf4338a824efe89f9d0fe778cebb268611d25` on `feature/finance`; the Finance reactor verify succeeded across all 16 reactor modules. See `status.md` for the exact command and prior coverage evidence.
-- `feature/finance` is 6 commits behind and 0 ahead of `origin/master`; `HEAD` is the current merge base. No fetch or merge was performed because owner authorization is required before syncing.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but the real cross-module numerical flow is absent and QA-0001 re-verification remains open. The earlier focused finance (193 tests), app (253 tests across 18 modules), and packaged acceptance (265 tests across 42 reports, including 12 `DistributionIT`) runs were recorded at the previous verified checkpoint and were not rerun in this continuation.
+- Latest verified revision: `fdaa0c0d85cd4de0ab23f7683d78e962a53cf9fe` on `feature/finance`; focused Finance reactor verification succeeded across all 16 reactor modules. See `status.md` for the exact command and historical coverage evidence.
+- `HEAD` includes `origin/master` `ec6d06a4e8547845209d4153590f45d58c0d1314` with 0 commits behind; local and remote `feature/finance` refs are aligned at the published checkpoint. Finance module source remains unchanged from baseline `e2e61e2`.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but the real cross-module numerical flow is absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`. The 2026-12-12 focused Finance reactor rerun succeeded at current `HEAD`; earlier app (253 tests across 18 modules) and packaged acceptance (265 tests across 42 reports, including 12 `DistributionIT`) evidence is from the prior checkpoint and was not rerun here.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
@@ -115,7 +115,7 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow and QA re-verifies `QA-0001`. All five assigned module coverage gates pass. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow. All five assigned module coverage gates pass, and QA-0001 is independently verified/closed. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
 
 ### Global docs
 
@@ -151,5 +151,5 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 8. `erp-risk` module (finance-owned) — **AVAILABLE** `f761a55` (coverage floors pass; FX, exposure, lifecycle and scoring boundaries verified).
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
-11. **QA-0001** treasury signed CASH book balance — fixed on this branch; Finance-side targeted run on 2026-12-12 passed `TreasuryQaCashBookBalanceTest`, `TreasuryServiceTest` and `TreasuryWebTest` (16 tests, 0 failures/errors/skips across 15 reactor modules). This is not QA's independent verification; QA please rerun and close the finding.
-12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
+11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance. `HEAD` includes `origin/master` (`ec6d06a`) with 0 commits behind; Workflow owns receipt accrual+stock coupling.
