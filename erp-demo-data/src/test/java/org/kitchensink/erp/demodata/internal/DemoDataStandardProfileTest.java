@@ -30,7 +30,7 @@ class DemoDataStandardProfileTest {
     void standardProfileCreatesDeclaredVolumeAndCuratedTransactions() {
         var run = demo.seed(ADMIN, DemoProfile.STANDARD, DATE);
 
-        assertEquals("master-and-scenarios-v5", run.version());
+        assertEquals("master-and-scenarios-v6", run.version());
         assertEquals(DemoProfile.STANDARD, run.profile());
         assertEquals(3, run.entities());
         assertEquals(12_000, run.skus());
@@ -40,7 +40,7 @@ class DemoDataStandardProfileTest {
         assertEquals(4, run.storeLocations());
         assertEquals(66, run.movements());
         assertEquals(3, run.purchaseOrders());
-        assertEquals(23, run.scenarios().size());
+        assertEquals(24, run.scenarios().size());
         assertEquals(12_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(2_010, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
                 + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
@@ -58,8 +58,10 @@ class DemoDataStandardProfileTest {
         assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM quotation_quote", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-001'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-001' AND status = 'DRAFT'", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001'", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001' AND status = 'ON_HOLD'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation", Integer.class));
-        assertEquals(23, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(24, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 }

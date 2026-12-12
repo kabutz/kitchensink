@@ -25,19 +25,21 @@ The first usable spec 25 slice includes:
 | Physical stock movement documents | 66 | 66 |
 | Partially received purchase orders | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
-| Direct customer sales orders (DRAFT) | 3 | 3 |
-| Discoverable guided scenarios | 23 | 23 |
+| Direct customer sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
+| Discoverable guided scenarios | 24 | 24 |
 
 Master-data volume follows spec 25; transactional history is curated, not the full
 standard-volume history. Each entity has one non-posting two-sink draft and one
 one-sink quote submitted for administrator review. Submission records quotation
 lifecycle history only; neither quote creates an order, reservation, or journal.
-Each entity also has a separately created one-sink direct Sales order in `DRAFT` with
-current Pricing and tax snapshots. It is not submitted for credit review and creates
-no reservation, shipment, invoice, or journal. Both quote valid-through dates are at
-least 30 days after the quotation service's current UTC date so the quotes remain
-actionable even when the selected historical seed date is in the past; other scenario
-dates still derive from the requested reference date.
+Each entity also has two separate one-sink direct Sales orders with current Pricing
+and tax snapshots. `DEMO-SO-001` remains a `DRAFT`; `DEMO-SO-CREDIT-001` is submitted
+against the customer's `UNASSESSED` CRM credit state and becomes `ON_HOLD` with
+append-only Sales history. The held order has no reservation, shipment, invoice, or
+journal. Both quote valid-through dates are at least 30 days after the quotation
+service's current UTC date so the quotes remain actionable even when the selected
+historical seed date is in the past; other scenario dates still derive from the
+requested reference date.
 No employees, invoices/journals, assets, subscriptions,
 production orders or service tickets are seeded. Required Workflow, Quality,
 Service and Reporting orchestration is absent. This is not completion of spec 25.
@@ -52,15 +54,15 @@ per entity; supplier contacts cover the first 20 suppliers per entity. This keep
 large profile navigable without repeating small-profile detail for every master row.
 Its 12,000 SKUs include 2,010 spare parts and 510 manufactured assemblies, close to
 spec 25's approximate category targets.
-Recipe v5 does not upgrade or reseed a database containing an earlier recipe; preserve
+Recipe v6 does not upgrade or reseed a database containing an earlier recipe; preserve
 that run and use a separate fresh database to load the updated recipe.
 
 ## Physical and purchasing examples
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, a partial FIFO issue,
-an open count and an unstocked reorder shortage. Twenty-three named scenarios link real
-records, including both quotation states and a Sales draft. Their initial-state text does not claim
+an open count and an unstocked reorder shortage. Twenty-four named scenarios link real
+records, including both quotation states, a Sales draft and a credit-held Sales order. Their initial-state text does not claim
 that later operator changes are reflected. Follow the scenario's entity context
 before opening the link.
 
@@ -89,9 +91,9 @@ later still require Core/Integration migration coordination.
 
 `DemoDataServiceTest` verifies real database fresh seed, forced outer rollback,
 recovery, simultaneous retry under a one-second database lock timeout, exact
-counts/quantities/valuation, draft and submitted quotation lifecycle, a Sales order
-draft without reservation, storefront publication, permission failures, changed
-parameters and rendered GET/POST routes.
+counts/quantities/valuation, draft and submitted quotation lifecycle, Sales draft and
+credit-hold states without reservation, storefront publication, permission failures,
+changed parameters and rendered GET/POST routes.
 Its dataset lives in isolated in-memory H2; application data uses the configured
 file DB. Tests for unrelated modules do not load this dataset. Large optional
 stress profile and whole-company journal reconciliation remain pending.

@@ -79,7 +79,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(23, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(24, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(860, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
@@ -116,12 +116,27 @@ class DemoDataServiceTest {
         assertEquals(new BigDecimal("30.00"), draftOrder.grossAmount());
         assertEquals(0, draftOrder.lines().getFirst().reservedQuantity().compareTo(BigDecimal.ZERO));
         assertTrue(sales.reservations(ADMIN, entity, draftOrder.id()).isEmpty());
+        var heldOrders = sales.searchOrders(ADMIN, entity, "DEMO-SO-CREDIT-001", null, 0, 10);
+        assertEquals(1, heldOrders.total());
+        var heldOrder = heldOrders.entries().getFirst();
+        assertEquals(SalesOrderStatus.ON_HOLD, heldOrder.status());
+        assertEquals("UNASSESSED", heldOrder.creditStatus());
+        assertEquals(1, sales.holdQueue(ADMIN, entity, "DEMO-SO-CREDIT-001", 0, 10).total());
+        assertTrue(sales.reservations(ADMIN, entity, heldOrder.id()).isEmpty());
+        assertTrue(sales.history(ADMIN, entity, heldOrder.id()).stream()
+                .anyMatch(event -> "ON_HOLD".equals(event.toStatus())));
         assertEquals(3, platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
                 .mapToLong(e -> sales.searchOrders(ADMIN, e.id(), "DEMO-SO-001", null, 0, 10).total()).sum());
+        assertEquals(3, platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
+                .mapToLong(e -> sales.searchOrders(ADMIN, e.id(), "DEMO-SO-CREDIT-001", null, 0, 10).total()).sum());
         mvc.perform(get("/sales/orders/" + draftOrder.id()).sessionAttr("persona", "admin")
                         .sessionAttr("entityId", entity))
                 .andExpect(status().isOk()).andExpect(content().string(
                         org.hamcrest.Matchers.containsString("DEMO-SO-001")));
+        mvc.perform(get("/sales/orders/" + heldOrder.id()).sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", entity))
+                .andExpect(status().isOk()).andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("DEMO-SO-CREDIT-001")));
         assertEquals(66, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
         assertEquals(3, platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
                 .mapToLong(e -> quotations.searchQuotes(ADMIN, e.id(), "DEMO-QUOTE-001", null, 0, 10).total()).sum());
@@ -134,7 +149,8 @@ class DemoDataServiceTest {
                 .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Reserved sink demand")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation draft")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation awaiting review")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer sales-order draft")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer sales-order draft")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Sales order awaiting credit review")));
         mvc.perform(post("/demo-data").sessionAttr("persona", "admin")
                 .param("profile", "SMALL").param("referenceDate", "2026-01-01"))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/demo-data"));
