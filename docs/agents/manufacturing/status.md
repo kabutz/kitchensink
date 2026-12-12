@@ -31,6 +31,7 @@ AI-generated educational example. Not production software.
 - Persisted BOM (`V14001`), routing/work-center (`V14002`) and draft work-order (`V14003`) services and integration tests are implemented. The pure BOM-to-MRP preview is implemented at `6fa37e9`; all new/cross-module contracts remain PROPOSED pending owner review.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
+- BOM revision/explosion page implementation commit: `7a0a0b2`; latest Java 25 standalone verification passed 64 tests with 96.9% line and 86.0% branch coverage.
 - Master contains Manufacturing source from the owner merge `141217c` plus Core demo-data, Finance, Operations, UI, Workforce and QA updates. Root/app POMs, app JPMS and Flyway properties still omit Manufacturing, Quality and Service.
 - The persisted draft-work-order commit is `ae37fc8`; page commit `a8347ac`; Service proposals `d17efae` and `e8cb76f`; asset implementation `91f34b3`; asset concurrency fix `6596606`; ticket implementation `f3e887d`. Publish only to `origin/feature/manufacturing`.
 - Manufacturing, Quality and Service remain unregistered in the root Maven reactor and canonical application.

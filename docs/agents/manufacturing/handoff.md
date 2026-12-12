@@ -23,6 +23,7 @@ AI-generated educational example. Not production software.
 - Latest master synchronization: merge commit `2b436ee`, second parent `e2cf95d` (local `master`, containing `origin/master` `141217c`); no commits behind `origin/master`.
 - Latest Manufacturing verification used Amazon Corretto `25.0.4.1`, not the active Java 27 default.
 - `feature/manufacturing` is the assigned worktree branch. Publish changes only to `origin/feature/manufacturing`, never master. The earlier routing checkpoint was pushed with local HEAD matching its remote tip.
+- BOM revision/explosion page checkpoint commit: `7a0a0b2`; standalone Java 25 verification passed 64/64 Manufacturing tests and generated Javadocs. The UI shows Catalog SKU IDs for component entry and remains pending canonical registration.
 - `docs/agents/manufacturing/contracts.md` is a PROPOSED contract, not an accepted or merged cross-module API.
 - Module migration range reserved by spec 14: `V14001`–`V14999`; `V14001__manufacturing_bom_revisions.sql`, `V14002__manufacturing_routings_and_work_centers.sql` and `V14003__manufacturing_draft_work_orders.sql` are implemented.
 
