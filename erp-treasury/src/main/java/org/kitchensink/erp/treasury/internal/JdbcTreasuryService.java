@@ -3,6 +3,9 @@ package org.kitchensink.erp.treasury.internal;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -10,6 +13,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -41,6 +45,8 @@ import org.kitchensink.erp.treasury.api.MatchSuggestion;
 import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
 import org.kitchensink.erp.treasury.api.PaymentBatch;
+import org.kitchensink.erp.treasury.api.StatementCsvPreview;
+import org.kitchensink.erp.treasury.api.StatementCsvPreviewLine;
 import org.kitchensink.erp.treasury.api.StatementLine;
 import org.kitchensink.erp.treasury.api.StatementLineStatus;
 import org.kitchensink.erp.treasury.api.StatementStatus;
@@ -148,13 +154,10 @@ public final class JdbcTreasuryService implements TreasuryService {
     public void setBankAccountActive(Actor actor, long entityId, long bankAccountId, boolean active) {
         authorizeWrite(actor, entityId);
         lockBankAccount(entityId, bankAccountId);
-        int updated = jdbc.update(
+        jdbc.update(
                 "UPDATE treasury_bank_account SET active = ?, version = version + 1 "
                         + "WHERE entity_id = ? AND id = ?",
                 active, entityId, bankAccountId);
-        if (updated != 1) {
-            throw new IllegalArgumentException("Bank account not found.");
-        }
         audit(actor, "Treasury bank account " + bankAccountId + " active=" + active);
     }
 
@@ -191,7 +194,7 @@ public final class JdbcTreasuryService implements TreasuryService {
             Integer dup = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM treasury_statement_line WHERE entity_id = ? AND external_id = ?",
                     Integer.class, entityId, line.externalId());
-            if (dup != null && dup > 0) {
+            if (dup > 0) {
                 throw new IllegalArgumentException(
                         "Duplicate statement externalId within entity: " + line.externalId());
             }
@@ -220,6 +223,57 @@ public final class JdbcTreasuryService implements TreasuryService {
         }
         audit(actor, "Treasury statement " + reference + " imported with " + parsed.size() + " lines");
         return statementId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public StatementCsvPreview previewStatementCsv(Actor actor, long entityId, long bankAccountId,
+                                                   BigDecimal openingBalance, BigDecimal closingBalance,
+                                                   String csvContent) {
+        authorizeRead(actor, entityId);
+        BankAccount bank = loadBankAccount(entityId, bankAccountId);
+        List<String> problems = new ArrayList<>();
+        BigDecimal opening = ZERO;
+        BigDecimal closing = ZERO;
+        try {
+            opening = moneyExact(openingBalance, "opening balance");
+        } catch (IllegalArgumentException ex) {
+            problems.add(ex.getMessage());
+        }
+        try {
+            closing = moneyExact(closingBalance, "closing balance");
+        } catch (IllegalArgumentException ex) {
+            problems.add(ex.getMessage());
+        }
+        if (csvContent == null || csvContent.isBlank()) {
+            problems.add("CSV content is required.");
+            return new StatementCsvPreview(false, opening, opening, closing, ZERO, 0, List.of(), problems);
+        }
+        CsvParseResult parsed = parseCsvCollecting(csvContent, bank.currency());
+        problems.addAll(parsed.problems());
+        BigDecimal sum = ZERO;
+        List<StatementCsvPreviewLine> previewLines = new ArrayList<>();
+        int lineNumber = 1;
+        for (ParsedLine line : parsed.lines()) {
+            sum = money(sum.add(line.amount()));
+            Integer dup = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM treasury_statement_line WHERE entity_id = ? AND external_id = ?",
+                    Integer.class, entityId, line.externalId());
+            if (dup > 0) {
+                problems.add("Duplicate statement externalId within entity: " + line.externalId());
+            }
+            previewLines.add(new StatementCsvPreviewLine(lineNumber++, line.bookingDate(),
+                    line.valueDate(), line.amount(), line.currency(), line.counterparty(),
+                    line.reference(), line.externalId()));
+        }
+        BigDecimal computedClosing = money(opening.add(sum));
+        boolean balanced = computedClosing.compareTo(closing) == 0;
+        if (!balanced) {
+            problems.add("Statement balance imbalance: opening + sum(amounts)=" + computedClosing
+                    + " but closing=" + closing + ".");
+        }
+        return new StatementCsvPreview(balanced, opening, computedClosing, closing, sum,
+                previewLines.size(), previewLines, problems);
     }
 
     @Override
@@ -281,7 +335,7 @@ public final class JdbcTreasuryService implements TreasuryService {
         boolean inflow = line.amount().signum() > 0;
         LocalDate from = line.valueDate().minusDays(MATCH_DATE_TOLERANCE_DAYS);
         LocalDate to = line.valueDate().plusDays(MATCH_DATE_TOLERANCE_DAYS);
-        String ref = line.reference() == null ? "" : line.reference().toLowerCase(Locale.ROOT);
+        String ref = line.reference().toLowerCase(Locale.ROOT);
         if (inflow) {
             for (ReceivablePayment payment : receivables.searchPayments(actor, entityId, "", null, 0, 100)
                     .entries()) {
@@ -420,9 +474,9 @@ public final class JdbcTreasuryService implements TreasuryService {
             targetSum = money(targetSum.add(amount));
             normalized.add(new MatchTarget(target.type(), target.id(), amount));
         }
-        if (targetSum.compareTo(remaining) != 0) {
+        if (targetSum.compareTo(remaining) > 0) {
             throw new IllegalArgumentException(
-                    "Target amounts must sum exactly to unmatched line remainder "
+                    "Target amounts exceed unmatched line remainder "
                             + remaining + " (got " + targetSum + ").");
         }
         long groupId = insertId(
@@ -544,18 +598,36 @@ public final class JdbcTreasuryService implements TreasuryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         BankAccount bank = loadBankAccount(entityId, bankAccountId);
-        if (!bank.active()) {
-            throw new IllegalArgumentException("Inactive bank accounts cannot record charges.");
-        }
         String ref = code(reference, 40, "bank charge reference");
         String key = code(sourceKey, 60, "bank charge source key");
         BigDecimal charge = positiveMoney(amount, "bank charge amount");
         LocalDate date = requiredDate(chargeDate, "charge date");
+        String hash = bankChargePayload(ref, bankAccountId, charge, bank.currency(), date);
         Long existing = jdbc.query(
                 "SELECT id FROM treasury_bank_charge WHERE entity_id = ? AND source_key = ?",
                 rs -> rs.next() ? rs.getLong(1) : null, entityId, key);
         if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM treasury_bank_charge WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (existingHash == null) {
+                BankCharge saved = loadCharge(entityId, existing);
+                existingHash = bankChargePayload(saved.reference(), saved.bankAccountId(), saved.amount(),
+                        saved.currency(), saved.chargeDate());
+                if (!hash.equals(existingHash)) {
+                    throw new IllegalArgumentException("Bank charge source key already used with a different payload.");
+                }
+                jdbc.update("UPDATE treasury_bank_charge SET payload_hash = ? WHERE entity_id = ? AND id = ?",
+                        existingHash, entityId, existing);
+                return existing;
+            }
+            if (!hash.equals(existingHash)) {
+                throw new IllegalArgumentException("Bank charge source key already used with a different payload.");
+            }
             return existing;
+        }
+        if (!bank.active()) {
+            throw new IllegalArgumentException("Inactive bank accounts cannot record charges.");
         }
         AccountingAccount expense = accounting.requireMappedAccount(actor, entityId, AccountRole.EXPENSE);
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
@@ -567,9 +639,9 @@ public final class JdbcTreasuryService implements TreasuryService {
                         + "WHERE entity_id = ? AND id = ?",
                 charge, entityId, bankAccountId);
         long id = insertId("INSERT INTO treasury_bank_charge (entity_id, bank_account_id, reference, "
-                        + "source_key, amount, currency, charge_date, journal_id, matched_amount, "
-                        + "status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.00, 'OPEN', ?)",
-                entityId, bankAccountId, ref, key, charge, bank.currency(), date, journalId, actor.id());
+                        + "source_key, payload_hash, amount, currency, charge_date, journal_id, matched_amount, "
+                        + "status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, 'OPEN', ?)",
+                entityId, bankAccountId, ref, key, hash, charge, bank.currency(), date, journalId, actor.id());
         audit(actor, "Treasury bank charge " + ref + " recorded");
         return id;
     }
@@ -579,6 +651,35 @@ public final class JdbcTreasuryService implements TreasuryService {
     public BankCharge bankCharge(Actor actor, long entityId, long chargeId) {
         authorizeRead(actor, entityId);
         return loadCharge(entityId, chargeId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TreasuryPage<BankCharge> searchBankCharges(Actor actor, long entityId, String text,
+                                                      int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = boundSize(size);
+        int offset = boundPage(page) * pageSize;
+        String needle = like(text);
+        StringBuilder sql = new StringBuilder(
+                "SELECT * FROM treasury_bank_charge WHERE entity_id = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(entityId);
+        if (!needle.isEmpty()) {
+            sql.append("AND (LOWER(reference) LIKE ? OR LOWER(source_key) LIKE ?) ");
+            args.add(needle);
+            args.add(needle);
+        }
+        sql.append("ORDER BY charge_date DESC, id DESC LIMIT ? OFFSET ?");
+        args.add(pageSize + 1);
+        args.add(offset);
+        List<BankCharge> rows = jdbc.query(sql.toString(), (rs, row) -> mapCharge(rs),
+                args.toArray());
+        boolean hasNext = rows.size() > pageSize;
+        if (hasNext) {
+            rows = rows.subList(0, pageSize);
+        }
+        return new TreasuryPage<>(rows, page, pageSize, hasNext);
     }
 
     @Override
@@ -595,9 +696,6 @@ public final class JdbcTreasuryService implements TreasuryService {
         }
         BankAccount from = loadBankAccount(entityId, fromBankAccountId);
         BankAccount to = loadBankAccount(entityId, toBankAccountId);
-        if (!from.active() || !to.active()) {
-            throw new IllegalArgumentException("Both bank accounts must be active.");
-        }
         String ref = code(reference, 40, "transfer reference");
         String key = code(sourceKey, 60, "transfer source key");
         BigDecimal out = positiveMoney(fromAmount, "from amount");
@@ -605,11 +703,34 @@ public final class JdbcTreasuryService implements TreasuryService {
         BigDecimal funcFrom = positiveMoney(functionalFrom, "functional from");
         BigDecimal funcTo = positiveMoney(functionalTo, "functional to");
         LocalDate date = requiredDate(transferDate, "transfer date");
+        String hash = transferPayload(ref, fromBankAccountId, toBankAccountId, out, in,
+                from.currency(), to.currency(), funcFrom, funcTo, date);
         Long existing = jdbc.query(
                 "SELECT id FROM treasury_transfer WHERE entity_id = ? AND source_key = ?",
                 rs -> rs.next() ? rs.getLong(1) : null, entityId, key);
         if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM treasury_transfer WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (existingHash == null) {
+                BankTransfer saved = loadTransfer(entityId, existing);
+                existingHash = transferPayload(saved.reference(), saved.fromBankAccountId(),
+                        saved.toBankAccountId(), saved.fromAmount(), saved.toAmount(), saved.fromCurrency(),
+                        saved.toCurrency(), saved.functionalFrom(), saved.functionalTo(), saved.transferDate());
+                if (!hash.equals(existingHash)) {
+                    throw new IllegalArgumentException("Transfer source key already used with a different payload.");
+                }
+                jdbc.update("UPDATE treasury_transfer SET payload_hash = ? WHERE entity_id = ? AND id = ?",
+                        existingHash, entityId, existing);
+                return existing;
+            }
+            if (!hash.equals(existingHash)) {
+                throw new IllegalArgumentException("Transfer source key already used with a different payload.");
+            }
             return existing;
+        }
+        if (!from.active() || !to.active()) {
+            throw new IllegalArgumentException("Both bank accounts must be active.");
         }
         boolean sameCurrency = from.currency().equals(to.currency());
         if (sameCurrency && out.compareTo(in) != 0) {
@@ -646,12 +767,12 @@ public final class JdbcTreasuryService implements TreasuryService {
         jdbc.update("UPDATE treasury_bank_account SET book_balance = book_balance + ?, version = version + 1 "
                         + "WHERE entity_id = ? AND id = ?",
                 in, entityId, toBankAccountId);
-        long id = insertId("INSERT INTO treasury_transfer (entity_id, reference, source_key, "
+        long id = insertId("INSERT INTO treasury_transfer (entity_id, reference, source_key, payload_hash, "
                         + "from_bank_account_id, to_bank_account_id, from_amount, to_amount, "
                         + "from_currency, to_currency, functional_from, functional_to, fx_difference, "
                         + "fx_journal_id, transfer_date, created_by) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                entityId, ref, key, fromBankAccountId, toBankAccountId, out, in,
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, ref, key, hash, fromBankAccountId, toBankAccountId, out, in,
                 from.currency(), to.currency(), funcFrom, funcTo, fxDiff, journalId, date, actor.id());
         audit(actor, "Treasury transfer " + ref + " created fxDiff=" + fxDiff);
         return id;
@@ -662,6 +783,16 @@ public final class JdbcTreasuryService implements TreasuryService {
     public BankTransfer transfer(Actor actor, long entityId, long transferId) {
         authorizeRead(actor, entityId);
         return loadTransfer(entityId, transferId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BankTransfer> fxDifferenceTransfers(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return jdbc.query(
+                "SELECT * FROM treasury_transfer WHERE entity_id = ? AND fx_difference <> 0 "
+                        + "ORDER BY transfer_date DESC, id DESC",
+                (rs, row) -> mapTransfer(rs), entityId);
     }
 
     @Override
@@ -776,24 +907,43 @@ public final class JdbcTreasuryService implements TreasuryService {
         if (payablePaymentIds == null || payablePaymentIds.isEmpty() || payablePaymentIds.size() > 50) {
             throw new IllegalArgumentException("Payment batch requires 1–50 AP payment ids.");
         }
-        Long existing = jdbc.query(
-                "SELECT id FROM treasury_payment_batch WHERE entity_id = ? AND source_key = ?",
-                rs -> rs.next() ? rs.getLong(1) : null, entityId, key);
-        if (existing != null) {
-            return existing;
-        }
         Set<Long> seen = new HashSet<>();
         for (Long paymentId : payablePaymentIds) {
             if (paymentId == null || !seen.add(paymentId)) {
                 throw new IllegalArgumentException("Duplicate or null payable payment id.");
             }
+        }
+        String hash = paymentBatchPayload(ref, payablePaymentIds);
+        Long existing = jdbc.query(
+                "SELECT id FROM treasury_payment_batch WHERE entity_id = ? AND source_key = ?",
+                rs -> rs.next() ? rs.getLong(1) : null, entityId, key);
+        if (existing != null) {
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM treasury_payment_batch WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (existingHash == null) {
+                PaymentBatch saved = loadPaymentBatch(entityId, existing);
+                existingHash = paymentBatchPayload(saved.reference(), saved.payablePaymentIds());
+                if (!hash.equals(existingHash)) {
+                    throw new IllegalArgumentException("Payment batch source key already used with a different payload.");
+                }
+                jdbc.update("UPDATE treasury_payment_batch SET payload_hash = ? WHERE entity_id = ? AND id = ?",
+                        existingHash, entityId, existing);
+                return existing;
+            }
+            if (!hash.equals(existingHash)) {
+                throw new IllegalArgumentException("Payment batch source key already used with a different payload.");
+            }
+            return existing;
+        }
+        for (Long paymentId : payablePaymentIds) {
             payables.payment(actor, entityId, paymentId);
         }
         long batchId = insertId(
-                "INSERT INTO treasury_payment_batch (entity_id, reference, source_key, status, created_by) "
-                        + "VALUES (?, ?, ?, 'SETTLED', ?)",
-                entityId, ref, key, actor.id());
-        for (Long paymentId : seen) {
+                "INSERT INTO treasury_payment_batch (entity_id, reference, source_key, payload_hash, "
+                        + "status, created_by) VALUES (?, ?, ?, ?, 'SETTLED', ?)",
+                entityId, ref, key, hash, actor.id());
+        for (Long paymentId : payablePaymentIds) {
             jdbc.update("INSERT INTO treasury_payment_batch_line (entity_id, batch_id, payable_payment_id) "
                             + "VALUES (?, ?, ?)",
                     entityId, batchId, paymentId);
@@ -806,6 +956,46 @@ public final class JdbcTreasuryService implements TreasuryService {
     @Transactional(readOnly = true)
     public PaymentBatch paymentBatch(Actor actor, long entityId, long batchId) {
         authorizeRead(actor, entityId);
+        return loadPaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TreasuryPage<PaymentBatch> searchPaymentBatches(Actor actor, long entityId, String text,
+                                                           int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = boundSize(size);
+        int offset = boundPage(page) * pageSize;
+        String needle = like(text);
+        StringBuilder sql = new StringBuilder(
+                "SELECT * FROM treasury_payment_batch WHERE entity_id = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(entityId);
+        if (!needle.isEmpty()) {
+            sql.append("AND (LOWER(reference) LIKE ? OR LOWER(source_key) LIKE ?) ");
+            args.add(needle);
+            args.add(needle);
+        }
+        sql.append("ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?");
+        args.add(pageSize + 1);
+        args.add(offset);
+        List<PaymentBatch> headers = jdbc.query(sql.toString(),
+                (rs, row) -> new PaymentBatch(rs.getLong("id"), entityId, rs.getString("reference"),
+                        rs.getString("source_key"), rs.getString("status"),
+                        rs.getTimestamp("created_at").toInstant(), List.of()),
+                args.toArray());
+        boolean hasNext = headers.size() > pageSize;
+        if (hasNext) {
+            headers = headers.subList(0, pageSize);
+        }
+        List<PaymentBatch> batches = new ArrayList<>();
+        for (PaymentBatch header : headers) {
+            batches.add(loadPaymentBatch(entityId, header.id()));
+        }
+        return new TreasuryPage<>(batches, page, pageSize, hasNext);
+    }
+
+    private PaymentBatch loadPaymentBatch(long entityId, long batchId) {
         List<PaymentBatch> batches = jdbc.query(
                 "SELECT * FROM treasury_payment_batch WHERE entity_id = ? AND id = ?",
                 (rs, row) -> new PaymentBatch(rs.getLong("id"), entityId, rs.getString("reference"),
@@ -825,16 +1015,31 @@ public final class JdbcTreasuryService implements TreasuryService {
     }
 
     private List<ParsedLine> parseCsv(String csvContent, String bankCurrency) {
+        CsvParseResult result = parseCsvCollecting(csvContent, bankCurrency);
+        if (!result.problems().isEmpty()) {
+            throw new IllegalArgumentException(result.problems().getFirst());
+        }
+        return result.lines();
+    }
+
+    /**
+     * Shared CSV validation for import (strict) and preview (collects problems).
+     * Does not check entity-scoped duplicate externalIds against the database.
+     */
+    private CsvParseResult parseCsvCollecting(String csvContent, String bankCurrency) {
+        List<String> problems = new ArrayList<>();
+        List<ParsedLine> lines = new ArrayList<>();
         String[] rows = csvContent.replace("\r\n", "\n").replace('\r', '\n').split("\n");
         if (rows.length < 2) {
-            throw new IllegalArgumentException("CSV must include a header and at least one data row.");
+            problems.add("CSV must include a header and at least one data row.");
+            return new CsvParseResult(lines, problems);
         }
         String header = rows[0].trim().toLowerCase(Locale.ROOT);
         if (!header.equals("bookingdate,valuedate,amount,currency,counterparty,reference,externalid")) {
-            throw new IllegalArgumentException(
+            problems.add(
                     "CSV header must be bookingDate,valueDate,amount,currency,counterparty,reference,externalId");
+            return new CsvParseResult(lines, problems);
         }
-        List<ParsedLine> lines = new ArrayList<>();
         Set<String> externalIds = new HashSet<>();
         for (int i = 1; i < rows.length; i++) {
             String raw = rows[i].trim();
@@ -843,28 +1048,35 @@ public final class JdbcTreasuryService implements TreasuryService {
             }
             String[] cols = raw.split(",", -1);
             if (cols.length != 7) {
-                throw new IllegalArgumentException("CSV row " + (i + 1) + " must have 7 columns.");
+                problems.add("CSV row " + (i + 1) + " must have 7 columns.");
+                continue;
             }
-            LocalDate booking = LocalDate.parse(cols[0].trim());
-            LocalDate value = LocalDate.parse(cols[1].trim());
-            BigDecimal amount = moneyExact(new BigDecimal(cols[2].trim()), "CSV amount");
-            String currency = currencyCode(cols[3].trim());
-            if (!currency.equals(bankCurrency)) {
-                throw new IllegalArgumentException(
-                        "CSV currency " + currency + " must match bank account " + bankCurrency + ".");
+            try {
+                LocalDate booking = LocalDate.parse(cols[0].trim());
+                LocalDate value = LocalDate.parse(cols[1].trim());
+                BigDecimal amount = moneyExact(new BigDecimal(cols[2].trim()), "CSV amount");
+                String currency = currencyCode(cols[3].trim());
+                if (!currency.equals(bankCurrency)) {
+                    problems.add("CSV currency " + currency + " must match bank account "
+                            + bankCurrency + ".");
+                }
+                String counterparty = text(cols[4].trim(), 160, "counterparty");
+                String reference = text(cols[5].trim(), 160, "line reference");
+                String externalId = code(cols[6].trim(), 80, "externalId");
+                if (!externalIds.add(externalId)) {
+                    problems.add("Duplicate externalId in CSV: " + externalId);
+                    continue;
+                }
+                lines.add(new ParsedLine(booking, value, amount, currency, counterparty, reference,
+                        externalId));
+            } catch (RuntimeException ex) {
+                problems.add("CSV row " + (i + 1) + ": " + ex.getMessage());
             }
-            String counterparty = text(cols[4].trim(), 160, "counterparty");
-            String reference = text(cols[5].trim(), 160, "line reference");
-            String externalId = code(cols[6].trim(), 80, "externalId");
-            if (!externalIds.add(externalId)) {
-                throw new IllegalArgumentException("Duplicate externalId in CSV: " + externalId);
-            }
-            lines.add(new ParsedLine(booking, value, amount, currency, counterparty, reference, externalId));
         }
-        if (lines.isEmpty()) {
-            throw new IllegalArgumentException("CSV contains no data rows.");
+        if (lines.isEmpty() && problems.isEmpty()) {
+            problems.add("CSV contains no data rows.");
         }
-        return lines;
+        return new CsvParseResult(lines, problems);
     }
 
     private void validateTargetSign(StatementLine line, MatchTargetType type) {
@@ -971,7 +1183,7 @@ public final class JdbcTreasuryService implements TreasuryService {
 
     private BigDecimal latestStatementClosings(long entityId) {
         return jdbc.query(
-                "SELECT COALESCE(SUM(closing_balance), 0) FROM ("
+                "SELECT SUM(closing_balance) FROM ("
                         + "SELECT s.closing_balance FROM treasury_statement s "
                         + "WHERE s.entity_id = ? AND s.id = ("
                         + "SELECT s2.id FROM treasury_statement s2 "
@@ -980,7 +1192,13 @@ public final class JdbcTreasuryService implements TreasuryService {
                         + " AND EXISTS (SELECT 1 FROM treasury_bank_account b "
                         + "WHERE b.entity_id = s.entity_id AND b.id = s.bank_account_id AND b.active = TRUE)"
                         + ")",
-                rs -> rs.next() ? money(rs.getBigDecimal(1)) : null, entityId);
+                rs -> {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    BigDecimal closing = rs.getBigDecimal(1);
+                    return closing == null ? null : money(closing);
+                }, entityId);
     }
 
     private BigDecimal latestClosingOnOrBefore(long entityId, long bankAccountId, LocalDate asOf) {
@@ -993,11 +1211,15 @@ public final class JdbcTreasuryService implements TreasuryService {
         return value == null ? ZERO : value;
     }
 
+    /**
+     * Signed mapped-CASH book balance: trial-balance debit minus credit.
+     * A credit balance (overdraft) is therefore negative, not omitted as zero.
+     */
     private BigDecimal cashBookBalance(Actor actor, long entityId, LocalDate asOf) {
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
         return accounting.trialBalance(actor, entityId, asOf).stream()
                 .filter(row -> row.accountId() == cash.id())
-                .map(TrialBalanceRow::debitBalance)
+                .map(row -> money(row.debitBalance().subtract(row.creditBalance())))
                 .findFirst()
                 .orElse(ZERO);
     }
@@ -1170,6 +1392,36 @@ public final class JdbcTreasuryService implements TreasuryService {
         platform.recordAuditEvent(actor, description);
     }
 
+    private String bankChargePayload(String reference, long bankAccountId, BigDecimal amount,
+                                     String currency, LocalDate chargeDate) {
+        return payloadHash("BANK_CHARGE|" + reference + "|" + bankAccountId + "|" + amount.toPlainString()
+                + "|" + currency + "|" + chargeDate);
+    }
+
+    private String transferPayload(String reference, long fromBankAccountId, long toBankAccountId,
+                                   BigDecimal fromAmount, BigDecimal toAmount, String fromCurrency,
+                                   String toCurrency, BigDecimal functionalFrom, BigDecimal functionalTo,
+                                   LocalDate transferDate) {
+        return payloadHash("TRANSFER|" + reference + "|" + fromBankAccountId + "|" + toBankAccountId
+                + "|" + fromAmount.toPlainString() + "|" + toAmount.toPlainString() + "|" + fromCurrency
+                + "|" + toCurrency + "|" + functionalFrom.toPlainString() + "|"
+                + functionalTo.toPlainString() + "|" + transferDate);
+    }
+
+    private String paymentBatchPayload(String reference, List<Long> payablePaymentIds) {
+        return payloadHash("PAYMENT_BATCH|" + reference + "|"
+                + payablePaymentIds.stream().sorted().toList());
+    }
+
+    private String payloadHash(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is required by the Java runtime.", ex);
+        }
+    }
+
     private long insertId(String sql, Object... values) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -1265,6 +1517,8 @@ public final class JdbcTreasuryService implements TreasuryService {
     private record ParsedLine(LocalDate bookingDate, LocalDate valueDate, BigDecimal amount,
                               String currency, String counterparty, String reference,
                               String externalId) {}
+
+    private record CsvParseResult(List<ParsedLine> lines, List<String> problems) {}
 
     private record MatchLinkRow(long statementLineId, MatchTargetType targetType, long targetId,
                                 BigDecimal amount) {}

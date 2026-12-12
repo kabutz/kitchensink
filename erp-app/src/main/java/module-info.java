@@ -32,6 +32,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.payables;
     requires org.kitchensink.erp.treasury;
     requires org.kitchensink.erp.risk;
+    requires org.kitchensink.erp.storefront;
 
     opens org.kitchensink.erp.app to spring.core, spring.beans, spring.context, spring.web;
 }

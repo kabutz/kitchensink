@@ -40,6 +40,7 @@
     <module>erp-payables</module>
     <module>erp-treasury</module>
     <module>erp-risk</module>
+    <module>erp-storefront</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>

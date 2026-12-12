@@ -64,9 +64,44 @@ owner review once coverage is sufficient; do not lower targets.
 
 ## Continuation
 
-Next ready inventory slice: correct zero-stock reorder pagination (currently
-appended only on page zero), then review terminal retries, transfer reversals,
-remaining traceability/negative/rollback coverage and full rule matrix. Review
+Zero-stock reorder pagination is corrected in 1a7bcaa. Dispatched transfer
+reversal is implemented in this checkpoint. Next ready inventory work: review
+terminal retries, remaining traceability/negative/rollback coverage and full rule
+matrix. Review
 remaining procurement/fulfillment workflows independently of stale global module
 completion claims. Upgrade from a previous integration DB is unverified; no schema
 change was made here. Keep handoffs PROPOSED until accepted and merged.
+
+## Continuation from cedf54e
+
+INV-READ-02/03 correct stock query paging and never-stocked reorder visibility.
+Two tests reproduced omissions/false hasNext before correction. Focused Java 25
+verify passes, including real MVC Next-page coverage over 21 reorder-only bins.
+The query filters/orders/pages one stock/transit/reorder union and avoids empty
+rows beside a visible batch. No signature/migration/wiring change is needed.
+Next additive Inventory reversal proposal is in transfer-reversal-proposal.md;
+no dependent implementation or accounting acceptance is claimed.
+
+Transfer reversal API: see transfer-reversal-proposal.md (PROPOSED until accepted
+and merged). The owned implementation is now present with physical confirmation
+form and exact cost/quantity/serial/lot restoration. No cross-module production
+consumer was added. INV-TRANSFER-01 through 05 cover conservation, rollback/recovery,
+receive/reversal concurrency, real form and conflicting movement reference. Final
+full reactor verification pending. Source and existing entity lock remain the
+transaction boundary; Workflow/Finance still need to coordinate any journals.
+
+## Verified continuation result
+
+1a7bcaa publishes the stock/reorder pagination correction. This checkpoint publishes
+reverseDispatchedTransfer and the physical confirmation form. Full Java 25 clean
+verify PASS: 225 tests, zero failures/errors/skips; Inventory 24, Procurement 11,
+Fulfillment 6, packaged acceptance 12. Focused Javadoc passed with existing warnings.
+Inventory measured line/branch coverage 85.08%/63.54% remains below targets.
+
+Reversal's state/cost/quantity/lot/serial/idempotency and race/rollback/recovery paths
+have database coverage; MVC verifies the actual form and role/date rejection. A
+new packaged reversal HTTP/CSRF/restart scenario is requested from Integration
+alongside future journal orchestration; this checkpoint does not claim either.
+The existing packaged named-module suite passed unchanged. Review proposal and
+physical reversal before adding dependent accounting consumers. No schema/root
+registration change is needed. No shared or QA-owned files were edited.

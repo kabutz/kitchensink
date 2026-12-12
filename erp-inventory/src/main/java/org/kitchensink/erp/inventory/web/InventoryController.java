@@ -264,6 +264,16 @@ public class InventoryController {
                 "Transfer received into destination stock.", redirect, "/inventory/transfers/" + id);
     }
 
+    /** Confirms physical return of dispatched goods to their original source, without journals. */
+    @PostMapping("/inventory/transfers/{id}/reverse")
+    public String reverseTransfer(@PathVariable long id, @RequestParam LocalDate returnedOn,
+                                  @RequestParam String reason, HttpSession session, RedirectAttributes redirect) {
+        return update(() -> inventory.reverseDispatchedTransfer(actor(session), entityId(session), id,
+                        returnedOn, reason),
+                "Dispatched stock returned to source; accounting remains pending.", redirect,
+                "/inventory/transfers/" + id);
+    }
+
     /** Cancels a transfer before dispatch. */
     @PostMapping("/inventory/transfers/{id}/cancel")
     public String cancelTransfer(@PathVariable long id, @RequestParam String reason,

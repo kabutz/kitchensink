@@ -1,0 +1,101 @@
+# Manufacturing contracts for owner review
+
+AI-generated educational example. Not production software.
+
+Status: PROPOSED; pending Core, Catalog, Logistics and Integration review. No dependent production adapter is implemented.
+
+## Pure BOM calculation API
+
+Package: `org.kitchensink.erp.manufacturing.api` in named module `org.kitchensink.erp.manufacturing`.
+
+The current additive pure API is `BomExplosionCalculator.explode(BomExplosionRequest) -> BomExplosion`. It has no persistence, authorization, external calls, inventory effects or journal effects. It consumes immutable snapshots:
+
+- `BomRevision(id, parentSkuId, revisionCode, outputUnitCode, effectiveFrom, effectiveThrough, components)`; a null end date is open-ended and both supplied endpoints are inclusive.
+- `BomComponent(lineNumber, skuId, unitCode, quantityPer, expectedScrapFraction)`; quantity is per one parent base unit and is expected from the caller in the component SKU's Catalog base unit. Scrap is a fraction in `[0, 1)`.
+- `BomExplosionRequest(rootSkuId, rootUnitCode, requiredQuantity, requiredOn, revisions)`; quantity and date are exact caller inputs.
+- `BomExplosion` returns deterministic path-level `ExplodedComponent` rows and SKU-sorted `ComponentTotal` gross requirements. IDs are opaque Catalog SKU/revision identifiers; errors for invalid snapshots, ambiguity, unit mismatch, missing effective subassembly revision or cycle are `IllegalArgumentException`.
+
+For each BOM line, gross quantity is `parent requirement × quantity per ÷ (1 - expected scrap fraction)`. A nonzero scrap fraction rounds that line to 12 decimal places `HALF_UP`; zero-scrap multiplication and aggregation remain exact. No currency or cost is represented. The standalone calculator does not itself validate or convert Catalog units or enforce legal-entity authorization; a future persisted adapter must validate every referenced SKU and BOM in the same entity.
+
+## Proposed pure MRP netting API
+
+Status: PROPOSED; the pure calculator is implemented on this branch, but no consumer adapter exists.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
+
+The proposed entry point is `MrpPlanner.plan(MrpPlanRequest) -> MrpPlan`, consuming immutable caller-built snapshots:
+
+- `MrpPlanRequest(LocalDate asOf, LocalDate through, List<MrpDemand> demands, List<MrpSupply> supplies, List<MrpPolicy> policies)` uses an inclusive planning horizon.
+- `MrpDemand(long skuId, String unitCode, BigDecimal quantity, LocalDate requiredOn, String sourceReference)` is a positive, unit-tagged gross requirement due within the horizon.
+- `MrpSupply(long skuId, String unitCode, BigDecimal quantity, LocalDate availableOn, MrpSupplyType type, String sourceReference)` represents usable stock or a future confirmed supply. `MrpSupplyType` is `ON_HAND`, `CONFIRMED_PURCHASE` or `FIRM_WORK_ORDER`; on-hand must be dated on/before `asOf`, while open confirmed purchase/work-order supply must be dated after `asOf` (overdue promises are rejected).
+- `MrpPolicy(long skuId, String unitCode, MrpSourcingMethod sourcingMethod, int leadTimeDays, BigDecimal safetyStock, BigDecimal minimumOrderQuantity, BigDecimal orderMultiple)` provides one `MAKE`/`BUY` method and lot-sizing policy per referenced SKU.
+- `MrpPlan` returns SKU-sorted `MrpSkuPlan` rows (`openingAvailable`, confirmed horizon supply, gross demand, projected ending balance and suggestions). `MrpOrderSuggestion` includes SKU/unit, sourcing method, quantity, shortage before the suggestion, need/release dates, expedite flag and sorted source references.
+
+For each date in order, confirmed supply is added before demand is subtracted. If projected balance falls below safety stock, shortage is `safety stock - projected balance`; suggested quantity is the smallest positive multiple of `orderMultiple` at least `max(shortage, minimumOrderQuantity)`. Suggestions enter the projected balance for later dates but are not persisted. Release date is need date minus calendar `leadTimeDays`; it is expedited when earlier than `asOf`. All arithmetic is exact `BigDecimal` arithmetic with no quantity rounding; there is no currency or cost.
+
+Input must have one policy and one base unit per referenced SKU, unique source references per SKU and date-bounded demands/supplies. Missing policies, duplicate source references, inconsistent units and invalid horizons are errors. Callers are responsible for supplying only truly available quantities, excluding reservations, quarantine, expiry and other blocks, and for enforcing entity ownership. Identical input snapshots produce identical sorted plans; the calculator creates no purchase orders, work orders, inventory movements or journal entries. Connecting MRP to BOM, Inventory and Procurement remains blocked pending accepted owner/workflow contracts.
+
+## Proposed routing and capacity schedule API
+
+Status: PROPOSED; the pure schedule preview is implemented on this branch, but no scheduler persistence, work-center master data or work-order lifecycle exists.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
+
+The proposed entry point is `CapacityScheduler.schedule(CapacityPlanRequest) -> CapacityPlan`, a pure backward capacity preview over caller-selected routing and calendar snapshots:
+
+- `RoutingSnapshot(long skuId, String outputUnitCode, String revisionCode, List<RoutingOperation> operations)` is the selected immutable route for a SKU. `RoutingOperation(int sequence, long workCenterId, BigDecimal setupMinutes, BigDecimal runMinutesPerUnit)` has a unique positive sequence, non-negative one-time setup and positive per-unit run minutes.
+- `CapacityWorkOrder(String workOrderReference, long skuId, String unitCode, BigDecimal quantity, LocalDate dueDate, RoutingSnapshot routing)` supplies a stable reference, positive quantity and already-selected route snapshot.
+- `WorkCenterCapacity(long workCenterId, LocalDate operatingDate, BigDecimal capacityMinutes, BigDecimal committedMinutes)` supplies total capacity and already-booked minutes for one work-center/day; a pair is unique, and dates before `asOf` are invalid.
+- `CapacityPlanRequest(LocalDate asOf, List<CapacityWorkOrder> workOrders, List<WorkCenterCapacity> capacities)` contains the proposed work and date windows. `CapacityPlan` returns work-order schedules with per-operation date/minute allocations or capacity conflicts.
+- `OperationAllocation` identifies sequence, work center, total required minutes, start/finish dates and daily allocations. `CapacityConflict` identifies the blocked sequence/work center plus required, available and shortage minutes. On any conflict, the work order is unscheduled, its operation allocation list is empty and all tentative allocations for that order are discarded.
+
+Requests are processed by ascending due date and then stable work-order reference. Each routing's operations are allocated in reverse sequence, using `setupMinutes + runMinutesPerUnit × quantity`; quantities and minutes remain exact `BigDecimal` values with no rounding. An operation may span daily windows, allocated latest-first no later than its successor's start date; same-day operation precedence is date-granular, not a claim about intra-day start times. Free capacity is `max(0, capacityMinutes - committedMinutes - previously scheduled minutes)`. A failed tentative order consumes no capacity for later requests. Scheduling dates use inclusive day windows from `asOf` through each due date; missing capacity for a needed work center/day is zero available capacity.
+
+References and routing SKU/base unit must match; route sequences, work-order references and work-center/day windows must be unique. Invalid input is rejected. This API does not create work orders, reserve capacity, persist routing/work-center master data, choose an effective routing revision, change stock or post cost. A future adapter must select the routing for the planned start date, validate entity ownership and persist/authorize the schedule under an accepted workflow contract.
+
+## Proposed pure work-order transition rule
+
+Status: PROPOSED; the pure transition rule is implemented on this branch, but no persisted work-order API, UI, inventory command or production lifecycle exists.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`. The pure entry point is `WorkOrderLifecycle.transition(WorkOrderState current, WorkOrderCommand command) -> WorkOrderState`.
+
+Allowed transitions are `DRAFT + RELEASE -> RELEASED`, `DRAFT + CANCEL -> CANCELLED`, `RELEASED + START -> IN_PROGRESS`, `RELEASED + CANCEL -> CANCELLED`, and `IN_PROGRESS + COMPLETE -> COMPLETED`. Every other pair throws `IllegalStateException`; `COMPLETED` and `CANCELLED` are terminal. Repeated completion is therefore rejected at the state-rule level, while cross-request idempotency remains a persistence/workflow responsibility.
+
+This status transition is descriptive only: `RELEASE` does not reserve components, `START` does not issue stock, `COMPLETE` does not receive finished goods or post WIP/cost, and `CANCEL` does not unwind prior operations. Production adapters must couple these changes to real Inventory/Accounting effects under the owner-approved transaction boundary before exposing them as operational lifecycle actions.
+
+## Proposed Quality inspection sample API
+
+Status: PROPOSED; the pure sample calculator is implemented on this branch, but no inspection persistence, quarantine control, disposition workflow or trace adapter exists.
+
+Module/package: `erp-quality` / `org.kitchensink.erp.quality.api`. The independent pure entry point is `InspectionSamplingCalculator.evaluate(InspectionSampleRequest) -> InspectionFinding`.
+
+- `InspectionSamplingPolicy(int sampleUnits, int acceptanceNumber, int rejectionNumber)` has a positive maximum sample, a non-negative acceptance number, and `acceptanceNumber < rejectionNumber <= sampleUnits`.
+- `InspectionSampleRequest(long entityId, String sourceLotReference, long lotUnitCount, int inspectedUnits, int observedDefects, InspectionSamplingPolicy policy)` carries an opaque source lot/receipt/production reference and cumulative observations. It validates positive entity/lot quantity and `0 <= observedDefects <= inspectedUnits <= effective sample size`.
+- Effective sample size is `min(lotUnitCount, sampleUnits)`. For a full-census lot smaller than the policy sample, effective acceptance is clamped to at most `effective sample size - 1`; effective early-rejection threshold is `min(rejectionNumber, effective sample size)`.
+- `InspectionFinding` returns entity/source reference, lot/sample/inspected/defect counts and `InspectionSampleStatus` (`IN_PROGRESS`, `SAMPLE_ACCEPTABLE`, `SAMPLE_REJECTED`). At/above the effective rejection threshold the sample is rejected immediately; before sample completion it otherwise remains in progress; at completion, defects above effective acceptance reject it, otherwise the sample is acceptable.
+
+These are illustrative deterministic sample rules, not a statistical/industry sampling standard. `SAMPLE_ACCEPTABLE` is not a physical-stock release. The pure API neither proves the source reference exists nor writes history/quarantine. A future entity-scoped adapter must resolve actual Inventory receipts/lots and manufacturing lots through public APIs; Inventory currently has no quality quarantine/release effect, and manufacturing lineage is not persisted here. Therefore actual stock blocking, release atomicity, trace-to-customer and recall remain blocked.
+
+## Proposed Service warranty and SLA calculation APIs
+
+Status: PROPOSED; pure warranty/SLA calculators are implemented on this branch, but no ticket, asset, technician, parts, billing or persistence workflow exists.
+
+Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warranty entry point is `WarrantyCoverageCalculator.evaluate(InstalledAssetSnapshot, WarrantyEvaluationRequest) -> WarrantyCoverageResult`:
+
+- `InstalledAssetSnapshot(long entityId, long customerAccountId, long skuId, String serialCode, long sourceSalesOrderId, long sourceShipmentId, LocalDate coverageStartsOn, LocalDate coverageEndsOnInclusive, Set<String> excludedIssueCodes)` preserves opaque references and the agreed warranty snapshot.
+- `WarrantyEvaluationRequest(long entityId, long customerAccountId, long skuId, String serialCode, LocalDate ticketOpenedOn, String issueCode)` identifies the ticketing party/item and reported issue.
+- Entity, account, SKU and serial must match or evaluation fails with `IllegalArgumentException`. Coverage endpoints are inclusive; precedence is `NOT_YET_ACTIVE`, `EXPIRED`, `EXCLUDED`, then `COVERED`.
+- The result is a coverage classification only; it creates no ticket/work order, estimate, reservation, parts consumption or invoice. A future adapter must resolve CRM account, Sales order and Fulfillment shipment/serial references via their public APIs and enforce ownership.
+
+The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Instant measuredAt, ServiceSlaPolicy, BusinessHoursCalendar) -> ServiceSlaEvaluation`. `BusinessHoursCalendar(ZoneId, Set<DayOfWeek>, LocalTime opensAt, LocalTime closesAt, Set<LocalDate> holidays)` defines one same-day local work window; overnight windows and breaks are not modeled. It sums exact elapsed `Duration` intersections with working, non-holiday windows after resolving local boundaries with Java `atZone`. The positive `ServiceSlaPolicy(Duration targetBusinessTime)` is met through the exact target boundary; `breached` becomes true only when elapsed business time is greater than the target. Reversed instants and invalid calendars/policies are rejected. Reopening/pause intervals, technician assignment, persistence and actual SLA dashboards remain outside this pure rule slice.
+
+## Upstream contracts and integration gates
+
+- Catalog is present at this base. `CatalogService.sku(Actor, long entityId, long skuId)` returns an entity-scoped `CatalogSku` including SKU code and `unitCode`; `unit` and `convertQuantity` provide entity-owned conversions rounded once to six places `HALF_UP`. A future BOM editor must validate active Catalog SKUs, snapshot SKU identity and convert user quantities to base units at the documented boundary. No Catalog implementation is copied here.
+- Inventory is present, but component reservations/issues must remain blocked pending Logistics acceptance of the required whole/partial work-order issue and rollback contract. `InventoryService` owns stock; no manufacturing method may duplicate inventory tables, movement writes, or cost layers. Existing `fulfillReservation` consumes a whole reservation, so it is not silently treated as a partial work-order issue API.
+- Procurement exposes entity-scoped purchase-order and receipt snapshots; receipts are purchasing records only and do not imply physical stock or accounting effects. MRP suggestions must not create supplier commitments until a separately accepted orchestration flow exists.
+- No root/app/module-path registration, database schema, work-order lifecycle, production page or Quality/Integration publication is included in this contract. Core owns the minimal reactor/app registration. Workflow owns coupled production stock/accounting effects.
+
+## Expected verification when expanded
+
+Pure calculation tests cover dated revisions, multi-level paths, scrap, unit mismatches and cycle rejection. Future adapters require entity isolation, persistence reload, idempotency, transaction rollback, audit/history, and named-module launch tests before they can be described as ready.

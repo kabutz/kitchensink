@@ -47,7 +47,8 @@ class ReceivablesWebTest {
                 .andExpect(content().string(containsString("Receivables")))
                 .andExpect(content().string(containsString("Payment terms")))
                 .andExpect(content().string(containsString("Statements")))
-                .andExpect(content().string(containsString("Dunning")));
+                .andExpect(content().string(containsString("Dunning")))
+                .andExpect(content().string(containsString("Create pro forma")));
         mvc.perform(get("/receivables/aging").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("AR aging")));

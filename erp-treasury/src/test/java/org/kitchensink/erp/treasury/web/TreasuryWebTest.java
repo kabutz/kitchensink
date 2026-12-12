@@ -8,7 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.treasury.internal.TreasuryTestApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,26 +43,73 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(TreasuryTestCsrfAdvice.class)
 class TreasuryWebTest {
     @Autowired MockMvc mvc;
+    @Autowired PlatformService platform;
 
-    /** Renders treasury home/forecast and posts a bank account create with redirect. */
+    /** Renders treasury home/forecast/charges/batches and posts account + charge creates. */
     @Test
     void rendersTreasuryWorkbenchAndCreatesBankAccount() throws Exception {
+        Actor admin = platform.localActor("admin");
+        if (platform.fiscalPeriods(admin, 1).stream().noneMatch(period -> period.name().equals("FY24"))) {
+            platform.createFiscalPeriod(admin, 1, "FY24", LocalDate.of(2024, 1, 1),
+                    LocalDate.of(2024, 12, 31));
+        }
         mvc.perform(get("/treasury").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Treasury")))
-                .andExpect(content().string(containsString("Never connects to a real bank")));
+                .andExpect(content().string(containsString("Never connects to a real bank")))
+                .andExpect(content().string(containsString("Charges")))
+                .andExpect(content().string(containsString("Batches")))
+                .andExpect(content().string(containsString("FX differences")))
+                .andExpect(content().string(containsString("Preview")));
         mvc.perform(get("/treasury/forecast").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("ILLUSTRATIVE")));
-        mvc.perform(post("/treasury/accounts").sessionAttr("persona", "admin")
+        mvc.perform(get("/treasury/charges").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Bank charges")));
+        mvc.perform(get("/treasury/batches").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Payment batches")));
+        mvc.perform(get("/treasury/fx-differences").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("FX / exchange differences")));
+        String accountLocation = mvc.perform(post("/treasury/accounts").sessionAttr("persona", "admin")
                         .param("code", "WEB-EUR")
                         .param("name", "Web Euro Account")
                         .param("currency", "EUR")
                         .param("ibanSimulated", "SIM00WEB000000000001"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrlPattern("/treasury/accounts/*"));
+                .andExpect(redirectedUrlPattern("/treasury/accounts/*"))
+                .andReturn().getResponse().getRedirectedUrl();
+        String accountId = accountLocation.substring(accountLocation.lastIndexOf('/') + 1);
         mvc.perform(get("/treasury").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("WEB-EUR")));
+        mvc.perform(post("/treasury/charges").sessionAttr("persona", "admin")
+                        .param("bankAccountId", accountId)
+                        .param("reference", "WEB-CHG-1")
+                        .param("sourceKey", "web-charge-1")
+                        .param("amount", "12.50")
+                        .param("chargeDate", "2024-06-01"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("/treasury/charges/*"));
+        mvc.perform(get("/treasury/charges").sessionAttr("persona", "admin"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("WEB-CHG-1")));
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2024-06-01,2024-06-01,10.00,EUR,Customer,WEB-PAY,EXT-WEB-1
+                """;
+        mvc.perform(post("/treasury/statements/preview").sessionAttr("persona", "viewer")
+                        .param("bankAccountId", accountId)
+                        .param("statementReference", "WEB-STMT-1")
+                        .param("statementDate", "2024-06-01")
+                        .param("openingBalance", "0.00")
+                        .param("closingBalance", "10.00")
+                        .param("csvContent", csv)
+                        .param("sourceKey", "web-stmt-1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Statement CSV preview")))
+                .andExpect(content().string(containsString("Yes")));
     }
 }
