@@ -2,12 +2,12 @@
 
 AI-generated educational example. Not production software.
 
-## Current Core handoff — a7a73d2
+## Current Core handoff — e2cf95d
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
-  `feature/core`. Verification revision:
-  `a7a73d2e92cc2181534cc90a93066b2b00050f3e`, including the latest synchronized
-  owner changes.
+  `feature/core`. Verified source revision:
+  `e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`, including the latest synchronized
+  owner changes; this checkpoint adds Core-owned documentation only.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
   public signatures and semantics are documented below and in
@@ -19,8 +19,10 @@ AI-generated educational example. Not production software.
   see `docs/agents/operations/handoff.md` for owner-reported acceptance gaps.
   These Operations migrations are below the integrated V22001 head, so
   previous-revision upgrade behavior is not established by fresh-database
-  startup. Manufacturing V14001–V14002 is not registered and remains deferred
-  pending an owner-approved, verified upgrade path.
+  startup. Manufacturing is not registered and remains deferred
+  pending an owner-approved, verified upgrade path. Manufacturing now reports
+  V14001–V14003 in its handoff; do not register it before migration ordering is
+  resolved.
 - Finance modules (Accounting, Receivables, Payables, Treasury, Risk) and
   Logistics modules (Inventory, Procurement, Fulfillment) remain owner-owned and
   PARTIAL. Their current handoffs document incomplete cross-module accounting,
@@ -33,16 +35,17 @@ AI-generated educational example. Not production software.
   scheduling, extra job types, attachment deletion/versioning and unrestricted
   outbound-network testing are not claimed. Storefront checkout and subscription
   billing still await Workflow/Receivables; no alternate posting path was added.
-- The previous complete Java 25 verification for runtime code is at `e2e61e2`:
-  312 Surefire and 13 Failsafe tests, zero failures/errors/skips (documented by
-  UI). A `clean verify` from an archive of verification revision `a7a73d2`
-  failed before packaged acceptance: the Finance/QA-owned Accounting reversal
-  test failed (20 Accounting tests, 1 failure, no errors or skips). See
-  `docs/implementation-status.md`; do not treat the older pass as current.
+- Pinned Java 25 `clean verify` from an archive of exact revision `e2cf95d`:
+  337 Surefire and 13 Failsafe tests passed, with zero failures, errors or
+  skips. The named-module distribution applied 58 migrations through V25001
+  on a fresh database. This does not verify upgrades from an integrated DB at
+  V22001 with lower-numbered Operations migrations. Finance commit `efcab89`
+  fixed the inactive-account reversal regression; the test passes in this run.
 - `specs/agents/00-shared-contract.md` is absent from this checkout; the shared
   contract included in the continuation instructions was followed. Integration
-  has published an unaccepted shipment-posting Workflow proposal; Workflow,
-  Reporting and Demo Data remain unregistered.
+  has published an unaccepted shipment-posting Workflow proposal; Workflow and
+  Reporting remain unregistered. Demo Data is registered with V25001 and its
+  opt-in SMALL profile; broader scenarios remain partial.
 
 ## Workflow registration decision
 
