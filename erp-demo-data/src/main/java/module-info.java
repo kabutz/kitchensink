@@ -1,0 +1,24 @@
+// AI-generated educational example. Not production software.
+/** Repeatable fictional master data and guided physical-only scenarios. */
+module org.kitchensink.erp.demodata {
+requires transitive org.kitchensink.erp.foundation;
+requires org.kitchensink.erp.platform;
+requires org.kitchensink.erp.crm;
+requires org.kitchensink.erp.catalog;
+requires org.kitchensink.erp.pricing;
+requires org.kitchensink.erp.inventory;
+requires org.kitchensink.erp.procurement;
+requires spring.context;
+requires spring.beans;
+requires spring.core;
+requires spring.jdbc;
+requires spring.tx;
+requires spring.web;
+requires spring.webmvc;
+requires org.apache.tomcat.embed.core;
+requires java.sql;
+exports org.kitchensink.erp.demodata.api;
+exports org.kitchensink.erp.demodata.config;
+opens org.kitchensink.erp.demodata.internal to spring.core, spring.beans, spring.context;
+opens org.kitchensink.erp.demodata.web to spring.core, spring.beans, spring.context, spring.web, spring.webmvc;
+}

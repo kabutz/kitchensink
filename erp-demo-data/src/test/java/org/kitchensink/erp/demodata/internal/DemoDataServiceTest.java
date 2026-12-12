@@ -1,0 +1,99 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.demodata.internal;
+import java.time.LocalDate;
+import java.math.BigDecimal;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.kitchensink.erp.demodata.api.*;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** DEMO-01/02/03: real fresh seed, concurrent retry, rollback recovery and operator routes. */
+@SpringBootTest(properties = {
+ "spring.datasource.url=jdbc:h2:mem:demo-data-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=30000",
+ "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
+ "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
+ "spring.aop.proxy-target-class=false"
+})
+@AutoConfigureMockMvc
+class DemoDataServiceTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
+    private static final LocalDate DATE = LocalDate.of(2026, 1, 1);
+    @Autowired DemoDataService demo;
+    @Autowired PlatformService platform;
+    @Autowired InventoryService inventory;
+    @Autowired org.kitchensink.erp.catalog.api.CatalogService catalog;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactions;
+    @Autowired MockMvc mvc;
+
+    /** Exercises the same public APIs an operator invokes; no full seed loads into unrelated unit tests. */
+    @Test
+    void seedRollbackRecoveryConcurrentRetryAndRealPages() throws Exception {
+        assertTrue(demo.current(ADMIN).isEmpty());
+        assertThrows(SecurityException.class, () -> demo.seed(VIEWER, DemoProfile.SMALL, DATE));
+        assertThrows(SecurityException.class, () -> demo.current(new Actor("viewer", Actor.Role.ADMIN)));
+        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, null, DATE));
+        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, null));
+        mvc.perform(get("/demo-data")).andExpect(status().isForbidden());
+        mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
+                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Load fictional demo data")));
+        int before = platform.legalEntities(ADMIN).size();
+        // Force failure after all downstream commands succeeded; outer rollback must undo everything.
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).execute(s -> {
+            demo.seed(ADMIN, DemoProfile.SMALL, DATE);
+            throw new IllegalStateException("Injected failure after seed");
+        }));
+        assertEquals(before, platform.legalEntities(ADMIN).size());
+        assertTrue(demo.current(ADMIN).isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
+        DemoRun run;
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<DemoRun> load = () -> {
+                ready.countDown(); assertTrue(start.await(5, TimeUnit.SECONDS));
+                return demo.seed(ADMIN, DemoProfile.SMALL, DATE);
+            };
+            var first = pool.submit(load); var second = pool.submit(load);
+            assertTrue(ready.await(5, TimeUnit.SECONDS)); start.countDown();
+            run = first.get(60, TimeUnit.SECONDS);
+            assertEquals(run, second.get(60, TimeUnit.SECONDS));
+        }
+        assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
+        assertEquals(20, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(before + 3, platform.legalEntities(ADMIN).size());
+        assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
+        assertEquals(860, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
+        assertEquals(66, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
+        long entity = run.scenarios().getFirst().entityId();
+        var balance = inventory.searchStock(ADMIN, entity, "DEMO-SKU-00001", null, null, 0, 10).entries().getFirst();
+        assertEquals(new BigDecimal("20.000000"), balance.onHand());
+        assertEquals(new BigDecimal("5.000000"), balance.reserved());
+        assertEquals(new BigDecimal("15.000000"), balance.available());
+        assertEquals(new BigDecimal("7490.00"), inventory.valuation(ADMIN, entity, null).totalValue());
+        assertEquals(100, catalog.searchChannelSkus(ADMIN, entity,
+                org.kitchensink.erp.catalog.api.CatalogChannel.B2C, "", 0, 100).entries().size());
+        assertEquals(run, demo.seed(ADMIN, DemoProfile.SMALL, DATE));
+        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
+        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, DATE.plusDays(1)));
+        mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
+                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Reserved sink demand")));
+        mvc.perform(post("/demo-data").sessionAttr("persona", "admin")
+                .param("profile", "SMALL").param("referenceDate", "2026-01-01"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/demo-data"));
+        assertEquals(run, demo.current(ADMIN).orElseThrow());
+    }
+}

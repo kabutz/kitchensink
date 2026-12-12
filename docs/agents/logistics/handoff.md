@@ -308,3 +308,9 @@ competing distinct serial receipt postings are synchronized across two bins;
 verify one winner, exact cost/stock, no losing FIFO/event effects, retry and
 cancellation recovery. Java 25 Inventory focused verify PASS: 55 tests total,
 Inventory 38, zero failures/errors/skips. No production API or migration change.
+
+User redirected to spec 25: see docs/agents/demo-data/handoff.md for implemented
+module fb0cfaa, separate registration 92f6095 and actual seeded database/runtime.
+Logistics 1a65c58 full immutable verify PASS 335 tests; 4408a64 full immutable verify
+was blocked by externally merged AccountingQaReversalInactiveAccountTest. No
+Logistics merge or push issued. Cross-owner orchestration remains pending.
