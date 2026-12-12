@@ -55,6 +55,12 @@ import org.springframework.transaction.annotation.Transactional;
  * layer changes commit together; the entity row is the coarse-grained lock.
  */
 public class JdbcInventoryService implements InventoryService {
+    /** Largest stored quantity under the existing DECIMAL(19,6) columns. */
+    private static final BigDecimal MAX_QUANTITY = new BigDecimal("9999999999999.999999");
+    /** Largest stored base-unit cost under DECIMAL(19,6). */
+    private static final BigDecimal MAX_UNIT_COST = new BigDecimal("9999999999999.999999");
+    /** Largest stored layer or movement-line value under DECIMAL(19,2). */
+    private static final BigDecimal MAX_LINE_VALUE = new BigDecimal("99999999999999999.99");
     private static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,19}");
     /** Derived event references include prefixes/suffixes and use the existing movement column bound. */
     private static final Pattern MOVEMENT_REFERENCE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,39}");
@@ -2005,28 +2011,41 @@ public class JdbcInventoryService implements InventoryService {
     }
 
     private static BigDecimal positiveQuantity(BigDecimal value, String field) {
-        if (value == null || value.signum() <= 0 || value.scale() > 6) {
-            throw new IllegalArgumentException(field + " must be positive with at most six decimal places.");
+        if (value == null || value.signum() <= 0 || value.scale() > 6 || value.compareTo(MAX_QUANTITY) > 0) {
+            throw new IllegalArgumentException(field + " must be positive, at most " + MAX_QUANTITY
+                    + ", with at most six decimal places.");
         }
         return value.setScale(6, RoundingMode.UNNECESSARY);
     }
 
     private static BigDecimal nonnegativeQuantity(BigDecimal value, String field) {
-        if (value == null || value.signum() < 0 || value.scale() > 6) {
-            throw new IllegalArgumentException(field + " must be nonnegative with at most six decimal places.");
+        if (value == null || value.signum() < 0 || value.scale() > 6 || value.compareTo(MAX_QUANTITY) > 0) {
+            throw new IllegalArgumentException(field + " must be nonnegative, at most " + MAX_QUANTITY
+                    + ", with at most six decimal places.");
         }
         return value.setScale(6, RoundingMode.UNNECESSARY);
     }
 
     private static BigDecimal nonnegativeCost(BigDecimal value) {
-        if (value == null || value.signum() < 0 || value.scale() > 6) {
-            throw new IllegalArgumentException("Unit cost must be nonnegative with at most six decimal places.");
+        if (value == null || value.signum() < 0 || value.scale() > 6 || value.compareTo(MAX_UNIT_COST) > 0) {
+            throw new IllegalArgumentException("Unit cost must be nonnegative, at most " + MAX_UNIT_COST
+                    + ", with at most six decimal places.");
         }
         return value.setScale(6, RoundingMode.UNNECESSARY);
     }
 
+    /**
+     * Preserves cent rounding and checks the existing per-layer/line persistence bound.
+     * @param value exact value before the established HALF_UP cent rounding
+     * @return representable rounded value; aggregate reports do not use this scalar limit
+     * @throws IllegalArgumentException if the rounded value cannot fit a captured layer or line
+     */
     private static BigDecimal money(BigDecimal value) {
-        return value.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal rounded = value.setScale(2, RoundingMode.HALF_UP);
+        if (rounded.abs().compareTo(MAX_LINE_VALUE) > 0) {
+            throw new IllegalArgumentException("Inventory line value exceeds " + MAX_LINE_VALUE + ".");
+        }
+        return rounded;
     }
 
     /**

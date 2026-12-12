@@ -775,3 +775,24 @@ Inventory service coverage 1206/1264 lines (95.41%), 519/605 branches (85.79%),
 meeting focused business floors. Confirm clean full-pin measurements before final
 handoff. Existing missing-tag Javadoc warnings remain. No schema, wiring, journal,
 Sales, Workflow, demo-data or other-owner source changed.
+
+## Numeric range continuation — base f238226
+
+Verified clean assigned Logistics worktree/branch at
+f2382269aadcb5656a9a85ef3f14d1228908b425. Earlier implementation preserved.
+Inventory PARTIAL (coverage floors met), Procurement/Fulfillment PARTIAL; financial
+orchestration contracts remain pending. Owner baseline expands Java support to
+25–27 with Java 25 still default; this assignment continues testing Java 25 without
+changing shared versions/instructions. New proposal inventory-numeric-range-
+proposal.md precedes scalar/derived value overflow regressions. No owner sync/merge
+issued. Demo data remains owned by Integration and is not edited.
+
+INV-RANGE-01/02 final Java 25 `./mvnw -pl erp-inventory -am clean verify
+javadoc:javadoc` PASS at 2026-12-12 23:47:44 Europe/Athens. Log
+/tmp/logistics-inventory-range-clean-verify.log. Includes exact quantity/cost/value
+bounds, conversion overflow, multi-line atomic rollback, corrected maximum value
+and full depletion, actual form errors, and the existing cumulative bin-capacity
+rollback test (its SQL-constraint behavior is intentionally unchanged). No source
+outside Inventory and Logistics notes changed; no check disabled. Shared JaCoCo
+0.8.16 came from owner baseline, not a local version edit. Existing missing-tag
+Javadoc warnings remain. Parcel range proposal is pending as the next owned slice.

@@ -8,7 +8,10 @@ import java.util.List;
 /**
  * Receipt or adjustment item expressed in a Catalog unit.
  * @param skuId entity-owned catalog SKU
- * @param quantity positive quantity in unitCode; serialized base quantity must equal the supplied serial count
+ * Quantities and base-unit costs support six decimal places up to 9999999999999.999999.
+ * Captured layer/movement-line values after cent rounding must fit 99999999999999999.99.
+ *
+ * @param quantity positive quantity in unitCode; converted base quantity must fit the bound and serialized quantity must equal serial count
  * @param unitCode catalog unit code
  * @param unitCost cost per base unit, required for positive stock additions
  * @param lotCode required for LOT tracking and rejected for other tracking policies

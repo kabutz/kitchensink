@@ -1115,6 +1115,87 @@ class InventoryServiceTest {
                 "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().available());
     }
 
+    /** INV-RANGE-01: out-of-column quantities reject, while exact maximum zero-cost stock remains usable. */
+    @Test
+    void quantityColumnBoundsRejectOverflowAndPreserveMaximumBoundary() {
+        BigDecimal over = new BigDecimal("10000000000000");
+        assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                "RANGE-RECEIPT", bin, DATE, "Oversized quantity",
+                List.of(new StockItemRequest(bulkSku, over, "EA", BigDecimal.ZERO, null, null, List.of(), "Range"))));
+        assertTrue(inventory.searchReceipts(VIEWER, entityId, "RANGE-RECEIPT", null, 0, 10).entries().isEmpty());
+        String maximum = "9999999999999.999999";
+        receive(bulkSku, "RANGE-STOCK", maximum, "0", null, null, List.of());
+        long count = inventory.createCount(ADMIN, entityId, "RANGE-COUNT", bin, DATE);
+        var original = inventory.count(VIEWER, entityId, count);
+        int auditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> inventory.recordCount(ADMIN, entityId, count, bulkSku, "@BULK", over));
+        assertThrows(IllegalArgumentException.class, () -> inventory.setReorderPoint(ADMIN, entityId, bin, bulkSku, over));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "RANGE-ADJUST", bin,
+                bulkSku, over, "EA", BigDecimal.ZERO, DATE, null, null, List.of(), "Oversized adjustment"));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(original, inventory.count(VIEWER, entityId, count));
+        inventory.recordCount(ADMIN, entityId, count, bulkSku, "@BULK", new BigDecimal(maximum));
+        inventory.postCount(ADMIN, entityId, count);
+        inventory.setReorderPoint(ADMIN, entityId, bin, bulkSku, new BigDecimal(maximum));
+        long reservation = inventory.reserve(ADMIN, entityId, "RANGE-RESERVE", bulkSku,
+                new BigDecimal(maximum), "EA", DATE, null, null);
+        inventory.releaseReservation(ADMIN, entityId, reservation, "Boundary release");
+        var issued = inventory.issue(ADMIN, entityId, "RANGE-ISSUE", bin, DATE, "Boundary depletion",
+                List.of(item(bulkSku, maximum, "EA", "0", null, null, List.of())));
+        assertEquals(new BigDecimal(maximum), issued.lines().getFirst().quantity());
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-RANGE-01: base-cost and unit conversion overflow are business errors, not SQL failures. */
+    @Test
+    void costAndConvertedQuantityBoundsRejectBeforePersistence() {
+        String over = "10000000000000";
+        int auditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                "RANGE-COST", bin, DATE, "Oversized cost", List.of(item(bulkSku, "1", "EA", over, null, null, List.of()))));
+        assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "RANGE-COST-ADJ", bin,
+                bulkSku, BigDecimal.ONE, "EA", new BigDecimal(over), DATE, null, null, List.of(), "Oversized cost"));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        catalog.createUnit(ADMIN, entityId, "PAIR", "Pair", "COUNT", new BigDecimal("2"));
+        auditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                "RANGE-CONVERT", bin, DATE, "Converted quantity overflow",
+                List.of(item(bulkSku, "5000000000000", "PAIR", "0", null, null, List.of()))));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10).entries().isEmpty());
+        assertTrue(inventory.searchMovements(VIEWER, entityId, "", 0, 10).entries().isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_receipt WHERE entity_id = ?", Integer.class, entityId));
+    }
+
+    /** INV-RANGE-02: an overflowing later line rolls back posting; the exact maximum line value can recover. */
+    @Test
+    void extendedValueOverflowRollsBackEveryLineAndExactBoundaryCanBeDepleted() {
+        String maximumCost = "9999999999999.999999";
+        BigDecimal maximumValue = new BigDecimal("99999999999999999.99");
+        long receipt = inventory.createReceipt(ADMIN, entityId, "RANGE-VALUE", bin, DATE, "Value overflow",
+                List.of(item(bulkSku, "2", "EA", "4", null, null, List.of()),
+                        item(bulkSku, "10001", "EA", maximumCost, null, null, List.of())));
+        var original = inventory.receipt(VIEWER, entityId, receipt);
+        int auditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> inventory.postReceipt(ADMIN, entityId, receipt));
+        assertEquals(original, inventory.receipt(VIEWER, entityId, receipt));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10).entries().isEmpty());
+        assertTrue(inventory.searchMovements(VIEWER, entityId, "RANGE-VALUE", 0, 10).entries().isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?", Integer.class, entityId));
+        inventory.cancelReceipt(ADMIN, entityId, receipt, "Correct oversized line");
+        long corrected = inventory.createReceipt(ADMIN, entityId, "RANGE-VALUE-OK", bin, DATE, "Maximum value",
+                List.of(item(bulkSku, "10000", "EA", maximumCost, null, null, List.of())));
+        long event = inventory.postReceipt(ADMIN, entityId, corrected);
+        assertEquals(maximumValue, inventory.movement(VIEWER, entityId, event).lines().getFirst().extendedCost());
+        assertEquals(maximumValue, inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(event, inventory.postReceipt(ADMIN, entityId, corrected));
+        var issue = inventory.issue(ADMIN, entityId, "RANGE-VALUE-ISS", bin, DATE, "Maximum depletion",
+                List.of(item(bulkSku, "10000", "EA", "0", null, null, List.of())));
+        assertEquals(maximumValue, issue.lines().getFirst().extendedCost());
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
     /** INV-VALID-01: fractional and out-of-int-range serial quantities are business errors without effects. */
     @Test
     void serializedQuantityMismatchRejectsWithoutIntegerConversionErrorsOrEffects() {

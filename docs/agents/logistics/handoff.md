@@ -513,3 +513,26 @@ owner source, demo-data change, shared snapshot install, reset, merge or push.
 New contract clarification stays PROPOSED pending explicit external owner acceptance.
 Next: schema numeric-range review and remaining Procurement/Fulfillment public
 boundary/coverage matrices; cross-owner blockers remain as listed in current status.
+
+## Inventory numeric bound continuation — base f238226
+
+Proposal inventory-numeric-range-proposal.md precedes correction to unchanged
+Inventory APIs. Existing DECIMAL(19,6) quantity/base cost and DECIMAL(19,2) captured
+value bounds now validate as business errors. Existing rounding, schema, source
+identity, aggregate valuation and cumulative bin-capacity rollback remain.
+Baseline three public-command regressions reproduced 3/3/0/0: leaked SQL overflow
+instead of IllegalArgumentException. Log /tmp/logistics-inventory-range-before.log.
+
+Correction tests exact max zero-cost quantities, conversion overflow, count/reorder/
+reservation/issue, maximum value/full depletion, multi-line atomic posting failure,
+cancel/correct/retry and real form feedback. No new journal path, root registration,
+module edge, consumer signature, migration or other-owner source. Parcel numeric
+bounds are separately proposed for the next Fulfillment slice, not implemented by
+this Inventory checkpoint. Java 25 remains the explicit test runtime despite the
+owner-expanded 25–27 baseline; shared version settings are not edited here.
+
+Inventory range final clean verify/Javadoc PASS on Java 25 at 2026-12-12 23:47:44
+Europe/Athens; log /tmp/logistics-inventory-range-clean-verify.log. All current
+Inventory unit/database/concurrency/MVC tests included. No schema expansion or
+rounding change; existing cumulative-capacity rollback behavior remains tested.
+No whole-scope financial E2E or external proposal acceptance is implied.
