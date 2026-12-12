@@ -158,6 +158,64 @@ class InventoryWebTest {
                         org.hamcrest.Matchers.containsString("returnedOn"))));
     }
 
+    /** INV-TRACE-02: real lot/serial links lead to exact mixed-document trace with currency and errors. */
+    @Test
+    void exactTracePageRendersMatchingLinesAndEntityErrors() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "INV-WEB-TRACE", "Trace page entity", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(row -> row.code().equals("INV-WEB-TRACE"))
+                .findFirst().orElseThrow().id();
+        catalog.createFamily(admin, entity, "TRACE-FAMILY", "Trace fixtures");
+        catalog.createCategory(admin, entity, "TRACE-CATEGORY", "Trace category", null);
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        long lotSku = catalog.createProduct(admin, entity, "TRACE-LOT-SKU", "Trace lot", "TRACE-FAMILY",
+                "TRACE-CATEGORY", "EA", TrackingPolicy.LOT, null, null, null, null, null, Map.of());
+        long serialSku = catalog.createProduct(admin, entity, "TRACE-SER-SKU", "Trace serial", "TRACE-FAMILY",
+                "TRACE-CATEGORY", "EA", TrackingPolicy.SERIAL, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, lotSku, CatalogLifecycle.ACTIVE);
+        catalog.changeLifecycle(admin, entity, serialSku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "TRACE-WH", "Trace warehouse", null);
+        long bin = inventory.createBin(admin, entity, warehouse, "TRACE-BIN", "Trace bin");
+        var date = java.time.LocalDate.of(2030, 6, 15);
+        var lot = new org.kitchensink.erp.inventory.api.StockItemRequest(lotSku, new BigDecimal("2"), "EA",
+                new BigDecimal("4"), "TRACE.UI", date.plusDays(20), java.util.List.of(), "Lot receipt");
+        var serial = new org.kitchensink.erp.inventory.api.StockItemRequest(serialSku, BigDecimal.ONE, "EA",
+                new BigDecimal("7"), null, null, java.util.List.of("TRACE.UI"), "Serial receipt");
+        long receipt = inventory.createReceipt(admin, entity, "WEB-TRACE-RCV", bin, date,
+                "Mixed trace receipt", java.util.List.of(lot, serial));
+        inventory.postReceipt(admin, entity, receipt);
+        var issue = inventory.issue(admin, entity, "WEB-TRACE-ISS", bin, date, "Issue one lot unit", java.util.List.of(
+                new org.kitchensink.erp.inventory.api.StockItemRequest(lotSku, BigDecimal.ONE, "EA",
+                        BigDecimal.ZERO, "TRACE.UI", null, java.util.List.of(), "Lot issue")));
+        inventory.receiveReturn(admin, entity, "WEB-TRACE-RET", issue.id(), 1, bin, BigDecimal.ONE,
+                date.plusDays(1), true, "Resalable trace return");
+        MockHttpSession session = session("viewer");
+        session.setAttribute("entityId", entity);
+        mvc.perform(get("/inventory/lots").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("/inventory/trace?")));
+        mvc.perform(get("/inventory/serials").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("/inventory/trace?")));
+        mvc.perform(get("/inventory/trace").session(session).param("skuId", Long.toString(lotSku))
+                        .param("batchCode", "TRACE.UI"))
+                .andExpect(status().isOk()).andExpect(view().name("inventory/trace"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Restock")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(issue.id() + ":1")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("8.00 EUR")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("4.00 EUR")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("7.00 EUR"))));
+        mvc.perform(get("/inventory/trace").session(session).param("skuId", Long.toString(lotSku))
+                        .param("batchCode", "TRACE.UI").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("No movement lines on this page")));
+        mvc.perform(get("/inventory/trace").session(session).param("skuId", Long.toString(lotSku))
+                        .param("batchCode", "NO-SUCH")).andExpect(status().isNotFound());
+        mvc.perform(get("/inventory/trace").session(session).param("skuId", Long.toString(lotSku))
+                        .param("batchCode", "TRACE.UI").param("page", "-1")).andExpect(status().isBadRequest());
+        platform.setViewerEntityAccess(admin, entity, false);
+        mvc.perform(get("/inventory/trace").session(session).param("skuId", Long.toString(lotSku))
+                        .param("batchCode", "TRACE.UI")).andExpect(status().isForbidden());
+    }
+
     /** Viewer writes fail visibly and do not create a warehouse. */
     @Test
     void viewerWriteShowsError() throws Exception {

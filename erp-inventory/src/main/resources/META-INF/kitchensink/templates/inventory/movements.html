@@ -25,7 +25,8 @@
           <td th:text="${line.sku() + ' - ' + line.productName()}"></td>
           <td th:text="${line.fromBinCode() == null ? '—' : line.fromBinCode()}"></td>
           <td th:text="${line.toBinCode() == null ? '—' : line.toBinCode()}"></td>
-          <td th:text="${line.serialCode() == null ? line.batchCode() : line.serialCode()}"></td>
+          <td><a th:href="@{/inventory/trace(skuId=${line.skuId()},batchCode=${line.batchCode()})}"
+                 th:text="${line.serialCode() == null ? line.batchCode() : line.serialCode()}"></a></td>
           <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td>
           <td th:text="${line.extendedCost()}"></td>
         </tr></tbody>

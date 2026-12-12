@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8">
+  <title>Batch movement trace | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <p><a th:href="@{/inventory}">Inventory dashboard</a> ·
+      <a th:href="@{/inventory/serials}">Serials</a> · <a th:href="@{/inventory/lots}">Lots</a></p>
+    <h1>Batch movement trace</h1>
+    <p th:text="${'SKU ID ' + skuId + ' · Batch ' + batchCode}"></p>
+    <p>Each row is an original physical movement line, not a current stock balance.
+      Return disposition distinguishes restock from scrap. Journals are not included.</p>
+    <p th:if="${#lists.isEmpty(trace.entries())}">No movement lines on this page.</p>
+    <div class="table-responsive"><table class="table" th:unless="${#lists.isEmpty(trace.entries())}">
+      <thead><tr><th>Date / event</th><th>SKU</th><th>Source</th><th>From</th><th>To</th>
+        <th>Expiry</th><th>Return disposition</th><th>Original issue</th><th class="text-end">Recorded quantity</th>
+        <th class="text-end">Recorded cost</th></tr></thead>
+      <tbody><tr th:each="entry : ${trace.entries()}">
+        <td><span th:text="${entry.movementDate()}"></span><br><span th:text="${entry.reference()}"></span>
+          <br><small th:text="${entry.movementId() + ':' + entry.line().lineNumber()}"></small></td>
+        <td th:text="${entry.line().sku() + ' — ' + entry.line().productName()}"></td>
+        <td th:text="${entry.sourceType() + ' · ' + entry.sourceReference()}"></td>
+        <td th:text="${entry.line().fromBinCode() == null ? '—' : entry.line().fromBinCode()}"></td>
+        <td th:text="${entry.line().toBinCode() == null ? '—' : entry.line().toBinCode()}"></td>
+        <td th:text="${entry.expiresOn() == null ? '—' : entry.expiresOn()}"></td>
+        <td th:text="${entry.restockable() == null ? '—' : (entry.restockable() ? 'Restock' : 'Scrap')}"></td>
+        <td><span th:if="${entry.sourceIssueMovementId() != null}"
+          th:text="${entry.sourceIssueMovementId() + ':' + entry.sourceIssueMovementLineNumber()}"></span></td>
+        <td class="text-end" th:text="${entry.line().quantity() + ' ' + entry.line().unitCode()}"></td>
+        <td class="text-end" th:text="${entry.line().extendedCost() + ' ' + entry.currency()}"></td>
+      </tr></tbody>
+    </table></div>
+    <nav aria-label="Trace pages">
+      <a th:if="${page > 0}" th:href="@{/inventory/trace(skuId=${skuId},batchCode=${batchCode},page=${page - 1})}">Previous</a>
+      <span th:text="${'Page ' + (page + 1)}"></span>
+      <a th:if="${trace.hasNext()}" th:href="@{/inventory/trace(skuId=${skuId},batchCode=${batchCode},page=${page + 1})}">Next</a>
+    </nav>
+    <footer class="text-body-secondary small mt-4">AI-generated educational example. Not production software.</footer>
+  </main>
+</body>
+</html>
