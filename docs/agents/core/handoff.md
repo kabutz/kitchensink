@@ -2,21 +2,25 @@
 
 AI-generated educational example. Not production software.
 
-## Current Core handoff — 2026-12-12
+## Current Core handoff — a7a73d2
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
-  `feature/core`. This checkpoint began at
-  `ec6d06a4e8547845209d4153590f45d58c0d1314`, a documentation-only UI merge on
-  top of runtime-code revision `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`.
+  `feature/core`. Verification revision:
+  `a7a73d2e92cc2181534cc90a93066b2b00050f3e`, including the latest synchronized
+  owner changes.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
   public signatures and semantics are documented below and in
   `docs/module-dependencies.md`.
 - The root reactor/app already register Projects, Workforce and Assets. The
-  dependency table and migration-head list were missing those modules and now
-  reflect their actual JPMS edges and V17001–V17003/V18001/V19001 migrations.
-  Their contracts/source are present but those Operations modules remain PARTIAL;
+  dependency table records their actual JPMS edges and Projects migrations
+  through V17005 (plus Workforce V18001 and Assets V19001). Their contracts/
+  source are present but those Operations modules remain PARTIAL;
   see `docs/agents/operations/handoff.md` for owner-reported acceptance gaps.
+  These Operations migrations are below the integrated V22001 head, so
+  previous-revision upgrade behavior is not established by fresh-database
+  startup. Manufacturing V14001–V14002 is not registered and remains deferred
+  pending an owner-approved, verified upgrade path.
 - Finance modules (Accounting, Receivables, Payables, Treasury, Risk) and
   Logistics modules (Inventory, Procurement, Fulfillment) remain owner-owned and
   PARTIAL. Their current handoffs document incomplete cross-module accounting,
@@ -29,14 +33,28 @@ AI-generated educational example. Not production software.
   scheduling, extra job types, attachment deletion/versioning and unrestricted
   outbound-network testing are not claimed. Storefront checkout and subscription
   billing still await Workflow/Receivables; no alternate posting path was added.
-- The most recent recorded complete Java 25 verification for runtime code is at
-  `e2e61e2`: 312 Surefire and 13 Failsafe tests, zero failures/errors/skips
-  (documented by UI). A new clean verify was stopped before completion after
-  observing concurrent clean builds in other worktrees; it is not test evidence.
+- The previous complete Java 25 verification for runtime code is at `e2e61e2`:
+  312 Surefire and 13 Failsafe tests, zero failures/errors/skips (documented by
+  UI). A `clean verify` from an archive of verification revision `a7a73d2`
+  failed before packaged acceptance: the Finance/QA-owned Accounting reversal
+  test failed (20 Accounting tests, 1 failure, no errors or skips). See
+  `docs/implementation-status.md`; do not treat the older pass as current.
 - `specs/agents/00-shared-contract.md` is absent from this checkout; the shared
-  contract included in the continuation instructions was followed. No Integration
-  status/handoff file is present under `docs/agents/integration/`; Workflow,
-  Reporting and demo-data are not registered here.
+  contract included in the continuation instructions was followed. Integration
+  has published an unaccepted shipment-posting Workflow proposal; Workflow,
+  Reporting and Demo Data remain unregistered.
+
+## Workflow registration decision
+
+Spec 00 describes the module map as the direct allowed dependency graph. A
+phased Workflow module may therefore declare a subset of those allowed edges
+when its current implementation uses only that subset; it need not declare
+unused edges from the eventual orchestrator. The proposed Foundation,
+Platform, Fulfillment and Accounting edges are allowed. The proposal is still
+not accepted: Finance and Logistics must review its public contract and route
+boundary, Integration must supply the module source, and the migration-upgrade
+path must be agreed and verified before Core registers it. Workflow migrations
+are reserved at V23001–V23999; none currently exists.
 
 The public foundation signatures remain: `EntityId(long)`, `Money(BigDecimal,
 Currency)`, `Quantity(BigDecimal, String)`, `PageRequest(int, int)`,
