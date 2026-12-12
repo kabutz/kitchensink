@@ -14,7 +14,7 @@ AI-generated educational example. Not production software.
 - Quality/Service pure-rule contract proposal commit: `5114d12`; verified implementation commit: `11ef323`.
 - Work-order transition rule proposal commit: `3a62f3a`; verified implementation commit: `548154b`.
 - Production cost preview implementation and proposed contract commit: `5b3f476`.
-- `feature/manufacturing` is the assigned worktree branch; final clean-checkpoint synchronization and push remain pending.
+- `feature/manufacturing` is the assigned worktree branch; `origin/master` was synchronized at `ec6d06a` with merge commit `4d82279` while the worktree was clean. The merge contained only UI status/handoff documentation; implementation verification has since been rerun on the merged branch.
 - `docs/agents/manufacturing/contracts.md` is a PROPOSED contract, not an accepted or merged cross-module API.
 - Module migration range reserved by spec 14: `V14001`–`V14999`; `V14001__manufacturing_bom_revisions.sql` and `V14002__manufacturing_routings_and_work_centers.sql` are implemented.
 
@@ -43,7 +43,7 @@ AI-generated educational example. Not production software.
 - `MFG-ROUTE-PERSIST-01` work-center/routing persistence and inclusive effectivity, `MFG-ROUTE-PERSIST-02` exact retry/duplicate/overlap, `MFG-ROUTE-PERSIST-03` Catalog/center ownership and bounded search, `MFG-ROUTE-PERSIST-04` persisted-route scheduling preview, `MFG-ROUTE-ROLLBACK-01` transaction rollback, and `MFG-ROUTE-CONTRACT-01` value-object validation are mapped to `RoutingServiceTest` and `RoutingContractsTest`.
 - `QLT-SAMPLE-01` effective sample/full census, `QLT-SAMPLE-02` partial/acceptance state and `QLT-SAMPLE-03` rejection/input validation are mapped to Quality tests and README.
 - `SRV-WARRANTY-01` inclusive coverage/expiry, `SRV-WARRANTY-02` exclusions/ownership, `SRV-SLA-01` business calendar arithmetic and `SRV-SLA-02` exact boundary are mapped to Service tests and README.
-- Local parent, Foundation, Platform and Catalog prerequisites were installed to `target/manufacturing-m2repo`; `./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed: 45 tests, 0 failures/errors/skips; 1190/1215 lines (97.9%) and 593/692 branches (85.7%); Javadocs generated without warnings. JaCoCo 0.8.14 logged unsupported class-file major 71 for JDK classes but generated the module report; Maven also warned about Unsafe/reflection and a missing template directory. Foundation prerequisite installation passed 4 tests; Platform and Catalog installs succeeded.
+- After merge commit `4d82279`, local parent, Foundation, Platform and Catalog prerequisites were installed to `target/manufacturing-m2repo`; `./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed: 45 tests, 0 failures/errors/skips; 1190/1215 lines (97.9%) and 593/692 branches (85.7%); Javadocs generated without warnings. JaCoCo 0.8.14 logged unsupported class-file major 71 for JDK classes but generated the module report; Maven also warned about Unsafe/reflection and a missing template directory. Foundation prerequisite installation passed 4 tests; Platform and Catalog installs succeeded.
 
 ## Remaining work and owners
 
@@ -64,4 +64,5 @@ AI-generated educational example. Not production software.
 - `RoutingService` and `JdbcRoutingService` persist entity-owned work centers and append-only effective-dated route revisions in `V14002`; Catalog base units and active SKU references are resolved through public Catalog APIs, and center ownership is verified before writes or scheduling.
 - Exact request-key retries return the stored route only for identical content. Duplicate route codes, overlapping inclusive date ranges, invalid Catalog/center references, cross-entity reads and unauthorized mutations fail. Audit events share the write transaction.
 - `RoutingService.previewSchedule` selects the route on the caller's explicit date and delegates to `CapacityScheduler` using supplied capacity/commitment snapshots; it writes neither schedules nor reservations. The five integration and three contract tests pass, including deterministic two-stage scheduling and rollback when the second operation insert fails.
-- Full isolated-module verification at `b25bc2a`: 45 tests passed; 97.9% line and 85.7% branch coverage; Javadocs clean. JaCoCo logs Java class-file compatibility errors for JDK classes, and root reactor/canonical-app migration ordering remains unverified.
+- Full isolated-module verification after merge commit `4d82279`: 45 tests passed; 97.9% line and 85.7% branch coverage; Javadocs clean. JaCoCo logs Java class-file compatibility errors for JDK classes, and root reactor/canonical-app migration ordering remains unverified.
+- The synchronized master commits changed no Manufacturing code; the full clean verify/Javadoc command was rerun after the merge.
