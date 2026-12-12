@@ -3,6 +3,7 @@ package org.kitchensink.erp.service.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.Matchers.containsString;
@@ -76,6 +77,8 @@ import org.kitchensink.erp.service.api.InstalledAssetSnapshot;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.BusinessHoursCalendar;
 import org.kitchensink.erp.service.api.ServiceSlaPolicy;
+import org.kitchensink.erp.service.api.ServiceEstimatePreview;
+import org.kitchensink.erp.service.api.ServiceEstimateReviewStatus;
 import org.kitchensink.erp.service.api.ServiceTicket;
 import org.kitchensink.erp.service.api.ServiceTicketCommand;
 import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
@@ -98,6 +101,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Verifies persisted Service assets against public source DTO contracts and transaction boundaries. */
@@ -920,7 +924,8 @@ class InstalledAssetServiceTest {
                 .andExpect(content().string(containsString("SLA status")))
                 .andExpect(content().string(containsString("WARRANTY-DOC-" + fixture)))
                 .andExpect(content().string(containsString("WEB-SLA-" + fixture)))
-                .andExpect(content().string(containsString("Start diagnostic work")));
+                .andExpect(content().string(containsString("Start diagnostic work")))
+                .andExpect(content().string(containsString("Non-posting estimate preview")));
         mvc.perform(post("/service/tickets/{ticketId}/transition", ticket.id())
                         .sessionAttr("persona", "admin")
                         .sessionAttr("entityId", ENTITY_ID)
@@ -1264,6 +1269,102 @@ class InstalledAssetServiceTest {
 
     private ServiceTicketTransitionRequest transitionRequest(String key, ServiceTicketCommand command, String detail) {
         return new ServiceTicketTransitionRequest(key, command, detail);
+    }
+
+    /** SRV-ESTIMATE-UI-01: calculates from cited rates and Catalog parts without persisting or consuming stock. */
+    @Test
+    void previewsEvidenceBasedEstimateWithoutPersistingOrTouchingStock() throws Exception {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "ESTIMATE-WEB-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("estimate-web-asset-" + fixture, shipmentId, serial));
+        ServiceTicket ticket = tickets.openTicket(ADMIN, ENTITY_ID,
+                ticketRequest("estimate-web-ticket-" + fixture, asset.id(), fixture));
+        long partSkuId = 8000L + fixture;
+        CatalogSku partSku = catalogSku(ENTITY_ID, partSkuId, "PART-" + fixture, "EA", TrackingPolicy.BULK);
+        when(catalog.sku(eq(ADMIN), eq(ENTITY_ID), eq(partSkuId))).thenReturn(partSku);
+
+        long ticketCount = count("service_ticket");
+        long eventCount = count("service_ticket_event");
+        MvcResult result = mvc.perform(post("/service/tickets/{ticketId}/estimate-preview", ticket.id())
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("priceEvidenceReference", "PRICE-SHEET-" + fixture)
+                        .param("laborHours", "1.25")
+                        .param("laborHourlyCharge", "80.00")
+                        .param("parts", "2," + partSkuId + ",0.5,5.25\n1," + partSkuId + ",2,12.50"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/service/tickets/" + ticket.id()))
+                .andReturn();
+
+        ServiceEstimatePreview preview = assertInstanceOf(ServiceEstimatePreview.class,
+                result.getFlashMap().get("estimatePreview"));
+        assertEquals(new BigDecimal("100.0000"), preview.laborAmount().amount());
+        assertEquals(new BigDecimal("27.625"), preview.partsAmount().amount());
+        assertEquals(new BigDecimal("127.6250"), preview.totalAmount().amount());
+        assertEquals(ServiceEstimateReviewStatus.WARRANTY_REVIEW_REQUIRED, preview.reviewStatus());
+        assertEquals(ticket.warrantyCoverage(), preview.warrantyCoverage());
+        mvc.perform(get("/service/tickets/{ticketId}", ticket.id())
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .flashAttrs(result.getFlashMap()))
+                .andExpect(status().isOk())
+                .andExpect(view().name("service/ticket-detail"))
+                .andExpect(content().string(containsString("Estimate amount for review")))
+                .andExpect(content().string(containsString("127.6250 EUR")));
+        assertEquals(ticketCount, count("service_ticket"));
+        assertEquals(eventCount, count("service_ticket_event"));
+        verify(platform, times(2)).recordAuditEvent(eq(ADMIN), anyString());
+        verify(inventory, times(1)).traceBatch(eq(ADMIN), eq(ENTITY_ID), eq(SKU_ID), eq(serial), eq(0), eq(100));
+    }
+
+    /** SRV-ESTIMATE-UI-02: rejects viewer and inactive SKU previews without changing ticket state. */
+    @Test
+    void rejectsViewerAndInactiveSkuEstimatePreviewsWithoutSideEffects() throws Exception {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "ESTIMATE-REJECT-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("estimate-reject-asset-" + fixture, shipmentId, serial));
+        ServiceTicket ticket = tickets.openTicket(ADMIN, ENTITY_ID,
+                ticketRequest("estimate-reject-ticket-" + fixture, asset.id(), fixture));
+        long partSkuId = 9000L + fixture;
+        CatalogSku active = catalogSku(ENTITY_ID, partSkuId, "PART-INACTIVE-" + fixture, "EA", TrackingPolicy.BULK);
+        CatalogSku inactive = new CatalogSku(active.id(), active.entityId(), active.productId(), active.sku(),
+                active.variantKey(), active.name(), active.familyCode(), active.categoryCode(), active.unitCode(),
+                active.trackingPolicy(), CatalogLifecycle.INACTIVE, active.lengthMm(), active.widthMm(),
+                active.heightMm(), active.weightGrams());
+        when(catalog.sku(eq(ADMIN), eq(ENTITY_ID), eq(partSkuId))).thenReturn(inactive);
+
+        MvcResult viewerResult = mvc.perform(post("/service/tickets/{ticketId}/estimate-preview", ticket.id())
+                        .sessionAttr("persona", "viewer")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("priceEvidenceReference", "PRICE-SHEET")
+                        .param("laborHours", "0")
+                        .param("laborHourlyCharge", "0")
+                        .param("parts", "1," + partSkuId + ",1,5.00"))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertTrue(viewerResult.getFlashMap().containsKey("error"));
+        assertFalse(viewerResult.getFlashMap().containsKey("estimatePreview"));
+
+        MvcResult inactiveResult = mvc.perform(post("/service/tickets/{ticketId}/estimate-preview", ticket.id())
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("priceEvidenceReference", "PRICE-SHEET")
+                        .param("laborHours", "0")
+                        .param("laborHourlyCharge", "0")
+                        .param("parts", "1," + partSkuId + ",1,5.00"))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertTrue(inactiveResult.getFlashMap().containsKey("error"));
+        assertFalse(inactiveResult.getFlashMap().containsKey("estimatePreview"));
+        assertEquals(1, count("service_ticket"));
+        assertEquals(1, count("service_ticket_event"));
     }
 
     private MockHttpServletRequestBuilder openTicketPost(String requestKey, long assetId, String persona,
