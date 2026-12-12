@@ -3,6 +3,7 @@
  * Composition root for the KitchenSink educational application.
  */
 module org.kitchensink.erp.app {
+    requires org.kitchensink.erp.demodata;
     requires spring.boot;
     requires spring.boot.autoconfigure;
     requires spring.beans;
