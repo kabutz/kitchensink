@@ -30,6 +30,29 @@
       </dl>
     </section>
 
+    <section class="ks-panel mb-4" aria-labelledby="cost-center-report-title">
+      <div class="ks-panel-heading"><div><h2 id="cost-center-report-title">Current register by cost center</h2><p>Non-disposed asset estimates by current assignment; drafts are included and counted separately. Values remain NOT_POSTED and are not a ledger reconciliation.</p></div></div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle">
+          <thead><tr><th scope="col">Current cost center</th><th scope="col" class="text-end">Registered</th><th scope="col" class="text-end">Draft</th><th scope="col" class="text-end">In service</th><th scope="col" class="text-end">Acquisition cost</th><th scope="col" class="text-end">Depreciation</th><th scope="col" class="text-end">Impairment</th><th scope="col" class="text-end">Estimated carrying value</th><th scope="col">Ledger state</th></tr></thead>
+          <tbody>
+            <tr th:each="row : ${costCenterReport}">
+              <th scope="row" th:text="${row.costCenterId() == null ? 'Unassigned' : costCenterLabels.getOrDefault(row.costCenterId(), 'Cost center ' + row.costCenterId())}">Cost center</th>
+              <td class="text-end" th:text="${row.registeredAssets()}">0</td>
+              <td class="text-end" th:text="${row.draftAssets()}">0</td>
+              <td class="text-end" th:text="${row.inServiceAssets()}">0</td>
+              <td class="text-end" th:text="${row.currency() + ' ' + #numbers.formatDecimal(row.acquisitionCost(), 1, 2)}">Cost</td>
+              <td class="text-end" th:text="${row.currency() + ' ' + #numbers.formatDecimal(row.accumulatedDepreciation(), 1, 2)}">Depreciation</td>
+              <td class="text-end" th:text="${row.currency() + ' ' + #numbers.formatDecimal(row.approvedImpairments(), 1, 2)}">Impairment</td>
+              <td class="text-end" th:text="${row.currency() + ' ' + #numbers.formatDecimal(row.estimatedCarryingValue(), 1, 2)}">Carrying value</td>
+              <td th:text="${row.ledgerStatus()}">NOT_POSTED</td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(costCenterReport)}"><td colspan="9" class="text-secondary">No non-disposed assets are registered for this entity.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="ks-panel mb-4" aria-labelledby="acquisition-title">
       <div class="ks-panel-heading"><div><h2 id="acquisition-title">Register an acquisition draft</h2><p>Select an active Catalog SKU; the acquisition source is a reference only and must be approved outside this module.</p></div></div>
       <form method="post" th:action="@{/assets}" class="row g-2">

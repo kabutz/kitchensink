@@ -202,6 +202,15 @@ public interface AssetService {
     AssetRegisterSummary registerSummary(Actor actor, long entityId);
 
     /**
+     * Groups non-disposed register values by each asset's current cost-center assignment.
+     * Drafts are included and counted separately; this register estimate is not a ledger reconciliation.
+     * @param actor administrator because the report contains financial values
+     * @param entityId owning legal entity
+     * @return stable rows ordered with unassigned assets first, then by cost-center ID
+     */
+    List<AssetCostCenterSummary> costCenterReport(Actor actor, long entityId);
+
+    /**
      * Lists immutable estimate revisions in effective-date/ID order.
      * @param actor administrator
      * @param entityId owning legal entity

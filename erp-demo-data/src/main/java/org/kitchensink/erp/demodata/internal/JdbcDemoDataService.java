@@ -22,6 +22,8 @@ import org.kitchensink.erp.pricing.api.*;
 import org.kitchensink.erp.inventory.api.*;
 import org.kitchensink.erp.procurement.api.*;
 import org.kitchensink.erp.quotations.api.*;
+import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.demodata.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.QueryTimeoutException;
@@ -31,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** DEMO-01/02: one serialized transaction owns the manifest and joins public business commands. */
 public class JdbcDemoDataService implements DemoDataService {
-    private static final String VERSION = "master-and-scenarios-v4";
+    private static final String VERSION = "master-and-scenarios-v5";
     private static final Duration SEED_LOCK_WAIT_LIMIT = Duration.ofMinutes(10);
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactionTemplate;
@@ -42,6 +44,7 @@ public class JdbcDemoDataService implements DemoDataService {
     private final InventoryService inventory;
     private final ProcurementService procurement;
     private final QuotationService quotations;
+    private final SalesService sales;
     private final Clock clock;
 
     /** Captures transaction-aware persistence and public business services. */
@@ -49,10 +52,11 @@ public class JdbcDemoDataService implements DemoDataService {
                               PlatformService platform, CrmService crm,
                               CatalogService catalog, PricingService pricing,
                               InventoryService inventory, ProcurementService procurement, QuotationService quotations,
-                              Clock clock) {
+                              SalesService sales, Clock clock) {
         this.jdbc = jdbc; this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.platform = platform; this.crm = crm; this.catalog = catalog;
         this.pricing = pricing; this.inventory = inventory; this.procurement = procurement; this.quotations = quotations;
+        this.sales = sales;
         this.clock = clock;
     }
 
@@ -207,6 +211,8 @@ public class JdbcDemoDataService implements DemoDataService {
                         "Sink awaiting trade review", skus.get(0), BigDecimal.ONE, "EA", false, 14,
                         new BigDecimal("12.50"))));
         quotations.submitRevision(actor, entity, reviewQuote, 1);
+        long salesOrder = sales.createOrder(actor, entity, "DEMO-SO-001", firstCustomer, book, date, "GB",
+                List.of(new SalesOrderLineRequest(skus.get(0), BigDecimal.ONE, null, null)));
         long supplier = 0;
         for (int n = 0; n < 20 * scale; n++) {
             long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1),
@@ -264,6 +270,7 @@ public class JdbcDemoDataService implements DemoDataService {
             scenario(scenarios, entity, "Partial supplier delivery", "10 ordered, 4 received, 6 outstanding; purchasing only, no stock/journal coupling.", "/procurement/orders/" + po);
             scenario(scenarios, entity, "Customer quotation draft", "DEMO-QUOTE-001 is a DRAFT for two sinks; gross 60.00 in this entity currency. No order, reservation, or posting.", "/quotations/" + quote);
             scenario(scenarios, entity, "Customer quotation awaiting review", "DEMO-QUOTE-REVIEW-001 is SUBMITTED for administrator review; no order, reservation, or posting.", "/quotations/" + reviewQuote);
+            scenario(scenarios, entity, "Customer sales-order draft", "DEMO-SO-001 is a priced one-sink DRAFT; it is not submitted, reserved, fulfilled, invoiced, or posted.", "/sales/orders/" + salesOrder);
             scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
             scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
             scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
