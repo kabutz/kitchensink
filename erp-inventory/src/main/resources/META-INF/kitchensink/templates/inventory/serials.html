@@ -16,7 +16,8 @@
   </form>
   <table class="table"><thead><tr><th>Serial</th><th>SKU</th><th>Status</th><th>Bin</th><th>Last movement</th><th>Reference</th></tr></thead>
     <tbody><tr th:each="serial : ${serials.entries()}">
-      <td th:text="${serial.serialCode()}"></td><td th:text="${serial.sku() + ' - ' + serial.productName()}"></td>
+      <td><a th:href="@{/inventory/trace(skuId=${serial.skuId()},batchCode=${serial.serialCode()})}"
+             th:text="${serial.serialCode()}"></a></td><td th:text="${serial.sku() + ' - ' + serial.productName()}"></td>
       <td th:text="${serial.status()}"></td><td th:text="${serial.binCode()}"></td>
       <td th:text="${serial.lastMovementDate()}"></td><td th:text="${serial.reference()}"></td>
     </tr></tbody></table>

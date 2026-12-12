@@ -16,7 +16,8 @@
   </form>
   <table class="table"><thead><tr><th>Lot</th><th>SKU</th><th>Bin</th><th>Expires</th><th>On hand</th></tr></thead>
     <tbody><tr th:each="lot : ${lots.entries()}">
-      <td th:text="${lot.lotCode()}"></td><td th:text="${lot.sku() + ' - ' + lot.productName()}"></td>
+      <td><a th:href="@{/inventory/trace(skuId=${lot.skuId()},batchCode=${lot.lotCode()})}"
+             th:text="${lot.lotCode()}"></a></td><td th:text="${lot.sku() + ' - ' + lot.productName()}"></td>
       <td th:text="${lot.binCode()}"></td><td th:text="${lot.expiresOn()}"></td><td th:text="${lot.quantity()}"></td>
     </tr></tbody></table>
   <nav aria-label="Lot pages"><a th:if="${page > 0}" th:href="@{/inventory/lots(text=${text},page=${page - 1})}">Previous</a>
