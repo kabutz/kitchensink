@@ -6,12 +6,14 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.catalog.api.*;
@@ -22,12 +24,17 @@ import org.kitchensink.erp.procurement.api.*;
 import org.kitchensink.erp.quotations.api.*;
 import org.kitchensink.erp.demodata.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /** DEMO-01/02: one serialized transaction owns the manifest and joins public business commands. */
 public class JdbcDemoDataService implements DemoDataService {
-    private static final String VERSION = "master-and-scenarios-v2";
+    private static final String VERSION = "master-and-scenarios-v3";
+    private static final Duration SEED_LOCK_WAIT_LIMIT = Duration.ofMinutes(10);
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactionTemplate;
     private final PlatformService platform;
     private final CrmService crm;
     private final CatalogService catalog;
@@ -38,25 +45,53 @@ public class JdbcDemoDataService implements DemoDataService {
     private final Clock clock;
 
     /** Captures transaction-aware persistence and public business services. */
-    public JdbcDemoDataService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
+    public JdbcDemoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
+                              PlatformService platform, CrmService crm,
                               CatalogService catalog, PricingService pricing,
                               InventoryService inventory, ProcurementService procurement, QuotationService quotations,
                               Clock clock) {
-        this.jdbc = jdbc; this.platform = platform; this.crm = crm; this.catalog = catalog;
+        this.jdbc = jdbc; this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.platform = platform; this.crm = crm; this.catalog = catalog;
         this.pricing = pricing; this.inventory = inventory; this.procurement = procurement; this.quotations = quotations;
         this.clock = clock;
     }
 
     /** {@inheritDoc} */
     @Override
-    @Transactional
     public DemoRun seed(Actor actor, DemoProfile profile, LocalDate referenceDate) {
         authorize(actor);
         if (profile == null || referenceDate == null || referenceDate.getYear() < 2000
                 || referenceDate.getYear() > 2099) {
             throw new IllegalArgumentException("Select a profile and reference date between 2000 and 2099.");
         }
-        jdbc.queryForObject("SELECT id FROM demo_seed_control WHERE id = 1 FOR UPDATE", Integer.class);
+        long deadline = System.nanoTime() + SEED_LOCK_WAIT_LIMIT.toNanos();
+        long retryDelayMillis = 100;
+        while (true) {
+            try {
+                return transactionTemplate.execute(status -> seedWithinTransaction(actor, profile, referenceDate));
+            } catch (SeedControlLockTimeout ex) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) {
+                    throw new IllegalStateException("Timed out waiting for the active demo seed to finish.", ex);
+                }
+                try {
+                    TimeUnit.NANOSECONDS.sleep(Math.min(TimeUnit.MILLISECONDS.toNanos(retryDelayMillis), remaining));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while waiting for the active demo seed.", interrupted);
+                }
+                retryDelayMillis = Math.min(retryDelayMillis * 2, 1000);
+            }
+        }
+    }
+
+    /** Runs the complete recipe in the same transaction as its manifest and business-service writes. */
+    private DemoRun seedWithinTransaction(Actor actor, DemoProfile profile, LocalDate referenceDate) {
+        try {
+            jdbc.queryForObject("SELECT id FROM demo_seed_control WHERE id = 1 FOR UPDATE", Integer.class);
+        } catch (QueryTimeoutException ex) {
+            throw new SeedControlLockTimeout(ex);
+        }
         Optional<DemoRun> previous = current(actor);
         if (previous.isPresent()) {
             DemoRun run = previous.orElseThrow();
@@ -161,6 +196,11 @@ public class JdbcDemoDataService implements DemoDataService {
         long quote = quotations.createQuote(actor, entity, "DEMO-QUOTE-001", firstCustomer, quoteValidity, book,
                 "GB", "STANDARD", List.of(new QuotationLineRequest("STANDARD", "Standard sink", skus.get(0),
                         new BigDecimal("2"), "EA", false, 14, new BigDecimal("12.50"))));
+        long reviewQuote = quotations.createQuote(actor, entity, "DEMO-QUOTE-REVIEW-001", firstCustomer,
+                quoteValidity, book, "GB", "STANDARD", List.of(new QuotationLineRequest("STANDARD",
+                        "Sink awaiting trade review", skus.get(0), BigDecimal.ONE, "EA", false, 14,
+                        new BigDecimal("12.50"))));
+        quotations.submitRevision(actor, entity, reviewQuote, 1);
         long supplier = 0;
         for (int n = 0; n < 20 * scale; n++) {
             long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1),
@@ -215,6 +255,7 @@ public class JdbcDemoDataService implements DemoDataService {
             scenario(scenarios, entity, "Open cycle count", "Opening stock snapshot captured; count is not posted.", "/inventory/counts/" + count);
             scenario(scenarios, entity, "Partial supplier delivery", "10 ordered, 4 received, 6 outstanding; purchasing only, no stock/journal coupling.", "/procurement/orders/" + po);
             scenario(scenarios, entity, "Customer quotation draft", "DEMO-QUOTE-001 is a DRAFT for two sinks; gross 60.00 in this entity currency. No order, reservation, or posting.", "/quotations/" + quote);
+            scenario(scenarios, entity, "Customer quotation awaiting review", "DEMO-QUOTE-REVIEW-001 is SUBMITTED for administrator review; no order, reservation, or posting.", "/quotations/" + reviewQuote);
             scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
             scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
             scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
@@ -253,6 +294,15 @@ public class JdbcDemoDataService implements DemoDataService {
                     .digest((VERSION + "|" + profile + "|" + date).getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("Required SHA-256 is unavailable.", ex);
+        }
+    }
+
+    /** Signals only lock contention on the seed-control row, which can be retried in a fresh transaction. */
+    private static final class SeedControlLockTimeout extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private SeedControlLockTimeout(QueryTimeoutException cause) {
+            super("Timed out waiting for the demo seed-control row.", cause);
         }
     }
 }

@@ -24,15 +24,16 @@ The first usable spec 25 slice includes:
 | Active B2C catalog publications | 3 | 3 |
 | Physical stock movement documents | 66 | 66 |
 | Partially received purchase orders | 3 | 3 |
-| Customer quotation drafts | 3 | 3 |
-| Discoverable guided scenarios | 21 | 21 |
+| Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
+| Discoverable guided scenarios | 22 | 22 |
 
 Master-data volume follows spec 25; transactional history is curated, not the full
-standard-volume history. Each entity has one non-posting quotation draft with an
-immutable two-sink price/tax snapshot; it creates no order, reservation, or journal.
-Its valid-through date is at least 30 days after the quotation service's current UTC
-date so the draft remains actionable even when the selected historical seed date is
-in the past; other scenario dates still derive from the requested reference date.
+standard-volume history. Each entity has one non-posting two-sink draft and one
+one-sink quote submitted for administrator review. Submission records quotation
+lifecycle history only; neither quote creates an order, reservation, or journal.
+Both valid-through dates are at least 30 days after the quotation service's current
+UTC date so the quotes remain actionable even when the selected historical seed date
+is in the past; other scenario dates still derive from the requested reference date.
 No employees, invoices/journals, assets, subscriptions,
 production orders or service tickets are seeded. Required Workflow, Quality,
 Service and Reporting orchestration is absent. This is not completion of spec 25.
@@ -41,15 +42,17 @@ All names/identities are invented; emails use example.invalid; no external call.
 No random generator is needed: versioned integer sequences fix references/names,
 units/prices and distribution. The SHA-256 fingerprint identifies recipe version,
 profile and date (not generated DB IDs). A changed recipe requires a new version.
+Recipe v3 does not upgrade or reseed a database containing v2; preserve that run and
+use a separate fresh database to load the updated recipe.
 
 ## Physical and purchasing examples
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, a partial FIFO issue,
-an open count and an unstocked reorder shortage. Twenty named scenarios link real
-records. Their initial-state text does not claim that later operator changes are
-reflected. Follow the scenario's entity context before opening the link. Twenty-one
-named scenarios link real records, including the customer quotation draft.
+an open count and an unstocked reorder shortage. Twenty-two named scenarios link real
+records, including both quotation states. Their initial-state text does not claim
+that later operator changes are reflected. Follow the scenario's entity context
+before opening the link.
 
 Per entity opening layer value is 7,584.00. Issue 3 seal kits at 14 = 42.00;
 transfer 4 valve cartridges at 13 = 52.00. Remaining on-hand value = 7,490.00,
@@ -62,9 +65,11 @@ Illustrative pricing tax is 20%; it is not statutory advice or a posted tax resu
 ## Transactions, recovery and migration
 
 DEMO-01: seed-control row lock plus one REQUIRED transaction serializes concurrent
-attempts. All business writes call public services and participate in the same
-transaction; metadata is inserted only with success. Failure rolls back the entire
-load. Retry after correction is safe. DEMO-02: exact completed retries return their
+attempts. A database lock timeout is retried in fresh transactions with bounded
+backoff for up to ten minutes, allowing an identical concurrent request to observe
+the completed manifest. All business writes call public services and participate in
+the same transaction; metadata is inserted only with success. Failure rolls back the
+entire load. Retry after correction is safe. DEMO-02: exact completed retries return their
 immutable manifest; changed profile/date rejects. DEMO-03: registered ADMIN only,
 including metadata reads, standard session/CSRF on the composed application's page.
 No foreign-table writes or new reverse dependencies. V25001 owns only the control,
@@ -73,7 +78,8 @@ outOfOrder to conceal upgrade ordering problems. Lower-numbered modules arriving
 later still require Core/Integration migration coordination.
 
 `DemoDataServiceTest` verifies real database fresh seed, forced outer rollback,
-recovery, simultaneous retry, exact counts/quantities/valuation, storefront
+recovery, simultaneous retry under a one-second database lock timeout, exact
+counts/quantities/valuation, draft and submitted quotation lifecycle, storefront
 publication, permission failures, changed parameters and rendered GET/POST routes.
 Its dataset lives in isolated in-memory H2; application data uses the configured
 file DB. Tests for unrelated modules do not load this dataset. Large optional
