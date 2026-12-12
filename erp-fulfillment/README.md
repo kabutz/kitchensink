@@ -58,3 +58,16 @@ Issue effect dates currently follow Inventory's reservation-date policy; return
 values use the submitted disposition date. These reads preserve actual recorded
 dates. Workflow must agree dated consumption and fiscal-period guards before
 accounting orchestration; shipment confirmation time is not substituted silently.
+
+## Retry field boundaries and exception notes
+
+FUL-IDEM-03: shipment destinations and carrier evidence compare each normalized
+text field against its stored snapshot as well as the existing request hash.
+Recipient `Team|Receiving` / address `Dock C` cannot replay as recipient `Team` /
+address `Receiving|Dock C`. Exact retries retain the original ID, history and stock
+effects, including carrier-event retries after a shipment enters EXCEPTION.
+FUL-EXCEPTION-02: resolution notes accept up to 240 characters and are retained
+verbatim in shipment history. The structured exception records the resolution.
+The service/database tests `shipmentReplayComparesAddressFieldsIndependently` and
+`trackingReplayComparesTextFieldsAndResolutionRetainsMaximumNotes` verify these
+boundaries, retry recovery and no additional stock issue.

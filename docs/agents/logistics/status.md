@@ -409,3 +409,41 @@ failures/errors/skips (85 total). Log
 warnings remain; no suppression. This includes final active-SKU enforcement case.
 Fulfillment field-boundary proposal is published for the next independent slice;
 no Fulfillment behavior changes are part of this Procurement checkpoint.
+
+## Fulfillment retry continuation — base 4458674
+
+Verified `/Users/heinz/git/kitchensink-logistics`, `feature/logistics`, base
+44586746902d39d67d528c3491b89cac667d4620. Initial working tree already contained
+FulfillmentServiceTest changes for committed fulfillment-retry-field-proposal.md;
+these were preserved and completed. Inventory PARTIAL (existing 37-test checkpoint),
+Procurement PARTIAL (existing 15-test checkpoint), Fulfillment PARTIAL, coupled
+journal posting BLOCKED on Workflow/Accounting. No source was regenerated.
+Referenced specs/agents/00-shared-contract.md is absent; the logistics role spec
+contains the supplied shared contract. No shared instruction file was changed.
+
+FUL-IDEM-03: reproduced two expected-exception failures with the two targeted
+service/database tests (2 failures, zero errors/skips) before the correction.
+Shipment and carrier-event replays now compare persisted text fields independently
+in addition to compatible legacy hashes. FUL-EXCEPTION-02: resolution history
+retains the accepted 240-character notes verbatim, structured resolution stays on
+the exception. Exact retries retain IDs/history/physical effects. No public
+signature, schema, migration, dependency, journal or shared UI change.
+
+Java 25 focused regression command:
+`./mvnw -pl erp-fulfillment -am test -Dtest=FulfillmentServiceTest#shipmentReplayComparesAddressFieldsIndependently+trackingReplayComparesTextFieldsAndResolutionRetainsMaximumNotes -Dsurefire.failIfNoSpecifiedTests=false`
+PASS 2/0/0/0 after correction (before extra maximum-plus-one/changed-notes
+assertions). Logs /tmp/logistics-fulfillment-field-before.log and
+/tmp/logistics-fulfillment-field-after.log. Full focused verify/Javadoc is running;
+final proof below must supersede this pending statement. No runtime was started.
+
+Fulfillment focused checkpoint: Java 25
+`./mvnw -pl erp-fulfillment -am verify javadoc:javadoc` PASS outside sandbox at
+2026-12-12 15:36:26 Europe/Athens. Surefire XML: Foundation 4, CRM 16, Catalog 13,
+Pricing 10, Inventory 37, Quotations 9, Sales 9, Fulfillment 9: 107 total,
+zero failures/errors/skips. Includes the added 241-character rejection and changed
+terminal resolution-note checks. Existing Javadoc missing-tag warnings remain.
+Log /tmp/logistics-fulfillment-field-verify.log. Fulfillment JaCoCo unit/database/MVC:
+889/1060 lines (83.87%), 237/376 branches (63.03%); targets remain unmet.
+Owned files: Fulfillment API/service/test/README, logistics status/handoff.
+Next: pin this commit and run clean reactor/module-path verification; then resume
+inventory rule/negative-path audit while awaiting accepted cross-owner contracts.

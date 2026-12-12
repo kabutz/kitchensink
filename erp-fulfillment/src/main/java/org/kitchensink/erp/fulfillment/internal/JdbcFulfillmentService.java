@@ -310,7 +310,12 @@ public class JdbcFulfillmentService implements FulfillmentService {
         if (existingId != null) {
             String existingHash = jdbc.queryForObject("SELECT request_hash FROM fulfillment_shipment "
                     + "WHERE entity_id = ? AND id = ?", String.class, entityId, existingId);
-            if (hash.equals(existingHash)) {
+            ShipmentHeader existing = shipmentHeader(entityId, existingId);
+            // Legacy hashes use separators that are also valid destination text.
+            if (hash.equals(existingHash) && existing.waveId() == waveId
+                    && to.equals(existing.recipient()) && street.equals(existing.address())
+                    && destinationCity.equals(existing.city()) && postal.equals(existing.postalCode())
+                    && country.equals(existing.countryCode())) {
                 return existingId;
             }
             throw new IllegalArgumentException("Shipment reference already belongs to another request.");
@@ -626,9 +631,14 @@ public class JdbcFulfillmentService implements FulfillmentService {
         Long existingId = optionalId("SELECT id FROM fulfillment_tracking_event "
                 + "WHERE entity_id = ? AND carrier_event_id = ?", entityId, eventKey);
         if (existingId != null) {
-            String existingHash = jdbc.queryForObject("SELECT payload_hash FROM fulfillment_tracking_event "
-                    + "WHERE entity_id = ? AND id = ?", String.class, entityId, existingId);
-            if (hash.equals(existingHash)) {
+            boolean matches = Boolean.TRUE.equals(jdbc.queryForObject(
+                    "SELECT payload_hash = ? AND shipment_id = ? AND event_type = ? "
+                            + "AND detail = ? AND COALESCE(recipient_name, '') = ? "
+                            + "AND COALESCE(proof_reference, '') = ? FROM fulfillment_tracking_event "
+                            + "WHERE entity_id = ? AND id = ?", Boolean.class,
+                    hash, shipmentId, eventType.name(), note, deliveredTo, proof, entityId, existingId));
+            // Keep the hash for exact event-time compatibility, and compare text field boundaries.
+            if (matches) {
                 return existingId;
             }
             throw new IllegalArgumentException("Carrier event id was already used for a different payload.");
@@ -703,8 +713,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                 resolution.name(), note, clock.instant(), entityId, exceptionId);
         jdbc.update("UPDATE fulfillment_shipment SET status = 'IN_TRANSIT' WHERE entity_id = ? AND id = ?",
                 entityId, shipment.id());
-        history(actor, entityId, "SHIPMENT", shipment.id(), "EXCEPTION", "IN_TRANSIT",
-                resolution.name() + ": " + note);
+        history(actor, entityId, "SHIPMENT", shipment.id(), "EXCEPTION", "IN_TRANSIT", note);
         audit(actor, "Fulfillment shipment exception resolved: " + shipment.reference());
     }
 

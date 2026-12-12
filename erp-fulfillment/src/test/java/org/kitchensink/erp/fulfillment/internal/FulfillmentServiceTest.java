@@ -234,6 +234,65 @@ class FulfillmentServiceTest {
         assertEquals(0, fulfillment.searchShipments(VIEWER, 1, "", ShipmentStatus.DELIVERED, 1, 1).entries().size());
     }
 
+    /** FUL-IDEM-03: literal text separators cannot move data across shipment request fields. */
+    @Test
+    void shipmentReplayComparesAddressFieldsIndependently() {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-FIELD-WAVE-" + suffix,
+                orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        String reference = "FF-FIELD-SHIP-" + suffix;
+        long shipment = fulfillment.createShipment(ADMIN, 1, reference, wave,
+                "Team|Receiving", "Dock C", "Example City", "12345", "GB");
+        assertEquals(shipment, fulfillment.createShipment(ADMIN, 1, reference, wave,
+                " Team|Receiving ", " Dock C ", "Example City", "12345", "gb"));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createShipment(ADMIN, 1,
+                reference, wave, "Team", "Receiving|Dock C", "Example City", "12345", "GB"));
+        var snapshot = fulfillment.shipment(VIEWER, 1, shipment);
+        assertEquals("Team|Receiving", snapshot.recipient());
+        assertEquals("Dock C", snapshot.address());
+        assertEquals(1, snapshot.history().size());
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).isEmpty());
+    }
+
+    /** FUL-IDEM-03/FUL-EXCEPTION-02: exact carrier evidence and maximum resolution notes survive retries. */
+    @Test
+    void trackingReplayComparesTextFieldsAndResolutionRetainsMaximumNotes() {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-TRACK-WAVE-" + suffix,
+                orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = openPackedShipment(wave, "FF-TRACK-SHIP-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        fulfillment.dispatchShipment(ADMIN, 1, shipment);
+        Instant occurred = DATE.atStartOfDay().toInstant(ZoneOffset.UTC);
+        String eventKey = "FF-TRACK-EVENT-" + suffix;
+        long event = fulfillment.recordTrackingEvent(ADMIN, 1, shipment, eventKey,
+                TrackingEventType.FAILED, occurred, "Unavailable|Team", "Receiving", "PROOF");
+        assertEquals(event, fulfillment.recordTrackingEvent(ADMIN, 1, shipment, eventKey,
+                TrackingEventType.FAILED, occurred, "Unavailable|Team", "Receiving", "PROOF"));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.recordTrackingEvent(ADMIN, 1,
+                shipment, eventKey, TrackingEventType.FAILED, occurred, "Unavailable", "Team|Receiving", "PROOF"));
+        var failed = fulfillment.shipment(VIEWER, 1, shipment);
+        assertEquals(1, failed.events().size());
+        assertEquals("Unavailable|Team", failed.events().getFirst().detail());
+        assertEquals("Receiving", failed.events().getFirst().recipientName());
+        long exception = failed.exceptions().getFirst().id();
+        String notes = "N".repeat(240);
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.resolveException(ADMIN, 1,
+                exception, ExceptionResolution.REDELIVER, notes + "N"));
+        assertEquals("EXCEPTION", fulfillment.shipment(VIEWER, 1, shipment).status());
+        fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.REDELIVER, notes);
+        fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.REDELIVER, notes);
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.resolveException(ADMIN, 1,
+                exception, ExceptionResolution.REDELIVER, "Changed notes"));
+        var resolved = fulfillment.shipment(VIEWER, 1, shipment);
+        assertEquals("IN_TRANSIT", resolved.status());
+        assertEquals("RESOLVED", resolved.exceptions().getFirst().status());
+        assertEquals(notes, resolved.history().getLast().detail());
+        assertEquals(1, fulfillment.shipmentStockEffects(VIEWER, 1, shipment).size());
+    }
+
     /** Covers approved partial return receipts, quarantine, damage disposition and restock. */
     @Test
     void approvedReturnQuarantineInspectionAndDisposition() {
