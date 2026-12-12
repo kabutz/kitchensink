@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 
 - Branch: `feature/manufacturing`
 - Manufacturing draft-work-order contract proposal base: `5f66701`; persisted implementation commit: `ae37fc8`; page implementation commit: `a8347ac`.
-- Latest master synchronization: merge commit `bdeebc8`, second parent `6e4071a` (`origin/master`); no commits behind `origin/master`.
+- Latest master synchronization: merge commit `2b436ee`, second parent `e2cf95d` (local `master`, containing `origin/master` `141217c`); no commits behind `origin/master`.
 - Manufacturing BOM-to-MRP continuation base: `695ebfe`; implementation commit: `6fa37e9`.
 - Earlier master-sync merge: `1206b6d`, second parent `4326cf6` (`origin/master`).
 - Latest verification runtime: Amazon Corretto `25.0.4.1`; Java 25 is available and used explicitly for Maven builds.
@@ -22,8 +22,8 @@ AI-generated educational example. Not production software.
 - Persisted BOM (`V14001`), routing/work-center (`V14002`) and draft work-order (`V14003`) services and integration tests are implemented. The pure BOM-to-MRP preview is implemented at `6fa37e9`; all new/cross-module contracts remain PROPOSED pending owner review.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
-- Latest master merge includes Core demo-data, Finance, Operations, UI, Workforce and QA updates; no Manufacturing module source was added or registered.
-- The persisted draft-work-order commit is `ae37fc8`; page commit `a8347ac` and master merge `bdeebc8` are on the assigned branch. Publish only to `origin/feature/manufacturing`.
+- Master contains Manufacturing source from the owner merge `141217c` plus Core demo-data, Finance, Operations, UI, Workforce and QA updates. Root/app POMs, app JPMS and Flyway properties still omit Manufacturing.
+- The persisted draft-work-order commit is `ae37fc8`; page commit `a8347ac`, checkpoint commit `44fb00d` and master sync `2b436ee` are on the assigned branch. Publish only to `origin/feature/manufacturing`.
 - The module remains unregistered in the root Maven reactor and canonical application.
 
 ## Module inventory
@@ -70,7 +70,7 @@ AI-generated educational example. Not production software.
 - IntelliJ inspections reported these files outside project content roots, so they were not analyzed there.
 - Root reactor, canonical-app launch/navigation, canonical security/CSRF behavior and end-to-end production/Inventory/Quality checks remain unverified because Core has not registered this module; standalone Spring/MockMvc tests applied `V14001`–`V14003` with Platform and Catalog migrations and rendered the module-owned pages.
 - Current `erp-app` Flyway locations omit Manufacturing; the architecture doc lists registered module migrations through `V22001`, above Manufacturing's reserved `V14001`–`V14999`. Existing-database upgrade handling is unresolved; do not enable out-of-order discovery, rewrite migrations, baseline or repair as a workaround.
-- After merge `bdeebc8` from `origin/master` `6e4071a`, upstream module changes did not register or alter Manufacturing; standalone verification passed again on the merged branch.
+- After local master sync `2b436ee` (including `origin/master` `141217c` and the existing owner merge of Manufacturing), standalone verification passed on the updated feature branch; the app registration gap remains.
 
 ## Blockers and next actions
 

@@ -16,7 +16,7 @@ AI-generated educational example. Not production software.
 - Production cost preview implementation and proposed contract commit: `5b3f476`.
 - BOM-to-MRP continuation base: `695ebfe`; implementation commit: `6fa37e9`.
 - Draft-work-order proposal base: `5f66701`; persisted implementation commit: `ae37fc8`; page implementation commit: `a8347ac`.
-- Latest master synchronization: merge commit `bdeebc8`, second parent `6e4071a` (`origin/master`); no commits behind master.
+- Latest master synchronization: merge commit `2b436ee`, second parent `e2cf95d` (local `master`, containing `origin/master` `141217c`); no commits behind `origin/master`.
 - Latest Manufacturing verification used Amazon Corretto `25.0.4.1`, not the active Java 27 default.
 - `feature/manufacturing` is the assigned worktree branch. Publish changes only to `origin/feature/manufacturing`, never master. The earlier routing checkpoint was pushed with local HEAD matching its remote tip.
 - `docs/agents/manufacturing/contracts.md` is a PROPOSED contract, not an accepted or merged cross-module API.
@@ -53,7 +53,7 @@ AI-generated educational example. Not production software.
 - `QLT-SAMPLE-01` effective sample/full census, `QLT-SAMPLE-02` partial/acceptance state and `QLT-SAMPLE-03` rejection/input validation are mapped to Quality tests and README.
 - `SRV-WARRANTY-01` inclusive coverage/expiry, `SRV-WARRANTY-02` exclusions/ownership, `SRV-SLA-01` business calendar arithmetic and `SRV-SLA-02` exact boundary are mapped to Service tests and README.
 - After merge commit `4d82279`, local parent, Foundation, Platform and Catalog prerequisites were installed to `target/manufacturing-m2repo`; `./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed: 45 tests, 0 failures/errors/skips; 1190/1215 lines (97.9%) and 593/692 branches (85.7%); Javadocs generated without warnings. JaCoCo 0.8.14 logged unsupported class-file major 71 for JDK classes but generated the module report; Maven also warned about Unsafe/reflection and a missing template directory. Foundation prerequisite installation passed 4 tests; Platform and Catalog installs succeeded.
-- Latest Corretto 25 standalone verification after merge `bdeebc8`, using the isolated repository `target/manufacturing-m2repo`: `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed 62 tests, 0 failures/errors/skips; JaCoCo 0.8.14 analyzed 67 classes with 1575/1616 lines (97.5%) and 797/922 branches (86.4%). JAR and Javadocs were generated; all 29 migrations applied in Spring tests. Maven logged Unsafe/reflection, missing-template-directory and Mockito/Byte Buddy agent-attachment warnings. The targeted IntelliJ build passed with no problems. Root reactor, canonical-app navigation/security and end-to-end production/inventory integrations remain unverified because Manufacturing is unregistered.
+- Latest Corretto 25 standalone verification after master sync `2b436ee`, using the isolated repository `target/manufacturing-m2repo`: `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/manufacturing-m2repo` passed 62 tests, 0 failures/errors/skips; JaCoCo 0.8.14 analyzed 67 classes with 1575/1616 lines (97.5%) and 797/922 branches (86.4%). JAR and Javadocs were generated; all 29 migrations applied in Spring tests. Maven logged Unsafe/reflection, missing-template-directory and Mockito/Byte Buddy agent-attachment warnings. The targeted IntelliJ build passed with no problems. Root reactor, canonical-app navigation/security and end-to-end production/inventory integrations remain unverified because Manufacturing is unregistered.
 
 ## Remaining work and owners
 
@@ -66,7 +66,7 @@ AI-generated educational example. Not production software.
 
 - `BomRevisionService` now persists effective-dated headers and component rows in `V14001`, through `JdbcBomRevisionService` and explicit Spring configuration. It validates Catalog ownership/lifecycle/base units, requires administrator writes, supports exact idempotent retries and bounded searches, and appends Platform audit history transactionally.
 - `BomRevisionServiceTest` verifies persisted reload, changed retry rejection, inclusive selection/overlap, Catalog-backed nested explosion and cycles, entity/role access, literal search and database-failure rollback after a prior line write. Full module verification: 37/37 tests passed; the API Javadocs are complete.
-- `V14001` remains in the reserved `V14001`–`V14999` range. Core/Integration must coordinate migration discovery/order and verify both a clean integration database and upgrade from the previous integration revision; this isolated test only applies Platform, Catalog and Manufacturing migrations together.
+- `V14001`–`V14003` remain in the reserved `V14001`–`V14999` range. Core/Integration must coordinate migration discovery/order and verify both a clean integration database and upgrade from the previous integration revision; this isolated test only applies Platform, Catalog and Manufacturing migrations together.
 - Core handoff remains necessary for reactor/app/JPMS/Flyway registration, migration ordering, startup boundary verification, canonical navigation and security/CSRF validation before any integrated-app claim. Logistics/Workflow acceptance is still required before component reservation, issue, WIP, finished receipt, or cost posting.
 
 ## Persisted routing and work-center checkpoint
@@ -75,7 +75,7 @@ AI-generated educational example. Not production software.
 - Exact request-key retries return the stored route only for identical content. Duplicate route codes, overlapping inclusive date ranges, invalid Catalog/center references, cross-entity reads and unauthorized mutations fail. Audit events share the write transaction.
 - `RoutingService.previewSchedule` selects the route on the caller's explicit date and delegates to `CapacityScheduler` using supplied capacity/commitment snapshots; it writes neither schedules nor reservations. The five integration and three contract tests pass, including deterministic two-stage scheduling and rollback when the second operation insert fails.
 - Full isolated-module verification after merge commit `4d82279`: 45 tests passed; 97.9% line and 85.7% branch coverage; Javadocs clean. JaCoCo logs Java class-file compatibility errors for JDK classes, and root reactor/canonical-app migration ordering remains unverified.
-- The synchronized master commits changed no Manufacturing code; the full clean verify/Javadoc command was rerun after the merge.
+- The owner merge `141217c` added Manufacturing source to master, but root/app dependencies, JPMS and Flyway locations remain absent. The local master sync `2b436ee` was followed by a full clean verify/Javadoc run; the integrated app remains unverified.
 
 ## Combined BOM-to-MRP preview checkpoint
 
