@@ -7,7 +7,7 @@ AI-generated educational example. Not production software.
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
 Pricing, Projects, Accounting, Workforce, Assets, Inventory, Procurement,
 Quotations, Sales, Fulfillment, Subscriptions, Storefront, Receivables, Payables,
-Treasury, Risk, app and acceptance-tests.
+Treasury, Risk, Demo Data, app and acceptance-tests.
 Its direct first-party JPMS edges are:
 
 | Module | Direct first-party dependencies |
@@ -32,7 +32,8 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| app | foundation, platform, crm, catalog, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk |
+| demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement |
+| app | foundation, platform, crm, catalog, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, catalog |
 
 These are direct dependencies declared in module descriptors, not transitive
@@ -49,7 +50,9 @@ business-module dependencies. Receivables and Payables own their respective
 subledgers and single-module posting flows; Treasury coordinates public APIs
 from Accounting, Receivables and Payables; Risk consumes public read APIs only.
 Finance module implementation and ownership evidence is recorded in
-`docs/agents/finance/handoff.md`. Workflow, reporting and demo-data are not yet
+`docs/agents/finance/handoff.md`. Demo Data is registered as an opt-in,
+fictional seed module; it writes through public module commands in a shared
+transaction and owns only its seed manifest. Workflow and Reporting are not
 registered. Projects owns its project/task and cost-snapshot records;
 Workforce owns workforce operations and illustrative non-posting payroll;
 Assets owns its asset register and non-posting accounting previews. These
@@ -75,6 +78,10 @@ Platform, Fulfillment and Accounting edges are all in that graph. Registration
 still waits for Finance/Logistics contract acceptance, the Fulfillment UI route
 handoff, available module source and a verified migration plan. Workflow's
 reserved migration range is V23001–V23999; no Workflow migration exists.
+Integration has also proposed a read-only ledger dashboard in
+`docs/agents/integration/reporting-ledger-dashboard-contract.md`, with direct
+edges Foundation, Platform and Accounting and no migration requirement. It
+remains unaccepted and unregistered.
 
 ## Shared public contracts
 
@@ -150,6 +157,13 @@ The shared APIs available in this checkout include:
   persona/entity cart, wish-list and immutable checkout snapshots. A declined
   simulation creates no order; an approved one is `APPROVED_PENDING_WORKFLOW`
   and does not post payment or reserve inventory.
+* `DemoDataService`: `DemoRun seed(Actor, DemoProfile, LocalDate)` and
+  `Optional<DemoRun> current(Actor)`. It is administrator-only and global to the
+  local installation; the explicit SMALL/STANDARD profile and fixed reference
+  date identify a versioned repeatable recipe. Exact retries return the
+  immutable manifest; a changed profile/date is rejected. Seeding is opt-in,
+  uses public module commands in one transaction, and writes only Demo Data's
+  V25001 control/manifest/scenario tables.
 
 These signatures are the public API declarations in the current revision; the
 named module descriptors export only each module's `api` package. Contract
@@ -172,9 +186,9 @@ are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001, Projects V17001–V17005, Workforce V18001, Assets V19001,
-Subscriptions V20001 and Risk V22001. Applied migrations are immutable; add a
-new version for corrections. Storefront owns V21001–V21999 and currently ends
-at V21002. Coordinate deterministic global discovery and fresh
+Subscriptions V20001, Risk V22001 and Demo Data V25001. Applied migrations are
+immutable; add a new version for corrections. Storefront owns V21001–V21999 and
+currently ends at V21002. Coordinate deterministic global discovery and fresh
 database plus upgrade verification. Do not enable out-of-order discovery,
 repair, baseline or migration rewrites to conceal an ordering problem.
 
@@ -183,7 +197,7 @@ registered Operations migrations (Projects V17001–V17005, Workforce V18001,
 Assets V19001). Fresh-database startup does not prove that an existing database
 which already applied V22001 will receive these lower-version migrations;
 previous-revision upgrade behavior remains unverified. Manufacturing V14001–
-V14002 is not registered and is lower still. Do not register additional lower-
+V14003 is not registered and is lower still. Do not register additional lower-
 version migrations or change Flyway ordering until Core, Integration and the
 owning module agree on a deterministic upgrade path and verify it against both
 a fresh database and the previous integrated revision.

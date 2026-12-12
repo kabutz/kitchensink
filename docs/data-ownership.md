@@ -365,3 +365,14 @@ Storefront does not reserve stock, create Sales orders, post payments or
 create journals. A decline is terminal; an approved simulation remains
 `APPROVED_PENDING_WORKFLOW`. Workflow prompt 23 owns the future coupled order,
 reservation and payment integration.
+
+Demo Data owns only its V25001 seed-control, manifest and scenario tables.
+Its explicit SMALL/STANDARD recipes create fictional entities and invoke
+Foundation, Platform, CRM, Catalog, Pricing, Inventory and Procurement public
+commands in one transaction; Demo Data does not insert into those modules'
+tables or create invoices, journals, employees, assets, subscriptions,
+production orders or service tickets. Seeding is administrator-only and
+opt-in, never automatic on ordinary application startup. The entity and
+transaction records remain owned by their respective modules. An exact
+profile/date/recipe retry returns the saved immutable manifest, while changed
+parameters fail; use a separate database for another profile.

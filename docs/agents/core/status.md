@@ -5,14 +5,11 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/core` / `/Users/heinz/git/kitchensink-core`.
-- Current verification revision: `a7a73d2e92cc2181534cc90a93066b2b00050f3e`
-  on `feature/core`; it includes the latest synchronized owner changes.
-- Last complete verification recorded for unchanged runtime code:
-  `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`; later synchronized revisions
-  include owner changes and the current revision is covered by the failed
-  pinned run recorded below.
-- A pinned `clean verify` against the current synchronized revision failed in
-  the Finance/QA-owned Accounting reversal regression test; details are below.
+- Current verified source revision: `e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`
+  on `feature/core`; documentation-only Core updates follow this source.
+- The previous pinned build failure for inactive-account journal reversal was
+  resolved by Finance commit `efcab89`; the regression passes in the current
+  full reactor build.
 - Current verified slice: additive Catalog family/category facets are available
   to Storefront search, with a Java 25 full reactor verification. The exact
   contract and checkpoint details are recorded in `handoff.md`.
@@ -34,6 +31,7 @@ AI-generated educational example. Not production software.
 | Manufacturing, Quality, Service | OUTSIDE CURRENT CORE SLICE | Standalone module sources exist but are not registered in the current root reactor or canonical app composition. Manufacturing migrations V14001–V14002 are below V22001; registration awaits an agreed and tested migration-upgrade path. |
 | Subscriptions | VERIFIED | Prompt 20 implementation and registration are present in master. V20001, public API, JDBC service, web workflow and documentation are present; service coverage is 99.5% lines / 89.2% branches. Renewals remain non-posting previews. |
 | Storefront | PARTIAL | Prompt 21 B2C catalog, cart, wish list and checkout simulation/history are present; Catalog-owned family/category facets are now wired through service, controller and UI. Approved simulations remain pending Workflow and do not create Sales orders or reserve stock. |
+| Demo Data | PARTIAL / REGISTERED | `erp-demo-data` is wired into the root and app with V25001, an explicit opt-in seed loader and `/demo-data` UI. The SMALL recipe and idempotent retry are verified by its owner; larger profile performance and broad transaction histories remain open. |
 
 ## Changes in checkpoint
 
@@ -52,15 +50,14 @@ AI-generated educational example. Not production software.
 
 - Java runtime: Amazon Corretto 25.0.4.1; Maven Wrapper 3.9.11.
 - `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` from
-  an archive of exact revision `a7a73d2e92cc2181534cc90a93066b2b00050f3e`:
-  failed in `erp-accounting`; 20 tests, 1 failure, 0 errors, 0 skipped.
-  `AccountingQaReversalInactiveAccountTest.postedJournalRemainsReversibleAfterItsAccountIsDeactivated`
-  expects reversal after account deactivation, but the service rejects the
-  inactive account. Packaged acceptance did not run. This Finance/QA-owned
-  failure is recorded, not changed by Core.
-- Last recorded root result at `e2e61e2`: 312 Surefire tests and 13 Failsafe
-  acceptance tests; 0 failures, 0 errors, 0 skipped. The full command and runtime
-  evidence are recorded in `docs/implementation-status.md` and the UI handoff.
+  an archive of exact revision `e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`:
+  passed: 337 Surefire and 13 Failsafe tests; 0 failures, 0 errors, 0 skips.
+  Finance commit `efcab89` fixed the inactive-account reversal regression;
+  that test passes in this run.
+  The named-module distribution applied 58 migrations through V25001 on its
+  fresh-database path. This does not verify upgrades from an integrated DB
+  already at V22001 with lower-numbered Operations migrations. Demo Data's
+  focused module report is 97.63% line / 89.71% branch coverage.
 - Focused Platform persistence, numbering and job-history tests from the
   preceding checkpoint: 52 passed. The focused Catalog/Storefront reactor test
   run passed, including 13 Catalog and 5 Storefront module tests.
