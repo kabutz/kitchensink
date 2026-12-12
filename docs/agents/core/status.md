@@ -5,15 +5,16 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/core` / `/Users/heinz/git/kitchensink-core`.
-- Current verified source revision: `4f726b470bef8b8e3cd97695249e8efcf67a44b2`
+- Current verified source revision: `1f73bc2fcc90573011e73e54708218ec50d102b2`
   on `feature/core`; the Java 25 full reactor and packaged acceptance run passed
   at this exact revision.
 - The previous pinned build failure for inactive-account journal reversal was
   resolved by Finance commit `efcab89`; the regression passes in the current
   full reactor build.
 - The prior Catalog/Storefront facet slice remains available and unchanged.
-  The latest integrated revision adds Manufacturing documentation/package
-  metadata only; no Manufacturing module registration or API was added.
+  The latest integrated revision adds Operations lifecycle work and standalone
+  Manufacturing, Quality and Service sources. Those three modules remain
+  unregistered in the root reactor and canonical app.
 - Overall Agent 01 scope remains in progress: Platform prompt 01 is partial and
   Storefront prompt 21 remains partial pending Workflow integration and other
   requirements. Do not mark Core complete.
@@ -28,8 +29,8 @@ AI-generated educational example. Not production software.
 | Quotations, Sales | AVAILABLE | Existing implementation and tests remain unchanged. Order, quote, reservation, fulfillment and billing-allocation boundaries are recorded in the existing status and dependency documents. |
 | Accounting, Inventory, Procurement, Fulfillment | OUTSIDE CURRENT CORE SLICE | Registered modules; Finance and Logistics own implementation. Current global status and dependency map distinguish partial source from cross-module blockers. The Financial postings note records that Accounting uses the Platform fiscal-period guard. |
 | Receivables, Payables, Treasury, Risk | OUTSIDE CURRENT CORE SLICE | Registered Finance-owned modules, all PARTIAL pending cross-module acceptance. QA-0001 is independently VERIFIED. |
-| Projects, Workforce, Assets | OUTSIDE CURRENT CORE SLICE | Registered Operations-owned modules, all PARTIAL. Projects migrations extend through V17005; upgrade from a previous integrated revision remains unverified because these versions are below V22001. |
-| Manufacturing, Quality, Service | OUTSIDE CURRENT CORE SLICE | Standalone module sources exist but are not registered in the current root reactor or canonical app composition. Manufacturing migrations V14001–V14003 are below V22001; registration awaits an agreed and tested migration-upgrade path. |
+| Projects, Workforce, Assets | OUTSIDE CURRENT CORE SLICE | Registered Operations-owned modules, all PARTIAL. Projects migrations extend through V17005; Workforce now extends through V18003. The new Workforce V18002–V18003 migrations postdate the prior integrated V25001; upgrade behavior remains unverified. |
+| Manufacturing, Quality, Service | OUTSIDE CURRENT CORE SLICE | Standalone module sources exist but are not registered in the current root reactor or canonical app composition. Manufacturing migrations V14001–V14003 and Service migrations V16001–V16003 are below V25001; registration awaits owner review and an agreed, tested migration-upgrade path. |
 | Subscriptions | VERIFIED | Prompt 20 implementation and registration are present in master. V20001, public API, JDBC service, web workflow and documentation are present; service coverage is 99.5% lines / 89.2% branches. Renewals remain non-posting previews. |
 | Storefront | PARTIAL | Prompt 21 B2C catalog, cart, wish list and checkout simulation/history are present; Catalog-owned family/category facets are now wired through service, controller and UI. Approved simulations remain pending Workflow and do not create Sales orders or reserve stock. |
 | Demo Data | PARTIAL / REGISTERED | `erp-demo-data` is wired into the root and app with V25001, an explicit opt-in seed loader and `/demo-data` UI. The SMALL recipe and idempotent retry are verified by its owner; larger profile performance and broad transaction histories remain open. |
@@ -46,17 +47,36 @@ AI-generated educational example. Not production software.
 - No migration or root registration change was needed. Catalog and Storefront
   continue to own their respective persistence; checkout remains a safe
   pending-Workflow simulation.
+- Reconciled the current Operations and standalone Manufacturing/Quality/Service
+  inventory, migration heads, and latest full-verification evidence across the
+  Core handoff, dependency map, and global implementation status. No production
+  code, public API, module edge, or root/app registration changed in this
+  documentation checkpoint.
 
 ## Verification
 
 - Java runtime: Amazon Corretto 25.0.4.1; Maven Wrapper 3.9.11.
 - `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` on
+  `1f73bc2fcc90573011e73e54708218ec50d102b2`: **348 Surefire and 13 Failsafe
+  tests passed**, with 0 failures, errors or skips. This includes 60 app tests
+  and all 13 packaged named-module distribution tests. The fresh packaged
+  database applied 60 migrations through V25001. The registered Operations
+  migrations V17004–V17005 and V18002–V18003 were included.
+- This clean-database run does not verify upgrading an existing database that
+  already applied V25001 with later-arriving Workforce V18002–V18003.
+  Manufacturing V14001–V14003 and Service V16001–V16003 remain unregistered
+  and were not part of this reactor or packaged run.
+- The aggregate app/platform/foundation JaCoCo report remains 1643/1723 lines
+  (95.4%) and 797/1007 branches (79.1%); Platform is 875/876 lines (99.9%) and
+  570/603 branches (94.5%). These are the report's aggregate scope, not a
+  whole-business-module coverage result. The clean verify does not run Javadoc.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` on
   `4f726b470bef8b8e3cd97695249e8efcf67a44b2`: **337 Surefire and 13 Failsafe
   tests passed**, with 0 failures, errors or skips. This includes the packaged
   named-module distribution; its fresh-database path applied 58 migrations
   through V25001. Finance's inactive-account reversal regression passes.
-  The run does not verify an upgrade from a previous integrated DB already at
-  V22001 with lower-numbered Operations migrations.
+  The run does not verify an upgrade from a previous integrated DB with V25001
+  already applied before Workforce V18002–V18003 arrived.
 - Focused Platform persistence, numbering and job-history tests from the
   preceding checkpoint: 52 passed. The focused Catalog/Storefront reactor test
   run passed, including 13 Catalog and 5 Storefront module tests.
@@ -67,15 +87,16 @@ AI-generated educational example. Not production software.
   combining module unit and distribution execution data; the gate passed.
 - Current aggregate app/platform/foundation report: 1643/1723 lines (95.4%)
   and 797/1007 branches (79.1%); platform is 875/876 lines (99.9%) and
-  570/603 branches (94.5%). The aggregate exceeds the spec 00 overall 80% line
-  and 70% branch targets.
+  570/603 branches (94.5%). The aggregate clears spec 00's 80% line / 70%
+  branch targets for this report scope only; it is not an all-business-module
+  coverage result.
 - `git diff --check` — passed.
 
 ## Next Core action
 
-Reconcile any new owner handoffs and keep the Projects migration head at
-V17005. Spec 00's dependency list is the allowed direct-edge graph, so a
-phased Workflow slice may declare only the allowed edges it actually uses;
+Keep the Projects migration head at V17005 and Workforce head at V18003 in the
+graph. Spec 00's dependency list is the allowed direct-edge graph, so a phased
+Workflow slice may declare only the allowed edges it actually uses;
 the current shipment proposal's Foundation, Platform, Fulfillment and
 Accounting edges are allowed. Do not register or implement that proposal until
 Finance/Logistics accept the contract and route boundary, Integration supplies

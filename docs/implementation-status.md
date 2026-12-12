@@ -37,10 +37,10 @@ is not a production security boundary or an ERP feature baseline.
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Receipt-accrual/stock coupling and complete Workflow acceptance remain open. See Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Full integration acceptance remains open. See Finance handoff. |
-| projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Its migrations now extend through V17005. Resource allocation, accepted upstream integrations, migration-upgrade and packaged acceptance remain open; the migration-upgrade path is especially important because V17004–V17005 are below the integrated V22001 head. |
-| workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, and non-posting monthly payroll. Corrections/deactivation, payroll lifecycle, migration-upgrade and packaged acceptance remain open. |
+| projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
+| workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes and a cancellable/reopenable non-posting payroll preview through V18003. Approved-time reversal integration, migration-upgrade and packaged acceptance remain open; V18002–V18003 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references and register close are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone module sources and pure calculation slices exist, but these modules are not in the root reactor or canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing now includes persisted BOM/routings, BOM-to-MRP preview and draft work-order pages, with migrations V14001–V14003 below integrated V22001; defer registration until the owner-approved upgrade path is verified. Quality and Service remain pure rule slices pending their owning-module dependencies. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings and draft work orders, with V14001–V14003 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16003, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Three service/database tests plus packaged module-path/restart acceptance pass. `JdbcSubscriptionService` coverage is 387/389 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
@@ -48,7 +48,24 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
-### Current pinned verification — 4f726b4
+### Latest integrated clean verification — 1f73bc2
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` was run
+from exact source revision `1f73bc2fcc90573011e73e54708218ec50d102b2` on
+`feature/core`. The root reactor and packaged named-module acceptance run
+passed: **348 Surefire tests and 13 Failsafe tests**, 0 failures, errors or
+skips. All 13 packaged distribution tests passed, including the fresh database
+scenario, which applied 60 registered migrations through V25001; Workforce
+V18002 and V18003 were included. This does not verify upgrades from an
+integrated database that already applied V25001 before Workforce V18002–V18003
+arrived. Manufacturing, Quality and Service remain outside the
+root reactor and were not part of this verification. The aggregate
+app/platform/foundation JaCoCo report is 1643/1723 lines (95.4%) and 797/1007
+branches (79.1%); Platform is 875/876 lines (99.9%) and 570/603 branches
+(94.5%). This coverage report is limited to the named aggregate scope, not all
+business modules. `clean verify` does not run Javadoc.
+
+### Previous pinned verification — 4f726b4
 
 `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` was run from
 exact commit `4f726b470bef8b8e3cd97695249e8efcf67a44b2` on `feature/core`.
@@ -57,7 +74,7 @@ The build passed: 337 Surefire tests and 13 packaged Failsafe tests, with
 applied 58 migrations through V25001 on its fresh-database scenario. This
 includes the Finance fix for reversing journals after a referenced account is
 deactivated. The run does not verify upgrading an existing database that has
-already applied V22001 with lower-numbered Operations migrations. Demo Data
+already applied V25001 before Workforce V18002–V18003 arrived. Demo Data
 module coverage is reported separately above. The aggregate JaCoCo report for
 app, platform and foundation is 1643/1723 lines (95.4%) and 797/1007 branches
 (79.1%); platform is 875/876 lines (99.9%) and 570/603 branches (94.5%).

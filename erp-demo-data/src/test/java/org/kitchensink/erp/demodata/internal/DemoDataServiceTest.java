@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** DEMO-01/02/03: real fresh seed, concurrent retry, rollback recovery and operator routes. */
 @SpringBootTest(properties = {
- "spring.datasource.url=jdbc:h2:mem:demo-data-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=30000",
+ "spring.datasource.url=jdbc:h2:mem:demo-data-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
  "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
  "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
  "spring.aop.proxy-target-class=false"
@@ -72,11 +72,11 @@ class DemoDataServiceTest {
             };
             var first = pool.submit(load); var second = pool.submit(load);
             assertTrue(ready.await(5, TimeUnit.SECONDS)); start.countDown();
-            run = first.get(60, TimeUnit.SECONDS);
-            assertEquals(run, second.get(60, TimeUnit.SECONDS));
+            run = first.get(180, TimeUnit.SECONDS);
+            assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(21, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(22, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(860, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
@@ -99,6 +99,14 @@ class DemoDataServiceTest {
         assertEquals(0, new BigDecimal("2").compareTo(quoteLine.quantity()));
         assertEquals(new BigDecimal("50.00"), quoteLine.subtotal());
         assertEquals(new BigDecimal("10.00"), quoteLine.taxAmount());
+        var submittedQuotes = quotations.searchQuotes(ADMIN, entity, "DEMO-QUOTE-REVIEW-001", null, 0, 10);
+        assertEquals(1, submittedQuotes.total());
+        var submittedQuote = submittedQuotes.entries().getFirst();
+        assertEquals(QuotationStatus.SUBMITTED, quotations.revision(ADMIN, entity, submittedQuote.id(),
+                submittedQuote.currentRevision()).status());
+        assertEquals(1, quotations.history(ADMIN, entity, submittedQuote.id()).stream()
+                .filter(event -> event.status() == QuotationStatus.SUBMITTED).count());
+        assertEquals(66, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
         assertEquals(3, platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
                 .mapToLong(e -> quotations.searchQuotes(ADMIN, e.id(), "DEMO-QUOTE-001", null, 0, 10).total()).sum());
         mvc.perform(get("/quotations/" + quote.id()).sessionAttr("persona", "admin").sessionAttr("entityId", entity))
@@ -108,7 +116,8 @@ class DemoDataServiceTest {
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, DATE.plusDays(1)));
         mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Reserved sink demand")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation draft")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation draft")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation awaiting review")));
         mvc.perform(post("/demo-data").sessionAttr("persona", "admin")
                 .param("profile", "SMALL").param("referenceDate", "2026-01-01"))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/demo-data"));

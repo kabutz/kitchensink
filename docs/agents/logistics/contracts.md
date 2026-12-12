@@ -135,3 +135,30 @@ No migration, journal, registration or consumer signature change is required.
 Terminal retry checkpoint: see [terminal-retry-proposal.md](terminal-retry-proposal.md)
 for intentional changed terminal error behavior, authorization, exact release reason,
 transaction/idempotency and tests. No dependent production consumer is changed.
+
+## Posting eligibility and derived reference completion
+
+External status: PROPOSED pending owner review; implementation commits 1aa65aa and
+a8f96ac on feature/logistics. InventoryService signatures and DTO shapes unchanged.
+
+New receipt posting revalidates active destination storage and ACTIVE Catalog SKUs
+under the entity lock before writing physical effects. Failed receipt remains DRAFT;
+reactivation permits retry, while permanently discontinued items require cancellation/
+replacement. Transfer dispatch revalidates both endpoints; transfer receipt requires
+active destination storage but may finish already-dispatched, retired-SKU stock from
+an inactive source. Failure preserves transit/captured cost and serial state.
+Historical successful posting/dispatch/receipt retries still return the original
+movement ID before current eligibility checks, and actor/entity checks remain first.
+No journal, migration, consumer signature or module edge changes.
+
+Accepted public document/reservation reference limit remains 20 normalized ASCII
+business-code characters. Derived movement references may include RSV- prefixes or
+-OUT/-IN/-REV/-VAR suffixes and fit the existing 40-character event column. Maximum
+business refs no longer create unpostable reservations/transfers/counts. Text and
+source identities are unchanged; no truncation/re-keying/backfill. Financial source
+identity remains entity + movement ID (+ line), not parsing these human references.
+
+Focused Inventory verify/Javadoc passes at both commits: 64 and 68 tests, zero
+failures/errors/skips. The combined immutable full verification at a8f96ac passed 370 tests with zero
+failures/errors/skips, including 13 packaged DistributionIT tests. See status for
+exact source, archive, logs and remaining coverage/financial-integration limits.

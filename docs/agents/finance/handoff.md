@@ -4,11 +4,11 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified source revision: `a23c55b708a93b8e922e9af0ebdbc98ac8560f90` on `feature/finance`; the focused Finance reactor passed across 16 reactor projects with 229 tests and no failures, errors, or skips. See `status.md` for exact command and module breakdown.
-- Local and remote `feature/finance` are aligned; the branch contains `origin/master` `4f726b470bef8b8e3cd97695249e8efcf67a44b2` with no commits behind. The Accounting fix is committed as `efcab89`.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but Integration/Workflow’s real cross-module numerical flow remains absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`; QA-0002’s Finance-side regression and 24-test Accounting reactor passed, with independent QA closure still pending. Packaged acceptance previously passed all 13 `DistributionIT` tests.
-- The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
-- Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
+- Latest verified code revision: `1c59f69c1725cea79a1b087092fb84b0a650f442` on `feature/finance`, equal to `origin/master` at verification. Java 25 packaged verification passed across 24 reactor projects, including all 13 `DistributionIT` tests; see `status.md` for the exact command. Aggregate Surefire test and skip totals were not captured.
+- At verification, `origin/feature/finance` was at `e61a34d`; the local feature branch included 25 additional integrated commits. The Accounting fix is `efcab89`; QA independently verified QA-0002 at `e61a34d`, and QA-0001 remains verified.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their coverage gates and packaged acceptance currently passes, but Integration/Workflow’s public-API financial flow remains absent. The Demo Data row-lock timeout reported at `1f73bc2` did not recur at `1c59f69`.
+- No standalone server was started on port `8083`; verification used acceptance-managed temporary databases and ephemeral ports.
+- Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those tests or orchestration files. Workflow remains unregistered and its contract proposal still needs Core and Logistics review.
 
 ## Contract proposals
 
@@ -31,6 +31,13 @@ AI-generated educational example. Not production software.
 | Mapping | Resolve `AccountRole` values (`CASH`, `ACCOUNTS_RECEIVABLE`, `ACCOUNTS_PAYABLE`, `INVENTORY`, `RECEIPT_ACCRUAL`, `INPUT_VAT`, `OUTPUT_VAT`, `REVENUE`, `COGS`, `EXPENSE`) to active same-entity accounts; consumers must not hard-code IDs/codes. |
 | Period and data ownership | Accounting owns journal/ledger tables. `postDraft` calls the platform fiscal-period guard in the caller's transaction; entity access and write authorization are enforced. |
 | Migration / tests | Mapping migration `V05002`; 15 accounting tests pass in the focused Java 25 reactor. Accounting internal coverage is `96.8%` line / `90.4%` branch; module total is `85.1%` / `86.3%`, meeting required floors. |
+
+### Shipment COGS Workflow proposal — Finance review
+
+- Finance conditionally approves the proposal in `docs/agents/integration/workflow-shipment-posting-contract.md`: post one balanced journal per nonzero `SHIPMENT_ISSUE` Inventory movement line, using source type `FULFILLMENT_SHIPMENT_COGS` and stable source reference `<inventoryMovementId>:<inventoryMovementLineNumber>`.
+- Debit mapped `COGS` and credit mapped `INVENTORY` by the exact negated signed `stockValueChange`; do not re-round or convert currency. Use the movement date and entity functional currency. Zero-value lines remain visible as `NO_VALUE` and must not create zero journals.
+- Missing account mappings or a closed accounting/platform period reject; no fallback date or hard-coded account IDs. `postBalanced` provides entity + source type + source reference idempotency and rejects conflicting payloads.
+- This is Finance's conditional review, not global contract acceptance. Core must resolve Workflow graph/registration, Logistics must route shipment confirmation through Workflow, and Integration must verify a single transaction with failure rollback across stock, Sales shipped quantity, journals and successful-run records. Return accounting remains a separate follow-up contract.
 
 ### Receivables public contract — AVAILABLE
 
@@ -115,12 +122,12 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow and QA independently verifies and closes QA-0002. All five assigned module coverage gates pass, and QA-0001 is independently verified/closed. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow. All five assigned module coverage gates pass, and QA-0001 and QA-0002 are independently verified/closed. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
 
 ### Global docs
 
 - Do **not** edit `docs/implementation-status.md` / `docs/financial-postings.md` from this agent (Core/Integration owners). Module README + `docs/agents/finance/` carry local evidence.
-- Handoff to the `docs/financial-postings.md` owner: its current statement that no posting path invokes `requireOpenFiscalPeriodForPosting` conflicts with `JdbcAccountingService.postDraft` calling `requirePostingPeriod` (which uses the platform guard). Please reconcile the global text; Finance has not edited the global document.
+- Reviewed `docs/financial-postings.md` at `1c59f69`: its statement that `JdbcAccountingService.postDraft` invokes the platform fiscal-period guard inside the posting transaction is consistent with the Accounting implementation. No global-document correction is requested.
 
 ## Proposed posting source keys (for Integration)
 
@@ -152,5 +159,6 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
-12. QA-0002 — Finance fix `efcab89` passed its targeted regression and Accounting reactor at `4f726b4`; independent QA verification and official finding closure remain with QA.
-13. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance, and QA still needs to independently verify QA-0002. `feature/finance` contains `origin/master` with no commits behind; Workflow owns receipt accrual+stock coupling.
+12. QA-0002 — Finance fix `efcab89`; regression and Accounting reactor passed at Finance verification tip `fa56408`; QA independently marked it **VERIFIED** at `e61a34d` in `docs/qa-findings.md`.
+13. Shipment COGS Workflow proposal — Finance conditionally approved the source, granularity, mappings and period behavior above; Core/Logistics review and implementation/atomicity acceptance remain outstanding.
+14. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: current packaged acceptance passes, but Integration/Workflow still need to deliver and verify the public-API financial reference flow. The prior Demo Data lock timeout is not current; Workflow owns coupled receipt/stock/return effects.

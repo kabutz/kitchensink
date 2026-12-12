@@ -102,7 +102,7 @@
     </section>
 
     <section class="ks-panel mb-4" aria-labelledby="time-title">
-      <div class="ks-panel-heading"><div><h2 id="time-title">Timesheets</h2><p>12 hours per day and 48 hours per week maximum; approved leave blocks time entry. Only submitted lines may be corrected; immutable before/after values and a reason are retained. Workforce is the authoritative time source.</p></div></div>
+      <div class="ks-panel-heading"><div><h2 id="time-title">Timesheets</h2><p>12 hours per day and 48 hours per week maximum; approved leave blocks time entry. Only submitted lines may be corrected; approved lines may be fully reversed once when their payroll period is unlocked. Immutable history is retained. Workforce is the authoritative time source.</p></div></div>
       <form method="post" th:action="@{/workforce/time}" class="row g-2 mb-3">
         <div class="col-md-2"><label class="form-label" for="time-employee">Employee</label><select class="form-select" id="time-employee" name="employeeId" required><option th:each="employee : ${employees}" th:if="${employee.active()}" th:value="${employee.id()}" th:text="${employee.reference()}"></option></select></div>
         <div class="col-md-2"><label class="form-label" for="time-reference">Entry reference</label><input class="form-control" id="time-reference" name="reference" required></div>
@@ -115,7 +115,7 @@
       </form>
       <div class="table-responsive" th:if="${!#lists.isEmpty(timeEntries)}"><table class="table table-hover align-middle"><thead><tr><th>Reference</th><th>Employee ID</th><th>Date</th><th class="text-end">Hours</th><th>Project / task reference</th><th>Status</th><th>Action</th></tr></thead>
         <tbody><th:block th:each="entry : ${timeEntries}">
-          <tr><td th:text="${entry.reference()}">TIME-1</td><td th:text="${entry.employeeId()}">1</td><td th:text="${entry.workDate()}">Date</td><td class="text-end" th:text="${#numbers.formatDecimal(entry.hours(), 1, 2)}">0.00</td><td th:text="${entry.projectReference() + ' / ' + entry.taskReference()}">Project</td><td th:text="${entry.status()}">SUBMITTED</td>
+          <tr><td th:text="${entry.reference()}">TIME-1</td><td th:text="${entry.employeeId()}">1</td><td th:text="${entry.workDate()}">Date</td><td class="text-end" th:text="${#numbers.formatDecimal(entry.hours(), 1, 2)}">0.00</td><td th:text="${entry.projectReference() + ' / ' + entry.taskReference()}">Project</td><td th:text="${#lists.isEmpty(timeReversals.get(entry.id())) ? entry.status() : 'APPROVED / REVERSED'}">SUBMITTED</td>
             <td>
               <form method="post" th:if="${entry.status().name() == 'SUBMITTED'}" th:action="@{/workforce/time/{id}/decision(id=${entry.id()})}" class="d-flex gap-2 mb-2"><input type="hidden" name="decision" value="APPROVED"><input class="form-control form-control-sm" name="note" value="Fictional time approved" required><button class="btn btn-sm btn-outline-primary" type="submit">Approve</button></form>
               <details th:if="${entry.status().name() == 'SUBMITTED'}"><summary>Correct submitted line</summary>
@@ -129,10 +129,18 @@
                   <button class="btn btn-sm btn-outline-secondary" type="submit">Save correction</button>
                 </form>
               </details>
+              <form method="post" th:if="${entry.status().name() == 'APPROVED' and #lists.isEmpty(timeReversals.get(entry.id()))}"
+                    th:action="@{/workforce/time/{id}/reverse(id=${entry.id()})}" class="d-flex gap-2">
+                <input class="form-control form-control-sm" name="reason" maxlength="300" value="Fictional approved time reversal" required>
+                <input type="hidden" name="idempotencyKey" th:value="${'time-reversal-' + entry.id() + '-' + timeReversalNonce}">
+                <button class="btn btn-sm btn-outline-warning" type="submit">Reverse approval</button>
+              </form>
             </td>
           </tr>
           <tr th:each="correction : ${timeCorrections.get(entry.id())}" class="small"><td colspan="7" class="text-body-secondary"
               th:text="${'Correction ' + correction.id() + ': ' + correction.previousWorkDate() + ' / ' + correction.previousHours() + 'h to ' + correction.correctedWorkDate() + ' / ' + correction.correctedHours() + 'h — ' + correction.reason()}">Correction history</td></tr>
+          <tr th:each="reversal : ${timeReversals.get(entry.id())}" class="small"><td colspan="7" class="text-body-secondary"
+              th:text="${'Reversal ' + reversal.id() + ': ' + reversal.hours() + 'h on ' + reversal.workDate() + ' — ' + reversal.reason() + ' (by ' + reversal.reversedBy() + ')'}">Reversal history</td></tr>
         </th:block></tbody></table></div>
     </section>
 

@@ -185,19 +185,26 @@ Each prompt owns `Vxx001`–`Vxx999` under a unique
 are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
-Treasury V13001, Projects V17001–V17005, Workforce V18001, Assets V19001,
+Treasury V13001–V13002, Projects V17001–V17005,
+Workforce V18001–V18003, Assets V19001,
 Subscriptions V20001, Risk V22001 and Demo Data V25001. Applied migrations are
 immutable; add a new version for corrections. Storefront owns V21001–V21999 and
 currently ends at V21002. Coordinate deterministic global discovery and fresh
 database plus upgrade verification. Do not enable out-of-order discovery,
 repair, baseline or migration rewrites to conceal an ordering problem.
 
-The latest integrated migration head is V22001, which is higher than the
-registered Operations migrations (Projects V17001–V17005, Workforce V18001,
-Assets V19001). Fresh-database startup does not prove that an existing database
-which already applied V22001 will receive these lower-version migrations;
-previous-revision upgrade behavior remains unverified. Manufacturing V14001–
-V14003 is not registered and is lower still. Do not register additional lower-
-version migrations or change Flyway ordering until Core, Integration and the
-owning module agree on a deterministic upgrade path and verify it against both
-a fresh database and the previous integrated revision.
+The prior integrated revision already included Projects V17001–V17005,
+Workforce V18001 and Assets V19001, as well as Demo Data V25001. Workforce
+V18002–V18003 arrived after that higher version. The current Java 25 clean
+verify at `1f73bc2` applied 60 registered migrations on a fresh packaged
+database, through V25001. Fresh-database startup does not prove that an
+existing database whose history already includes V25001 will receive the
+later-arriving Workforce migrations; previous-revision upgrade behavior remains
+unverified.
+Manufacturing V14001–V14003 and Service V16001–V16003 are not registered and
+are lower still; their standalone module directories and migrations exist in
+this checkout.
+Quality currently has no migrations. Do not register additional lower-version
+migrations or change Flyway ordering until Core, Integration and the owning
+module agree on a deterministic upgrade path and verify it against both a
+fresh database and the previous integrated revision.

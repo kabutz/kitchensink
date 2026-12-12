@@ -4,9 +4,20 @@ AI-generated educational example. Not production software.
 
 ## Latest checkpoint
 
+- UI test/documentation commit: `ba9bbef60d61dc8bfb6c0e7e40359aefcca7d357`.
+- At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, the `UiWebTest`
+  addition exercises test-only 409 and 500 responses against the shared safe
+  error page. Java 25 targeted UI tests pass 7/7. The test controller is nested
+  test configuration only; it adds no production route.
+- The current Java 25 full `clean verify` is blocked by
+  `DemoDataServiceTest.seedRollbackRecoveryConcurrentRetryAndRealPages`
+  timing out on the `demo_seed_control` row lock. The same test failed when run
+  alone, so this is reproducible and is not reported as a transient race.
+  Integration/Demo Data ownership should resolve it; downstream app and
+  acceptance checks were not reached in the full run.
 - Commit `c7f6009da312771a2d9edf17d30eedcf92506f9d` adds the platform-owned `META-INF/kitchensink/templates/error.html`, its shared responsive styles, HTTP assertions, and the actual Chrome 158 390x844 screenshot at `docs/screenshots/error-page-404-390.png`.
-- Packaged runtime checks verified safe branded HTML for 400, 403 and 404, plus local Bootstrap, shared CSS and SVG asset loading. The template supplies a dedicated 409 message and a generic message for other statuses; actual 409/500 responses were not available to trigger.
-- Java 25 `./mvnw -B clean verify` passed: 338 Surefire and 13 Failsafe tests, with no failures, errors or skips; `UiWebTest` passed all 6 tests. Counters summed across 22 per-module JaCoCo reports measured 84.61% line and 75.31% branch coverage.
+- Packaged runtime checks verified safe branded HTML for 400, 403 and 404, plus local Bootstrap, shared CSS and SVG asset loading. The template supplies a dedicated 409 message and a generic message for other statuses; 409/500 are now exercised only through the test-only MVC controller noted above, not through production routes.
+- At commit `c7f6009`, Java 25 `./mvnw -B clean verify` passed: 338 Surefire and 13 Failsafe tests, with no failures, errors or skips; `UiWebTest` passed all 6 tests. Counters summed across 22 per-module JaCoCo reports measured 84.61% line and 75.31% branch coverage. This historical result predates the current integration HEAD.
 - No new fragment/API contract, Java route, asset-serving change, dependency, migration, or root/app registration is required. The change is ready for UI review on `feature/ui`; do not cherry-pick or merge it into `master`.
 - Repository note: `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, which is absent in this checkout. The supplied task contract and `specs/agents/02-ui.md` were used; owner may restore the referenced shared file.
 - Remaining dependencies: Reporting contracts for real dashboard values; suitable invoice/quotation fixtures and validation flows for print and POST-retention checks. The 28-route responsive sweep and earlier interaction checks are recorded in `docs/ui-testing.md`.
