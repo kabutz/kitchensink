@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified code revision: `2085f117e484e3f25102609451f8622287045dcf` on `feature/finance`; Treasury matching, forecast fallback, and source-key retries are committed.
-- After the documentation checkpoint, this branch is 10 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables, payables and treasury meet their JaCoCo floors; risk remains below threshold, and the real cross-module numerical flow is absent. The focused finance reactor passed 185 tests across 33 reports; the app reactor passed 245 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 257 tests across 42 reports, including 12 `DistributionIT` tests after `V13002`. See `status.md` for current coverage.
+- Latest verified code revision: `f761a554ca09a64c2aa9c3e279d6755f0d2335af` on `feature/finance`; all five assigned module coverage gates pass.
+- After the documentation checkpoint, this branch is 12 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their JaCoCo floors, but the real cross-module numerical flow is absent and QA-0001 re-verification remains open. The focused finance reactor passed 193 tests across 33 reports; the app reactor passed 253 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 265 tests across 42 reports, including 12 `DistributionIT` tests after `V13002` and `V22001`. See `status.md` for current coverage.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
@@ -95,13 +95,13 @@ AI-generated educational example. Not production software.
 | Module | `erp-risk` / `org.kitchensink.erp.risk` |
 | Depends (module-info) | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
 | Migration | `V22001__risk.sql` (range V22001–V22999) |
-| SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
+| SHA | `f761a554ca09a64c2aa9c3e279d6755f0d2335af` (Risk validation and coverage) |
 | Wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish | `/risk/fx` + `/risk/obsolete` screens (`cd206c3`) |
-| Tests | `./mvnw -pl erp-risk -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **8 passed** |
-| Exposure | `openAR + uninvoicedOrderNet`; never double-count order+invoice; FX via Pricing; missing rates → `missingFx` |
-| Scoring | Weighted components 0–100; bands LOW/MEDIUM/HIGH/CRITICAL; illustrative only |
-| Stress | Persisted scenario snapshots with haircuts |
+| Tests / coverage | Java 25 `./mvnw -pl erp-risk -am verify -B` → **16 passed**, 0 failures/errors/skips; module `81.8%` line / `83.1%` branch; internal `93.9%` / `85.2%`. |
+| Exposure | `openAR + uninvoicedOrderNet`; settled invoices and DRAFT/CANCELLED orders do not count; credit limits and FX use public CRM/Pricing APIs; missing rates are exposed as `missingFx`. |
+| Scoring | Weighted components clipped to 0–100; LOW `<30`, MEDIUM `<60`, HIGH `<80`, CRITICAL `≥80`; exact score boundaries and weight validation are tested. Illustrative only. |
+| Stress | Persists named snapshots of live components and applied haircuts; validates date/percent inputs and supports paged search. |
 | Screens | `/risk`, `/risk/fx`, `/risk/obsolete`, exposure, concentration, overdue, incidents, scenarios |
 
 ### Root / app wiring — AVAILABLE for Core review
@@ -115,7 +115,7 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting, receivables, payables and treasury coverage pass; Risk is the next coverage task. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow and QA re-verifies `QA-0001`. All five assigned module coverage gates pass. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
 
 ### Global docs
 
@@ -148,8 +148,8 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all
 5. Root/app wiring for payables (Core) — `47258fc`.
 6. `erp-treasury` module (finance-owned) — **AVAILABLE** `2085f11` (coverage floors pass; partial matching and retry hashes verified).
 7. Root/app wiring for treasury (Core) — `9071e95`.
-8. `erp-risk` module (finance-owned) — **AVAILABLE** `493cfc5`.
+8. `erp-risk` module (finance-owned) — **AVAILABLE** `f761a55` (coverage floors pass; FX, exposure, lifecycle and scoring boundaries verified).
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
-12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables, payables and treasury coverage floors pass; continue with Risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.

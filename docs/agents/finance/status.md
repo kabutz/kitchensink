@@ -8,19 +8,19 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Verified source SHA | `2085f117e484e3f25102609451f8622287045dcf` (Treasury match, forecast, and retry checkpoint) |
+| Verified source SHA | `f761a554ca09a64c2aa9c3e279d6755f0d2335af` (Risk validation and coverage checkpoint) |
 | Receivables module SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (approval override, proposal payload idempotency, coverage) |
 | Payables wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
 | Treasury module SHA | `2085f117e484e3f25102609451f8622287045dcf` (partial matching, V13002 payload hashes, forecast fallback) |
 | Treasury wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
-| Risk module SHA | `493cfc5046a55e6b67fc016b4fdd69ce8b7f746d` |
+| Risk module SHA | `f761a554ca09a64c2aa9c3e279d6755f0d2335af` (coverage and exposure cleanup) |
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | `feature/finance` is 10 commits ahead and 4 behind `origin/master` after this documentation checkpoint; no fetch/merge performed pending owner authorization |
-| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — accounting, receivables, payables and treasury coverage gates pass; risk coverage and the cross-module financial acceptance scenario remain open |
+| Branch sync | `feature/finance` is 12 commits ahead and 4 behind `origin/master` after this documentation checkpoint; no fetch/merge performed pending owner authorization |
+| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass; Integration’s cross-module financial acceptance scenario and QA-0001 re-verification remain open |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
 
@@ -32,7 +32,7 @@ AI-generated educational example. Not production software.
 | receivables (11) | **PARTIAL** | Invoice/credit/debit/write-off, payment/allocation/refund, aging, collections, statements, dunning, pro forma, posting preview and print are implemented. 21 tests pass; module coverage `83.8%` line / `79.9%` branch; internal `95.0%` / `85.5%`. Coverage floors pass; migrations through `V11005`. |
 | payables (12) | **PARTIAL** | Supplier invoices, three-way match, tolerances, approvals, credits, payments/allocation, schedules, aging, disputes, proposals, expenses and statements are implemented. 32 tests pass; module coverage `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. Coverage floors pass; migrations through `V12003`. |
 | treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 16 tests pass; module coverage `84.4%` line / `82.0%` branch; internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 fixed** and QA re-verification remains requested. Migrations through `V13002`. |
-| risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. 8 tests pass; module coverage `67.1%` / `52.3%`; internal `74.9%` / `53.0%`. |
+| risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. 16 tests pass; module coverage `81.8%` line / `83.1%` branch; internal `93.9%` / `85.2%`. Coverage floors pass; migration `V22001`. |
 
 ## Receivables gap-fill evidence
 
@@ -48,8 +48,8 @@ AI-generated educational example. Not production software.
 
 ## Risk evidence
 
-- Command: `./mvnw -pl erp-risk -am test -Dsurefire.failIfNoSpecifiedTests=false -B`
-- Result: **8 tests, 0 failures** (`RiskServiceTest` 7 + `RiskWebTest` 1)
+- Command: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-risk -am verify -B`
+- Result: **16 tests, 0 failures, 0 errors, 0 skipped**; module `81.8%` line / `83.2%` branch; internal `93.9%` / `85.2%`.
 - Exposure policy: `openAR + uninvoicedOrderNet` (ordered−cancelled−invoiced)×unitPrice; worked partial bill 4/10 → AR 48 + uninvoiced 60 = 108
 - Migration: `V22001__risk.sql`
 - Public API: `org.kitchensink.erp.risk.api.RiskService`
@@ -59,7 +59,7 @@ AI-generated educational example. Not production software.
 ## Treasury / risk operator UI polish evidence
 
 - Treasury command: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-treasury -am verify -B`
-- Treasury result: **16 tests, 0 failures, 0 errors, 0 skipped**; internal coverage `96.7%` line / `86.3%` branch. Risk remains **8 passed** (`RiskServiceTest` 7 + `RiskWebTest` 1).
+- Treasury result: **16 tests, 0 failures, 0 errors, 0 skipped**; internal coverage `96.7%` line / `86.3%` branch. Risk result: **16 tests, 0 failures, 0 errors, 0 skipped**; internal coverage `93.9%` / `85.2%`.
 - Treasury: partial line/target matches with amount-preserving unmatch; amount-based FX suggestions; forecast falls back to signed CASH when no statements exist; charge, transfer and payment-batch payloads are idempotent through `V13002`.
 - Treasury screens: `/treasury/charges`, `/treasury/batches` (+ detail); nav Charges · Batches · Transfers · Forecast · Reconcile
 - Risk: screens `/risk/fx?asOf=&shockPercent=`, `/risk/obsolete?asOf=&daysSinceReceipt=`; nav FX sensitivity · Obsolete inventory
@@ -80,7 +80,7 @@ AI-generated educational example. Not production software.
 11. ~~Payables gap-fill (disputes, proposals, expenses, supplier statements)~~ DONE (`e21e530`).
 12. Merged `origin/master` into `feature/finance` (`e3b6258`).
 13. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`cd206c3`).
-14. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables, payables and treasury coverage floors pass; risk coverage plus the Integration-owned financial acceptance scenario remains open.
+14. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned module coverage floors pass; the Integration-owned financial acceptance scenario and QA-0001 re-verification remain open.
 
 ## Payables gap-fill evidence
 
@@ -95,9 +95,9 @@ AI-generated educational example. Not production software.
 - Runtime: Amazon Corretto `25.0.4.1`; Maven `3.9.11`; Spring Boot `4.0.9`.
 - Accounting checkpoint: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-accounting -am verify -B` → **BUILD SUCCESS**, 19 reactor tests, 0 failures, 0 errors, 0 skipped; 15 tests in `erp-accounting`.
 - Accounting JaCoCo `0.8.14`: module `85.1%` line / `86.3%` branch; `internal` package `96.8%` / `90.4%`.
-- Focused finance reactor: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify -B` → **BUILD SUCCESS**, **185 tests across 33 class reports**, 0 failures, 0 errors, 0 skipped. Assigned module counts: accounting 15, receivables 21, payables 32, treasury 16, risk 8.
-- App reactor: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-app -am verify -B` → **BUILD SUCCESS**, **245 tests across 18 modules** (57 in `erp-app`), 0 failures, 0 errors, 0 skipped; the app integration check applied all 48 migrations and verified named modules.
-- Packaged distribution: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-acceptance-tests -am verify -B` → **BUILD SUCCESS**, **257 tests across 42 class reports**, 0 failures, 0 errors, 0 skipped; all **12** `DistributionIT` tests passed on the named-module distribution after `V13002`.
+- Focused finance reactor: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify -B` → **BUILD SUCCESS**, **193 tests across 33 class reports**, 0 failures, 0 errors, 0 skipped. Assigned module counts: accounting 15, receivables 21, payables 32, treasury 16, risk 16.
+- App reactor: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-app -am verify -B` → **BUILD SUCCESS**, **253 tests across 18 modules** (57 in `erp-app`), 0 failures, 0 errors, 0 skipped; the app integration check applied all 48 migrations and verified named modules.
+- Packaged distribution: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-acceptance-tests -am verify -B` → **BUILD SUCCESS**, **265 tests across 42 class reports**, 0 failures, 0 errors, 0 skipped; all **12** `DistributionIT` tests passed on the named-module distribution after `V13002` and `V22001`.
 - JaCoCo `0.8.14` module coverage (line / branch):
 
   | Module | Module total | `internal` package |
@@ -106,12 +106,12 @@ AI-generated educational example. Not production software.
   | receivables | `83.8% / 79.9%` | `95.0% / 85.5%` |
   | payables | `86.6% / 79.8%` | `95.7% / 85.4%` |
   | treasury | `84.4% / 82.0%` | `96.7% / 86.3%` |
-  | risk | `67.1% / 52.3%` | `74.9% / 53.0%` |
+  | risk | `81.8% / 83.1%` | `93.9% / 85.2%` |
 
-- Required floors are `90%` line / `85%` branch for business logic and `80%` / `70%` overall. Accounting, receivables, payables and treasury meet both applicable floors; risk remains below one or both floors.
+- Required floors are `90%` line / `85%` branch for business logic and `80%` / `70%` overall. All five assigned modules now meet both applicable floors.
 - `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` checks the EUR 10 × 40 receipt, 3 × 70 shipment/invoice at 20% VAT, payments `100 + 152`, balanced trial balance, `AR=0`, `AP=0`, inventory `280`, COGS `120`, and P&L `90`. This is a manual ledger replay, **not** an end-to-end exercise of the Inventory, Procurement, Receivables and Payables public APIs.
 - `DistributionIT` passes but contains no receivables/payables reference-flow routes. Integration still owns the real cross-module acceptance flow and Workflow owns coordinated receipt accrual/stock/return effects.
-- `./mvnw clean verify` on a clean Integration checkout was not run; this work stayed in the assigned finance worktree. The Integration worktree is at `ccc574e`, and this finance branch will be 10 commits ahead and 4 behind `origin/master` after this documentation checkpoint; no merge was authorized or attempted.
+- `./mvnw clean verify` on a clean Integration checkout was not run; this work stayed in the assigned finance worktree. The Integration worktree is at `ccc574e`, and this finance branch will be 12 commits ahead and 4 behind `origin/master` after this documentation checkpoint; no merge was authorized or attempted.
 - No standalone app was launched in this continuation; HTTP `8083` was not exercised. Acceptance tests used their own temporary databases and ephemeral ports.
 
 ## QA-0001 fix evidence
@@ -124,7 +124,7 @@ AI-generated educational example. Not production software.
 
 ## Next action
 
-1. Continue coverage work with Risk; do not mark the module ready until its applicable JaCoCo floors pass.
+1. No assigned-module coverage work remains; Finance stays **PARTIAL** until Integration verifies the public-API numerical flow and QA re-verifies `QA-0001`.
 2. Request Integration/Workflow to add and verify the real-API numerical receipt-to-cash/return flow, including AR/AP control reconciliation and retry/credit cases.
 3. Request the owner of `docs/financial-postings.md` to reconcile its statement that no posting path invokes the platform period guard with `JdbcAccountingService.postDraft` calling that guard.
 4. Core reviews registered wiring and authorizes any sync from `origin/master`; QA re-verifies and closes `QA-0001`.
