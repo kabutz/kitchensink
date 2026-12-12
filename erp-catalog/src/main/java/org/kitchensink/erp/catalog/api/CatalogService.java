@@ -122,6 +122,24 @@ public interface CatalogService {
     CatalogPage<CatalogSku> searchChannelSkus(Actor actor, long entityId, CatalogChannel channel,
                                                String text, int page, int size);
 
+    /**
+     * Searches eligible SKUs for an active channel with exact family and category facets.
+     * Blank family/category codes do not filter; nonblank codes are case-insensitive.
+     * Facets are applied before bounded pagination.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param channel publication channel
+     * @param text optional literal SKU/name search
+     * @param familyCode optional family code
+     * @param categoryCode optional category code
+     * @param page zero-based page, 0–1000
+     * @param size page size, 1–100
+     * @return matching active published SKUs
+     */
+    CatalogPage<CatalogSku> searchChannelSkus(Actor actor, long entityId, CatalogChannel channel,
+                                               String text, String familyCode, String categoryCode,
+                                               int page, int size);
+
     /** Returns selected SKU details in request order for a comparison screen. */
     List<CatalogSku> compareSkus(Actor actor, long entityId, List<Long> skuIds);
 

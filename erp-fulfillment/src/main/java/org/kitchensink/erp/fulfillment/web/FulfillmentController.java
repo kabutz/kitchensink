@@ -234,6 +234,7 @@ public class FulfillmentController {
             model.addAttribute("actor", actor);
             var shipment = fulfillment.shipment(actor, entityId, id);
             model.addAttribute("shipment", shipment);
+            model.addAttribute("stockEffects", fulfillment.shipmentStockEffects(actor, entityId, id));
             model.addAttribute("wave", fulfillment.pickWave(actor, entityId, shipment.waveId()));
             model.addAttribute("eventTypes", TrackingEventType.values());
             model.addAttribute("exceptionResolutions", ExceptionResolution.values());
@@ -483,6 +484,7 @@ public class FulfillmentController {
             long entityId = entityId(session);
             model.addAttribute("actor", actor);
             model.addAttribute("returnDocument", fulfillment.returnDocument(actor, entityId, id));
+            model.addAttribute("stockEffects", fulfillment.returnStockEffects(actor, entityId, id));
             model.addAttribute("conditions", List.of(ReturnCondition.RESTOCKABLE, ReturnCondition.DAMAGED));
             model.addAttribute("bins", inventory.bins(actor, entityId).stream().filter(bin -> bin.active()).toList());
             model.addAttribute("today", LocalDate.now(clock.withZone(ZoneOffset.UTC)));

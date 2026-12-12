@@ -21,6 +21,21 @@ public interface StorefrontService {
     StorefrontProductPage searchProducts(Actor actor, long entityId, String text, int page, int size);
 
     /**
+     * Searches active SKUs published to B2C with optional exact family and category facets.
+     * Facets are applied by Catalog before pagination; blank values do not filter.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param text optional literal Catalog search text
+     * @param familyCode optional family facet
+     * @param categoryCode optional category facet
+     * @param page zero-based page, 0–1000
+     * @param size page size, 1–100
+     * @return matching items with a non-reserving stock snapshot
+     */
+    StorefrontProductPage searchProducts(Actor actor, long entityId, String text,
+                                          String familyCode, String categoryCode, int page, int size);
+
+    /**
      * Reads one item only if it is active and published to B2C.
      * @param actor persona with access to the entity
      * @param entityId owning legal entity

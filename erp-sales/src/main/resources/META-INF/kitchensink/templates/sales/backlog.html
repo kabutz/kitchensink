@@ -1,9 +1,14 @@
 <!DOCTYPE html>
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="utf-8"><title>Sales backorders</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
-<body><main class="container py-4">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Sales backorders</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
+<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
   <h1>Sales backorder backlog</h1><p><a th:href="@{/sales}">Sales orders</a></p>
   <form method="get" th:action="@{/sales/backlog}">
     <label for="text">Order, customer or SKU</label><input class="form-control" id="text" name="text" th:value="${text}">

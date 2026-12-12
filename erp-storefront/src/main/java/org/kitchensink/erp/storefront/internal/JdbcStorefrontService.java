@@ -82,9 +82,16 @@ public class JdbcStorefrontService implements StorefrontService {
 
     @Override
     public StorefrontProductPage searchProducts(Actor actor, long entityId, String text, int page, int size) {
+        return searchProducts(actor, entityId, text, "", "", page, size);
+    }
+
+    @Override
+    public StorefrontProductPage searchProducts(Actor actor, long entityId, String text,
+                                                 String familyCode, String categoryCode, int page, int size) {
         authorizeRead(actor, entityId);
         page(page, size);
-        var matches = catalog.searchChannelSkus(actor, entityId, CatalogChannel.B2C, text, page, size);
+        var matches = catalog.searchChannelSkus(actor, entityId, CatalogChannel.B2C, text,
+                familyCode, categoryCode, page, size);
         List<StorefrontItem> items = matches.entries().stream()
                 .map(sku -> storefrontItem(actor, entityId, sku, available(actor, entityId, sku.sku())))
                 .toList();

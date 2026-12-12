@@ -175,6 +175,7 @@ production CRM or a complete ERP module.
 | CAT-012 | CSV requires the exact eight-column header. Rows are validated before writes; dry-run creates nothing, and any invalid row prevents all product creation. A valid import creates draft products and audit history in one transaction. Quoted commas and doubled-quote syntax are supported. | `CatalogServiceTest.csvDryRunImportAndAtomicValidation`, `CatalogServiceTest.csvParsingAndValidationBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
 | CAT-013 | Catalog text search uses case-insensitive literal substrings (`%` and `_` are ordinary characters) and stable code/SKU order. Search pages are zero-based, pages 0–1000, sizes 1–100; list/detail queries reject invalid filters and missing or cross-entity references. | `CatalogServiceTest.masterDataAndUnitConversion`, `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `CatalogServiceTest.skuSearchComparisonAndLifecycleBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
 | CAT-014 | Catalog writes affect product-master data only. They do not reserve or move inventory, price products, create orders or invoices, or contact external channels. Those effects require their owning modules and the later workflow integration. | `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
+| CAT-015 | Active channel search optionally filters by exact family and category codes. Blank facets are ignored, nonblank codes normalize case-insensitively, and both filters are applied before bounded pagination. | `CatalogServiceTest.channelSearchFacetsFilterBeforePaging` |
 
 ### Catalog calculation and lifecycle examples
 
@@ -402,17 +403,18 @@ authorization is not proof of receipt or refund.
 | SF-008 | Checkout history retains the Pricing book ID, quote date, account, coupon, destination, source and target currencies, line quantity/amounts and target totals. Line discounts remain denominated in the source price-book currency. | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
 | SF-009 | Product search and checkout history use zero-based pages 0–1000 and sizes 1–100; checkout history is newest-first and persona-scoped. | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
 | SF-010 | Cart, wish-list and checkout writes join the caller's transaction with Platform audit events. Concurrent exact checkout requests serialize on the persona/entity cart and commit one checkout and audit event. | `StorefrontServiceTest.cartAndAuditRollBackTogether`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
+| SF-011 | Family and category filters are optional exact Catalog codes, normalized case-insensitively. Combined filters apply before paging; an unknown but well-formed code returns no results, and malformed codes are rejected. | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
 
 ### Storefront feature-to-rule-to-test matrix
 
 | Feature | Rules | Test evidence |
 | --- | --- | --- |
-| B2C search, product visibility, detail and availability | SF-001, SF-009 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
+| B2C search, family/category facets, product visibility, detail and availability | SF-001, SF-009, SF-011 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
 | Cart/wish-list ownership, mutations and numeric boundaries | SF-002, SF-010 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.cartAndAuditRollBackTogether` |
 | Current quote, coupon allocation, tax, shipping and FX | SF-003 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
 | Stale stock, simulated outcomes, checkout retry and immutable history | SF-004–SF-006, SF-008 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
 | B2B basket rebuild and history paging | SF-007, SF-009 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
-| Named-module HTTP, Viewer denial and restart persistence | SF-001–SF-010 | `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
+| Named-module HTTP, Viewer denial and restart persistence | SF-001–SF-011 | `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
 
 For the deterministic quote example, 2 × EUR 25.00 less a EUR 5.00 coupon
 gives EUR 45.00 net merchandise. At 20% illustrative VAT, tax is EUR 9.00.

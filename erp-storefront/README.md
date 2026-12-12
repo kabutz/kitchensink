@@ -4,8 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current slice
 
-Storefront reads only active Catalog SKUs published to B2C, stores carts and
-wish lists per local persona and entity, and requests current prices, coupon
+Storefront reads only active Catalog SKUs published to B2C, with optional
+family/category facets applied by Catalog before pagination. It stores carts
+and wish lists per local persona and entity, and requests current prices, coupon
 allocation, taxes, shipping and optional FX from `PricingService`. The available
 quantity shown is an informational `InventoryService` snapshot; it is not
 reserved. Cart quantities must be positive, no greater than 999.999 and have
@@ -52,6 +53,9 @@ persona's basket; it cannot clone or create a Sales order.
 * `SF-010`: cart, wish-list and checkout writes use the caller's transaction
   with their Platform audit entries. An exact concurrent retry is serialized
   by the persona/entity cart lock and records only one checkout.
+* `SF-011`: optional family and category codes filter active B2C search results
+  exactly and case-insensitively. Blank facets are ignored; Catalog applies
+  both filters before pagination.
 
 Checkout is immutable at creation: simulated outcomes do not transition later.
 The only statuses are `DECLINED` and `APPROVED_PENDING_WORKFLOW`. Cart and
@@ -74,7 +78,7 @@ persists Pricing's result and does not calculate a second price.
 
 | Feature | Rules | Test evidence |
 | --- | --- | --- |
-| Active B2C publication search, detail, availability, paging and empty/error screens | SF-001, SF-007, SF-009 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
+| Active B2C publication search, family/category facets, detail, availability, paging and empty/error screens | SF-001, SF-007, SF-009, SF-011 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
 | Persona/entity cart and wish-list ownership, add/remove and quantity boundaries | SF-002, SF-007, SF-010 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.cartAndAuditRollBackTogether` |
 | Server-authoritative quote, coupon, tax, shipping and FX totals | SF-003 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
 | Stale stock rejection, simulated decline/approval, exact retries and historical snapshots | SF-004, SF-005, SF-008 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
