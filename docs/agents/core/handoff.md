@@ -2,24 +2,23 @@
 
 AI-generated educational example. Not production software.
 
-## Current Core handoff — 1f73bc2
+## Current Core handoff — 4ab4f81
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
   `feature/core`. Verified source revision:
-  `1f73bc2fcc90573011e73e54708218ec50d102b2`, including the latest synchronized
-  owner changes.
+  `4ab4f81508dd9f3a53c63cc968e1aa986322ee30`.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
   public signatures and semantics are documented below and in
   `docs/module-dependencies.md`.
 - The root reactor/app already register Projects, Workforce and Assets. The
   dependency table records their actual JPMS edges and Projects migrations
-  through V17005 (plus Workforce V18001–V18003 and Assets V19001). Their
+  through V17005 (plus Workforce V18001–V18004 and Assets V19001). Their
   contracts/source are present but those Operations modules remain PARTIAL;
   see `docs/agents/operations/handoff.md` for owner-reported acceptance gaps.
   The prior integrated revision already included Projects through V17005,
   Workforce V18001 and Assets V19001, as well as Demo Data V25001. Workforce
-  time-correction/payroll migrations V18002–V18003 arrived after that higher
+  time-correction/payroll migrations V18002–V18004 arrived after that higher
   version. The latest clean verification confirms fresh discovery, not upgrade
   behavior from a database whose history already includes V25001.
 - Manufacturing, Quality and Service now have standalone source in this
@@ -41,12 +40,12 @@ AI-generated educational example. Not production software.
   scheduling, extra job types, attachment deletion/versioning and unrestricted
   outbound-network testing are not claimed. Storefront checkout and subscription
   billing still await Workflow/Receivables; no alternate posting path was added.
-- Pinned Java 25 `./mvnw -B clean verify` on exact revision `1f73bc2`:
-  348 Surefire and 13 Failsafe tests passed, with zero failures, errors or
-  skips. The named-module distribution applied 60 migrations through V25001
+- Pinned Java 25 `./mvnw -B clean verify` on exact revision `4ab4f81`:
+  366 Surefire and 13 Failsafe tests passed, with zero failures, errors or
+  skips. The named-module distribution applied 61 migrations through V25001
   on a fresh database; the inactive-account reversal regression passes.
   This does not verify upgrades from an integrated DB with V25001 already
-  applied before Workforce V18002–V18003 arrived. The standalone Manufacturing,
+  applied before Workforce V18002–V18004 arrived. The standalone Manufacturing,
   Quality and Service projects were not part of the root reactor.
 - `.github/copilot-instructions.md` now points to the applicable role
   specification for the shared parallel-development contract; the previously
@@ -196,7 +195,7 @@ merge, push or edits in another worktree were performed.
 
 ## Subscriptions prompt 20 checkpoint
 
-The Subscriptions slice is implemented and verified in the current `master`
+The Subscriptions slice is implemented and verified in the current `feature/core`
 worktree; its contracts and verification are recorded below. This does not
 complete the wider Core assignment: Platform prompt 01 remains partial and
 Storefront prompt 21 remains partial.
@@ -209,6 +208,9 @@ Storefront prompt 21 remains partial.
 - `createPlan(Actor, long, String, String, BigDecimal, String, BigDecimal,
   BigDecimal, BigDecimal)` — creates an immutable entity-scoped plan; exact
   retries return the existing ID and changed terms under the same code fail.
+  Concurrent exact retries also return the persisted ID; conflicting concurrent
+  terms fail rather than leaking a uniqueness exception or creating duplicate
+  rows.
 - `createContract(Actor, long, String, long, long, LocalDate)` — snapshots the
   CRM account and selected plan at the service start date.
 - `changePlan(Actor, long, long, long, LocalDate, String)` and
@@ -236,14 +238,16 @@ the app module descriptor and explicit composition; Flyway discovers migration
 local navigation and dependency map include the module. The build uses the
 actual named-module distribution.
 
-`./mvnw -B clean verify javadoc:javadoc javadoc:aggregate` passed on Corretto
-25.0.4.1 / Maven 3.9.11: 143 Surefire tests and 12 Failsafe acceptance tests,
-zero failures/errors/skips. Javadocs generated with 100 warnings, primarily
-missing documentation tags in existing public records.
-`JdbcSubscriptionService` coverage is 387/389
-lines (99.5%) and 157/176 branches (89.2%); the packaged test enforces the
-combined 90%/85% service floor. The packaged scenario verifies exact retries,
-overage pricing, catch-up and leap-year dates, plan changes, cancellation and
+The latest Java 25 `./mvnw -B clean verify` passed with 366 Surefire and 13
+Failsafe acceptance tests, zero failures/errors/skips. The fresh packaged
+database applied 61 registered migrations through V25001, including Workforce
+V18002–V18004; upgrade behavior for those late lower-version migrations remains
+unverified. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and
+157/176 branches (89.2%); the packaged test enforces the combined 90%/85%
+service floor. `SubscriptionConcurrencyTest` covers exact and conflicting
+concurrent create requests against real H2 transactions. The packaged scenario
+verifies exact retries, overage pricing, catch-up and leap-year dates, plan
+changes, cancellation and
 proration, scheduled cancellation, Viewer denial and persistence after
 restarting the named-module JVM.
 

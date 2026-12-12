@@ -14,6 +14,7 @@ import org.kitchensink.erp.subscriptions.api.SubscriptionPlan;
 import org.kitchensink.erp.subscriptions.api.SubscriptionRateSnapshot;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionUsage;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -118,13 +119,28 @@ public class JdbcSubscriptionService implements SubscriptionService {
             }
             throw new IllegalArgumentException("Plan code already exists with different terms");
         }
-        long id = insertId("""
-                        INSERT INTO subscription_plan
-                        (entity_id, code, name, currency, monthly_fee, included_units, fee_per_unit,
-                         minimum_commitment, created_by)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, entityId, normalizedCode, normalizedName, normalizedCurrency, monthlyFee,
-                includedUnits, feePerUnit, minimumCommitment, actor.id());
+        long id;
+        try {
+            id = insertId("""
+                            INSERT INTO subscription_plan
+                            (entity_id, code, name, currency, monthly_fee, included_units, fee_per_unit,
+                             minimum_commitment, created_by)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """, entityId, normalizedCode, normalizedName, normalizedCurrency, monthlyFee,
+                    includedUnits, feePerUnit, minimumCommitment, actor.id());
+        } catch (DuplicateKeyException collision) {
+            return jdbc.queryForList("""
+                                    SELECT id FROM subscription_plan
+                                    WHERE entity_id = ? AND code = ? AND name = ? AND currency = ?
+                                      AND monthly_fee = ? AND included_units = ? AND fee_per_unit = ?
+                                      AND minimum_commitment = ?
+                                    """, Long.class, entityId, normalizedCode, normalizedName, normalizedCurrency, monthlyFee,
+                            includedUnits, feePerUnit, minimumCommitment)
+                    .stream()
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Plan code already exists with different terms", collision));
+        }
         platform.recordAuditEvent(actor, "Subscription plan created: " + normalizedCode
                 + " for entity " + entityId);
         return id;
@@ -177,13 +193,26 @@ public class JdbcSubscriptionService implements SubscriptionService {
             throw new IllegalArgumentException("Contract reference already exists with different terms");
         }
         LocalDate nextBilling = anchoredDate(startsOn.plusMonths(1), startsOn.getDayOfMonth());
-        long id = insertId("""
-                        INSERT INTO subscription_contract
-                        (entity_id, reference, account_id, plan_id, plan_code_snapshot, plan_name_snapshot,
-                         currency, starts_on, billing_day, next_billing_date, status, created_by)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
-                        """, entityId, normalizedReference, accountId, plan.id(), plan.code(), plan.name(),
-                plan.currency(), startsOn, startsOn.getDayOfMonth(), nextBilling, actor.id());
+        long id;
+        try {
+            id = insertId("""
+                            INSERT INTO subscription_contract
+                            (entity_id, reference, account_id, plan_id, plan_code_snapshot, plan_name_snapshot,
+                             currency, starts_on, billing_day, next_billing_date, status, created_by)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+                            """, entityId, normalizedReference, accountId, plan.id(), plan.code(), plan.name(),
+                    plan.currency(), startsOn, startsOn.getDayOfMonth(), nextBilling, actor.id());
+        } catch (DuplicateKeyException collision) {
+            return jdbc.queryForList("""
+                            SELECT id FROM subscription_contract
+                            WHERE entity_id = ? AND reference = ? AND account_id = ? AND plan_id = ?
+                              AND starts_on = ?
+                            """, Long.class, entityId, normalizedReference, accountId, planId, startsOn)
+                    .stream()
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Contract reference already exists with different terms", collision));
+        }
         saveRate(actor, entityId, id, startsOn, plan);
         history(actor, entityId, id, "CREATED", "Contract created: " + normalizedReference);
         platform.recordAuditEvent(actor, "Subscription contract created: " + normalizedReference
