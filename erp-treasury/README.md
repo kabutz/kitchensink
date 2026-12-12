@@ -30,12 +30,20 @@ Status after import: `IMPORTED`.
 VIEWER may preview. Operator flow: POST `/treasury/statements/preview` →
 `treasury/statement-preview.html` → Confirm import posts to `/treasury/statements`.
 
+## Transaction source keys
+
+Bank charges, transfers, and payment batches bind each entity-scoped `sourceKey`
+to the canonical request payload. An identical retry returns the original record;
+reusing the key with a changed payload rejects. `V13002` stores the payload hashes
+and lazily reconstructs them for existing rows on exact retries.
+
 ## Matching
 
 Suggestions use exact amount+currency and value date within ±3 days, plus reference
-text contains. One statement line may split across multiple targets when amounts sum
-exactly; many lines may match one target when remainders sum exactly. `unmatch`
-requires a reason and reopens lines via an audit trail.
+text contains. A statement line may be partially matched to one or more targets up
+to its remaining amount; many lines may match one target when their remainders sum
+exactly to the target's open amount. `unmatch` requires a reason and reopens lines
+by reversing only the linked amounts with an audit trail.
 
 Sign policy: inflows match `RECEIVABLE_PAYMENT` / `TRANSFER_IN`; outflows match
 `PAYABLE_PAYMENT` / `TRANSFER_OUT` / `BANK_CHARGE`.
@@ -82,3 +90,8 @@ window, read from public Receivables/Payables APIs.
 `/treasury/reconcile` — statement vs book  
 
 ADMIN writes only; VIEWER reads (including CSV preview). CSRF hidden fields on forms.
+
+## Migrations
+
+- `V13001__treasury.sql` — simulated bank accounts, statements, matching, charges, transfers and batches
+- `V13002__treasury_transaction_payload_hashes.sql` — source-key payload hashes for charges, transfers and payment batches

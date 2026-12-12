@@ -32,6 +32,7 @@ import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.treasury.api.BankChargeStatus;
 import org.kitchensink.erp.treasury.api.BankTransfer;
 import org.kitchensink.erp.treasury.api.CashForecast;
 import org.kitchensink.erp.treasury.api.MatchTarget;
@@ -158,47 +159,505 @@ class TreasuryServiceTest {
                 """.formatted(suffix), "STMT-KEY-BAD-" + suffix));
     }
 
+    /** Bank accounts filter by lifecycle and inactive accounts cannot import statements. */
+    @Test
+    void bankAccountSearchAndLifecycleValidation() {
+        assertThrows(IllegalArgumentException.class, () -> treasury.createBankAccount(ADMIN, 1,
+                " ", "Invalid account", "EUR", "SIM-INVALID-" + suffix));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createBankAccount(ADMIN, 1,
+                "TR-" + "X".repeat(40), "Overlong code", "EUR", "SIM-INVALID-" + suffix));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createBankAccount(ADMIN, 1,
+                "TR-BAD-CURRENCY-" + suffix, "Invalid currency", "EURO", "SIM-CURRENCY-" + suffix));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createBankAccount(ADMIN, 1,
+                "TR-BAD-CURRENCY-" + suffix, "Invalid currency", null, "SIM-CURRENCY-" + suffix));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createBankAccount(ADMIN, 1,
+                "TR-BAD-NAME-" + suffix, " ", "EUR", "SIM-NAME-" + suffix));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createBankAccount(ADMIN, 1,
+                "TR-BAD-IBAN-" + suffix, "Invalid IBAN", "EUR", " "));
+
+        long secondBank = treasury.createBankAccount(ADMIN, 1, "TR-EUR-SECOND-" + suffix,
+                "Second treasury account " + suffix, "EUR", "SIM00SECOND" + suffix);
+        var all = treasury.searchBankAccounts(VIEWER, 1, "TR-EUR", true, 0, 1);
+        assertEquals(1, all.entries().size());
+        assertTrue(all.hasNext());
+        treasury.setBankAccountActive(ADMIN, 1, secondBank, false);
+        assertEquals(1, treasury.searchBankAccounts(VIEWER, 1, "", true, 0, 10).entries().size());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchBankAccounts(VIEWER, 1, "", null, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchBankAccounts(VIEWER, 1, "", null, 0, 101));
+        var inactive = treasury.searchBankAccounts(VIEWER, 1, "SECOND", false, 0, 10);
+        assertEquals(secondBank, inactive.entries().getFirst().id());
+        assertFalse(inactive.hasNext());
+        assertThrows(IllegalArgumentException.class, () -> treasury.importStatement(ADMIN, 1, secondBank,
+                "TR-INACTIVE-" + suffix, DATE, BigDecimal.ZERO, BigDecimal.ZERO, "header", "TR-INACTIVE-KEY-" + suffix));
+        assertThrows(SecurityException.class,
+                () -> treasury.setBankAccountActive(VIEWER, 1, secondBank, true));
+        treasury.setBankAccountActive(ADMIN, 1, secondBank, true);
+        treasury.setBankAccountActive(ADMIN, 1, secondBank, true);
+        assertTrue(treasury.bankAccount(VIEWER, 1, secondBank).active());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.setBankAccountActive(ADMIN, 1, Long.MAX_VALUE, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.bankAccount(VIEWER, 1, Long.MAX_VALUE));
+    }
+
+    /** Strict import rejects malformed rows, headers and normalized monetary input. */
+    @Test
+    void importStatementRejectsMalformedCsvRowsAndHeaders() {
+        String header = "bookingDate,valueDate,amount,currency,counterparty,reference,externalId";
+        String validRow = "\n2030-06-14,2030-06-15,10.00,EUR,Customer,Receipt,EXT-VALID-" + suffix;
+        String reference = "TR-INVALID-" + suffix;
+        String sourceKey = "TR-INVALID-KEY-" + suffix;
+        assertImportRejected(bankId, " ", DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + validRow, sourceKey);
+        assertImportRejected(bankId, reference, null, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + validRow, sourceKey);
+        assertImportRejected(bankId, reference, DATE, new BigDecimal("0.001"),
+                new BigDecimal("10.00"), header + validRow, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO, null,
+                header + validRow, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), null, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), "  ", sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), "wrong,header\nrow", sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\n2030-06-14,2030-06-15,10.00,EUR,Customer,Receipt",
+                sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\nnot-a-date,2030-06-15,10.00,EUR,Customer,Receipt,EXT-DATE-"
+                        + suffix, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\n2030-06-14,2030-06-15,one,EUR,Customer,Receipt,EXT-AMOUNT-"
+                        + suffix, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\n2030-06-14,2030-06-15,10.00,EURO,Customer,Receipt,EXT-CURRENCY-"
+                        + suffix, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\n2030-06-14,2030-06-15,10.00,USD,Customer,Receipt,EXT-USD-"
+                        + suffix, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\n2030-06-14,2030-06-15,10.00,EUR, ,Receipt,EXT-CP-"
+                        + suffix, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\n2030-06-14,2030-06-15,10.00,EUR,Customer, ,EXT-REF-"
+                        + suffix, sourceKey);
+        assertImportRejected(bankId, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + "\n2030-06-14,2030-06-15,10.00,EUR,Customer,Receipt, ",
+                sourceKey);
+        assertImportRejected(Long.MAX_VALUE, reference, DATE, BigDecimal.ZERO,
+                new BigDecimal("10.00"), header + validRow, sourceKey);
+    }
+
     /** Exact match, many-to-one partial lines, and unmatch reopen. */
     @Test
     void matchExactManyToOneAndUnmatch() {
         long arPay = receivables.recordPayment(ADMIN, 1, "TR-AR-PAY-" + suffix,
                 "TR-AR-PAY-KEY-" + suffix, customerId, new BigDecimal("100.00"), "EUR", DATE);
+        long secondaryArPay = receivables.recordPayment(ADMIN, 1, "TR-AR-PAY-SECONDARY-" + suffix,
+                "TR-AR-PAY-SECONDARY-KEY-" + suffix, customerId, new BigDecimal("5.00"), "EUR", DATE);
         long apPay = payables.recordPayment(ADMIN, 1, "TR-AP-PAY-" + suffix,
                 "TR-AP-PAY-KEY-" + suffix, supplierId, new BigDecimal("60.00"), "EUR", DATE);
         String csv = """
                 bookingDate,valueDate,amount,currency,counterparty,reference,externalId
                 2030-06-14,2030-06-15,100.00,EUR,Customer,TR-AR-PAY-%s,EXT-IN-%s
-                2030-06-14,2030-06-15,-25.00,EUR,Supplier,PART-1,EXT-OUT1-%s
-                2030-06-14,2030-06-15,-35.00,EUR,Supplier,PART-2,EXT-OUT2-%s
-                """.formatted(suffix, suffix, suffix, suffix);
+                2030-06-14,2030-06-15,-25.00,EUR,Supplier,TR-AP-PAY-%s,EXT-OUT1-%s
+                2030-06-14,2030-06-15,-35.00,EUR,Supplier,TR-AP-PAY-%s,EXT-OUT2-%s
+                """.formatted(suffix, suffix, suffix, suffix, suffix, suffix);
         long statementId = treasury.importStatement(ADMIN, 1, bankId, "STMT-M-" + suffix, DATE,
                 new BigDecimal("500.00"), new BigDecimal("540.00"), csv, "STMT-M-KEY-" + suffix);
         var statement = treasury.statement(VIEWER, 1, statementId);
         long inflow = statement.lines().get(0).id();
         long out1 = statement.lines().get(1).id();
         long out2 = statement.lines().get(2).id();
+        long nearArStatement = importSingleLine("Unrelated AR line", DATE,
+                new BigDecimal("10.00"), "EUR", "NEAR-AR");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, nearArStatement).lines().getFirst().id()).isEmpty());
+        long exactStatement = importSingleLine("Unrelated", DATE, new BigDecimal("100.00"), "EUR", "EXACT");
+        var exactSuggestion = treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, exactStatement).lines().getFirst().id());
+        assertTrue(exactSuggestion.stream().anyMatch(suggestion ->
+                suggestion.type() == MatchTargetType.RECEIVABLE_PAYMENT
+                        && suggestion.reason().equals("Exact amount within ±3 days")));
+        long lateArStatement = importSingleLine("TR-AR-PAY-" + suffix, DATE.plusDays(10),
+                new BigDecimal("50.00"), "EUR", "LATE-AR");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, lateArStatement).lines().getFirst().id()).stream()
+                .anyMatch(suggestion -> suggestion.type() == MatchTargetType.RECEIVABLE_PAYMENT
+                        && suggestion.reason().equals("Reference text contains")));
+        long lateApStatement = importSingleLine("TR-AP-PAY-" + suffix, DATE.plusDays(10),
+                new BigDecimal("-30.00"), "EUR", "LATE-AP");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, lateApStatement).lines().getFirst().id()).stream()
+                .anyMatch(suggestion -> suggestion.type() == MatchTargetType.PAYABLE_PAYMENT
+                        && suggestion.reason().equals("Reference text contains")));
+        long nearApStatement = importSingleLine("Unrelated AP line", DATE,
+                new BigDecimal("-10.00"), "EUR", "NEAR-AP");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, nearApStatement).lines().getFirst().id()).isEmpty());
+        long exactApStatement = importSingleLine("Unrelated AP line", DATE,
+                new BigDecimal("-60.00"), "EUR", "EXACT-AP");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, exactApStatement).lines().getFirst().id()).stream()
+                .anyMatch(suggestion -> suggestion.type() == MatchTargetType.PAYABLE_PAYMENT
+                        && suggestion.reason().equals("Exact amount within ±3 days")));
+        long gbpBank = treasury.createBankAccount(ADMIN, 1, "TR-GBP-" + suffix,
+                "Treasury GBP " + suffix, "GBP", "SIM00GBP" + suffix);
+        String gbpCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-15,2030-06-15,10.00,GBP,Customer,Foreign,EXT-GBP-%s
+                """.formatted(suffix);
+        long gbpStatement = treasury.importStatement(ADMIN, 1, gbpBank, "STMT-GBP-" + suffix,
+                DATE, BigDecimal.ZERO, new BigDecimal("10.00"), gbpCsv, "STMT-GBP-KEY-" + suffix);
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, gbpStatement).lines().getFirst().id()).isEmpty());
+        String lateCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-25,2030-06-25,50.00,EUR,Customer,Unrelated,EXT-LATE-%s
+                """.formatted(suffix);
+        long lateStatement = treasury.importStatement(ADMIN, 1, bankId, "STMT-LATE-" + suffix,
+                DATE.plusDays(10), BigDecimal.ZERO, new BigDecimal("50.00"), lateCsv,
+                "STMT-LATE-KEY-" + suffix);
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, lateStatement).lines().getFirst().id()).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchLines(ADMIN, 1, inflow, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchLines(ADMIN, 1, inflow, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                java.util.Arrays.asList((MatchTarget) null)));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(null, arPay, new BigDecimal("100.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, arPay, BigDecimal.ZERO))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, arPay, new BigDecimal("101.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay, new BigDecimal("100.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, arPay, new BigDecimal("50.00")),
+                        new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, arPay, new BigDecimal("50.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, Long.MAX_VALUE,
+                        new BigDecimal("100.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, Long.MAX_VALUE,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, arPay, new BigDecimal("100.00")))));
+        assertTrue(treasury.suggestMatches(VIEWER, 1, out1).stream().anyMatch(suggestion ->
+                suggestion.type() == MatchTargetType.PAYABLE_PAYMENT && suggestion.id() == apPay));
         var suggestions = treasury.suggestMatches(VIEWER, 1, inflow);
         assertTrue(suggestions.stream().anyMatch(s -> s.type() == MatchTargetType.RECEIVABLE_PAYMENT
                 && s.id() == arPay));
         treasury.matchLines(ADMIN, 1, inflow,
                 List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, arPay,
                         new BigDecimal("100.00"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, arPay, BigDecimal.ONE))));
         assertEquals(StatementLineStatus.MATCHED,
                 treasury.statement(VIEWER, 1, statementId).lines().get(0).status());
+        assertTrue(treasury.suggestMatches(VIEWER, 1, inflow).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, inflow,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, secondaryArPay, BigDecimal.ONE))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                List.of(inflow), new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT,
+                        secondaryArPay, new BigDecimal("5.00"))));
+        long noReceivableSuggestion = importSingleLine("Unrelated AR line", DATE,
+                new BigDecimal("10.00"), "EUR", "CLOSED-AR");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, noReceivableSuggestion).lines().getFirst().id()).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchManyToOne(ADMIN, 1, null,
+                        new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay, new BigDecimal("60.00"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchManyToOne(ADMIN, 1, List.of(),
+                        new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay, new BigDecimal("60.00"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchManyToOne(ADMIN, 1, List.of(out1, out2), null));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                List.of(out1, out2), new MatchTarget(null, apPay, new BigDecimal("60.00"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                List.of(out1), new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay,
+                        new BigDecimal("60.00"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                List.of(out1, out2), new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay,
+                        new BigDecimal("59.00"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                List.of(out1, out1), new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay,
+                        new BigDecimal("60.00"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                java.util.Arrays.asList(out1, null), new MatchTarget(MatchTargetType.PAYABLE_PAYMENT,
+                        apPay, new BigDecimal("60.00"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                List.of(inflow), new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay,
+                        new BigDecimal("60.00"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, 1,
+                List.of(Long.MAX_VALUE), new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay,
+                        new BigDecimal("60.00"))));
         treasury.matchManyToOne(ADMIN, 1, List.of(out1, out2),
                 new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, apPay, new BigDecimal("60.00")));
         statement = treasury.statement(VIEWER, 1, statementId);
         assertEquals(StatementLineStatus.MATCHED, statement.lines().get(1).status());
         assertEquals(StatementLineStatus.MATCHED, statement.lines().get(2).status());
+        long noPayableSuggestion = importSingleLine("Unrelated AP line", DATE,
+                new BigDecimal("-1.00"), "EUR", "CLOSED-AP");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, noPayableSuggestion).lines().getFirst().id()).isEmpty());
         long groupId = jdbc.queryForObject(
                 "SELECT match_group_id FROM treasury_match_link WHERE entity_id = 1 "
                         + "AND statement_line_id = ? AND target_type = 'RECEIVABLE_PAYMENT'",
                 Long.class, inflow);
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.unmatch(ADMIN, 1, groupId, " "));
+        assertThrows(SecurityException.class,
+                () -> treasury.unmatch(VIEWER, 1, groupId, "Viewer denied"));
         treasury.unmatch(ADMIN, 1, groupId, "Operator correction");
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.unmatch(ADMIN, 1, groupId, "Already reversed"));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.unmatch(ADMIN, 1, Long.MAX_VALUE, "Unknown match group"));
         assertEquals(StatementLineStatus.UNMATCHED,
                 treasury.statement(VIEWER, 1, statementId).lines().get(0).status());
         assertEquals(new BigDecimal("0.00"),
                 treasury.statement(VIEWER, 1, statementId).lines().get(0).matchedAmount());
+    }
+
+    /** Partial groups compose to a full match and each unmatch restores its own remainder. */
+    @Test
+    void partialMatchGroupsAndUnmatchReopenRemainders() {
+        long paymentId = receivables.recordPayment(ADMIN, 1, "TR-PARTIAL-AR-" + suffix,
+                "TR-PARTIAL-AR-KEY-" + suffix, customerId, new BigDecimal("100.00"), "EUR", DATE);
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-15,2030-06-15,60.00,EUR,Customer,TR-PARTIAL-AR-%s,EXT-PARTIAL-AR-%s
+                """.formatted(suffix, suffix);
+        long statementId = treasury.importStatement(ADMIN, 1, bankId, "TR-PARTIAL-STMT-" + suffix,
+                DATE, new BigDecimal("1000.00"), new BigDecimal("1060.00"), csv,
+                "TR-PARTIAL-STMT-KEY-" + suffix);
+        long lineId = treasury.statement(VIEWER, 1, statementId).lines().getFirst().id();
+        var target = new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, paymentId,
+                new BigDecimal("30.00"));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, lineId,
+                List.of(new MatchTarget(MatchTargetType.RECEIVABLE_PAYMENT, paymentId,
+                        new BigDecimal("61.00")))));
+        treasury.matchLines(ADMIN, 1, lineId, List.of(target));
+        assertEquals(StatementLineStatus.PARTIALLY_MATCHED,
+                treasury.statement(VIEWER, 1, statementId).lines().getFirst().status());
+        treasury.matchLines(ADMIN, 1, lineId, List.of(target));
+        assertEquals(StatementLineStatus.MATCHED,
+                treasury.statement(VIEWER, 1, statementId).lines().getFirst().status());
+
+        List<Long> groups = jdbc.query("SELECT DISTINCT match_group_id FROM treasury_match_link "
+                        + "WHERE entity_id = 1 AND statement_line_id = ? ORDER BY match_group_id",
+                (rs, row) -> rs.getLong(1), lineId);
+        assertEquals(2, groups.size());
+        treasury.unmatch(ADMIN, 1, groups.getFirst(), "Partial match correction");
+        assertEquals(StatementLineStatus.PARTIALLY_MATCHED,
+                treasury.statement(VIEWER, 1, statementId).lines().getFirst().status());
+        assertEquals(new BigDecimal("30.00"), treasury.statement(VIEWER, 1, statementId)
+                .lines().getFirst().matchedAmount());
+        treasury.unmatch(ADMIN, 1, groups.getLast(), "Reopen remaining statement amount");
+        assertEquals(StatementLineStatus.UNMATCHED,
+                treasury.statement(VIEWER, 1, statementId).lines().getFirst().status());
+        assertEquals(new BigDecimal("0.00"), treasury.statement(VIEWER, 1, statementId)
+                .lines().getFirst().matchedAmount());
+    }
+
+    /** Reconciliation reports signed book balances, unmatched statement lines and AP/AR items. */
+    @Test
+    void reconciliationReportIncludesUnmatchedBookAndStatementItems() {
+        receivables.recordPayment(ADMIN, 1, "TR-RECON-AR-" + suffix,
+                "TR-RECON-AR-KEY-" + suffix, customerId, new BigDecimal("100.00"), "EUR", DATE);
+        long matchedArPayment = receivables.recordPayment(ADMIN, 1, "TR-RECON-AR-MATCH-" + suffix,
+                "TR-RECON-AR-MATCH-KEY-" + suffix, customerId, new BigDecimal("5.00"), "EUR", DATE);
+        receivables.recordPayment(ADMIN, 1, "TR-RECON-AR-FUTURE-" + suffix,
+                "TR-RECON-AR-FUTURE-KEY-" + suffix, customerId, new BigDecimal("5.00"), "EUR",
+                DATE.plusDays(1));
+        payables.recordPayment(ADMIN, 1, "TR-RECON-AP-" + suffix,
+                "TR-RECON-AP-KEY-" + suffix, supplierId, new BigDecimal("60.00"), "EUR", DATE);
+        payables.recordPayment(ADMIN, 1, "TR-RECON-AP-FUTURE-" + suffix,
+                "TR-RECON-AP-FUTURE-KEY-" + suffix, supplierId, new BigDecimal("5.00"), "EUR",
+                DATE.plusDays(1));
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,10.00,EUR,Customer,UNMATCHED,EXT-RECON-%s
+                2030-06-14,2030-06-15,5.00,EUR,Customer,Matched,EXT-RECON-MATCH-%s
+                2030-06-16,2030-06-16,5.00,EUR,Customer,Future,EXT-RECON-FUTURE-%s
+                """.formatted(suffix, suffix, suffix);
+        long statementId = treasury.importStatement(ADMIN, 1, bankId, "TR-RECON-STMT-" + suffix,
+                DATE, new BigDecimal("1000.00"), new BigDecimal("1020.00"), csv,
+                "TR-RECON-STMT-KEY-" + suffix);
+        long matchedLineId = treasury.statement(VIEWER, 1, statementId).lines().get(1).id();
+        treasury.matchLines(ADMIN, 1, matchedLineId, List.of(new MatchTarget(
+                MatchTargetType.RECEIVABLE_PAYMENT, matchedArPayment, new BigDecimal("5.00"))));
+
+        var report = treasury.reconcileReport(VIEWER, 1, bankId, DATE);
+        assertEquals(new BigDecimal("1020.00"), report.statementBalance());
+        assertEquals(new BigDecimal("45.00"), report.bookBalance());
+        assertEquals(new BigDecimal("975.00"), report.difference());
+        assertEquals(1, report.unmatchedStatementLines().size());
+        assertEquals(2, report.unmatchedBookItems().size());
+        assertTrue(report.unmatchedBookItems().stream()
+                .anyMatch(item -> item.type() == MatchTargetType.RECEIVABLE_PAYMENT));
+        assertTrue(report.unmatchedBookItems().stream()
+                .anyMatch(item -> item.type() == MatchTargetType.PAYABLE_PAYMENT));
+        assertEquals(1, treasury.searchStatements(VIEWER, 1, bankId,
+                "TR-RECON-STMT-" + suffix, 0, 10).entries().size());
+        assertEquals(1, treasury.searchStatements(VIEWER, 1, null, "", 0, 10).entries().size());
+        String oldCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-14,1.00,EUR,Customer,Old,EXT-RECON-OLD-%s
+                """.formatted(suffix);
+        treasury.importStatement(ADMIN, 1, bankId, "TR-RECON-OLD-" + suffix, DATE.minusDays(1),
+                BigDecimal.ZERO, BigDecimal.ONE, oldCsv, "TR-RECON-OLD-KEY-" + suffix);
+        var statementPage = treasury.searchStatements(VIEWER, 1, bankId, "", 0, 1);
+        assertEquals(1, statementPage.entries().size());
+        assertTrue(statementPage.hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.reconcileReport(VIEWER, 1, bankId, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchStatements(VIEWER, 1, bankId, "", -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchStatements(VIEWER, 1, bankId, "", 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchStatements(VIEWER, 1, bankId, "", 0, 101));
+        assertTrue(treasury.searchStatements(VIEWER, 1, bankId, "", 1001, 10).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.statement(VIEWER, 1, Long.MAX_VALUE));
+        assertEquals(statementId, treasury.statement(VIEWER, 1, statementId).id());
+    }
+
+    /** Bank charges post once and reconcile from a signed statement outflow. */
+    @Test
+    void bankChargesPostMatchAndSearch() {
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-CHARGE-INVALID-" + suffix, "TR-CHARGE-INVALID-KEY-" + suffix, BigDecimal.ZERO, DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-CHARGE-INVALID-" + suffix, "TR-CHARGE-INVALID-KEY-" + suffix,
+                new BigDecimal("-1.00"), DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-CHARGE-INVALID-" + suffix, "TR-CHARGE-INVALID-KEY-" + suffix, null, DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-CHARGE-INVALID-" + suffix, "TR-CHARGE-INVALID-KEY-" + suffix,
+                new BigDecimal("1.001"), DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-CHARGE-INVALID-" + suffix, "TR-CHARGE-INVALID-KEY-" + suffix,
+                BigDecimal.ONE, null));
+        assertThrows(SecurityException.class, () -> treasury.recordBankCharge(VIEWER, 1, bankId,
+                "TR-CHARGE-INVALID-" + suffix, "TR-CHARGE-INVALID-KEY-" + suffix,
+                BigDecimal.ONE, DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, Long.MAX_VALUE,
+                "TR-CHARGE-MISSING-" + suffix, "TR-CHARGE-MISSING-KEY-" + suffix,
+                BigDecimal.ONE, DATE));
+
+        long chargeId = treasury.recordBankCharge(ADMIN, 1, bankId, "TR-CHARGE-" + suffix,
+                "TR-CHARGE-KEY-" + suffix, new BigDecimal("10.00"), DATE);
+        assertEquals(chargeId, treasury.recordBankCharge(ADMIN, 1, bankId, "TR-CHARGE-" + suffix,
+                "TR-CHARGE-KEY-" + suffix, new BigDecimal("10.00"), DATE));
+        jdbc.update("UPDATE treasury_bank_charge SET payload_hash = NULL WHERE entity_id = 1 AND id = ?",
+                chargeId);
+        assertEquals(chargeId, treasury.recordBankCharge(ADMIN, 1, bankId, "TR-CHARGE-" + suffix,
+                "TR-CHARGE-KEY-" + suffix, new BigDecimal("10.00"), DATE));
+        assertEquals(64, jdbc.queryForObject("SELECT payload_hash FROM treasury_bank_charge "
+                + "WHERE entity_id = 1 AND id = ?", String.class, chargeId).length());
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-CHARGE-" + suffix, "TR-CHARGE-KEY-" + suffix, new BigDecimal("11.00"), DATE));
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,-10.00,EUR,Bank,Unrelated charge,EXT-CHARGE-%s
+                """.formatted(suffix);
+        long statementId = treasury.importStatement(ADMIN, 1, bankId, "TR-CHARGE-STMT-" + suffix,
+                DATE, new BigDecimal("100.00"), new BigDecimal("90.00"), csv,
+                "TR-CHARGE-STMT-KEY-" + suffix);
+        long lineId = treasury.statement(VIEWER, 1, statementId).lines().getFirst().id();
+        assertTrue(treasury.suggestMatches(VIEWER, 1, lineId).stream().anyMatch(suggestion ->
+                suggestion.type() == MatchTargetType.BANK_CHARGE && suggestion.id() == chargeId));
+        treasury.matchLines(ADMIN, 1, lineId, List.of(new MatchTarget(
+                MatchTargetType.BANK_CHARGE, chargeId, new BigDecimal("10.00"))));
+        var matched = treasury.bankCharge(VIEWER, 1, chargeId);
+        assertEquals(BankChargeStatus.MATCHED, matched.status());
+        assertEquals(new BigDecimal("10.00"), matched.matchedAmount());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.bankCharge(VIEWER, 1, Long.MAX_VALUE));
+
+        treasury.setBankAccountActive(ADMIN, 1, bankId, false);
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-CHARGE-INACTIVE-" + suffix, "TR-CHARGE-INACTIVE-KEY-" + suffix,
+                BigDecimal.ONE, DATE));
+        treasury.setBankAccountActive(ADMIN, 1, bankId, true);
+        treasury.recordBankCharge(ADMIN, 1, bankId, "TR-CHARGE-SECOND-" + suffix,
+                "TR-CHARGE-SECOND-KEY-" + suffix, new BigDecimal("5.00"), DATE);
+        var page = treasury.searchBankCharges(VIEWER, 1, "TR-CHARGE-", 0, 1);
+        assertEquals(1, page.entries().size());
+        assertTrue(page.hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchBankCharges(VIEWER, 1, "", -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchBankCharges(VIEWER, 1, "", 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchBankCharges(VIEWER, 1, "", 0, 101));
+        assertTrue(treasury.searchBankCharges(VIEWER, 1, "", 1001, 10).entries().isEmpty());
+    }
+
+    /** Payment batches validate unique AP payment IDs, preserve retries and support paging. */
+    @Test
+    void paymentBatchValidatesIdsAndSearches() {
+        long firstPayment = payables.recordPayment(ADMIN, 1, "TR-BATCH-PAY-1-" + suffix,
+                "TR-BATCH-PAY-KEY-1-" + suffix, supplierId, new BigDecimal("10.00"), "EUR", DATE);
+        long secondPayment = payables.recordPayment(ADMIN, 1, "TR-BATCH-PAY-2-" + suffix,
+                "TR-BATCH-PAY-KEY-2-" + suffix, supplierId, new BigDecimal("20.00"), "EUR", DATE);
+        long thirdPayment = payables.recordPayment(ADMIN, 1, "TR-BATCH-PAY-3-" + suffix,
+                "TR-BATCH-PAY-KEY-3-" + suffix, supplierId, new BigDecimal("30.00"), "EUR", DATE);
+        assertThrows(IllegalArgumentException.class, () -> treasury.createPaymentBatch(ADMIN, 1,
+                "TR-BATCH-INVALID-" + suffix, "TR-BATCH-INVALID-KEY-" + suffix, null));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createPaymentBatch(ADMIN, 1,
+                "TR-BATCH-INVALID-" + suffix, "TR-BATCH-INVALID-KEY-" + suffix, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createPaymentBatch(ADMIN, 1,
+                "TR-BATCH-INVALID-" + suffix, "TR-BATCH-INVALID-KEY-" + suffix,
+                java.util.Collections.nCopies(51, firstPayment)));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createPaymentBatch(ADMIN, 1,
+                "TR-BATCH-INVALID-" + suffix, "TR-BATCH-INVALID-KEY-" + suffix,
+                List.of(firstPayment, firstPayment)));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createPaymentBatch(ADMIN, 1,
+                "TR-BATCH-INVALID-" + suffix, "TR-BATCH-INVALID-KEY-" + suffix,
+                List.of(Long.MAX_VALUE)));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createPaymentBatch(ADMIN, 1,
+                "TR-BATCH-INVALID-" + suffix, "TR-BATCH-INVALID-KEY-" + suffix,
+                java.util.Arrays.asList((Long) null)));
+
+        String reference = "TR-BATCH-" + suffix;
+        String sourceKey = "TR-BATCH-KEY-" + suffix;
+        long batchId = treasury.createPaymentBatch(ADMIN, 1, reference, sourceKey,
+                List.of(firstPayment, secondPayment));
+        assertEquals(batchId, treasury.createPaymentBatch(ADMIN, 1, reference, sourceKey,
+                List.of(firstPayment, secondPayment)));
+        jdbc.update("UPDATE treasury_payment_batch SET payload_hash = NULL WHERE entity_id = 1 AND id = ?",
+                batchId);
+        assertEquals(batchId, treasury.createPaymentBatch(ADMIN, 1, reference, sourceKey,
+                List.of(secondPayment, firstPayment)));
+        assertEquals(64, jdbc.queryForObject("SELECT payload_hash FROM treasury_payment_batch "
+                + "WHERE entity_id = 1 AND id = ?", String.class, batchId).length());
+        assertThrows(IllegalArgumentException.class, () -> treasury.createPaymentBatch(ADMIN, 1,
+                reference, sourceKey, List.of(firstPayment)));
+        assertEquals(2, treasury.paymentBatch(VIEWER, 1, batchId).payablePaymentIds().size());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.paymentBatch(VIEWER, 1, Long.MAX_VALUE));
+        long secondBatch = treasury.createPaymentBatch(ADMIN, 1, "TR-BATCH-SECOND-" + suffix,
+                "TR-BATCH-SECOND-KEY-" + suffix, List.of(thirdPayment));
+        assertTrue(secondBatch > batchId);
+        var page = treasury.searchPaymentBatches(VIEWER, 1, "TR-BATCH", 0, 1);
+        assertEquals(1, page.entries().size());
+        assertTrue(page.hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchPaymentBatches(VIEWER, 1, "", 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchPaymentBatches(VIEWER, 1, "", 0, 101));
+        assertTrue(treasury.searchPaymentBatches(VIEWER, 1, "", 1001, 10).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.searchPaymentBatches(VIEWER, 1, "", -1, 10));
     }
 
     /** FX transfer posts difference and moves book balances. */
@@ -206,30 +665,133 @@ class TreasuryServiceTest {
     void fxTransferCreatesBalancedLegsAndDifference() {
         long usdBank = treasury.createBankAccount(ADMIN, 1, "TR-USD-" + suffix,
                 "Treasury USD " + suffix, "USD", "SIM00USD" + suffix + "0000000001");
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                "TR-INVALID-" + suffix, "TR-INVALID-KEY-" + suffix, bankId, bankId,
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                "TR-INVALID-" + suffix, "TR-INVALID-KEY-" + suffix, bankId, usdBank,
+                BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                "TR-INVALID-" + suffix, "TR-INVALID-KEY-" + suffix, bankId, usdBank,
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, null));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                " ", "TR-INVALID-KEY-" + suffix, bankId, usdBank,
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, DATE));
         // Seed EUR book so transfer can leave the account.
         jdbc.update("UPDATE treasury_bank_account SET book_balance = 500.00 WHERE entity_id = 1 AND id = ?",
                 bankId);
         long transferId = treasury.createTransfer(ADMIN, 1, "TR-FX-" + suffix, "TR-FX-KEY-" + suffix,
                 bankId, usdBank, new BigDecimal("100.00"), new BigDecimal("110.00"),
                 new BigDecimal("100.00"), new BigDecimal("95.00"), DATE);
+        assertEquals(transferId, treasury.createTransfer(ADMIN, 1, "TR-FX-" + suffix,
+                "TR-FX-KEY-" + suffix, bankId, usdBank, new BigDecimal("100.00"), new BigDecimal("110.00"),
+                new BigDecimal("100.00"), new BigDecimal("95.00"), DATE));
+        jdbc.update("UPDATE treasury_transfer SET payload_hash = NULL WHERE entity_id = 1 AND id = ?",
+                transferId);
+        assertEquals(transferId, treasury.createTransfer(ADMIN, 1, "TR-FX-" + suffix,
+                "TR-FX-KEY-" + suffix, bankId, usdBank, new BigDecimal("100.00"), new BigDecimal("110.00"),
+                new BigDecimal("100.00"), new BigDecimal("95.00"), DATE));
+        assertEquals(64, jdbc.queryForObject("SELECT payload_hash FROM treasury_transfer "
+                + "WHERE entity_id = 1 AND id = ?", String.class, transferId).length());
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                "TR-FX-" + suffix, "TR-FX-KEY-" + suffix, bankId, usdBank,
+                new BigDecimal("101.00"), new BigDecimal("110.00"),
+                new BigDecimal("100.00"), new BigDecimal("95.00"), DATE));
         BankTransfer transfer = treasury.transfer(VIEWER, 1, transferId);
         assertEquals(new BigDecimal("5.00"), transfer.fxDifference());
         assertTrue(transfer.fxJournalId() != null && transfer.fxJournalId() > 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.transfer(VIEWER, 1, Long.MAX_VALUE));
         assertEquals(new BigDecimal("400.00"), treasury.bankAccount(VIEWER, 1, bankId).bookBalance());
         assertEquals(new BigDecimal("110.00"), treasury.bankAccount(VIEWER, 1, usdBank).bookBalance());
-        assertEquals(transferId, treasury.createTransfer(ADMIN, 1, "TR-FX-" + suffix, "TR-FX-KEY-" + suffix,
-                bankId, usdBank, new BigDecimal("100.00"), new BigDecimal("110.00"),
-                new BigDecimal("100.00"), new BigDecimal("95.00"), DATE));
+        long gbpBank = treasury.createBankAccount(ADMIN, 1, "TR-GBP-FX-" + suffix,
+                "Treasury GBP FX " + suffix, "GBP", "SIM00FXGBP" + suffix);
+        String gbpLine = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-15,2030-06-15,10.00,GBP,Bank,Foreign transfer,EXT-FX-GBP-%s
+                """.formatted(suffix);
+        long gbpStatement = treasury.importStatement(ADMIN, 1, gbpBank, "TR-FX-GBP-STMT-" + suffix,
+                DATE, BigDecimal.ZERO, new BigDecimal("10.00"), gbpLine,
+                "TR-FX-GBP-STMT-KEY-" + suffix);
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, gbpStatement).lines().getFirst().id()).isEmpty());
+        long lateTransfer = importSingleLine("Unrelated transfer", DATE.plusDays(10),
+                new BigDecimal("-50.00"), "EUR", "LATE-TRANSFER");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, lateTransfer).lines().getFirst().id()).isEmpty());
+        long lateTransferReference = importSingleLine("TR-FX-" + suffix, DATE.plusDays(10),
+                new BigDecimal("-50.00"), "EUR", "LATE-TRANSFER-REF");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, lateTransferReference).lines().getFirst().id()).stream()
+                .anyMatch(suggestion -> suggestion.type() == MatchTargetType.TRANSFER_OUT
+                        && suggestion.id() == transferId));
+        String outCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,-100.00,EUR,Bank,Unrelated transfer,EXT-FX-OUT-%s
+                """.formatted(suffix);
+        long outStatement = treasury.importStatement(ADMIN, 1, bankId, "TR-FX-OUT-STMT-" + suffix,
+                DATE, new BigDecimal("500.00"), new BigDecimal("400.00"), outCsv,
+                "TR-FX-OUT-STMT-KEY-" + suffix);
+        long outLine = treasury.statement(VIEWER, 1, outStatement).lines().getFirst().id();
+        assertTrue(treasury.suggestMatches(VIEWER, 1, outLine).stream().anyMatch(suggestion ->
+                suggestion.type() == MatchTargetType.TRANSFER_OUT && suggestion.id() == transferId));
+        treasury.matchLines(ADMIN, 1, outLine, List.of(new MatchTarget(
+                MatchTargetType.TRANSFER_OUT, transferId, new BigDecimal("100.00"))));
+        String inCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,110.00,USD,Bank,Unrelated transfer,EXT-FX-IN-%s
+                """.formatted(suffix);
+        long inStatement = treasury.importStatement(ADMIN, 1, usdBank, "TR-FX-IN-STMT-" + suffix,
+                DATE, BigDecimal.ZERO, new BigDecimal("110.00"), inCsv,
+                "TR-FX-IN-STMT-KEY-" + suffix);
+        long inLine = treasury.statement(VIEWER, 1, inStatement).lines().getFirst().id();
+        assertTrue(treasury.suggestMatches(VIEWER, 1, inLine).stream().anyMatch(suggestion ->
+                suggestion.type() == MatchTargetType.TRANSFER_IN && suggestion.id() == transferId));
+        treasury.matchLines(ADMIN, 1, inLine, List.of(new MatchTarget(
+                MatchTargetType.TRANSFER_IN, transferId, new BigDecimal("110.00"))));
+        long closedTransferLine = importSingleLine("TR-FX-" + suffix, DATE,
+                new BigDecimal("-100.00"), "EUR", "CLOSED-TRANSFER");
+        assertTrue(treasury.suggestMatches(VIEWER, 1,
+                treasury.statement(VIEWER, 1, closedTransferLine).lines().getFirst().id()).isEmpty());
         assertTrue(treasury.fxDifferenceTransfers(VIEWER, 1).stream()
                 .anyMatch(row -> row.id() == transferId && row.fxDifference().signum() != 0));
+        long secondEurBank = treasury.createBankAccount(ADMIN, 1,
+                "TR-EUR2-" + suffix, "Treasury EUR2 " + suffix, "EUR",
+                "SIM00EUR2" + suffix + "0000000001");
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                "TR-SAME-INVALID-" + suffix, "TR-SAME-INVALID-KEY-" + suffix,
+                bankId, secondEurBank, new BigDecimal("10.00"), new BigDecimal("9.00"),
+                new BigDecimal("10.00"), new BigDecimal("9.00"), DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                "TR-SAME-INVALID-" + suffix, "TR-SAME-INVALID-KEY-" + suffix,
+                bankId, secondEurBank, new BigDecimal("10.00"), new BigDecimal("10.00"),
+                new BigDecimal("9.00"), new BigDecimal("10.00"), DATE));
         long sameCurrencyId = treasury.createTransfer(ADMIN, 1, "TR-SAME-" + suffix,
-                "TR-SAME-KEY-" + suffix, bankId, treasury.createBankAccount(ADMIN, 1,
-                        "TR-EUR2-" + suffix, "Treasury EUR2 " + suffix, "EUR",
-                        "SIM00EUR2" + suffix + "0000000001"),
+                "TR-SAME-KEY-" + suffix, bankId, secondEurBank,
                 new BigDecimal("10.00"), new BigDecimal("10.00"),
                 new BigDecimal("10.00"), new BigDecimal("10.00"), DATE);
+        var sameCurrency = treasury.transfer(VIEWER, 1, sameCurrencyId);
+        assertEquals(new BigDecimal("0.00"), sameCurrency.fxDifference());
+        assertTrue(sameCurrency.fxJournalId() == null);
         assertFalse(treasury.fxDifferenceTransfers(VIEWER, 1).stream()
                 .anyMatch(row -> row.id() == sameCurrencyId));
+        long gainTransfer = treasury.createTransfer(ADMIN, 1, "TR-FX-GAIN-" + suffix,
+                "TR-FX-GAIN-KEY-" + suffix, bankId, usdBank,
+                new BigDecimal("10.00"), new BigDecimal("11.00"),
+                new BigDecimal("10.00"), new BigDecimal("12.00"), DATE);
+        assertEquals(new BigDecimal("-2.00"), treasury.transfer(VIEWER, 1, gainTransfer).fxDifference());
+        assertTrue(treasury.transfer(VIEWER, 1, gainTransfer).fxJournalId() != null);
+        long zeroDifferenceGbpBank = treasury.createBankAccount(ADMIN, 1, "TR-GBP-ZERO-" + suffix,
+                "Treasury GBP zero-difference " + suffix, "GBP", "SIM00GBPZERO" + suffix);
+        jdbc.update("UPDATE treasury_bank_account SET book_balance = 200.00 WHERE entity_id = 1 AND id = ?",
+                zeroDifferenceGbpBank);
+        long noDifferenceTransfer = treasury.createTransfer(ADMIN, 1, "TR-FX-NO-DIFF-" + suffix,
+                "TR-FX-NO-DIFF-KEY-" + suffix, zeroDifferenceGbpBank, bankId,
+                new BigDecimal("100.00"), new BigDecimal("90.00"),
+                new BigDecimal("100.00"), new BigDecimal("100.00"), DATE);
+        assertEquals(BigDecimal.ZERO.setScale(2),
+                treasury.transfer(VIEWER, 1, noDifferenceTransfer).fxDifference());
+        assertTrue(treasury.transfer(VIEWER, 1, noDifferenceTransfer).fxJournalId() == null);
     }
 
     /** CSV preview is non-persisting; flags imbalance and duplicate externalIds. */
@@ -265,6 +827,53 @@ class TreasuryServiceTest {
                 new BigDecimal("1000.00"), new BigDecimal("1060.00"), balancedCsv);
         assertTrue(duplicate.problems().stream()
                 .anyMatch(p -> p.contains("Duplicate statement externalId")));
+    }
+
+    /** CSV preview collects independent row and balance problems without persisting statements. */
+    @Test
+    void previewStatementCsvCollectsMultipleErrorsWithoutWrites() {
+        int statementCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM treasury_statement WHERE entity_id = 1", Integer.class);
+        var missing = treasury.previewStatementCsv(VIEWER, 1, bankId, null, null, null);
+        assertFalse(missing.balanced());
+        assertEquals(3, missing.problems().size());
+        assertTrue(missing.problems().stream().anyMatch(problem -> problem.contains("opening balance")));
+        assertTrue(missing.problems().stream().anyMatch(problem -> problem.contains("CSV content")));
+        var blank = treasury.previewStatementCsv(VIEWER, 1, bankId, BigDecimal.ZERO,
+                BigDecimal.ZERO, "   ");
+        assertFalse(blank.balanced());
+        assertTrue(blank.problems().stream().anyMatch(problem -> problem.contains("CSV content")));
+
+        String header = "bookingDate,valueDate,amount,currency,counterparty,reference,externalId";
+        var noRows = treasury.previewStatementCsv(VIEWER, 1, bankId, BigDecimal.ZERO,
+                BigDecimal.ZERO, header + "\n  \n");
+        assertTrue(noRows.problems().stream().anyMatch(problem -> problem.contains("no data rows")));
+        var duplicates = treasury.previewStatementCsv(VIEWER, 1, bankId, BigDecimal.ZERO,
+                new BigDecimal("20.00"), header + "\n"
+                        + "2030-06-14,2030-06-15,10.00,EUR,Customer,R1,DUP-" + suffix + "\n"
+                        + "2030-06-14,2030-06-15,10.00,EUR,Customer,R2,DUP-" + suffix);
+        assertTrue(duplicates.problems().stream().anyMatch(problem -> problem.contains("Duplicate externalId in CSV")));
+        assertTrue(duplicates.problems().stream().anyMatch(problem -> problem.contains("imbalance")));
+        assertEquals(statementCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM treasury_statement WHERE entity_id = 1", Integer.class));
+    }
+
+    /** With no statement history, forecast opening cash comes from the signed CASH trial balance. */
+    @Test
+    void cashForecastUsesBookBalanceWhenNoStatements() {
+        long cash = accounting.requireMappedAccount(ADMIN, 1, AccountRole.CASH).id();
+        long revenue = accounting.requireMappedAccount(ADMIN, 1, AccountRole.REVENUE).id();
+        accounting.postBalanced(ADMIN, 1, "TR-OPEN-CASH-" + suffix, "MANUAL",
+                "TR-OPEN-CASH-KEY-" + suffix, DATE, "Educational opening cash",
+                List.of(new JournalLineRequest(cash, new BigDecimal("100.00"), BigDecimal.ZERO,
+                                null, "Cash opening"),
+                        new JournalLineRequest(revenue, BigDecimal.ZERO, new BigDecimal("100.00"),
+                                null, "Opening revenue")));
+
+        CashForecast forecast = treasury.forecast(VIEWER, 1, DATE, 30);
+        assertEquals(new BigDecimal("100.00"), forecast.openingBalance());
+        assertEquals(new BigDecimal("100.00"), forecast.projectedClosing());
+        assertEquals(1, forecast.lines().size());
     }
 
     /** Forecast includes real open AR and AP due amounts from public APIs. */
@@ -303,12 +912,48 @@ class TreasuryServiceTest {
         payables.postInvoice(ADMIN, 1, apInvoice);
         assertEquals(new BigDecimal("60.00"), payables.invoice(VIEWER, 1, apInvoice).openBalance());
 
+        long overdueInvoice = receivables.createManualInvoice(ADMIN, 1, "TR-AR-OVERDUE-" + suffix,
+                "TR-AR-OVERDUE-KEY-" + suffix, customerId, "EUR", DATE.minusDays(1), "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Overdue consulting", BigDecimal.ONE,
+                        new BigDecimal("100.00"), taxCategory)));
+        receivables.postInvoice(ADMIN, 1, overdueInvoice);
+        long endBoundaryInvoice = receivables.createManualInvoice(ADMIN, 1, "TR-AR-END-" + suffix,
+                "TR-AR-END-KEY-" + suffix, customerId, "EUR", DATE.plusDays(1), "DE",
+                List.of(new ManualInvoiceLineRequest(null, "End-boundary consulting", BigDecimal.ONE,
+                        new BigDecimal("100.00"), taxCategory)));
+        receivables.postInvoice(ADMIN, 1, endBoundaryInvoice);
+        long futureInvoice = receivables.createManualInvoice(ADMIN, 1, "TR-AR-FUTURE-" + suffix,
+                "TR-AR-FUTURE-KEY-" + suffix, customerId, "EUR", DATE.plusDays(2), "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Future consulting", BigDecimal.ONE,
+                        new BigDecimal("100.00"), taxCategory)));
+        receivables.postInvoice(ADMIN, 1, futureInvoice);
+
         CashForecast forecast = treasury.forecast(VIEWER, 1, DATE.plusDays(30), 1);
         assertTrue(forecast.disclaimer().contains("ILLUSTRATIVE"));
-        assertEquals(new BigDecimal("120.00"), forecast.projectedArInflows());
+        assertEquals(new BigDecimal("240.00"), forecast.projectedArInflows());
         assertEquals(new BigDecimal("60.00"), forecast.projectedApOutflows());
         assertTrue(forecast.lines().stream().anyMatch(line -> line.reference().equals("TR-AR-INV-" + suffix)));
+        assertTrue(forecast.lines().stream().anyMatch(line -> line.reference().equals("TR-AR-END-" + suffix)));
+        assertFalse(forecast.lines().stream().anyMatch(line -> line.reference().equals("TR-AR-OVERDUE-" + suffix)));
+        assertFalse(forecast.lines().stream().anyMatch(line -> line.reference().equals("TR-AR-FUTURE-" + suffix)));
         assertTrue(forecast.lines().stream().anyMatch(line -> line.reference().equals("TR-AP-INV-" + suffix)));
+        long arPayment1 = receivables.recordPayment(ADMIN, 1, "TR-AR-PAY-BASE-" + suffix,
+                "TR-AR-PAY-BASE-KEY-" + suffix, customerId, new BigDecimal("120.00"), "EUR", DATE);
+        receivables.allocatePayment(ADMIN, 1, arPayment1, arInvoice, new BigDecimal("120.00"));
+        long arPayment2 = receivables.recordPayment(ADMIN, 1, "TR-AR-PAY-END-" + suffix,
+                "TR-AR-PAY-END-KEY-" + suffix, customerId, new BigDecimal("120.00"), "EUR", DATE);
+        receivables.allocatePayment(ADMIN, 1, arPayment2, endBoundaryInvoice, new BigDecimal("120.00"));
+        long apPayment = payables.recordPayment(ADMIN, 1, "TR-AP-PAY-FORECAST-" + suffix,
+                "TR-AP-PAY-FORECAST-KEY-" + suffix, supplierId, new BigDecimal("60.00"), "EUR", DATE);
+        payables.allocatePayment(ADMIN, 1, apPayment, apInvoice, new BigDecimal("60.00"));
+        CashForecast settled = treasury.forecast(VIEWER, 1, DATE.plusDays(30), 1);
+        assertEquals(BigDecimal.ZERO.setScale(2), settled.projectedArInflows());
+        assertEquals(BigDecimal.ZERO.setScale(2), settled.projectedApOutflows());
+        assertEquals(new BigDecimal("180.00"), settled.openingBalance());
+        assertEquals(1, settled.lines().size());
+        assertThrows(IllegalArgumentException.class, () -> treasury.forecast(VIEWER, 1, null, 30));
+        assertThrows(IllegalArgumentException.class, () -> treasury.forecast(VIEWER, 1, DATE, 0));
+        assertThrows(IllegalArgumentException.class, () -> treasury.forecast(VIEWER, 1, DATE, 366));
     }
 
     /** VIEWER cannot import; foreign entity access fails. */
@@ -324,5 +969,25 @@ class TreasuryServiceTest {
                 "TR-V-" + suffix, "No", "EUR", "SIMVIEW" + suffix));
         assertThrows(IllegalArgumentException.class,
                 () -> treasury.bankAccount(VIEWER, 99999, bankId));
+    }
+
+    private long importSingleLine(String reference, LocalDate valueDate, BigDecimal amount,
+                                  String currency, String externalSuffix) {
+        String token = suffix + "-" + externalSuffix + "-" + RUN.incrementAndGet();
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                %s,%s,%s,%s,Counterparty,%s,EXT-%s
+                """.formatted(valueDate, valueDate, amount.toPlainString(), currency, reference, token);
+        BigDecimal opening = new BigDecimal("1000.00");
+        return treasury.importStatement(ADMIN, 1, bankId, "TR-SUGGEST-" + token, valueDate,
+                opening, opening.add(amount), csv, "TR-SUGGEST-KEY-" + token);
+    }
+
+    private void assertImportRejected(long bankAccountId, String reference, LocalDate statementDate,
+                                      BigDecimal openingBalance, BigDecimal closingBalance,
+                                      String csvContent, String sourceKey) {
+        assertThrows(IllegalArgumentException.class, () -> treasury.importStatement(ADMIN, 1,
+                bankAccountId, reference, statementDate, openingBalance, closingBalance,
+                csvContent, sourceKey));
     }
 }
