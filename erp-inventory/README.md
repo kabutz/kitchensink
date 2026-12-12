@@ -253,3 +253,33 @@ Repeated SKU lines with distinct serials retain each line's captured cost. Tests
 legacy posting with no quantity/layer/event/audit effect, cancellation/recovery,
 11.00 + 17.00 + 23.00 = 51.00 valuation and stable retry identity. The real receipt
 POST/render regression verifies actionable feedback and an unchanged DRAFT.
+
+INV-ELIG-01/02: saving a draft does not freeze eligibility. A new receipt posting
+requires active destination bin/warehouse and ACTIVE Catalog SKUs, checked before
+any physical effect. New transfer dispatch requires active source and destination
+storage; transfer receipt rechecks active destination storage. A failed operation
+preserves its DRAFT/DISPATCHED state, quantities, costs and serial/transit evidence.
+Reactivate eligible records and retry, or cancel/recreate a draft for replacement
+SKUs. A permanently discontinued SKU cannot receive new stock from an old draft.
+
+Historical successful retries remain valid after storage/SKU retirement and return
+original event IDs. Receiving already dispatched stock may finish after source
+storage or the SKU retires: that operation relocates captured stock, not a new
+Catalog acquisition. INV-ELIG-03 checks destination deactivation versus receipt
+under synchronized competing transactions; either serialized outcome must preserve
+quantity/cost and permit reactivation/recovery. The receipt form shows guidance and
+its real POST regression verifies error feedback, recovery and no duplicate effect.
+
+INV-REF-01: caller document/reservation references remain normalized 1–20-character
+business codes. Inventory's derived event references use their own 1–40-character
+bound, matching the existing movement/serial history columns. A 20-character
+reservation therefore issues as `RSV-<reference>` (24 characters); transfer events
+use `<reference>-OUT/-IN/-REV`, and counts use `<reference>-VAR`. Generated text,
+source identities and retry IDs are unchanged; nothing is truncated or re-keyed.
+No external reference/code limit or applied migration changes.
+
+The maximum-reference service regressions verify reservation fulfillment/serial
+history, transfer dispatch/receipt/reversal, count variance, captured 11.00 serial
+cost and 4.00 count variance, original retry IDs and no extra effects. Separate
+21-character caller inputs for receipt, reservation, transfer and count still
+reject before persistence. Existing collision and rollback regressions remain.

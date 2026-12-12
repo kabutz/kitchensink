@@ -395,3 +395,71 @@ No public API signature, module edge, root wiring, applied migration or journal
 path changed. No demo-data changes, branch sync, merge or push. Updated status
 contains actual module/business coverage and continuation instructions. These
 owned corrections are ready for review, not full scope acceptance or financial E2E.
+
+## Posting eligibility continuation — base 1f73bc2
+
+Proposal posting-eligibility-proposal.md precedes correction to unchanged Inventory
+postReceipt/dispatchTransfer/receiveTransfer APIs. New effects recheck active storage;
+new acquisition receipt also rechecks ACTIVE Catalog SKUs. Existing terminal retries
+remain historical and bypass current eligibility. Transfer receipt may finish after
+source/SKU retirement because it relocates previously dispatched stock.
+
+Baseline three regressions failed expected-exception assertions (3/3/0/0), log
+/tmp/logistics-eligibility-before.log. Correction tests multi-line no-effect rejection,
+reactivation, discontinued cancellation, immutable retries, serial transit and cost,
+warehouse/bin deactivation, synchronized receipt/deactivation and real form feedback.
+No migration/dependency/wiring/journal change. First focused verification exposed
+an existing generated movement-reference limit: a valid 18-character transfer ref
+plus suffix was rejected by the 20-character movement validator despite VARCHAR(40).
+Shortened only the eligibility race fixture to isolate that separate defect; its
+explicit boundary proposal/regression is the next slice, not discarded evidence.
+
+Eligibility final Java 25 focused verify/Javadoc PASS 2026-12-12 19:56:11 Europe/
+Athens, log /tmp/logistics-eligibility-verify-complete.log. Includes independent
+saved-draft revalidation, multi-line atomic rejection, active storage recovery,
+retired-SKU transit completion, synchronized destination deactivation and real MVC
+error/retry behavior. Race zero uses numeric comparison (SQL returns scale-zero
+COALESCE), without imposing a new public decimal-scale contract. Existing Javadoc
+warnings and overall coverage backlog remain. Generated movement-reference fix is
+separately proposed next; do not broaden public 20-character business codes.
+
+## Generated movement reference bounds — next slice
+
+INV-REF-01 proposal generated-movement-reference-proposal.md precedes correction.
+Four maximum-length operations failed baseline on movement-reference validation:
+reservation consumption, transfer dispatch/receipt, dispatch reversal and count.
+Retain public business-code bound 20, validate internal generated movement refs
+against existing VARCHAR(40); no new schema, suffix scheme, source identity or
+consumer API. Tests cover exact derived text, captured costs, serial history,
+retry identity and rejected 21-character external input. Focused verify pending.
+
+Generated-reference focused verify/Javadoc PASS 2026-12-12 19:59:38 Europe/Athens,
+log /tmp/logistics-reference-verify.log. All current Inventory/MVC/concurrency tests
+included, alongside four new max-reference regressions and external-bound rejection.
+No migration, wiring or new journal path. Immutable combined full-reactor proof
+will follow this commit; no acceptance claim until actual results are recorded.
+
+## Final continuation review order and full proof
+
+1. 1aa65aa — INV-ELIG-01/02/03: posting-time storage/Catalog checks, no-effect
+   rejection, reactivation/retry, existing in-transit retirement handling, synchronized
+   receipt/deactivation and actual receipt form feedback.
+2. a8f96ac — INV-REF-01: generated movement references use existing 40-character
+   bound; public business refs remain 20; maximum reservation/transfer/reversal/count
+   keys work with exact serial/quantity/cost/retry evidence. No migration or re-keying.
+
+Combined exact source a8f96ac7b3edc790e04eb30edf91f632195f5684 passed Java 25
+`./mvnw clean verify` at 2026-12-12 20:15:18 Europe/Athens: 370/0/0/0,
+Inventory 51, Procurement 17, Fulfillment 10, DistributionIT 13. Report XMLs all
+identify JVM 25.0.4.1. Immutable source archive
+/tmp/kitchensink-logistics-a8f96ac-191b37lw; log
+/tmp/logistics-pinned-a8f96ac-verify.log. Earlier focused verify/Javadoc passes
+64 and 68 tests, no failures/errors/skips; existing Javadoc warnings remain.
+
+Module line/branch coverage: Inventory 88.47%/74.80%, Procurement 84.02%/61.26%,
+Fulfillment 84.23%/64.36%; targets are not all met. These corrections are reviewable,
+not full assigned-scope acceptance. No shared wiring, module edge, journal path,
+schema, demo-data file, other-owner source, database reset, merge or push changed.
+No old physical history was rewritten. New proposals remain pending external owner
+acceptance despite actual implementation/verification. Continue with the remaining
+negative-path matrix and cross-owner contracts listed in current status.
