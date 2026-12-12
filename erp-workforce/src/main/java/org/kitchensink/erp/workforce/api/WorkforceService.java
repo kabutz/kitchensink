@@ -279,6 +279,29 @@ public interface WorkforceService {
     WorkforcePayrollRun approvePayrollPreview(Actor actor, long entityId, long payrollRunId);
 
     /**
+     * Cancels an active draft or approved simulation and releases its period without deleting the snapshot.
+     * Exact retries by the same administrator and reason return the cancelled run; no financial reversal is needed.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param payrollRunId active preview to cancel
+     * @param reason fictional cancellation explanation retained for audit
+     * @return cancelled historical preview
+     */
+    WorkforcePayrollRun cancelPayrollPreview(Actor actor, long entityId, long payrollRunId, String reason);
+
+    /**
+     * Recalculates a fresh draft from currently approved time after cancelling the latest preview for the period.
+     * The prior run and lines remain unchanged; a new entity-scoped key is required for the replacement snapshot.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param cancelledRunId latest cancelled preview to replace
+     * @param idempotencyKey stable exact-period replacement replay key
+     * @return the new draft preview linked to the cancelled run
+     */
+    WorkforcePayrollRun reopenPayrollPreview(Actor actor, long entityId, long cancelledRunId,
+                                             String idempotencyKey);
+
+    /**
      * Lists monthly simulated payroll snapshots in descending period order.
      * @param actor administrator because totals are sensitive
      * @param entityId owning legal entity

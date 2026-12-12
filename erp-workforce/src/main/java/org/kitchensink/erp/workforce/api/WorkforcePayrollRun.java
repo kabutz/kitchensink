@@ -16,14 +16,19 @@ import java.time.LocalDate;
  * @param netAmount gross less illustrative withholding
  * @param currency entity functional currency
  * @param employeeCount number of employee lines
- * @param status draft or approved simulation state
+ * @param status active draft/approved state or retained cancelled snapshot
  * @param idempotencyKey monthly preview replay key
  * @param approvedBy approving administrator, null while draft
  * @param createdAt preview creation instant
+ * @param reopenedFromRunId cancelled run replaced by this fresh snapshot, if any
+ * @param cancelledBy administrator who cancelled this snapshot, null while active
+ * @param cancellationReason fictional cancellation explanation, null while active
+ * @param cancelledAt cancellation instant, null while active
  */
 public record WorkforcePayrollRun(long id, long entityId, LocalDate periodStartsOn, LocalDate periodEndsOn,
                                   BigDecimal grossAmount, BigDecimal illustrativeWithholding,
                                   BigDecimal netAmount, String currency, int employeeCount,
                                   WorkforcePayrollStatus status, String idempotencyKey,
-                                  String approvedBy, Instant createdAt) {
+                                  String approvedBy, Instant createdAt, Long reopenedFromRunId,
+                                  String cancelledBy, String cancellationReason, Instant cancelledAt) {
 }

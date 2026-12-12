@@ -32,6 +32,7 @@ import org.kitchensink.erp.workforce.api.WorkforceShiftStatus;
 import org.kitchensink.erp.workforce.api.WorkforceTeam;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -82,13 +83,19 @@ public class JdbcWorkforceService implements WorkforceService {
                     rs.getString("currency"), WorkforceApprovalStatus.valueOf(rs.getString("status")),
                     rs.getString("decided_by"), rs.getString("decision_note"),
                     rs.getObject("created_at", OffsetDateTime.class).toInstant());
-    private static final RowMapper<WorkforcePayrollRun> PAYROLL_ROW = (rs, row) ->
-            new WorkforcePayrollRun(rs.getLong("id"), rs.getLong("entity_id"),
-                    rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
-                    rs.getBigDecimal("gross_amount"), rs.getBigDecimal("illustrative_withholding"),
-                    rs.getBigDecimal("net_amount"), rs.getString("currency"), rs.getInt("employee_count"),
-                    WorkforcePayrollStatus.valueOf(rs.getString("status")), rs.getString("idempotency_key"),
-                    rs.getString("approved_by"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforcePayrollRun> PAYROLL_ROW = (rs, row) -> {
+        OffsetDateTime cancelledAt = rs.getObject("cancelled_at", OffsetDateTime.class);
+        return new WorkforcePayrollRun(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
+                rs.getBigDecimal("gross_amount"), rs.getBigDecimal("illustrative_withholding"),
+                rs.getBigDecimal("net_amount"), rs.getString("currency"), rs.getInt("employee_count"),
+                cancelledAt == null ? WorkforcePayrollStatus.valueOf(rs.getString("status"))
+                        : WorkforcePayrollStatus.CANCELLED,
+                rs.getString("idempotency_key"), rs.getString("approved_by"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("reopened_from_run_id", Long.class), rs.getString("cancelled_by"),
+                rs.getString("cancellation_reason"), cancelledAt == null ? null : cancelledAt.toInstant());
+    };
     private static final RowMapper<WorkforcePayrollLine> PAYROLL_LINE_ROW = (rs, row) ->
             new WorkforcePayrollLine(rs.getLong("payroll_run_id"), rs.getLong("employee_id"),
                     rs.getString("employee_reference"), rs.getBigDecimal("hours"),
@@ -723,12 +730,61 @@ public class JdbcWorkforceService implements WorkforceService {
             }
             throw new IllegalArgumentException("Payroll idempotency key was reused for another period.");
         }
+        Long activeRunId = lockPayrollPeriod(entityId, periodStartsOn, periodEndsOn);
+        if (activeRunId != null) {
+            throw new IllegalStateException("A payroll preview already locks this entity pay period.");
+        }
         if (exists("""
                 SELECT id FROM workforce_payroll_run
                 WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ?
                 """, entityId, periodStartsOn, periodEndsOn)) {
-            throw new IllegalStateException("A payroll preview already locks this entity pay period.");
+            throw new IllegalStateException("A cancelled preview exists; reopen it to create a fresh snapshot.");
         }
+        return createPayrollSnapshot(actor, entity, periodStartsOn, periodEndsOn, key, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkforcePayrollRun reopenPayrollPreview(Actor actor, long entityId, long cancelledRunId,
+                                                     String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String key = idempotencyKey(idempotencyKey);
+        WorkforcePayrollRun cancelledRun = requirePayrollRun(entityId, cancelledRunId);
+        List<WorkforcePayrollRun> byKey = jdbc.query("""
+                SELECT * FROM workforce_payroll_run WHERE entity_id = ? AND idempotency_key = ?
+                """, PAYROLL_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            WorkforcePayrollRun existing = byKey.getFirst();
+            if (java.util.Objects.equals(existing.reopenedFromRunId(), cancelledRunId)
+                    && existing.periodStartsOn().equals(cancelledRun.periodStartsOn())
+                    && existing.periodEndsOn().equals(cancelledRun.periodEndsOn())) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Payroll idempotency key was reused for a different preview.");
+        }
+        if (cancelledRun.status() != WorkforcePayrollStatus.CANCELLED) {
+            throw new IllegalStateException("Only a cancelled payroll preview can be reopened.");
+        }
+        validateMonthlyPeriod(cancelledRun.periodStartsOn(), cancelledRun.periodEndsOn());
+        Long activeRunId = lockPayrollPeriod(entityId, cancelledRun.periodStartsOn(), cancelledRun.periodEndsOn());
+        if (activeRunId != null) {
+            throw new IllegalStateException("Another payroll preview already locks this entity pay period.");
+        }
+        Long latestRunId = jdbc.queryForObject("""
+                SELECT MAX(id) FROM workforce_payroll_run
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ?
+                """, Long.class, entityId, cancelledRun.periodStartsOn(), cancelledRun.periodEndsOn());
+        if (latestRunId == null || latestRunId != cancelledRunId) {
+            throw new IllegalStateException("Only the latest cancelled preview can be reopened.");
+        }
+        return createPayrollSnapshot(actor, platform.legalEntity(actor, entityId), cancelledRun.periodStartsOn(),
+                cancelledRun.periodEndsOn(), key, cancelledRunId);
+    }
+
+    private WorkforcePayrollRun createPayrollSnapshot(Actor actor, LegalEntity entity, LocalDate periodStartsOn,
+                                                       LocalDate periodEndsOn, String key, Long reopenedFromRunId) {
+        long entityId = entity.id();
         if (exists("""
                 SELECT id FROM workforce_time_entry WHERE entity_id = ? AND status = 'SUBMITTED'
                     AND work_date BETWEEN ? AND ?
@@ -764,10 +820,10 @@ public class JdbcWorkforceService implements WorkforceService {
         long runId = insert("""
                 INSERT INTO workforce_payroll_run (entity_id, period_starts_on, period_ends_on, gross_amount,
                     illustrative_withholding, net_amount, currency, employee_count, status, idempotency_key,
-                    created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)
+                    created_by, created_at, reopened_from_run_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)
                 """, entityId, periodStartsOn, periodEndsOn, grossTotal, withholdingTotal, netTotal,
-                entity.currency(), calculations.size(), key, actor.id(), offset(now));
+                entity.currency(), calculations.size(), key, actor.id(), offset(now), reopenedFromRunId);
         for (PayrollCalculation calculation : calculations) {
             PayrollInput input = calculation.input();
             jdbc.update("""
@@ -779,9 +835,19 @@ public class JdbcWorkforceService implements WorkforceService {
                     input.hourlyRate(), calculation.gross(), calculation.withholding(), calculation.net(),
                     entity.currency());
         }
-        event(actor, entityId, "PAYROLL", runId, "PAYROLL_PREVIEW_CREATED",
-                "Non-posting payroll preview for " + periodStartsOn + " through " + periodEndsOn + ".", now);
-        platform.recordAuditEvent(actor, "Illustrative payroll preview " + runId + " created for entity "
+        int activated = jdbc.update("""
+                UPDATE workforce_payroll_period_lock SET active_run_id = ?
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? AND active_run_id IS NULL
+                """, runId, entityId, periodStartsOn, periodEndsOn);
+        if (activated != 1) {
+            throw new IllegalStateException("Payroll period lock changed while the preview was being created.");
+        }
+        String eventType = reopenedFromRunId == null ? "PAYROLL_PREVIEW_CREATED" : "PAYROLL_PREVIEW_REOPENED";
+        String action = reopenedFromRunId == null ? "created" : "reopened from " + reopenedFromRunId;
+        event(actor, entityId, "PAYROLL", runId, eventType,
+                "Non-posting payroll preview " + action + " for " + periodStartsOn + " through " + periodEndsOn + ".",
+                now);
+        platform.recordAuditEvent(actor, "Illustrative payroll preview " + runId + " " + action + " for entity "
                 + entityId + "; no tax filing, journal or payment");
         return requirePayrollRun(entityId, runId);
     }
@@ -792,18 +858,75 @@ public class JdbcWorkforceService implements WorkforceService {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
         WorkforcePayrollRun run = requirePayrollRun(entityId, payrollRunId);
+        Long activeRunId = lockPayrollPeriod(entityId, run.periodStartsOn(), run.periodEndsOn());
+        run = requirePayrollRun(entityId, payrollRunId);
+        if (activeRunId == null || activeRunId.longValue() != payrollRunId) {
+            throw new IllegalStateException("Only the active payroll preview can be approved.");
+        }
         if (run.status() == WorkforcePayrollStatus.APPROVED) {
             return run;
         }
+        if (run.status() != WorkforcePayrollStatus.DRAFT) {
+            throw new IllegalStateException("Only a draft payroll preview can be approved.");
+        }
         Instant now = clock.instant();
-        jdbc.update("""
+        int updated = jdbc.update("""
                 UPDATE workforce_payroll_run SET status = 'APPROVED', approved_by = ?
-                WHERE entity_id = ? AND id = ? AND status = 'DRAFT'
+                WHERE entity_id = ? AND id = ? AND status = 'DRAFT' AND cancelled_at IS NULL
                 """, actor.id(), entityId, payrollRunId);
+        if (updated != 1) {
+            throw new IllegalStateException("Payroll preview changed while approval was being processed.");
+        }
         event(actor, entityId, "PAYROLL", payrollRunId, "PAYROLL_PREVIEW_APPROVED",
                 "Simulated payroll preview approved; no posting or payment.", now);
         platform.recordAuditEvent(actor, "Illustrative payroll preview " + payrollRunId
                 + " approved for entity " + entityId + "; no journal or payment");
+        return requirePayrollRun(entityId, payrollRunId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforcePayrollRun cancelPayrollPreview(Actor actor, long entityId, long payrollRunId, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String note = text(reason, 300, "Payroll preview cancellation reason");
+        WorkforcePayrollRun run = requirePayrollRun(entityId, payrollRunId);
+        if (run.status() == WorkforcePayrollStatus.CANCELLED) {
+            if (actor.id().equals(run.cancelledBy()) && note.equals(run.cancellationReason())) {
+                return run;
+            }
+            throw new IllegalStateException("Cancelled payroll preview is immutable; its period may be reopened.");
+        }
+        Long activeRunId = lockPayrollPeriod(entityId, run.periodStartsOn(), run.periodEndsOn());
+        run = requirePayrollRun(entityId, payrollRunId);
+        if (run.status() == WorkforcePayrollStatus.CANCELLED) {
+            if (actor.id().equals(run.cancelledBy()) && note.equals(run.cancellationReason())) {
+                return run;
+            }
+            throw new IllegalStateException("Payroll preview was cancelled with a different reason.");
+        }
+        if (activeRunId == null || activeRunId.longValue() != payrollRunId) {
+            throw new IllegalStateException("Only the active payroll preview can be cancelled.");
+        }
+        Instant now = clock.instant();
+        int cancelled = jdbc.update("""
+                UPDATE workforce_payroll_run SET cancelled_by = ?, cancellation_reason = ?, cancelled_at = ?
+                WHERE entity_id = ? AND id = ? AND cancelled_at IS NULL
+                """, actor.id(), note, offset(now), entityId, payrollRunId);
+        if (cancelled != 1) {
+            throw new IllegalStateException("Payroll preview changed while cancellation was being processed.");
+        }
+        int released = jdbc.update("""
+                UPDATE workforce_payroll_period_lock SET active_run_id = NULL
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? AND active_run_id = ?
+                """, entityId, run.periodStartsOn(), run.periodEndsOn(), payrollRunId);
+        if (released != 1) {
+            throw new IllegalStateException("Payroll period lock changed while cancellation was being processed.");
+        }
+        event(actor, entityId, "PAYROLL", payrollRunId, "PAYROLL_PREVIEW_CANCELLED",
+                "Simulated payroll preview cancelled; snapshot retained and period released.", now);
+        platform.recordAuditEvent(actor, "Illustrative payroll preview " + payrollRunId + " cancelled for entity "
+                + entityId + "; no journal or payment was reversed");
         return requirePayrollRun(entityId, payrollRunId);
     }
 
@@ -921,8 +1044,29 @@ public class JdbcWorkforceService implements WorkforceService {
 
     private boolean hasPayrollRun(long entityId, LocalDate date) {
         return exists("""
-                SELECT id FROM workforce_payroll_run WHERE entity_id = ? AND ? BETWEEN period_starts_on AND period_ends_on
+                SELECT active_run_id FROM workforce_payroll_period_lock
+                WHERE entity_id = ? AND active_run_id IS NOT NULL AND ? BETWEEN period_starts_on AND period_ends_on
                 """, entityId, date);
+    }
+
+    private Long lockPayrollPeriod(long entityId, LocalDate startsOn, LocalDate endsOn) {
+        try {
+            jdbc.update("""
+                    INSERT INTO workforce_payroll_period_lock
+                        (entity_id, period_starts_on, period_ends_on, active_run_id)
+                    VALUES (?, ?, ?, NULL)
+                    """, entityId, startsOn, endsOn);
+        } catch (DuplicateKeyException ignored) {
+            // Existing period rows are locked by the following query.
+        }
+        List<Long> activeRunIds = jdbc.query("""
+                SELECT active_run_id FROM workforce_payroll_period_lock
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? FOR UPDATE
+                """, (rs, row) -> rs.getObject("active_run_id", Long.class), entityId, startsOn, endsOn);
+        if (activeRunIds.isEmpty()) {
+            throw new IllegalStateException("Payroll period lock could not be acquired.");
+        }
+        return activeRunIds.getFirst();
     }
 
     private int weekdays(LocalDate startsOn, LocalDate endsOn) {

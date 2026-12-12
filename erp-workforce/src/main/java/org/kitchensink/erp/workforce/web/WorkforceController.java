@@ -98,6 +98,7 @@ public class WorkforceController {
         model.addAttribute("timeCorrectionNonce", nonce);
         model.addAttribute("expenseKey", "expense-" + nonce);
         model.addAttribute("payrollKey", "payroll-" + nonce);
+        model.addAttribute("payrollReopenNonce", nonce);
         LocalDate today = LocalDate.now(clock);
         model.addAttribute("today", today);
         model.addAttribute("payrollStart", today.withDayOfMonth(1));
@@ -249,6 +250,23 @@ public class WorkforceController {
     public String approvePayroll(@PathVariable long runId, HttpSession session, RedirectAttributes redirect) {
         return action(session, redirect, "Simulated payroll preview approved; no journal or payment.",
                 () -> workforce.approvePayrollPreview(actor(session), selectedEntityId(session), runId));
+    }
+
+    /** Cancels an active simulated payroll preview while retaining its calculation snapshot. */
+    @PostMapping("/workforce/payroll/{runId}/cancel")
+    public String cancelPayroll(@PathVariable long runId, @RequestParam String reason,
+                                HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Payroll preview cancelled; snapshot retained and period released.",
+                () -> workforce.cancelPayrollPreview(actor(session), selectedEntityId(session), runId, reason));
+    }
+
+    /** Recalculates a fresh non-posting preview from the current approved time records. */
+    @PostMapping("/workforce/payroll/{runId}/reopen")
+    public String reopenPayroll(@PathVariable long runId, @RequestParam String idempotencyKey,
+                                HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Fresh simulated payroll preview created; earlier snapshots are retained.",
+                () -> workforce.reopenPayrollPreview(actor(session), selectedEntityId(session), runId,
+                        idempotencyKey));
     }
 
     private String action(HttpSession session, RedirectAttributes redirect, String success, Runnable operation) {

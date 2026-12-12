@@ -537,6 +537,77 @@ class WorkforceServiceTest {
     }
 
     @Test
+    void payrollPreviewCanBeCancelledAndReopenedThroughTheAdministratorScreen() throws Exception {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var entry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), BigDecimal.ONE);
+        workforce.decideTimeEntry(ADMIN, entityId, entry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional approved time");
+        var run = workforce.generatePayrollPreview(ADMIN, entityId, PERIOD_START, PERIOD_END,
+                "payroll-cancel-route-" + UUID.randomUUID());
+        assertThrows(IllegalStateException.class, () -> workforce.recordTimeEntry(ADMIN, entityId, employeeId,
+                reference("TIME"), LocalDate.of(2028, 11, 7), BigDecimal.ONE, null, null,
+                "locked-payroll-time-" + UUID.randomUUID()));
+        assertThrows(IllegalStateException.class, () -> workforce.generatePayrollPreview(ADMIN, entityId,
+                PERIOD_START, PERIOD_END, "duplicate-payroll-" + UUID.randomUUID()));
+        assertThrows(IllegalStateException.class, () -> workforce.reopenPayrollPreview(ADMIN, entityId,
+                run.id(), "reopen-active-" + UUID.randomUUID()));
+        assertThrows(SecurityException.class, () -> workforce.cancelPayrollPreview(VIEWER, entityId,
+                run.id(), "Viewer cancellation"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.cancelPayrollPreview(ADMIN, newEntity(),
+                run.id(), "Cross entity cancellation"));
+
+        mvc.perform(post("/workforce/payroll/{runId}/cancel", run.id())
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("reason", "Fictional preview cancellation"))
+                .andExpect(status().is3xxRedirection());
+        var cancelled = workforce.payrollRun(ADMIN, entityId, run.id());
+        assertEquals(WorkforcePayrollStatus.CANCELLED, cancelled.status());
+        assertEquals("Fictional preview cancellation", cancelled.cancellationReason());
+        assertEquals(1, workforce.payrollLines(ADMIN, entityId, run.id()).size());
+        assertEquals(cancelled, workforce.cancelPayrollPreview(ADMIN, entityId, run.id(),
+                "Fictional preview cancellation"));
+        assertThrows(IllegalStateException.class, () -> workforce.cancelPayrollPreview(ADMIN, entityId,
+                run.id(), "Different cancellation reason"));
+        assertThrows(IllegalStateException.class, () -> workforce.generatePayrollPreview(ADMIN, entityId,
+                PERIOD_START, PERIOD_END, "generate-over-cancelled-" + UUID.randomUUID()));
+
+        var additionalEntry = time(entityId, employeeId, LocalDate.of(2028, 11, 7), new BigDecimal("2.00"));
+        assertThrows(IllegalStateException.class, () -> workforce.reopenPayrollPreview(ADMIN, entityId,
+                run.id(), "premature-reopen-" + UUID.randomUUID()));
+        workforce.decideTimeEntry(ADMIN, entityId, additionalEntry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional additional time approved");
+        String reopenKey = "payroll-reopen-" + UUID.randomUUID();
+        mvc.perform(post("/workforce/payroll/{runId}/reopen", run.id())
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("idempotencyKey", reopenKey))
+                .andExpect(status().is3xxRedirection());
+        var replacement = workforce.payrollRuns(ADMIN, entityId).getFirst();
+        assertEquals(WorkforcePayrollStatus.DRAFT, replacement.status());
+        assertEquals(run.id(), replacement.reopenedFromRunId());
+        assertEquals(new BigDecimal("60.00"), replacement.grossAmount());
+        assertEquals(new BigDecimal("3.00"), workforce.payrollLines(ADMIN, entityId, replacement.id())
+                .getFirst().hours());
+        assertEquals(cancelled, workforce.payrollRun(ADMIN, entityId, run.id()));
+        assertEquals(new BigDecimal("1.00"), workforce.payrollLines(ADMIN, entityId, run.id()).getFirst().hours());
+        assertEquals(replacement, workforce.reopenPayrollPreview(ADMIN, entityId, run.id(), reopenKey));
+        assertThrows(IllegalStateException.class, () -> workforce.reopenPayrollPreview(ADMIN, entityId,
+                run.id(), "second-reopen-" + UUID.randomUUID()));
+        assertThrows(IllegalStateException.class, () -> workforce.recordTimeEntry(ADMIN, entityId, employeeId,
+                reference("TIME"), LocalDate.of(2028, 11, 8), BigDecimal.ONE, null, null,
+                "reopened-payroll-time-" + UUID.randomUUID()));
+        mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk())
+                .andExpect(view().name("workforce/index"));
+
+        workforce.approvePayrollPreview(ADMIN, entityId, replacement.id());
+        var approvedCancellation = workforce.cancelPayrollPreview(ADMIN, entityId, replacement.id(),
+                "Fictional approved simulation withdrawn");
+        assertEquals(WorkforcePayrollStatus.CANCELLED, approvedCancellation.status());
+        assertEquals(ADMIN.id(), approvedCancellation.approvedBy());
+    }
+
+    @Test
     void invalidReferencesWorkingTimeDecisionsAndPayrollInputsAreRejected() {
         long entityId = newEntity();
         String teamReference = reference("TEAM");

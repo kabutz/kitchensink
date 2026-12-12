@@ -156,7 +156,7 @@
     </section>
 
     <section class="ks-panel" aria-labelledby="payroll-title">
-      <div class="ks-panel-heading"><div><h2 id="payroll-title">Simulated payroll</h2><p>Gross = approved hours × illustrative hourly rate, rounded HALF_UP to cents per employee. Illustrative withholding = 10% of gross, rounded HALF_UP. Generating a draft locks the period. No jurisdictional tax calculation, journal or payment.</p></div></div>
+      <div class="ks-panel-heading"><div><h2 id="payroll-title">Simulated payroll</h2><p>Gross = approved hours × illustrative hourly rate, rounded HALF_UP to cents per employee. Illustrative withholding = 10% of gross, rounded HALF_UP. An active preview locks the period; cancelling releases it, and reopening creates a new snapshot while retaining the cancelled run. No jurisdictional tax calculation, journal or payment.</p></div></div>
       <form method="post" th:action="@{/workforce/payroll}" class="row g-2 mb-3">
         <div class="col-md-4"><label class="form-label" for="payroll-start">Period start</label><input class="form-control" id="payroll-start" type="date" name="periodStartsOn" th:value="${payrollStart}" required></div>
         <div class="col-md-4"><label class="form-label" for="payroll-end">Period end</label><input class="form-control" id="payroll-end" type="date" name="periodEndsOn" th:value="${payrollEnd}" required></div>
@@ -166,7 +166,20 @@
       <div class="table-responsive" th:if="${!#lists.isEmpty(payrollRuns)}"><table class="table table-hover align-middle"><thead><tr><th>Period</th><th>Employees</th><th class="text-end">Gross</th><th class="text-end">Illustrative withholding</th><th class="text-end">Net</th><th>Status</th><th>Action</th></tr></thead>
         <tbody><th:block th:each="run : ${payrollRuns}">
           <tr><td th:text="${run.periodStartsOn() + ' – ' + run.periodEndsOn()}">Period</td><td th:text="${run.employeeCount()}">0</td><td class="text-end" th:text="${run.currency() + ' ' + #numbers.formatDecimal(run.grossAmount(), 1, 2)}">Gross</td><td class="text-end" th:text="${run.currency() + ' ' + #numbers.formatDecimal(run.illustrativeWithholding(), 1, 2)}">Withholding</td><td class="text-end" th:text="${run.currency() + ' ' + #numbers.formatDecimal(run.netAmount(), 1, 2)}">Net</td><td th:text="${run.status()}">DRAFT</td>
-            <td><form method="post" th:if="${run.status().name() == 'DRAFT'}" th:action="@{/workforce/payroll/{id}/approve(id=${run.id()})}"><button class="btn btn-sm btn-outline-primary" type="submit">Approve simulation</button></form></td>
+            <td>
+              <form method="post" th:if="${run.status().name() == 'DRAFT'}" th:action="@{/workforce/payroll/{id}/approve(id=${run.id()})}" class="mb-2"><button class="btn btn-sm btn-outline-primary" type="submit">Approve simulation</button></form>
+              <form method="post" th:if="${run.status().name() == 'DRAFT' || run.status().name() == 'APPROVED'}" th:action="@{/workforce/payroll/{id}/cancel(id=${run.id()})}" class="mb-2">
+                <input type="hidden" name="reason" value="Fictional payroll preview correction"><button class="btn btn-sm btn-outline-secondary" type="submit">Cancel preview</button>
+              </form>
+              <form method="post" th:if="${run.status().name() == 'CANCELLED'}" th:action="@{/workforce/payroll/{id}/reopen(id=${run.id()})}" class="mb-2">
+                <input type="hidden" name="idempotencyKey" th:value="${'payroll-reopen-' + run.id() + '-' + payrollReopenNonce}">
+                <button class="btn btn-sm btn-outline-warning" type="submit">Reopen with fresh snapshot</button>
+              </form>
+              <small th:if="${run.status().name() == 'CANCELLED'}" class="text-body-secondary"
+                     th:text="${run.cancelledBy() + ': ' + run.cancellationReason()}">Cancellation reason</small>
+              <small th:if="${run.reopenedFromRunId() != null}" class="text-body-secondary"
+                     th:text="${'Replacement for run ' + run.reopenedFromRunId()}">Replacement source</small>
+            </td>
           </tr>
           <tr><td colspan="7"><details><summary>Calculation lines</summary><table class="table table-sm"><thead><tr><th>Employee ref</th><th class="text-end">Hours</th><th class="text-end">Rate</th><th class="text-end">Gross</th><th class="text-end">Withholding</th><th class="text-end">Net</th></tr></thead><tbody>
             <tr th:each="line : ${payrollLines.get(run.id())}"><td th:text="${line.employeeReference()}">EMP-EDU</td><td class="text-end" th:text="${#numbers.formatDecimal(line.hours(), 1, 2)}">0.00</td><td class="text-end" th:text="${#numbers.formatDecimal(line.hourlyRate(), 1, 4)}">0.0000</td><td class="text-end" th:text="${#numbers.formatDecimal(line.grossAmount(), 1, 2)}">0.00</td><td class="text-end" th:text="${#numbers.formatDecimal(line.illustrativeWithholding(), 1, 2)}">0.00</td><td class="text-end" th:text="${#numbers.formatDecimal(line.netAmount(), 1, 2)}">0.00</td></tr>
