@@ -36,6 +36,7 @@
         <module name="erp-assets" />
         <module name="erp-workforce" />
         <module name="erp-quotations" />
+        <module name="erp-demo-data" />
         <module name="erp-catalog" />
         <module name="erp-accounting" />
       </profile>
@@ -49,6 +50,7 @@
       <module name="erp-assets" options="-parameters" />
       <module name="erp-catalog" options="-parameters" />
       <module name="erp-crm" options="-parameters" />
+      <module name="erp-demo-data" options="-parameters" />
       <module name="erp-foundation" options="-parameters" />
       <module name="erp-fulfillment" options="-parameters" />
       <module name="erp-inventory" options="-parameters" />
