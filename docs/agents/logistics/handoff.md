@@ -2,6 +2,25 @@
 
 AI-generated educational example. Not production software.
 
+## Latest handoff evidence
+
+Combined vendor-return and Fulfillment physical source implementation is d4e240a;
+e5bb396 is notes only. Inventory adjustment/lot implementation is 598909e; terminal
+retry code is 4ed8e29 with proposal 25748de. All are present in pinned efd7ca0.
+A clean git-archive copy of efd7ca0b06e51ab18617c27dfb6f352ca056f5b6 passed full
+Java 25 verify at 2026-12-12 12:35:40 Europe/Athens: 321 tests, zero failures/errors/
+skips, including 13 packaged named-module cases. Inventory 31, Procurement 13,
+Fulfillment 7. Surefire confirms Java 25.0.4.1. Logs/artifacts are under
+/tmp/logistics-pinned-efd7ca0-verify.log and /tmp/kitchensink-logistics-verify.NTxcLd.
+No runtime server was left manually running. Later Accounting QA work in b67fc5a
+is outside the pinned test result; logistics source is unchanged from the pin.
+
+Scope stays PARTIAL: coverage floors, typed/dated partial reservation effects and
+journal coupling are not complete. New stock-effect APIs report physical results,
+not financial eligibility. Read/date/idempotency and source-lineage contracts are
+in the owned proposals below. External acceptance/consumer work remains pending.
+
+
 Scope remains PARTIAL; coupled accounting integration is BLOCKED. Review the
 [contract proposal](contracts.md) before dependent implementation. Owner acceptance
 and merge are pending; no contract acceptance or journal verification is invented.
@@ -167,5 +186,13 @@ do not replace it with shipment confirmation time. Agree a dated consumption and
 fiscal-period boundary before journal orchestration. This is an integration request,
 not a claim that the physical source date is already financially eligible.
 
-Vendor-return implementation committed as d4e240a. Fulfillment physical source reads, pages
-and final verification notes are included in the following checkpoint commit.
+Both vendor-return and Fulfillment implementation landed in d4e240a because the
+shared index already contained both owned slices. e5bb396 contains verification
+notes only; its subject is broader than its actual diff. No history was rewritten.
+
+Final verification uses a pinned archive of efd7ca0b06e51ab18617c27dfb6f352ca056f5b6
+because external syncs continued changing the active checkout during tests.
+The archive is under /tmp/kitchensink-logistics-verify.NTxcLd; its disposable test
+DBs and generated build outputs are not committed. Logistics source is unchanged
+between e5bb396 and the later b67fc5a sync; later Accounting QA work belongs to QA.
+No merge/reset/rebase/push was issued by this agent to force a stable tree.
