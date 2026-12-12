@@ -32,6 +32,7 @@ import org.kitchensink.erp.workforce.api.WorkforceShiftStatus;
 import org.kitchensink.erp.workforce.api.WorkforceTeam;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
+import org.kitchensink.erp.workforce.api.WorkforceTimeEntryReversal;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -76,6 +77,20 @@ public class JdbcWorkforceService implements WorkforceService {
                     rs.getString("corrected_task_reference"), rs.getString("reason"),
                     rs.getString("idempotency_key"), rs.getString("corrected_by"),
                     rs.getObject("corrected_at", OffsetDateTime.class).toInstant());
+    private static final String TIME_REVERSAL_SELECT = """
+            SELECT r.id, r.entity_id, r.time_entry_id, t.employee_id, t.reference AS time_entry_reference,
+                t.work_date, t.hours, t.project_reference, t.task_reference, r.reason, r.idempotency_key,
+                r.reversed_by, r.reversed_at
+            FROM workforce_time_entry_reversal r JOIN workforce_time_entry t
+                ON t.entity_id = r.entity_id AND t.id = r.time_entry_id
+            """;
+    private static final RowMapper<WorkforceTimeEntryReversal> TIME_REVERSAL_ROW = (rs, row) ->
+            new WorkforceTimeEntryReversal(rs.getLong("id"), rs.getLong("entity_id"),
+                    rs.getLong("time_entry_id"), rs.getLong("employee_id"), rs.getString("time_entry_reference"),
+                    rs.getDate("work_date").toLocalDate(), rs.getBigDecimal("hours"),
+                    rs.getString("project_reference"), rs.getString("task_reference"), rs.getString("reason"),
+                    rs.getString("idempotency_key"), rs.getString("reversed_by"),
+                    rs.getObject("reversed_at", OffsetDateTime.class).toInstant());
     private static final RowMapper<WorkforceExpenseClaim> EXPENSE_ROW = (rs, row) ->
             new WorkforceExpenseClaim(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
                     rs.getString("reference"), rs.getDate("incurred_on").toLocalDate(), rs.getString("category"),
@@ -628,6 +643,64 @@ public class JdbcWorkforceService implements WorkforceService {
 
     @Override
     @Transactional
+    public WorkforceTimeEntryReversal reverseApprovedTimeEntry(Actor actor, long entityId, long timeEntryId,
+                                                                String reason, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String key = idempotencyKey(idempotencyKey);
+        String note = text(reason, 300, "Timesheet reversal reason");
+        WorkforceTimeEntryReversal replay = timeReversalByKey(entityId, key);
+        if (replay != null) {
+            if (replay.timeEntryId() == timeEntryId && replay.reason().equals(note)) {
+                return replay;
+            }
+            throw new IllegalArgumentException("Timesheet reversal key was reused with a different payload.");
+        }
+        WorkforceTimeEntry entry = requireTimeEntry(entityId, timeEntryId);
+        lockEmployeeRecord(entityId, entry.employeeId());
+        entry = lockTimeEntry(entityId, timeEntryId);
+        replay = timeReversalByKey(entityId, key);
+        if (replay != null) {
+            if (replay.timeEntryId() == timeEntryId && replay.reason().equals(note)) {
+                return replay;
+            }
+            throw new IllegalArgumentException("Timesheet reversal key was reused with a different payload.");
+        }
+        if (entry.status() != WorkforceApprovalStatus.APPROVED) {
+            throw new IllegalStateException("Only approved timesheet lines can be reversed.");
+        }
+        if (exists("SELECT id FROM workforce_time_entry_reversal WHERE entity_id = ? AND time_entry_id = ?",
+                entityId, timeEntryId)) {
+            throw new IllegalStateException("An approved timesheet line can be reversed only once.");
+        }
+        LocalDate periodStartsOn = entry.workDate().withDayOfMonth(1);
+        LocalDate periodEndsOn = entry.workDate().with(TemporalAdjusters.lastDayOfMonth());
+        if (lockPayrollPeriod(entityId, periodStartsOn, periodEndsOn) != null) {
+            throw new IllegalStateException("Timesheet reversal is blocked by a locked payroll period.");
+        }
+        Instant now = clock.instant();
+        long reversalId = insert("""
+                INSERT INTO workforce_time_entry_reversal
+                    (entity_id, time_entry_id, reason, idempotency_key, reversed_by, reversed_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, entityId, timeEntryId, note, key, actor.id(), offset(now));
+        event(actor, entityId, "TIME_REVERSAL", reversalId, "TIME_REVERSED",
+                entry.reference() + " fully reversed; approved source retained.", now);
+        return requireTimeReversal(entityId, reversalId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceTimeEntryReversal> timeEntryReversals(Actor actor, long entityId, long timeEntryId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireTimeEntry(entityId, timeEntryId);
+        return jdbc.query(TIME_REVERSAL_SELECT + " WHERE r.entity_id = ? AND r.time_entry_id = ? ORDER BY r.id",
+                TIME_REVERSAL_ROW, entityId, timeEntryId);
+    }
+
+    @Override
+    @Transactional
     public WorkforceExpenseClaim submitExpenseClaim(Actor actor, long entityId, long employeeId,
                                                     String reference, LocalDate incurredOn, String category,
                                                     String description, String receiptReference, BigDecimal amount,
@@ -796,6 +869,8 @@ public class JdbcWorkforceService implements WorkforceService {
                 FROM workforce_time_entry t JOIN workforce_employee e
                     ON e.entity_id = t.entity_id AND e.id = t.employee_id
                 WHERE t.entity_id = ? AND t.status = 'APPROVED' AND t.work_date BETWEEN ? AND ?
+                    AND NOT EXISTS (SELECT 1 FROM workforce_time_entry_reversal r
+                        WHERE r.entity_id = t.entity_id AND r.time_entry_id = t.id)
                 GROUP BY e.id, e.reference, e.hourly_rate ORDER BY e.id
                 """, (rs, row) -> new PayrollInput(rs.getLong("id"), rs.getString("reference"),
                 rs.getBigDecimal("hourly_rate"), rs.getBigDecimal("hours")),
@@ -1010,19 +1085,30 @@ public class JdbcWorkforceService implements WorkforceService {
 
     private BigDecimal sumHours(long entityId, long employeeId, LocalDate startsOn, LocalDate endsOn) {
         return jdbc.queryForObject("""
-                SELECT COALESCE(SUM(hours), CAST(0 AS DECIMAL(9, 2))) FROM workforce_time_entry
-                WHERE entity_id = ? AND employee_id = ? AND work_date BETWEEN ? AND ?
-                    AND status IN ('SUBMITTED', 'APPROVED')
+                SELECT COALESCE(SUM(t.hours), CAST(0 AS DECIMAL(9, 2))) FROM workforce_time_entry t
+                WHERE t.entity_id = ? AND t.employee_id = ? AND t.work_date BETWEEN ? AND ?
+                    AND t.status IN ('SUBMITTED', 'APPROVED')
+                    AND NOT EXISTS (SELECT 1 FROM workforce_time_entry_reversal r
+                        WHERE r.entity_id = t.entity_id AND r.time_entry_id = t.id)
                 """, BigDecimal.class, entityId, employeeId, startsOn, endsOn);
     }
 
     private BigDecimal sumHoursExcludingEntry(long entityId, long employeeId, LocalDate startsOn,
                                               LocalDate endsOn, long excludedEntryId) {
         return jdbc.queryForObject("""
-                SELECT COALESCE(SUM(hours), CAST(0 AS DECIMAL(9, 2))) FROM workforce_time_entry
-                WHERE entity_id = ? AND employee_id = ? AND id <> ? AND work_date BETWEEN ? AND ?
-                    AND status IN ('SUBMITTED', 'APPROVED')
+                SELECT COALESCE(SUM(t.hours), CAST(0 AS DECIMAL(9, 2))) FROM workforce_time_entry t
+                WHERE t.entity_id = ? AND t.employee_id = ? AND t.id <> ? AND t.work_date BETWEEN ? AND ?
+                    AND t.status IN ('SUBMITTED', 'APPROVED')
+                    AND NOT EXISTS (SELECT 1 FROM workforce_time_entry_reversal r
+                        WHERE r.entity_id = t.entity_id AND r.time_entry_id = t.id)
                 """, BigDecimal.class, entityId, employeeId, excludedEntryId, startsOn, endsOn);
+    }
+
+    private WorkforceTimeEntryReversal timeReversalByKey(long entityId, String key) {
+        List<WorkforceTimeEntryReversal> rows = jdbc.query(TIME_REVERSAL_SELECT
+                        + " WHERE r.entity_id = ? AND r.idempotency_key = ?",
+                TIME_REVERSAL_ROW, entityId, key);
+        return rows.isEmpty() ? null : rows.getFirst();
     }
 
     private WorkforceTimeEntryCorrection timeCorrectionByKey(long entityId, String key) {
@@ -1139,17 +1225,21 @@ public class JdbcWorkforceService implements WorkforceService {
     }
 
     private WorkforceEmployee lockEmployee(long entityId, long employeeId) {
+        WorkforceEmployee employee = lockEmployeeRecord(entityId, employeeId);
+        if (!employee.active()) {
+            throw new IllegalStateException("Inactive employees cannot receive new Workforce records.");
+        }
+        return employee;
+    }
+
+    private WorkforceEmployee lockEmployeeRecord(long entityId, long employeeId) {
         List<WorkforceEmployee> rows = jdbc.query("""
                 SELECT * FROM workforce_employee WHERE entity_id = ? AND id = ? FOR UPDATE
                 """, EMPLOYEE_ROW, entityId, employeeId);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Employee does not exist in the selected entity.");
         }
-        WorkforceEmployee employee = rows.getFirst();
-        if (!employee.active()) {
-            throw new IllegalStateException("Inactive employees cannot receive new Workforce records.");
-        }
-        return employee;
+        return rows.getFirst();
     }
 
     private WorkforceShift requireShift(long entityId, long shiftId) {
@@ -1197,6 +1287,16 @@ public class JdbcWorkforceService implements WorkforceService {
                 """, TIME_CORRECTION_ROW, entityId, correctionId);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Timesheet correction does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceTimeEntryReversal requireTimeReversal(long entityId, long reversalId) {
+        List<WorkforceTimeEntryReversal> rows = jdbc.query(TIME_REVERSAL_SELECT
+                        + " WHERE r.entity_id = ? AND r.id = ?",
+                TIME_REVERSAL_ROW, entityId, reversalId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Timesheet reversal does not exist in the selected entity.");
         }
         return rows.getFirst();
     }

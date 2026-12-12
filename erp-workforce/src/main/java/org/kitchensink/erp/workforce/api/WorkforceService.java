@@ -219,6 +219,28 @@ public interface WorkforceService {
     List<WorkforceTimeEntryCorrection> timeEntryCorrections(Actor actor, long entityId, long timeEntryId);
 
     /**
+     * Fully reverses one approved time line without changing its historical approval or source values.
+     * An active payroll preview blocks reversal; exact retries return the immutable reversal record.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param timeEntryId approved Workforce source line
+     * @param reason fictional explanation retained with the reversal
+     * @param idempotencyKey entity-scoped exact-payload replay key
+     * @return immutable reversal including the original approved source values
+     */
+    WorkforceTimeEntryReversal reverseApprovedTimeEntry(Actor actor, long entityId, long timeEntryId,
+                                                         String reason, String idempotencyKey);
+
+    /**
+     * Lists immutable reversal snapshots for one entity-owned time entry in stable creation order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param timeEntryId source line
+     * @return zero or one full reversal record
+     */
+    List<WorkforceTimeEntryReversal> timeEntryReversals(Actor actor, long entityId, long timeEntryId);
+
+    /**
      * Creates a submitted single-line expense claim; illustrative limits and receipt reference apply.
      * @param actor administrator
      * @param entityId owning legal entity

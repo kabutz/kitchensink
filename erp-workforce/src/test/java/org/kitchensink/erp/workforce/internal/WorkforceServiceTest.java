@@ -608,6 +608,123 @@ class WorkforceServiceTest {
     }
 
     @Test
+    void approvedTimeCanBeReversedThroughTheAdministratorScreen() throws Exception {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var entry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), new BigDecimal("2.00"));
+        workforce.decideTimeEntry(ADMIN, entityId, entry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional time approved");
+
+        String key = "time-reversal-" + UUID.randomUUID();
+        mvc.perform(post("/workforce/time/{entryId}/reverse", entry.id())
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("reason", "Fictional approved time reversal")
+                        .param("idempotencyKey", key))
+                .andExpect(status().is3xxRedirection());
+
+        var reversals = workforce.timeEntryReversals(ADMIN, entityId, entry.id());
+        assertEquals(1, reversals.size());
+        var reversal = reversals.getFirst();
+        assertEquals(entry.id(), reversal.timeEntryId());
+        assertEquals(employeeId, reversal.employeeId());
+        assertEquals(entry.reference(), reversal.timeEntryReference());
+        assertEquals(entry.workDate(), reversal.workDate());
+        assertEquals(new BigDecimal("2.00"), reversal.hours());
+        assertEquals("Fictional approved time reversal", reversal.reason());
+        assertEquals(key, reversal.idempotencyKey());
+        assertEquals(ADMIN.id(), reversal.reversedBy());
+        assertEquals(WorkforceApprovalStatus.APPROVED, workforce.timeEntries(ADMIN, entityId).stream()
+                .filter(row -> row.id() == entry.id()).findFirst().orElseThrow().status());
+        var submittedEntry = time(entityId, employeeId, LocalDate.of(2028, 11, 7), BigDecimal.ONE);
+        assertThrows(IllegalStateException.class, () -> workforce.reverseApprovedTimeEntry(ADMIN, entityId,
+                submittedEntry.id(), "Fictional premature reversal", "submitted-reversal-" + UUID.randomUUID()));
+        workforce.decideTimeEntry(ADMIN, entityId, submittedEntry.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional time rejected");
+        assertThrows(IllegalStateException.class, () -> workforce.reverseApprovedTimeEntry(ADMIN, entityId,
+                submittedEntry.id(), "Fictional rejected reversal", "rejected-reversal-" + UUID.randomUUID()));
+        assertEquals(reversal, workforce.reverseApprovedTimeEntry(ADMIN, entityId, entry.id(),
+                "Fictional approved time reversal", key));
+        assertThrows(IllegalArgumentException.class, () -> workforce.reverseApprovedTimeEntry(ADMIN, entityId,
+                entry.id(), "Changed reason", key));
+        assertThrows(IllegalStateException.class, () -> workforce.reverseApprovedTimeEntry(ADMIN, entityId,
+                entry.id(), "Second reversal", "second-time-reversal-" + UUID.randomUUID()));
+        assertThrows(SecurityException.class, () -> workforce.timeEntryReversals(VIEWER, entityId, entry.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.timeEntryReversals(ADMIN, newEntity(), entry.id()));
+
+        String page = mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(page.contains("APPROVED / REVERSED"));
+        assertTrue(page.contains("Fictional approved time reversal"));
+    }
+
+    @Test
+    void approvedTimeReversalRespectsPayrollLocksAndRecalculatesOnlyUnreversedHours() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var reversedEntry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), new BigDecimal("2.00"));
+        var retainedEntry = time(entityId, employeeId, LocalDate.of(2028, 11, 7), BigDecimal.ONE);
+        workforce.decideTimeEntry(ADMIN, entityId, reversedEntry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional approved time");
+        workforce.decideTimeEntry(ADMIN, entityId, retainedEntry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional approved time");
+        var originalRun = workforce.generatePayrollPreview(ADMIN, entityId, PERIOD_START, PERIOD_END,
+                "time-reversal-payroll-" + UUID.randomUUID());
+        assertEquals(new BigDecimal("3.00"), workforce.payrollLines(ADMIN, entityId, originalRun.id())
+                .getFirst().hours());
+        assertThrows(IllegalStateException.class, () -> workforce.reverseApprovedTimeEntry(ADMIN, entityId,
+                reversedEntry.id(), "Fictional correction", "locked-reversal-" + UUID.randomUUID()));
+        assertTrue(workforce.timeEntryReversals(ADMIN, entityId, reversedEntry.id()).isEmpty());
+
+        var cancelled = workforce.cancelPayrollPreview(ADMIN, entityId, originalRun.id(),
+                "Fictional payroll correction");
+        var reversal = workforce.reverseApprovedTimeEntry(ADMIN, entityId, reversedEntry.id(),
+                "Fictional approved time correction", "unlocked-reversal-" + UUID.randomUUID());
+        assertEquals(reversedEntry.id(), reversal.timeEntryId());
+        var replacementRun = workforce.reopenPayrollPreview(ADMIN, entityId, cancelled.id(),
+                "time-reversal-reopen-" + UUID.randomUUID());
+        assertEquals(new BigDecimal("60.00"), cancelled.grossAmount());
+        assertEquals(new BigDecimal("3.00"), workforce.payrollLines(ADMIN, entityId, cancelled.id())
+                .getFirst().hours());
+        assertEquals(new BigDecimal("20.00"), replacementRun.grossAmount());
+        assertEquals(new BigDecimal("1.00"), workforce.payrollLines(ADMIN, entityId, replacementRun.id())
+                .getFirst().hours());
+    }
+
+    @Test
+    void reversingApprovedTimeReleasesItsWorkingTimeForAReplacementEntry() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        LocalDate workDate = LocalDate.of(2028, 11, 6);
+        var originalEntry = time(entityId, employeeId, workDate, new BigDecimal("12.00"));
+        workforce.decideTimeEntry(ADMIN, entityId, originalEntry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional approved time");
+        workforce.reverseApprovedTimeEntry(ADMIN, entityId, originalEntry.id(), "Fictional duplicate entry",
+                "daily-reversal-" + UUID.randomUUID());
+
+        var replacementEntry = time(entityId, employeeId, workDate, new BigDecimal("12.00"));
+        var approvedReplacement = workforce.decideTimeEntry(ADMIN, entityId, replacementEntry.id(),
+                WorkforceApprovalStatus.APPROVED, "Fictional corrected time");
+        assertEquals(WorkforceApprovalStatus.APPROVED, approvedReplacement.status());
+    }
+
+    @Test
+    void approvedHistoricalTimeCanBeReversedAfterEmployeeDeactivation() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var entry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), BigDecimal.ONE);
+        workforce.decideTimeEntry(ADMIN, entityId, entry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional approved time");
+        workforce.deactivateEmployee(ADMIN, entityId, employeeId, "Fictional employee departure");
+
+        var reversal = workforce.reverseApprovedTimeEntry(ADMIN, entityId, entry.id(),
+                "Fictional historical correction", "inactive-reversal-" + UUID.randomUUID());
+        assertEquals(entry.id(), reversal.timeEntryId());
+        assertFalse(workforce.employees(ADMIN, entityId).stream()
+                .filter(row -> row.id() == employeeId).findFirst().orElseThrow().active());
+    }
+
+    @Test
     void invalidReferencesWorkingTimeDecisionsAndPayrollInputsAreRejected() {
         long entityId = newEntity();
         String teamReference = reference("TEAM");
