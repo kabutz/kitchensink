@@ -170,6 +170,26 @@ public interface WorkforceService {
                                        String projectReference, String taskReference, String idempotencyKey);
 
     /**
+     * Corrects a submitted time entry before approval, retaining immutable before/after values and a reason.
+     * Approved or rejected entries and entries in a payroll-locked period cannot be corrected.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param timeEntryId submitted line to correct
+     * @param correctedWorkDate corrected date worked, not in the future
+     * @param correctedHours positive exact decimal hours at two places
+     * @param correctedProjectReference optional opaque project reference
+     * @param correctedTaskReference optional opaque task reference requiring a project reference
+     * @param reason fictional explanation recorded with the immutable correction snapshot
+     * @param idempotencyKey stable exact-payload replay key
+     * @return the immutable correction snapshot
+     */
+    WorkforceTimeEntryCorrection correctSubmittedTimeEntry(Actor actor, long entityId, long timeEntryId,
+                                                            LocalDate correctedWorkDate, BigDecimal correctedHours,
+                                                            String correctedProjectReference,
+                                                            String correctedTaskReference, String reason,
+                                                            String idempotencyKey);
+
+    /**
      * Approves or rejects a submitted line after leave, daily and weekly working-time checks.
      * @param actor administrator
      * @param entityId owning legal entity
@@ -188,6 +208,15 @@ public interface WorkforceService {
      * @return entity-scoped time entries
      */
     List<WorkforceTimeEntry> timeEntries(Actor actor, long entityId);
+
+    /**
+     * Lists immutable correction snapshots for one entity-owned time entry in stable creation order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param timeEntryId source line
+     * @return correction history for the selected source line
+     */
+    List<WorkforceTimeEntryCorrection> timeEntryCorrections(Actor actor, long entityId, long timeEntryId);
 
     /**
      * Creates a submitted single-line expense claim; illustrative limits and receipt reference apply.

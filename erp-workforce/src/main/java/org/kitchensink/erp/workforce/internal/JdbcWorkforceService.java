@@ -31,6 +31,7 @@ import org.kitchensink.erp.workforce.api.WorkforceShift;
 import org.kitchensink.erp.workforce.api.WorkforceShiftStatus;
 import org.kitchensink.erp.workforce.api.WorkforceTeam;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
+import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -65,6 +66,15 @@ public class JdbcWorkforceService implements WorkforceService {
                     WorkforceApprovalStatus.valueOf(rs.getString("status")), rs.getString("decided_by"),
                     rs.getString("decision_note"),
                     rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforceTimeEntryCorrection> TIME_CORRECTION_ROW = (rs, row) ->
+            new WorkforceTimeEntryCorrection(rs.getLong("id"), rs.getLong("entity_id"),
+                    rs.getLong("time_entry_id"), rs.getDate("previous_work_date").toLocalDate(),
+                    rs.getBigDecimal("previous_hours"), rs.getString("previous_project_reference"),
+                    rs.getString("previous_task_reference"), rs.getDate("corrected_work_date").toLocalDate(),
+                    rs.getBigDecimal("corrected_hours"), rs.getString("corrected_project_reference"),
+                    rs.getString("corrected_task_reference"), rs.getString("reason"),
+                    rs.getString("idempotency_key"), rs.getString("corrected_by"),
+                    rs.getObject("corrected_at", OffsetDateTime.class).toInstant());
     private static final RowMapper<WorkforceExpenseClaim> EXPENSE_ROW = (rs, row) ->
             new WorkforceExpenseClaim(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
                     rs.getString("reference"), rs.getDate("incurred_on").toLocalDate(), rs.getString("category"),
@@ -457,6 +467,94 @@ public class JdbcWorkforceService implements WorkforceService {
 
     @Override
     @Transactional
+    public WorkforceTimeEntryCorrection correctSubmittedTimeEntry(Actor actor, long entityId, long timeEntryId,
+                                                                   LocalDate correctedWorkDate,
+                                                                   BigDecimal correctedHours,
+                                                                   String correctedProjectReference,
+                                                                   String correctedTaskReference, String reason,
+                                                                   String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String key = idempotencyKey(idempotencyKey);
+        String note = text(reason, 300, "Timesheet correction reason");
+        BigDecimal exactHours = exact(correctedHours, 2, 5, "Corrected timesheet hours", false);
+        if (exactHours.compareTo(new BigDecimal("12.00")) > 0) {
+            throw new IllegalArgumentException("A timesheet line cannot exceed 12 hours per day.");
+        }
+        if (correctedWorkDate == null || correctedWorkDate.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Corrected work date is required and cannot be in the future.");
+        }
+        String project = correctedProjectReference == null || correctedProjectReference.isBlank()
+                ? null : reference(correctedProjectReference);
+        String task = correctedTaskReference == null || correctedTaskReference.isBlank()
+                ? null : reference(correctedTaskReference);
+        if (task != null && project == null) {
+            throw new IllegalArgumentException("A task reference requires its project reference.");
+        }
+        WorkforceTimeEntryCorrection replay = timeCorrectionByKey(entityId, key);
+        if (replay != null) {
+            if (correctionMatches(replay, timeEntryId, correctedWorkDate, exactHours, project, task, note)) {
+                return replay;
+            }
+            throw new IllegalArgumentException("Timesheet correction key was reused with a different payload.");
+        }
+        WorkforceTimeEntry entry = requireTimeEntry(entityId, timeEntryId);
+        lockEmployee(entityId, entry.employeeId());
+        entry = lockTimeEntry(entityId, timeEntryId);
+        replay = timeCorrectionByKey(entityId, key);
+        if (replay != null) {
+            if (correctionMatches(replay, timeEntryId, correctedWorkDate, exactHours, project, task, note)) {
+                return replay;
+            }
+            throw new IllegalArgumentException("Timesheet correction key was reused with a different payload.");
+        }
+        if (entry.status() != WorkforceApprovalStatus.SUBMITTED) {
+            throw new IllegalStateException("Only submitted timesheet lines can be corrected.");
+        }
+        if (entry.workDate().equals(correctedWorkDate) && entry.hours().compareTo(exactHours) == 0
+                && java.util.Objects.equals(entry.projectReference(), project)
+                && java.util.Objects.equals(entry.taskReference(), task)) {
+            throw new IllegalArgumentException("Timesheet correction must change at least one source value.");
+        }
+        if (hasPayrollRun(entityId, entry.workDate()) || hasPayrollRun(entityId, correctedWorkDate)) {
+            throw new IllegalStateException("Timesheet correction is blocked by a locked payroll period.");
+        }
+        ensureNoApprovedLeave(entityId, entry.employeeId(), correctedWorkDate);
+        LocalDate monday = correctedWorkDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate sunday = monday.plusDays(6);
+        BigDecimal dailyHours = sumHoursExcludingEntry(entityId, entry.employeeId(), correctedWorkDate,
+                correctedWorkDate, timeEntryId).add(exactHours);
+        BigDecimal weeklyHours = sumHoursExcludingEntry(entityId, entry.employeeId(), monday, sunday,
+                timeEntryId).add(exactHours);
+        if (dailyHours.compareTo(new BigDecimal("12.00")) > 0) {
+            throw new IllegalStateException("Corrected timesheets cannot exceed 12 hours per employee per day.");
+        }
+        if (weeklyHours.compareTo(new BigDecimal("48.00")) > 0) {
+            throw new IllegalStateException("Corrected timesheets cannot exceed 48 hours per employee per week.");
+        }
+        Instant now = clock.instant();
+        long correctionId = insert("""
+                INSERT INTO workforce_time_entry_correction (entity_id, time_entry_id, previous_work_date,
+                    previous_hours, previous_project_reference, previous_task_reference, corrected_work_date,
+                    corrected_hours, corrected_project_reference, corrected_task_reference, reason,
+                    idempotency_key, corrected_by, corrected_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, timeEntryId, entry.workDate(), entry.hours(), entry.projectReference(),
+                entry.taskReference(), correctedWorkDate, exactHours, project, task, note, key, actor.id(), offset(now));
+        int updated = jdbc.update("""
+                UPDATE workforce_time_entry SET work_date = ?, hours = ?, project_reference = ?, task_reference = ?
+                WHERE entity_id = ? AND id = ? AND status = 'SUBMITTED'
+                """, correctedWorkDate, exactHours, project, task, entityId, timeEntryId);
+        if (updated != 1) {
+            throw new IllegalStateException("Timesheet status changed while correction was being processed.");
+        }
+        event(actor, entityId, "TIME", timeEntryId, "TIME_CORRECTED",
+                entry.reference() + " corrected; snapshot " + correctionId, now);
+        return requireTimeCorrection(entityId, correctionId);
+    }
+
+    @Override
+    @Transactional
     public WorkforceTimeEntry decideTimeEntry(Actor actor, long entityId, long timeEntryId,
                                               WorkforceApprovalStatus decision, String note) {
         requireAdministrator(actor);
@@ -507,6 +605,18 @@ public class JdbcWorkforceService implements WorkforceService {
         platform.legalEntity(actor, entityId);
         return jdbc.query("SELECT * FROM workforce_time_entry WHERE entity_id = ? ORDER BY work_date, id",
                 TIME_ROW, entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceTimeEntryCorrection> timeEntryCorrections(Actor actor, long entityId, long timeEntryId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireTimeEntry(entityId, timeEntryId);
+        return jdbc.query("""
+                SELECT * FROM workforce_time_entry_correction
+                WHERE entity_id = ? AND time_entry_id = ? ORDER BY id
+                """, TIME_CORRECTION_ROW, entityId, timeEntryId);
     }
 
     @Override
@@ -783,6 +893,32 @@ public class JdbcWorkforceService implements WorkforceService {
                 """, BigDecimal.class, entityId, employeeId, startsOn, endsOn);
     }
 
+    private BigDecimal sumHoursExcludingEntry(long entityId, long employeeId, LocalDate startsOn,
+                                              LocalDate endsOn, long excludedEntryId) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(hours), CAST(0 AS DECIMAL(9, 2))) FROM workforce_time_entry
+                WHERE entity_id = ? AND employee_id = ? AND id <> ? AND work_date BETWEEN ? AND ?
+                    AND status IN ('SUBMITTED', 'APPROVED')
+                """, BigDecimal.class, entityId, employeeId, excludedEntryId, startsOn, endsOn);
+    }
+
+    private WorkforceTimeEntryCorrection timeCorrectionByKey(long entityId, String key) {
+        List<WorkforceTimeEntryCorrection> rows = jdbc.query("""
+                SELECT * FROM workforce_time_entry_correction WHERE entity_id = ? AND idempotency_key = ?
+                """, TIME_CORRECTION_ROW, entityId, key);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private boolean correctionMatches(WorkforceTimeEntryCorrection correction, long timeEntryId,
+                                      LocalDate workDate, BigDecimal hours, String project, String task,
+                                      String reason) {
+        return correction.timeEntryId() == timeEntryId && correction.correctedWorkDate().equals(workDate)
+                && correction.correctedHours().compareTo(hours) == 0
+                && java.util.Objects.equals(correction.correctedProjectReference(), project)
+                && java.util.Objects.equals(correction.correctedTaskReference(), task)
+                && correction.reason().equals(reason);
+    }
+
     private boolean hasPayrollRun(long entityId, LocalDate date) {
         return exists("""
                 SELECT id FROM workforce_payroll_run WHERE entity_id = ? AND ? BETWEEN period_starts_on AND period_ends_on
@@ -897,6 +1033,26 @@ public class JdbcWorkforceService implements WorkforceService {
                 """, TIME_ROW, entityId, entryId);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Timesheet line does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceTimeEntry lockTimeEntry(long entityId, long entryId) {
+        List<WorkforceTimeEntry> rows = jdbc.query("""
+                SELECT * FROM workforce_time_entry WHERE entity_id = ? AND id = ? FOR UPDATE
+                """, TIME_ROW, entityId, entryId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Timesheet line does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceTimeEntryCorrection requireTimeCorrection(long entityId, long correctionId) {
+        List<WorkforceTimeEntryCorrection> rows = jdbc.query("""
+                SELECT * FROM workforce_time_entry_correction WHERE entity_id = ? AND id = ?
+                """, TIME_CORRECTION_ROW, entityId, correctionId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Timesheet correction does not exist in the selected entity.");
         }
         return rows.getFirst();
     }

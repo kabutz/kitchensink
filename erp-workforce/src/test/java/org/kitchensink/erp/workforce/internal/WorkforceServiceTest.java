@@ -283,6 +283,110 @@ class WorkforceServiceTest {
     }
 
     @Test
+    void submittedTimesheetCanBeCorrectedBeforeApprovalWithRetainedSnapshot() throws Exception {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var entry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), new BigDecimal("2.00"));
+        String correctionKey = "time-correction-" + UUID.randomUUID();
+
+        var correctionPost = post("/workforce/time/{entryId}/correct", entry.id())
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("workDate", "2028-11-07").param("hours", "3.50")
+                        .param("projectReference", "PRJ-UPDATED").param("taskReference", "TSK-UPDATED")
+                        .param("reason", "Fictional correction before approval")
+                        .param("idempotencyKey", correctionKey);
+        mvc.perform(correctionPost).andExpect(status().is3xxRedirection());
+
+        var corrected = workforce.timeEntries(ADMIN, entityId).getFirst();
+        assertEquals(entry.id(), corrected.id());
+        assertEquals(LocalDate.of(2028, 11, 7), corrected.workDate());
+        assertEquals(new BigDecimal("3.50"), corrected.hours());
+        assertEquals("PRJ-UPDATED", corrected.projectReference());
+        assertEquals("TSK-UPDATED", corrected.taskReference());
+        var corrections = workforce.timeEntryCorrections(ADMIN, entityId, entry.id());
+        assertEquals(1, corrections.size());
+        assertEquals(entry.workDate(), corrections.getFirst().previousWorkDate());
+        assertEquals(entry.hours(), corrections.getFirst().previousHours());
+        assertEquals(corrected.workDate(), corrections.getFirst().correctedWorkDate());
+        assertEquals(corrected.hours(), corrections.getFirst().correctedHours());
+        assertEquals("Fictional correction before approval", corrections.getFirst().reason());
+        mvc.perform(correctionPost).andExpect(status().is3xxRedirection());
+        assertEquals(1, workforce.timeEntryCorrections(ADMIN, entityId, entry.id()).size());
+        assertThrows(IllegalArgumentException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), LocalDate.of(2028, 11, 8), new BigDecimal("3.50"), "PRJ-UPDATED", "TSK-UPDATED",
+                "Fictional correction before approval", correctionKey));
+        mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk())
+                .andExpect(view().name("workforce/index"));
+    }
+
+    @Test
+    void timeCorrectionsRespectStateEntityLeaveWorkLimitsAndPayrollLocks() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var entry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), new BigDecimal("8.00"));
+        time(entityId, employeeId, LocalDate.of(2028, 11, 6), new BigDecimal("4.00"));
+        assertThrows(IllegalStateException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), entry.workDate(), new BigDecimal("9.00"), "PRJ-EDU", "TSK-EDU",
+                "Daily hours exceed policy", "daily-correction-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), entry.workDate(), entry.hours(), entry.projectReference(), entry.taskReference(),
+                "No source value changed", "no-op-correction-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), LocalDate.of(2028, 11, 7), BigDecimal.ONE, null, "TSK-EDU",
+                "Missing project", "task-correction-" + UUID.randomUUID()));
+        assertThrows(SecurityException.class, () -> workforce.correctSubmittedTimeEntry(VIEWER, entityId,
+                entry.id(), LocalDate.of(2028, 11, 7), BigDecimal.ONE, null, null,
+                "Viewer correction", "viewer-correction-" + UUID.randomUUID()));
+        assertThrows(SecurityException.class, () -> workforce.timeEntryCorrections(VIEWER, entityId, entry.id()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.timeEntryCorrections(ADMIN, newEntity(), entry.id()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), LocalDate.of(2028, 11, 7), new BigDecimal("12.01"), null, null,
+                "Excess line hours", "excess-correction-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), LocalDate.of(2029, 1, 1), BigDecimal.ONE, null, null,
+                "Future correction", "future-correction-" + UUID.randomUUID()));
+
+        long weeklyEntityId = newEntity();
+        long weeklyEmployeeId = employee(weeklyEntityId, new BigDecimal("20.0000"), 20);
+        var weeklyEntry = time(weeklyEntityId, weeklyEmployeeId,
+                LocalDate.of(2028, 11, 6), new BigDecimal("8.00"));
+        for (int day = 7; day <= 10; day++) {
+            time(weeklyEntityId, weeklyEmployeeId, LocalDate.of(2028, 11, day), new BigDecimal("10.00"));
+        }
+        assertThrows(IllegalStateException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, weeklyEntityId,
+                weeklyEntry.id(), weeklyEntry.workDate(), new BigDecimal("9.00"), "PRJ-EDU", "TSK-EDU",
+                "Weekly hours exceed policy", "weekly-correction-" + UUID.randomUUID()));
+
+        var leave = workforce.requestLeave(ADMIN, entityId, employeeId, reference("LV"),
+                LocalDate.of(2028, 11, 7), LocalDate.of(2028, 11, 7), "Fictional approved leave",
+                "correction-leave-" + UUID.randomUUID());
+        workforce.decideLeave(ADMIN, entityId, leave.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional leave approved");
+        assertThrows(IllegalStateException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), LocalDate.of(2028, 11, 7), BigDecimal.ONE, null, null,
+                "Leave blocks correction", "leave-correction-" + UUID.randomUUID()));
+        workforce.decideTimeEntry(ADMIN, entityId, entry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional time approved");
+        assertThrows(IllegalStateException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, entityId,
+                entry.id(), LocalDate.of(2028, 11, 8), BigDecimal.ONE, null, null,
+                "Approved entry is immutable", "approved-correction-" + UUID.randomUUID()));
+
+        long lockedEntityId = newEntity();
+        long lockedEmployeeId = employee(lockedEntityId, new BigDecimal("20.0000"), 20);
+        var lockedPeriodEntry = time(lockedEntityId, lockedEmployeeId,
+                LocalDate.of(2028, 11, 6), BigDecimal.ONE);
+        workforce.decideTimeEntry(ADMIN, lockedEntityId, lockedPeriodEntry.id(),
+                WorkforceApprovalStatus.APPROVED, "Fictional time approved");
+        workforce.generatePayrollPreview(ADMIN, lockedEntityId, PERIOD_START, PERIOD_END,
+                "locked-correction-payroll-" + UUID.randomUUID());
+        var octoberEntry = time(lockedEntityId, lockedEmployeeId, LocalDate.of(2028, 10, 31), BigDecimal.ONE);
+        assertThrows(IllegalStateException.class, () -> workforce.correctSubmittedTimeEntry(ADMIN, lockedEntityId,
+                octoberEntry.id(), LocalDate.of(2028, 11, 7), BigDecimal.ONE, null, null,
+                "Target period already locked", "locked-correction-" + UUID.randomUUID()));
+    }
+
+    @Test
     void employeeProfileChangesRespectRecordedTimeAndLeaveHistory() {
         long entityId = newEntity();
         long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
