@@ -17,6 +17,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -223,6 +224,137 @@ class WorkforceServiceTest {
         mvc.perform(get("/workforce").sessionAttr("persona", "viewer").sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
                 .andExpect(view().name("workforce/index"));
+    }
+
+    @Test
+    void employeeDeactivationPreservesTheDirectoryRecord() throws Exception {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var historicalTime = time(entityId, employeeId, LocalDate.of(2028, 11, 6), new BigDecimal("1.25"));
+        workforce.decideTimeEntry(ADMIN, entityId, historicalTime.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional time approved");
+
+        mvc.perform(post("/workforce/employees/{employeeId}/deactivate", employeeId)
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("reason", "Fictional employee departure"))
+                .andExpect(status().is3xxRedirection());
+
+        var employee = workforce.employees(ADMIN, entityId).getFirst();
+        assertEquals(employeeId, employee.id());
+        assertFalse(employee.active());
+        mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk())
+                .andExpect(view().name("workforce/index"));
+        assertEquals(historicalTime.id(), workforce.timeEntries(ADMIN, entityId).getFirst().id());
+        assertEquals(employee, workforce.deactivateEmployee(ADMIN, entityId, employeeId, "Repeated request"));
+        assertThrows(IllegalStateException.class, () -> time(entityId, employeeId,
+                LocalDate.of(2028, 11, 7), BigDecimal.ONE));
+
+        var payroll = workforce.generatePayrollPreview(ADMIN, entityId, PERIOD_START, PERIOD_END,
+                "deactivated-payroll-" + UUID.randomUUID());
+        assertEquals(new BigDecimal("25.00"), payroll.grossAmount());
+        assertEquals(1, workforce.payrollLines(ADMIN, entityId, payroll.id()).size());
+        assertThrows(SecurityException.class,
+                () -> workforce.deactivateEmployee(VIEWER, entityId, employeeId, "Viewer request"));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.deactivateEmployee(ADMIN, newEntity(), employeeId, "Cross-entity request"));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.deactivateEmployee(ADMIN, entityId, Long.MAX_VALUE, "Unknown employee"));
+    }
+
+    @Test
+    void employeeProfileCanBeEditedThroughTheAdministratorScreen() throws Exception {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        long teamId = workforce.createTeam(ADMIN, entityId, reference("TEAM"), "Fictional updated team");
+
+        mvc.perform(post("/workforce/employees/{employeeId}/edit", employeeId)
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("teamId", Long.toString(teamId)).param("displayName", "Fictional Example B")
+                        .param("hourlyRate", "21.2500").param("annualLeaveDays", "18")
+                        .param("reason", "Fictional profile correction"))
+                .andExpect(status().is3xxRedirection());
+
+        var updated = workforce.employees(ADMIN, entityId).getFirst();
+        assertEquals(teamId, updated.teamId());
+        assertEquals("Fictional Example B", updated.displayName());
+        assertEquals(new BigDecimal("21.2500"), updated.hourlyRate());
+        assertEquals(18, updated.annualLeaveDays());
+    }
+
+    @Test
+    void employeeProfileChangesRespectRecordedTimeAndLeaveHistory() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        long teamId = workforce.createTeam(ADMIN, entityId, reference("TEAM"), "Fictional updated team");
+        var initial = workforce.updateEmployeeProfile(ADMIN, entityId, employeeId, teamId,
+                "Fictional Example B", new BigDecimal("21.2500"), 18, "Fictional initial correction");
+        assertEquals(teamId, initial.teamId());
+        assertEquals(new BigDecimal("21.2500"), initial.hourlyRate());
+        assertThrows(IllegalArgumentException.class, () -> workforce.updateEmployeeProfile(ADMIN, entityId,
+                employeeId, team(newEntity()), "Fictional Cross Entity", new BigDecimal("21.2500"), 18,
+                "Fictional cross-entity change"));
+
+        var timeEntry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), BigDecimal.ONE);
+        assertThrows(IllegalStateException.class, () -> workforce.updateEmployeeProfile(ADMIN, entityId,
+                employeeId, teamId, "Fictional Example B", new BigDecimal("22.0000"), 18,
+                "Fictional rate correction"));
+        workforce.updateEmployeeProfile(ADMIN, entityId, employeeId, teamId,
+                "Fictional Example C", new BigDecimal("21.2500"), 18, "Fictional label correction");
+
+        var leave = workforce.requestLeave(ADMIN, entityId, employeeId, reference("LV"),
+                LocalDate.of(2028, 12, 21), LocalDate.of(2028, 12, 21), "Fictional leave",
+                "profile-leave-" + UUID.randomUUID());
+        assertThrows(IllegalStateException.class, () -> workforce.updateEmployeeProfile(ADMIN, entityId,
+                employeeId, teamId, "Fictional Example C", new BigDecimal("21.2500"), 17,
+                "Fictional allowance correction"));
+        assertThrows(SecurityException.class, () -> workforce.updateEmployeeProfile(VIEWER, entityId,
+                employeeId, teamId, "Fictional Viewer", new BigDecimal("21.2500"), 18,
+                "Unauthorized fictional edit"));
+
+        workforce.decideTimeEntry(ADMIN, entityId, timeEntry.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional time resolved");
+        workforce.decideLeave(ADMIN, entityId, leave.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional leave resolved");
+        workforce.deactivateEmployee(ADMIN, entityId, employeeId, "Fictional departure");
+        assertThrows(IllegalStateException.class, () -> workforce.updateEmployeeProfile(ADMIN, entityId,
+                employeeId, teamId, "Fictional Inactive", new BigDecimal("21.2500"), 18,
+                "Fictional inactive edit"));
+    }
+
+    @Test
+    void employeeDeactivationRequiresResolvingFutureShiftsAndSubmissions() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        var shift = workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 12, 20, 8, 0), LocalDateTime.of(2028, 12, 20, 16, 0));
+        assertThrows(IllegalStateException.class, () -> workforce.deactivateEmployee(ADMIN, entityId,
+                employeeId, "Fictional departure"));
+        workforce.cancelShift(ADMIN, entityId, shift.id(), "Fictional schedule change");
+
+        var leave = workforce.requestLeave(ADMIN, entityId, employeeId, reference("LV"),
+                LocalDate.of(2028, 12, 21), LocalDate.of(2028, 12, 21), "Fictional leave",
+                "deactivate-leave-" + UUID.randomUUID());
+        assertThrows(IllegalStateException.class, () -> workforce.deactivateEmployee(ADMIN, entityId,
+                employeeId, "Fictional departure"));
+        workforce.decideLeave(ADMIN, entityId, leave.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional leave resolved");
+
+        var timeEntry = time(entityId, employeeId, LocalDate.of(2028, 11, 7), BigDecimal.ONE);
+        assertThrows(IllegalStateException.class, () -> workforce.deactivateEmployee(ADMIN, entityId,
+                employeeId, "Fictional departure"));
+        workforce.decideTimeEntry(ADMIN, entityId, timeEntry.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional time resolved");
+
+        var expense = workforce.submitExpenseClaim(ADMIN, entityId, employeeId, reference("EXP"),
+                LocalDate.of(2028, 11, 8), "TRAVEL", "Fictional local expense", "RECEIPT-EDU-04",
+                new BigDecimal("10.00"), "deactivate-expense-" + UUID.randomUUID());
+        assertThrows(IllegalStateException.class, () -> workforce.deactivateEmployee(ADMIN, entityId,
+                employeeId, "Fictional departure"));
+        workforce.decideExpenseClaim(ADMIN, entityId, expense.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional expense resolved");
+
+        assertFalse(workforce.deactivateEmployee(ADMIN, entityId, employeeId, "Fictional departure").active());
     }
 
     @Test
