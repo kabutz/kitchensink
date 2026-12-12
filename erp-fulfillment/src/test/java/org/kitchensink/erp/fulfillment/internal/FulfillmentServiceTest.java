@@ -2,6 +2,7 @@
 package org.kitchensink.erp.fulfillment.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -612,6 +613,7 @@ class FulfillmentServiceTest {
     /** A later reservation failure rolls back earlier Inventory issue and Sales reconciliation. */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
     void shipmentConfirmationRollsBackWhenALaterReservationIsNoLongerActive() {
         long waveId = fulfillment.createPickWave(ADMIN, 1, "FF-ROLLBACK-WAVE-" + suffix, orderId,
                 List.of(firstReservationId, secondReservationId));
@@ -721,6 +723,10 @@ class FulfillmentServiceTest {
             assertThrows(IllegalArgumentException.class,
                     () -> fulfillment.createPickWave(ADMIN, 1, ref, orderId, List.of(firstReservationId)));
         }
+        long draftOrder = sales.createOrder(ADMIN, 1, "FF-WDRAFT-" + suffix, accountId, priceBookId, DATE,
+                "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createPickWave(ADMIN, 1,
+                "FF-WDRAFT-" + suffix, draftOrder, List.of(firstReservationId)));
         long wave = fulfillment.createPickWave(ADMIN, 1, "FF-WBOUND-" + suffix, orderId,
                 List.of(secondReservationId, firstReservationId));
         assertEquals(wave, fulfillment.createPickWave(ADMIN, 1, "FF-WBOUND-" + suffix, orderId,
@@ -762,6 +768,8 @@ class FulfillmentServiceTest {
     @DirtiesContext
     void parcelContentCorrectionAndRateWeightRetriesPreservePhysicalStock() {
         long wave = pickedFirstWave("FF-PBOUND-W-");
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createShipment(ADMIN, 1,
+                "FF-PBOUND-S-" + suffix, wave, "Recipient", "Street", "City", "123", "1D"));
         long shipment = fulfillment.createShipment(ADMIN, 1, "FF-PBOUND-S-" + suffix, wave,
                 "Recipient", "Street", "City", "123", "DE");
         var stock = stockBalance();
@@ -827,6 +835,8 @@ class FulfillmentServiceTest {
         fulfillment.dispatchShipment(ADMIN, 1, shipment);
         var stock = stockBalance();
         var effects = fulfillment.shipmentStockEffects(VIEWER, 1, shipment);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.openException(ADMIN, 1, shipment, "bad type", "Carrier query"));
         long exception = fulfillment.openException(ADMIN, 1, shipment, " address ", "Carrier query");
         var waiting = fulfillment.shipment(VIEWER, 1, shipment);
         assertEquals("EXCEPTION", waiting.status());
@@ -836,12 +846,18 @@ class FulfillmentServiceTest {
                 () -> fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.CLOSE, " "));
         assertEquals(waiting, fulfillment.shipment(VIEWER, 1, shipment));
         fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.CLOSE, "Address confirmed");
+        Instant at = DATE.atStartOfDay().toInstant(ZoneOffset.UTC);
+        fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TMOVE-" + suffix,
+                TrackingEventType.IN_TRANSIT, at, "Moving through carrier depot", null, null);
+        fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TEXCEPTION-" + suffix,
+                TrackingEventType.EXCEPTION, at.plusSeconds(1), "Carrier inspection", null, null);
+        long carrierException = fulfillment.searchExceptions(VIEWER, 1, true, 0, 10).entries().getFirst().id();
+        fulfillment.resolveException(ADMIN, 1, carrierException, ExceptionResolution.REDELIVER, "Inspection complete");
         var resolved = fulfillment.shipment(VIEWER, 1, shipment);
         fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.CLOSE, "Address confirmed");
         assertEquals(resolved, fulfillment.shipment(VIEWER, 1, shipment));
         assertThrows(IllegalArgumentException.class,
                 () -> fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.REDELIVER, "Address confirmed"));
-        Instant at = DATE.atStartOfDay().toInstant(ZoneOffset.UTC);
         for (Runnable action : List.<Runnable>of(
                 () -> fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TBAD-" + suffix, null, at, "Event", null, null),
                 () -> fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TBAD-" + suffix, TrackingEventType.IN_TRANSIT, null, "Event", null, null),
@@ -885,6 +901,8 @@ class FulfillmentServiceTest {
         }
         assertEquals(0, fulfillment.searchReturns(VIEWER, 1, reference, null, 0, 100).total());
         long returned = fulfillment.receiveReturn(ADMIN, 1, reference, authorization, List.of(valid));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.receiveReturn(ADMIN, 1, reference,
+                authorization, List.of(new ReturnLineRequest(1, new BigDecimal("0.5")))));
         var quarantine = fulfillment.returnDocument(VIEWER, 1, returned);
         for (ReturnCondition condition : java.util.Arrays.asList(null, ReturnCondition.PENDING)) {
             assertThrows(IllegalArgumentException.class,
@@ -926,6 +944,92 @@ class FulfillmentServiceTest {
         fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
         return wave;
     }
+
+    /** FF-READ-VALID-01: each public result family handles exact page arithmetic and entity-scoped snapshots. */
+    @ParameterizedTest
+    @ValueSource(strings = {"WAVES", "SHIPMENTS", "RETURNS", "EXCEPTIONS"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void publicReadBoundsAndMaximumOffsetNeverInventAnotherPage(String family) {
+        long wave = pickedFirstWave("FF-READ-W-");
+        long secondWave = fulfillment.createPickWave(ADMIN, 1, "FF-READ-W2-" + suffix, orderId, List.of(secondReservationId));
+        long shipment = openPackedShipment(wave, "FF-READ-S-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        fulfillment.dispatchShipment(ADMIN, 1, shipment);
+        fulfillment.openException(ADMIN, 1, shipment, "ADDRESS", "Checking destination");
+        long authorization = sales.requestReturn(ADMIN, 1, orderId, "FF-READ-A-" + suffix,
+                "FF-READ-KEY-" + suffix, "Unused component", List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        long returned = fulfillment.receiveReturn(ADMIN, 1, "FF-READ-R-" + suffix, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        String otherCode = "FF-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other fulfillment books", "GBP");
+        long other = platform.legalEntities(ADMIN).stream().filter(e -> e.code().equals(otherCode))
+                .findFirst().orElseThrow().id();
+        platform.setViewerEntityAccess(ADMIN, other, false);
+        java.util.function.Function<FulfillmentSearchInput, org.kitchensink.erp.fulfillment.api.FulfillmentPage<?>> search = switch (family) {
+            case "WAVES" -> f -> fulfillment.searchPickWaves(f.actor(), f.entityId(), f.text(), null, f.page(), f.size());
+            case "SHIPMENTS" -> f -> fulfillment.searchShipments(f.actor(), f.entityId(), f.text(), null, f.page(), f.size());
+            case "RETURNS" -> f -> fulfillment.searchReturns(f.actor(), f.entityId(), f.text(), null, f.page(), f.size());
+            case "EXCEPTIONS" -> f -> fulfillment.searchExceptions(f.actor(), f.entityId(), false, f.page(), f.size());
+            default -> throw new IllegalArgumentException("Unknown test family");
+        };
+        long expected = family.equals("WAVES") ? 2 : 1;
+        var first = search.apply(new FulfillmentSearchInput(VIEWER, 1, null, 0, 1));
+        assertEquals(expected, first.total());
+        assertEquals(1, first.entries().size());
+        assertEquals(expected > 1, first.hasNext());
+        assertThrows(UnsupportedOperationException.class, () -> first.entries().clear());
+        var afterLast = search.apply(new FulfillmentSearchInput(ADMIN, 1, "", (int) expected, 1));
+        assertEquals(expected, afterLast.total());
+        assertTrue(afterLast.entries().isEmpty());
+        assertFalse(afterLast.hasNext());
+        var maximum = search.apply(new FulfillmentSearchInput(ADMIN, 1, "", Integer.MAX_VALUE, 1));
+        assertEquals(expected, maximum.total());
+        assertTrue(maximum.entries().isEmpty());
+        assertFalse(maximum.hasNext());
+        for (FulfillmentSearchInput input : List.of(new FulfillmentSearchInput(ADMIN, 1, "", -1, 1),
+                new FulfillmentSearchInput(ADMIN, 1, "", 0, 0), new FulfillmentSearchInput(ADMIN, 1, "", 0, 101),
+                new FulfillmentSearchInput(ADMIN, 1, "", Integer.MAX_VALUE, 100))) {
+            assertThrows(IllegalArgumentException.class, () -> search.apply(input));
+        }
+        if (!family.equals("EXCEPTIONS")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> search.apply(new FulfillmentSearchInput(ADMIN, 1, "X".repeat(81), 0, 100)));
+            for (String text : List.of("%", "_", "X".repeat(80))) {
+                assertEquals(0, search.apply(new FulfillmentSearchInput(ADMIN, 1, text, 0, 100)).total());
+            }
+        }
+        assertEquals(0, search.apply(new FulfillmentSearchInput(ADMIN, other, "", 0, 100)).total());
+        assertThrows(SecurityException.class,
+                () -> search.apply(new FulfillmentSearchInput(VIEWER, other, "", 0, 10)));
+        assertThrows(SecurityException.class,
+                () -> search.apply(new FulfillmentSearchInput(null, 1, "", 0, 10)));
+        assertEquals(List.of(fulfillment.pickWave(VIEWER, 1, secondWave)),
+                fulfillment.searchPickWaves(VIEWER, 1, "FF-READ", PickWaveStatus.DRAFT, 0, 10).entries());
+        assertEquals(List.of(fulfillment.shipment(VIEWER, 1, shipment)),
+                fulfillment.searchShipments(VIEWER, 1, "FF-READ", ShipmentStatus.EXCEPTION, 0, 10).entries());
+        assertEquals(List.of(fulfillment.returnDocument(VIEWER, 1, returned)),
+                fulfillment.searchReturns(VIEWER, 1, "FF-READ", "QUARANTINED", 0, 10).entries());
+        for (java.util.function.LongConsumer read : List.<java.util.function.LongConsumer>of(
+                entity -> fulfillment.pickWave(ADMIN, entity, wave),
+                entity -> fulfillment.shipment(ADMIN, entity, shipment),
+                entity -> fulfillment.packingSlip(ADMIN, entity, shipment),
+                entity -> fulfillment.returnDocument(ADMIN, entity, returned),
+                entity -> fulfillment.shipmentStockEffects(ADMIN, entity, shipment),
+                entity -> fulfillment.returnStockEffects(ADMIN, entity, returned))) {
+            assertThrows(IllegalArgumentException.class, () -> read.accept(other));
+        }
+        var snapshot = fulfillment.shipment(VIEWER, 1, shipment);
+        assertThrows(UnsupportedOperationException.class, snapshot.history()::clear);
+        assertThrows(UnsupportedOperationException.class, snapshot.parcels()::clear);
+        assertEquals(new BigDecimal("1.000000"), fulfillment.shipmentStockEffects(VIEWER, 1, shipment)
+                .getFirst().quantity());
+        assertTrue(fulfillment.returnStockEffects(VIEWER, 1, returned).isEmpty());
+    }
+
+    /** Test-only common filters keep assertions at the four public search contracts. */
+    private record FulfillmentSearchInput(Actor actor, long entityId, String text, int page, int size) {}
 
     private long openPackedShipment(long waveId, String reference) {
         long shipmentId = fulfillment.createShipment(ADMIN, 1, reference, waveId, "Receiving desk",

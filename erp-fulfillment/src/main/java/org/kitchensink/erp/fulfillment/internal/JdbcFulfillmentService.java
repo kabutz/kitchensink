@@ -201,7 +201,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         + "ORDER BY w.created_at DESC, w.id DESC LIMIT ? OFFSET ?",
                 Long.class, entityId, state, state, query, query, query, query, size, page * size);
         return new FulfillmentPage<>(ids.stream().map(id -> pickWave(actor, entityId, id)).toList(),
-                total, (long) (page + 1) * size < total);
+                total, (page + 1L) * size < total);
     }
 
     /** {@inheritDoc} */
@@ -739,7 +739,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         rs.getString("detail"), rs.getString("status"), rs.getString("resolution"),
                         instant(rs, "opened_at"), instant(rs, "resolved_at")),
                 entityId, status, status, size, page * size);
-        return new FulfillmentPage<>(rows, total, (long) (page + 1) * size < total);
+        return new FulfillmentPage<>(rows, total, (page + 1L) * size < total);
     }
 
     /** {@inheritDoc} */
@@ -873,7 +873,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         + "ORDER BY r.received_at DESC, r.id DESC LIMIT ? OFFSET ?",
                 Long.class, entityId, state, state, query, query, query, query, size, page * size);
         return new FulfillmentPage<>(ids.stream().map(id -> returnDocument(actor, entityId, id)).toList(),
-                total, (long) (page + 1) * size < total);
+                total, (page + 1L) * size < total);
     }
 
     /** {@inheritDoc} */
@@ -1145,7 +1145,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         + "ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?",
                 Long.class, entityId, state, state, query, query, query, query, query, query, query, size, page * size);
         return new FulfillmentPage<>(ids.stream().map(id -> shipment(actor, entityId, id)).toList(),
-                total, (long) (page + 1) * size < total);
+                total, (page + 1L) * size < total);
     }
 
     private List<ShippingRate> ratesByKey(Actor actor, long entityId, long shipmentId, String key) {

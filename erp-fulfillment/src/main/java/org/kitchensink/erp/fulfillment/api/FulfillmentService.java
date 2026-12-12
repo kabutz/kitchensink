@@ -33,7 +33,7 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param text literal search text
      * @param status optional lifecycle filter
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return matching wave page
      */
@@ -94,7 +94,7 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param text literal search text
      * @param status optional shipment state
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return matching shipments
      */
@@ -224,7 +224,7 @@ public interface FulfillmentService {
      * @param actor current persona
      * @param entityId owning legal entity
      * @param openOnly whether to include only open exceptions
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return exception page
      */
@@ -283,7 +283,7 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param text literal reference or Sales authorization search
      * @param status optional return lifecycle filter
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return matching receipt page
      */

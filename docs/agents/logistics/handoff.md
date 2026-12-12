@@ -647,3 +647,26 @@ Java 25 `./mvnw -pl erp-fulfillment -am clean verify javadoc:javadoc` PASS at
 (90.50%), 295/380 branches (77.63%); service 808/837 lines (96.54%), 290/350
 branches (82.86%). Business branch floor still unmet. Next ready work: public
 Fulfillment paging/entity read bounds and final combined pin. Financial E2E pending.
+
+## Fulfillment paging/read correction — 2026-12-13 00:31 Europe/Athens
+
+FF-READ-VALID-01 proposal fulfillment-page-arithmetic-proposal.md precedes four-line
+correction: widen page before adding 1 in every search hasNext formula. Existing
+page/offset policy and filters unchanged. Baseline four independent real API cases
+failed 4/4/0/0 (false expected, true returned), log
+/tmp/logistics-fulfillment-page-before.log. Expanded public read matrix covers real
+counts/pages, maximum offset, invalid offsets/size/text, literal filters, entity
+access, immutable documents/history and original issue/empty quarantine effects.
+Additional draft-order/country/code/return-retry and carrier transit/exception cases
+preserve quantities and genealogy. No schema/consumer signature or journal changes.
+
+Java 25 `./mvnw -pl erp-fulfillment -am clean verify javadoc:javadoc` PASS at
+2026-12-13 00:31:04 Europe/Athens: 153/0/0/0, Fulfillment 25. Log
+/tmp/logistics-fulfillment-page-clean-verify.log. Module 967/1063 lines (90.97%),
+309/380 branches (81.32%); service 813/837 lines (97.13%), 304/350 branches
+(86.86%). Both module/business floors now met in this focused pin. A first combined
+read run counted an older committed rollback-test fixture; that existing non-outer-
+transaction test now dirties its context after completion, with DB_CLOSE_DELAY=0,
+so committed fixtures are actually isolated. Missing assertFalse import corrected
+before regression measurement. No checks disabled. Combined immutable full-reactor
+verification follows the commit; whole-scope financial E2E is still pending.

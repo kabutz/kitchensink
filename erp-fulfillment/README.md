@@ -126,3 +126,20 @@ These methods use committed service transactions and disposable contexts so roll
 retry and physical conservation are observable through public reads. Carrier rates
 are local simulation. Packing and tracking do not consume stock; confirmation does.
 Return disposition records physical effects; financial orchestration remains pending.
+
+## Public paging and entity read bounds
+
+FF-READ-VALID-01: wave, shipment, return and exception searches accept a nonnegative
+page with offset `page × size` no greater than Integer.MAX_VALUE and size 1–100.
+Next-page detection uses `(page + 1L) × size < total`; page Integer.MAX_VALUE at
+size 1 returns an empty page with hasNext=false. Text searches remain literal and
+accept up to 80 characters (null means no text filter); exception search has no
+text filter. Existing ordering and lifecycle filters are unchanged.
+
+Four independent public API cases cover real document counts, ordinary and maximum
+offsets, rejected oversized offsets, literal filters, revoked-viewer entity access,
+immutable detail/history/effect reads, and original shipment trace while returns
+remain quarantined. Additional eligibility cases reject a draft Sales order,
+invalid country/exception codes and changed return-receipt retry; normal transit
+and carrier exception resolution preserve the original issue. No stock or journal
+behavior is changed by the paging correction.
