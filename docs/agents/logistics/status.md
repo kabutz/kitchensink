@@ -461,3 +461,16 @@ because the new assertion import was missing; corrected it and reran Java 25
 `./mvnw -pl erp-inventory -am verify` outside sandbox. PASS at 2026-12-12 15:39:26
 Europe/Athens: Foundation 4, Catalog 13, Inventory 38 tests, zero failures/errors/
 skips. Log /tmp/logistics-serial-race-verify-final.log. No gates disabled.
+
+## User redirection to demo data
+
+User explicitly redirected this session to spec 25. Subsequent implementation and
+actual persistent loading are documented in docs/agents/demo-data/status.md and
+handoff.md. Logistics code checkpoints: 1a65c58 Fulfillment field-boundary correction;
+4408a64 concurrent serial receipt regression. Immutable 1a65c58 full clean verify
+PASS 335/0/0/0 (log /tmp/logistics-pinned-1a65c58-verify.log). External master sync
+368234c introduced an Accounting QA reproduction; immutable 4408a64 full verify
+failed that pre-existing reversal test. No merge issued here. Later external
+78fdb8b changed Manufacturing contracts. No Logistics production source changed
+in those merges. User-requested demo module fb0cfaa and root wiring 92f6095 have
+focused clean verification and actual named-runtime/restart proof in the new notes.
