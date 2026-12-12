@@ -7,8 +7,8 @@ AI-generated educational example. Not production software.
 - Branch: `feature/operations`
 - Worktree: `/Users/heinz/git/kitchensink-operations`
 - Continuation base revision: `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`
-- At this documentation checkpoint, `feature/operations` and `origin/feature/operations` are at `78f74b18fbb4b94bf9502e03ef1405cae64089bd`; refreshed `origin/master` is `ec6d06a4e8547845209d4153590f45d58c0d1314`. Their merge base is the continuation base `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`; merge master after this docs checkpoint is committed cleanly.
-- Core registration commits: `c657007` (Projects), `978e947` (Workforce), and `d9813bd` (Assets). Module commits: Projects `3a02172`, Workforce `ac3975d`, Assets `eb4cf9a`. Projects resource-allocation/change-request continuation: `02df52b` (`Complete project allocations and change requests`); prior checkpoint: `78f74b1` (`Update Operations verification checkpoint`). Core review/acceptance is pending.
+- Refreshed `origin/master` `df4785750db9720b7209640f6e40b8d2ba995711` was merged into `feature/operations` by `83849a565b1103d856132ffa8b541c029d048bad`; the common base remains `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`. The merge contained documentation updates only.
+- Core registration commits: `c657007` (Projects), `978e947` (Workforce), and `d9813bd` (Assets). Module commits: Projects `3a02172`, Workforce `ac3975d`, Assets `eb4cf9a`. Projects resource-allocation/change-request continuation: `02df52b` (`Complete project allocations and change requests`); prior checkpoint: `78f74b1` (`Update Operations verification checkpoint`); contract/status proposal commit: `a7ec3d1` (`docs(operations): publish workforce and asset contracts`). Consumer acceptance remains pending.
 
 ## Module inventory
 
@@ -20,13 +20,12 @@ AI-generated educational example. Not production software.
 
 ## Ownership and blockers
 
-- Core owns root reactor/app wiring, Flyway registration, startup dependency-boundary checks and `docs/module-dependencies.md`. Projects/Workforce/Assets registration is committed separately under the local-verification exception; the current dependency graph omits all three module rows/edges, so Core review and graph update remain pending.
-- Projects migrations `V17001`–`V17005`, Workforce `V18001` and Assets `V19001` are below the `V22001` integrated head and need migration-order coordination for previously migrated persistent databases. No out-of-order mode is enabled.
+- Core owns root reactor/app wiring, Flyway registration, startup dependency-boundary checks and `docs/module-dependencies.md`. The root reactor/app and merged dependency graph now include Projects, Workforce and Assets with their direct edges. The graph records Projects only through `V17003`, although this checkout has `V17004` and `V17005`; Core reconciliation is requested.
+- Projects migrations `V17001`–`V17005`, Workforce `V18001` and Assets `V19001` are below Risk `V22001`; fresh startup passed, but upgrade ordering requires Core/Integration coordination. No out-of-order mode is enabled.
 - Asset posting is blocked on Finance/Core-approved account-role mappings and Workflow atomic ownership. Use explicitly non-posting previews until accepted; do not map fixed assets to generic inventory/expense roles.
 - Integration/Reporting own downstream use of module contracts; Projects, Workforce and Assets proposals in `handoff.md` remain PROPOSED pending acceptance/merge. No consumer implementation is authorized against an unaccepted proposal.
-- Current integrated migration head is `V22001`, above Projects `V17001`–`V17005`, Workforce `V18001`, and Assets `V19001`; fresh startup passed, but upgrade ordering requires Core/Integration coordination. Out-of-order migration is not enabled.
 - Shared UI navigation is UI-owned. Request Projects, Workforce and Assets navigation entries; feature pages use shared published layout/fragments.
-- Global `docs/implementation-status.md`, shared navigation, and financial posting maps are not Operations-owned and have not been edited.
+- Operations made no edits to Core/UI/Finance-owned files. The master merge brought Core updates to `docs/implementation-status.md`, `docs/module-dependencies.md` and `docs/financial-postings.md`; shared UI navigation remains UI-owned.
 - `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, which is absent from this checkout; `specs/00-architecture.md`, the role specification and numbered module specs were used instead.
 
 ## Verification
@@ -39,8 +38,8 @@ AI-generated educational example. Not production software.
 - `./mvnw -pl erp-assets -am -Dtest=AssetsServiceTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed 7 tests; coverage was 752/815 lines (92.3%) and 333/386 branches (86.3%).
 - Current-session `./mvnw -pl erp-workforce,erp-assets -am -Dtest=WorkforceServiceTest,AssetsServiceTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed all 7 reactor modules; Workforce 8/8 and Assets 7/7 tests passed, with 0 failures, errors or skips. JaCoCo emitted non-fatal class-file major-version 71 instrumentation warnings.
 - `./mvnw -pl erp-assets,erp-workforce -am compile javadoc:javadoc` succeeded for both owned modules.
-- `./mvnw -pl erp-projects -am compile javadoc:javadoc` succeeded with non-fatal documentation warnings. Final `./mvnw clean verify` passed all 23 reactor modules, including 13 acceptance tests (0 failures/errors/skips). JaCoCo 0.8.14 logged non-fatal instrumentation errors on JDK class-file major version 71. Persistent-database upgrade migration test and packaged named-module launch remain unrun.
+- An earlier Operations checkpoint recorded `./mvnw clean verify` passing 23 reactor modules and 13 acceptance tests (0 failures/errors/skips), with non-fatal JaCoCo instrumentation warnings on class-file major version 71; that result is historical and its exact revision is not recorded here. Core's current integration record identifies the last complete verification as `e2e61e2` (312 Surefire and 13 Failsafe tests, 0 failures/errors/skips) and says a later `clean verify` was interrupted during concurrent builds, not a pass. The current Operations continuation adds Projects code after `e2e61e2`; its migration-upgrade and packaged named-module acceptance remain unrun.
 
 ## Next action
 
-Commit the current contract/status documentation, then merge refreshed `origin/master` at a clean checkpoint and rerun affected focused verification. Request owner review of the PROPOSED consumer contracts and migration ordering; payroll/fixed-asset posting remains blocked on Finance/Core account-role and Workflow acceptance. Shared UI navigation and packaged named-module launch remain integration work.
+Request Core to reconcile the Projects migration head and coordinate upgrade ordering, then request Integration/Reporting acceptance of the PROPOSED consumer contracts. Payroll/fixed-asset posting remains blocked on Finance/Core account-role and Workflow acceptance; shared UI navigation and packaged named-module launch remain integration work.
