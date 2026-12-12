@@ -14,7 +14,10 @@ administrator-only guard that must run inside the same transaction as the
 posting effects. It locks the matching inclusive period until commit or
 rollback and rejects missing or closed periods. Future accounting and
 workflow orchestration must integrate the guard rather than rely on the
-informational date lookup. No posting path currently invokes it.
+informational date lookup. `JdbcAccountingService.postDraft` invokes this
+guard in its posting transaction. Future cross-module Workflow operations must
+preserve that same transaction boundary; the current statement does not imply
+that all stock and financial effects are already orchestrated together.
 
 Inventory receipt, issue, transfer, count, adjustment and return transactions
 are local physical-stock events only. The inventory dashboard displays

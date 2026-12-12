@@ -5,8 +5,9 @@ AI-generated educational example. Not production software.
 ## Registered runtime graph
 
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
-Pricing, Accounting, Inventory, Procurement, Quotations, Sales, Fulfillment,
-Subscriptions, Storefront, Receivables, Payables, Treasury, Risk, app and acceptance-tests.
+Pricing, Projects, Accounting, Workforce, Assets, Inventory, Procurement,
+Quotations, Sales, Fulfillment, Subscriptions, Storefront, Receivables, Payables,
+Treasury, Risk, app and acceptance-tests.
 Its direct first-party JPMS edges are:
 
 | Module | Direct first-party dependencies |
@@ -16,7 +17,10 @@ Its direct first-party JPMS edges are:
 | crm | foundation, platform |
 | catalog | foundation, platform |
 | pricing | foundation, platform, crm, catalog |
+| projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
+| workforce | foundation, platform, accounting |
+| assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
 | procurement | foundation, platform, crm, catalog, pricing, inventory |
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
@@ -28,7 +32,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| app | foundation, platform, crm, catalog, pricing, accounting, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk |
+| app | foundation, platform, crm, catalog, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk |
 | acceptance-tests | app, catalog |
 
 These are direct dependencies declared in module descriptors, not transitive
@@ -46,7 +50,12 @@ subledgers and single-module posting flows; Treasury coordinates public APIs
 from Accounting, Receivables and Payables; Risk consumes public read APIs only.
 Finance module implementation and ownership evidence is recorded in
 `docs/agents/finance/handoff.md`. Workflow, reporting and demo-data are not yet
-registered. Subscriptions owns immutable entity-scoped service plans,
+registered. Projects owns its project/task and cost-snapshot records;
+Workforce owns workforce operations and illustrative non-posting payroll;
+Assets owns its asset register and non-posting accounting previews. These
+modules are registered and present, but their remaining workflow, financial
+posting and packaged-acceptance requirements are tracked in
+`docs/agents/operations/status.md`. Subscriptions owns immutable entity-scoped service plans,
 CRM-linked contracts, effective-dated rate snapshots, usage, lifecycle history
 and non-posting renewal previews. These previews do not create receivables or
 journals; Workflow and Receivables own any future invoice/posting integration.
@@ -151,8 +160,9 @@ Each prompt owns `Vxx001`–`Vxx999` under a unique
 are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
-Treasury V13001, Subscriptions V20001 and Risk V22001. Applied migrations are
-immutable; add a new version for corrections. Storefront owns V21001–V21999
-and currently ends at V21002. Coordinate deterministic global discovery and fresh
+Treasury V13001, Projects V17001–V17003, Workforce V18001, Assets V19001,
+Subscriptions V20001 and Risk V22001. Applied migrations are immutable; add a
+new version for corrections. Storefront owns V21001–V21999 and currently ends
+at V21002. Coordinate deterministic global discovery and fresh
 database plus upgrade verification. Do not enable out-of-order discovery,
 repair, baseline or migration rewrites to conceal an ordering problem.
