@@ -230,8 +230,13 @@ public class JdbcRoutingService implements RoutingService {
             for (var operation : revision.operations()) {
                 loadWorkCenter(entityId, operation.workCenterId());
             }
-            workOrders.add(new CapacityWorkOrder(planned.workOrderReference(), planned.skuId(), sku.unitCode(),
-                    planned.quantity(), planned.dueDate(), revision.snapshot()));
+            RoutingSnapshot routing = revision.snapshot();
+            CapacityWorkOrder workOrder = planned.releaseOn()
+                    .map(releaseOn -> new CapacityWorkOrder(planned.workOrderReference(), planned.skuId(),
+                            sku.unitCode(), planned.quantity(), planned.dueDate(), releaseOn, routing))
+                    .orElseGet(() -> new CapacityWorkOrder(planned.workOrderReference(), planned.skuId(),
+                            sku.unitCode(), planned.quantity(), planned.dueDate(), routing));
+            workOrders.add(workOrder);
         }
         for (var capacity : request.capacities()) {
             loadWorkCenter(entityId, capacity.workCenterId());

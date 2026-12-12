@@ -44,13 +44,14 @@ public final class CapacityScheduler {
             Map<CapacityKey, BigDecimal> tentativeLoad = new HashMap<>();
             List<OperationAllocation> operationAllocations = new ArrayList<>();
             LocalDate latestFinish = workOrder.dueDate();
+            LocalDate earliestStart = workOrder.releaseOn().orElse(request.asOf());
             CapacityConflict conflict = null;
             List<RoutingOperation> operations = workOrder.routing().operations();
             for (int index = operations.size() - 1; index >= 0; index--) {
                 RoutingOperation operation = operations.get(index);
                 BigDecimal requiredMinutes = operation.setupMinutes()
                         .add(operation.runMinutesPerUnit().multiply(workOrder.quantity()));
-                conflict = allocateOperation(request.asOf(), operation, requiredMinutes, latestFinish,
+                conflict = allocateOperation(earliestStart, operation, requiredMinutes, latestFinish,
                         capacities, acceptedLoad, tentativeLoad, operationAllocations);
                 if (conflict != null) {
                     break;
@@ -83,7 +84,7 @@ public final class CapacityScheduler {
         return indexed;
     }
 
-    private CapacityConflict allocateOperation(LocalDate asOf, RoutingOperation operation,
+    private CapacityConflict allocateOperation(LocalDate earliestStart, RoutingOperation operation,
                                                BigDecimal requiredMinutes, LocalDate latestFinish,
                                                Map<CapacityKey, WorkCenterCapacity> capacities,
                                                Map<CapacityKey, BigDecimal> acceptedLoad,
@@ -91,7 +92,7 @@ public final class CapacityScheduler {
                                                List<OperationAllocation> operationAllocations) {
         List<WorkCenterCapacity> candidateWindows = capacities.values().stream()
                 .filter(window -> window.workCenterId() == operation.workCenterId())
-                .filter(window -> !window.operatingDate().isBefore(asOf)
+                .filter(window -> !window.operatingDate().isBefore(earliestStart)
                         && !window.operatingDate().isAfter(latestFinish))
                 .sorted(Comparator.comparing(WorkCenterCapacity::operatingDate).reversed())
                 .toList();
