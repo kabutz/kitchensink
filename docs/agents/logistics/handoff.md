@@ -336,3 +336,24 @@ Focused Java 25 Inventory verify/Javadoc PASS 2026-12-12 18:31:41 Europe/Athens:
 59/0/0/0 across prerequisites; Inventory 42 (35 service, 6 MVC, 1 separate QA).
 Log /tmp/logistics-serial-lines-verify.log. New proposal remains PROPOSED for
 external acceptance. No gate/threshold/schema/wiring change; whole scope PARTIAL.
+
+## Procurement sourcing note boundary checkpoint
+
+PROC-SOURCE-02 proposal sourcing-note-boundary-proposal.md precedes correction to
+unchanged closeRequestForQuote/selectBid signatures. Valid 240-character closure/
+award notes no longer overflow bid history through extra prefixes; accepted text
+is retained verbatim, decision values/statuses remain unchanged. Baseline two
+regressions errored exactly on history-note length; corrected focused build is
+running. No migration, financial coupling, module edge or root registration.
+
+Owner feedback for Integration/Core/Finance: shipment-workflow-review.md reviews the
+existing proposed Workflow contract against actual Logistics code. It distinguishes
+rollback of new confirmation from accounting recovery of previously committed
+physical confirmation, and preserves the reservation-date limitation. No workflow
+implementation, new UI route or cross-owner API acceptance is claimed. Integration
+owns final orchestration and real public-API journal E2E verification.
+
+PROC-SOURCE-02 focused verify/Javadoc PASS 2026-12-12 18:38:07 Europe/Athens,
+log /tmp/logistics-sourcing-notes-verify.log. Reproduced baseline 2/0/2/0; correction
+covers valid 240 and rejected 241 notes, RFQ/bid/decision/PO snapshots and no stock
+writes. Existing Javadoc warnings remain. Whole-scope coverage/posting gates remain.

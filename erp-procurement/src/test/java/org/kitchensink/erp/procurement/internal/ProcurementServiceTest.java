@@ -91,6 +91,78 @@ class ProcurementServiceTest {
         assertTrue(family > 0);
     }
 
+    /** PROC-SOURCE-02: a maximum-length closure reason fits every affected bid history. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void maximumRfqClosureReasonPreservesBidHistoryAndRejectsOverflow() {
+        long rfq = openRfqWithTwoBids("RFQ-CLOSE-NOTES");
+        var bids = procurement.bids(admin, 1, rfq);
+        int historyBefore = procurement.history(admin, 1, "RFQ", rfq).size();
+        String note = "C".repeat(240);
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.closeRequestForQuote(admin, 1, rfq, note + "C"));
+        assertEquals("OPEN", procurement.requestForQuote(admin, 1, rfq).status());
+        assertEquals(historyBefore, procurement.history(admin, 1, "RFQ", rfq).size());
+        assertTrue(procurement.bids(admin, 1, rfq).stream().allMatch(b -> b.status().equals("SUBMITTED")));
+        procurement.closeRequestForQuote(admin, 1, rfq, note);
+        assertEquals("CLOSED", procurement.requestForQuote(admin, 1, rfq).status());
+        assertEquals(note, procurement.history(admin, 1, "RFQ", rfq).getLast().note());
+        for (var bid : bids) {
+            var history = procurement.history(admin, 1, "BID", bid.id());
+            assertEquals(2, history.size());
+            assertEquals("NOT_SELECTED", history.getLast().status());
+            assertEquals(note, history.getLast().note());
+        }
+        procurement.closeRequestForQuote(admin, 1, rfq, note);
+        assertEquals(historyBefore + 1, procurement.history(admin, 1, "RFQ", rfq).size());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1", Integer.class));
+    }
+
+    /** PROC-SOURCE-02: a full sourcing rationale survives the immutable award and selected-bid history. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void maximumAwardRationalePreservesDecisionAndPurchaseOrderEvidence() {
+        long rfq = openRfqWithTwoBids("RFQ-AWARD-NOTES");
+        long selected = procurement.bids(admin, 1, rfq).getFirst().id();
+        String note = "A".repeat(240);
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.selectBid(admin, 1, rfq, selected, note + "A"));
+        assertEquals("OPEN", procurement.requestForQuote(admin, 1, rfq).status());
+        assertTrue(procurement.bids(admin, 1, rfq).stream().allMatch(b -> b.status().equals("SUBMITTED")));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_sourcing_decision WHERE entity_id = 1", Integer.class));
+        var decision = procurement.selectBid(admin, 1, rfq, selected, note);
+        assertEquals(note, decision.rationale());
+        assertEquals(new BigDecimal("100.00"), decision.quotedTotal());
+        assertEquals("AWARDED", procurement.requestForQuote(admin, 1, rfq).status());
+        assertEquals(note, procurement.history(admin, 1, "RFQ", rfq).getLast().note());
+        assertEquals(note, procurement.history(admin, 1, "BID", selected).getLast().note());
+        assertEquals(1, procurement.bids(admin, 1, rfq).stream().filter(b -> b.status().equals("SELECTED")).count());
+        assertEquals(1, procurement.bids(admin, 1, rfq).stream().filter(b -> b.status().equals("NOT_SELECTED")).count());
+        long po = procurement.createPurchaseOrderFromAward(admin, 1, rfq, "PO-MAX-AWARD", TODAY);
+        assertEquals(new BigDecimal("10.000000"), procurement.purchaseOrder(admin, 1, po).lines().getFirst().orderedQuantity());
+        assertEquals(new BigDecimal("10.0000"), procurement.purchaseOrder(admin, 1, po).lines().getFirst().unitPrice());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_sourcing_decision WHERE entity_id = 1", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1", Integer.class));
+    }
+
+    /** Creates an approved requisition and two live offers under the fixed test clock. */
+    private long openRfqWithTwoBids(String reference) {
+        long requisition = procurement.createRequisition(admin, 1, "REQ-" + reference, TODAY.plusDays(10), "EUR",
+                List.of(new ProcurementRequestLine(skuId, BigDecimal.TEN, "EA", BigDecimal.TEN)));
+        procurement.submitRequisition(admin, 1, requisition);
+        procurement.approveRequisition(admin, 1, requisition, "Sourcing fixture");
+        long rfq = procurement.createRequestForQuote(admin, 1, reference, requisition, TODAY,
+                List.of(supplierOne, supplierTwo));
+        procurement.openRequestForQuote(admin, 1, rfq);
+        procurement.submitBid(admin, 1, rfq, supplierOne, "EUR", TODAY,
+                List.of(new SupplierOfferLine(skuId, BigDecimal.TEN, "EA", BigDecimal.TEN)));
+        procurement.submitBid(admin, 1, rfq, supplierTwo, "EUR", TODAY,
+                List.of(new SupplierOfferLine(skuId, BigDecimal.TEN, "EA", new BigDecimal("11"))));
+        return rfq;
+    }
+
     /** Verifies RFQ competition, selected-award snapshots, approval, partial receipts and duplicate delivery retry. */
     @Test
     void competingBidsAwardAndPurchaseOrderReceiptsAreIdempotent() {

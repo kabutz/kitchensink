@@ -501,3 +501,24 @@ identity, stable posting retry, existing concurrent competing receipts and the
 real POST/error/detail-page regression. Physical-only semantics unchanged.
 Next: commit this owned correction, verify the immutable full reactor, then resume
 remaining ready Procurement/Fulfillment validation work. No demo-data edits.
+
+Inventory committed as f6b4b27; immutable full reactor running in
+/tmp/kitchensink-logistics-f6b4b27-gv8n09v8, log
+/tmp/logistics-pinned-f6b4b27-verify.log. Unit/database/MVC coverage: Inventory
+1302/1474 lines (88.33%), 459/615 branches (74.63%), below business targets.
+
+Next ready Procurement slice: PROC-SOURCE-02. Published sourcing-note-boundary-
+proposal.md before code. Both new database tests reproduced baseline errors:
+2 tests / zero assertion failures / 2 IllegalArgumentException errors / zero skips
+because valid 240-character notes overflowed prefixed bid-history strings. Log
+/tmp/logistics-sourcing-notes-before.log. Correction stores accepted closure/
+selected rationale directly; structured statuses still identify the actions.
+No migration, wiring, consumer signature, stock or journal change. Focused
+Procurement verify/Javadoc is running; final evidence below supersedes pending.
+
+PROC-SOURCE-02 Java 25 `./mvnw -pl erp-procurement -am verify javadoc:javadoc`
+PASS outside sandbox at 2026-12-12 18:38:07 Europe/Athens. Includes two new
+real-database boundary/recovery cases, actual RFQ/bid states, selected PO price/
+quantity evidence and zero Inventory movements. Existing Javadoc missing-tag
+warnings remain. Log /tmp/logistics-sourcing-notes-verify.log. No schema or
+contract signature changed. New Integration review is in shipment-workflow-review.md.

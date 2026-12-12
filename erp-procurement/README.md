@@ -112,3 +112,18 @@ order. Changed lot, serial, quantity, unit or other request fields remain reject
 PROC-AMEND-02: the accepted amendment reason (up to 240 characters) is retained
 verbatim in amendment history; the immutable amendment record supplies line number
 and before/after quantity and unit-price snapshots.
+
+## Sourcing note boundaries
+
+PROC-SOURCE-02: RFQ closure reasons and sourcing rationales accept 1–240 normalized
+characters. RFQ and affected bid histories retain the accepted text verbatim;
+structured document/status fields identify the action. Closing an RFQ marks its
+still-submitted bids NOT_SELECTED atomically. Awarding retains selected/losing
+statuses, the full rationale and original quoted amounts. A 241-character note
+rejects with no decision/state effects. No note is truncated and existing history
+is not rewritten. Existing closure retries and award state eligibility remain.
+
+Database tests `maximumRfqClosureReasonPreservesBidHistoryAndRejectsOverflow` and
+`maximumAwardRationalePreservesDecisionAndPurchaseOrderEvidence` cover both bounds,
+all affected histories, one selected award, 10 EA at 10.0000 = 100.00 transferred
+to the PO, closure retries and zero stock movements. No financial posting is added.
