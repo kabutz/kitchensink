@@ -139,4 +139,5 @@
     <li th:each="entry : ${shipment.history()}"
         th:text="${entry.occurredAt() + ' — ' + entry.fromStatus() + ' → ' + entry.toStatus() + ' — ' + entry.detail()}"></li>
   </ul></section>
+<section th:replace="~{fulfillment/stock-effects :: effects(${stockEffects})}"></section>
 </main></body></html>

@@ -186,6 +186,94 @@ class ProcurementServiceTest {
                 Integer.class));
     }
 
+    /** PROC-IDEM-02: whole-receipt return retries must not increment returned quantity twice. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void concurrentSupplierReturnRetriesPreserveOneRecordAndQuantity() throws Exception {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-RETRY", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("4"), "EA",
+                        new BigDecimal("40.00"), "Return retry fixture")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-RETRY", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-DELIVERY", "RCV-RETURN-RETRY", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", "", "")));
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Long> command = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                return procurement.returnToSupplier(admin, 1, receipt, 1, "VENDOR-RETRY", new BigDecimal("4"),
+                        TODAY, "Damaged shipment");
+            };
+            var first = executor.submit(command);
+            var second = executor.submit(command);
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            long returned = first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(returned, second.get(10, java.util.concurrent.TimeUnit.SECONDS).longValue());
+            assertEquals(returned, procurement.returnToSupplier(admin, 1, receipt, 1, "VENDOR-RETRY",
+                    new BigDecimal("4.000000"), TODAY, " Damaged shipment "));
+        }
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, receipt, 1,
+                "VENDOR-RETRY", new BigDecimal("3"), TODAY, "Damaged shipment"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, receipt, 1,
+                "VENDOR-RETRY", new BigDecimal("4"), TODAY.plusDays(1), "Damaged shipment"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, receipt, 1,
+                "VENDOR-RETRY", new BigDecimal("4"), TODAY, "Different reason"));
+        assertThrows(SecurityException.class, () -> procurement.returnToSupplier(platform.localActor("viewer"),
+                1, receipt, 1, "VENDOR-RETRY", new BigDecimal("4"), TODAY, "Damaged shipment"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, receipt, 2,
+                "VENDOR-RETRY", new BigDecimal("4"), TODAY, "Damaged shipment"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, 999999, 1,
+                "VENDOR-RETRY", new BigDecimal("4"), TODAY, "Damaged shipment"));
+        platform.createLegalEntity(admin, "RET-OTHER", "Other return books", "EUR");
+        long otherId = platform.legalEntities(admin).stream().filter(row -> row.code().equals("RET-OTHER"))
+                .findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, otherId, receipt, 1,
+                "VENDOR-RETRY", new BigDecimal("4"), TODAY, "Damaged shipment"));
+        assertEquals(new BigDecimal("4.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+        assertEquals(1, procurement.searchSupplierReturns(admin, 1, "VENDOR-RETRY", 0, 10).total());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
+                Integer.class));
+    }
+
+    /** PROC-RETURN-01: receipt-date and maximum-reason boundaries roll back and permit recovery. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierReturnDateAndReasonBoundariesLeaveNoPartialRecord() {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-BOUNDS", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("3"), "EA",
+                        new BigDecimal("2.00"), "Return boundaries")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-BOUNDS", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-BOUND-DELIVERY", "RCV-RETURN-BOUNDS", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("3"), "EA", "", "")));
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, receipt, 1,
+                "RETURN-EARLY", BigDecimal.ONE, TODAY.minusDays(1), "Before delivery"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, receipt, 1,
+                "RETURN-LONG", BigDecimal.ONE, TODAY, "R".repeat(241)));
+        assertEquals(0, procurement.searchSupplierReturns(admin, 1, "", 0, 10).total());
+        assertEquals(new BigDecimal("0.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+        String reason = "R".repeat(240);
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-MAX", BigDecimal.ONE, TODAY, reason);
+        assertEquals(returned, procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-MAX", BigDecimal.ONE, TODAY, reason));
+        assertEquals(reason, procurement.history(admin, 1, "RETURN", returned).getFirst().note());
+        assertThrows(IllegalArgumentException.class, () -> procurement.returnToSupplier(admin, 1, receipt, 1,
+                "RETURN-OVER", new BigDecimal("3"), TODAY, "Exceeds remainder"));
+        assertEquals(1, procurement.searchSupplierReturns(admin, 1, "", 0, 10).total());
+        assertEquals(new BigDecimal("1.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+    }
+
     /** Verifies supplier contract and catalog snapshots, rating formula and bounded pagination. */
     @Test
     void supplierConfigurationCatalogRatingsAndSearch() {
