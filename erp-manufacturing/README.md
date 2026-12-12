@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, routings and work centers. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Manufacturing is not yet registered in the root reactor or canonical app, and has no live page.
+This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, routings, work centers and draft work orders. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create purchase orders, or post accounting entries. Persisted work orders stop at draft/cancellation and do not release or start production. Manufacturing is not yet registered in the root reactor or canonical app, and has no live page.
 
 ## BOM explosion policy (`MFG-BOM-01`)
 
@@ -49,6 +49,12 @@ Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10
 
 `WorkOrderLifecycle` allows `DRAFT -> RELEASED -> IN_PROGRESS -> COMPLETED`, and cancellation from `DRAFT` or `RELEASED`. All skipped, repeated and terminal transitions fail. This pure rule only computes the next state: it does not reserve/issue components, start a transaction, write production history or receive finished goods. It cannot be exposed as an operational workflow until accepted Inventory/Workflow contracts make those coupled effects atomic.
 
+## Persisted draft work orders (`MFG-WO-PERSIST-01`–`MFG-WO-PERSIST-04`)
+
+`WorkOrderService.createDraft` persists an entity-scoped draft from an active Catalog finished SKU and its effective BOM on the explicit required date. The header snapshots Catalog SKU code/name/base unit; ordered path-level material rows preserve exact gross quantities and every Catalog SKU, BOM revision and component-line identifier on each explosion path. `V14003` owns the work-order, material/path and append-only state-event tables. Exact request-key retries return the original snapshot even if Catalog/BOM data later changes; changed retries and duplicate entity-local business references fail.
+
+`cancelDraft` is administrator-only and permits only `DRAFT -> CANCELLED`. It records the normalized reason, actor and injected UTC event time alongside Platform audit in one transaction. Repeating cancellation with the same reason returns the prior order; a different reason is rejected. Bounded literal search and detail reads require access to the owning entity. These persisted drafts do not reserve or issue components, change WIP, receive finished goods, consume capacity or post cost/accounting; release/start/completion, live pages, and root/app registration remain integration work.
+
 ## Production cost variance preview (`MFG-COST-01`)
 
 `ProductionCostCalculator` compares caller-supplied material, labor and overhead actual totals with their standard cost per output unit. Reported output is accepted good plus scrapped quantity; for each category, standard cost is `standard cost per unit × reported output`, and variance is `actual category total − standard cost` (positive is unfavorable). The report conserves planned output as `good + scrap + unreported planned quantity`. `Money` and `Quantity` keep currency and base units explicit; arithmetic is exact and no rounding, stock mutation, WIP posting or journal entry occurs. The caller must supply actual cost snapshots for the reported quantity. Rework costing, Inventory movement lookup, and any cost allocation/posting remain integration work.
@@ -82,6 +88,11 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Atomic routing header/operation/audit rollback | MFG-ROUTE-ROLLBACK-01 | `rollsBackRoutingHeaderAndEarlierOperationsWhenALaterOperationFails` |
 | Routing input and immutable snapshot validation | MFG-ROUTE-CONTRACT-01 | `RoutingContractsTest` |
 | Work-order transitions and duplicate completion | MFG-WO-01 | `allowsOnlyTheDocumentedDraftReleaseStartCompleteAndCancelTransitions`, `rejectsSkippedStepsRepeatedCompletionAndTransitionsFromTerminalStates`, `requiresAnExplicitCurrentStateAndCommand` |
+| Persisted multilevel draft, frozen BOM paths and exact retries | MFG-WO-PERSIST-01 | `persistsMultilevelBomLineageAndReturnsExactCreationRetry` |
+| Draft cancellation, immutable history, entity/role access, literal search and pagination | MFG-WO-PERSIST-02 | `cancelsDraftOnceAndSearchesByLiteralTextAndPersistedState`, `pagesSearchResultsAndRejectsMissingOrdersAndInvalidBounds` |
+| Header/detail/history/audit transaction rollback | MFG-WO-PERSIST-03 | `rollsBackDraftHeaderAndEarlierLineageWhenAPathInsertFails` |
+| Inactive Catalog SKU, changed retry, invalid request and oversized explosion rejection | MFG-WO-PERSIST-04 | `rejectsInactiveSkusChangedRetriesAndInvalidDraftValuesWithoutMutation`, `rejectsExplodedQuantitiesBeyondExactStorageBounds` |
+| Public work-order DTO validation and immutable snapshots | MFG-WO-CONTRACT-01 | `WorkOrderContractsTest` |
 | Production output and cost conservation | MFG-COST-01 | `reconcilesPartialGoodAndScrapOutputAgainstCategoryStandards`, `preservesFractionalMoneyAndReportsFavorableVarianceWithoutRounding`, `includesAllScrapInCostStandardAndKeepsReportCollectionsImmutable`, `rejectsInvalidOutputConservationUnitsAndReferences`, `rejectsNegativeCostsAndMixedCurrencyWithinACategory`, `reportRejectsBrokenQuantityAndCostConservation` |
 
 The focused standalone-module `clean verify javadoc:javadoc` check requires the local parent, Foundation, Platform and Catalog artifacts installed to the same Maven repository first; it is not root-reactor or canonical-app verification. This is not a complete implementation of specification 14.

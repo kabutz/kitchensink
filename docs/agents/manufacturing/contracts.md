@@ -143,7 +143,7 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 
 ## Proposed persisted draft work-order API
 
-Status: PROPOSED; this API will persist and cancel **drafts only**. It does not release or start production, reserve or issue components, receive finished goods, record WIP, or post cost/accounting. It uses only Manufacturing-owned persistence and the existing public Catalog, BOM and Platform contracts.
+Status: IMPLEMENTED on `feature/manufacturing`; this contract remains PROPOSED pending owner review and Core reactor/app registration. The API persists and cancels **drafts only**. It does not release or start production, reserve or issue components, receive finished goods, record WIP, or post cost/accounting. It uses only Manufacturing-owned persistence and the existing public Catalog, BOM and Platform contracts.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
 
@@ -151,7 +151,7 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 - `WorkOrderService.createDraft(Actor, long entityId, WorkOrderDraftRequest) -> WorkOrder` requires an administrator. The request key and business reference are independently unique within the entity. An identical request-key retry returns the original persisted snapshot; reuse with changed content fails. All component path, revision and line identifiers are retained so later Catalog/BOM changes cannot rewrite the draft's material lineage.
 - `WorkOrderService.workOrder(Actor, long entityId, long workOrderId) -> WorkOrder` and `searchWorkOrders(Actor, long entityId, String text, String state, int page, int size) -> WorkOrderPage` are entity-scoped reads. Text search is literal, state is an optional enum name, and paging follows the existing bounded 0–1000 page and 1–100 size convention.
 - `WorkOrderService.cancelDraft(Actor, long entityId, long workOrderId, String reason) -> WorkOrder` allows only `DRAFT -> CANCELLED`; exact retries with the same normalized reason return the cancelled order, while changed reasons and other states fail. Status events and Platform audit are committed atomically with order changes. The event timestamp uses an injected UTC `Clock`.
-- New migration `V14003` owns the work-order header, immutable material/path snapshot and append-only status-event tables. Focused tests must cover multilevel BOM snapshot persistence/reload, retry/conflict, entity and role isolation, cancellation boundaries, literal bounded search, deterministic time, and transaction rollback after partial detail/history writes.
+- Migration `V14003` owns the work-order header, immutable material/path snapshot and append-only status-event tables. `WorkOrderServiceTest` covers multilevel BOM snapshot persistence/reload, retry/conflict, entity and role isolation, cancellation boundaries, literal bounded search, deterministic time, and transaction rollback after partial detail/path writes.
 
 This draft boundary is a safe persisted planning operation only. The existing pure `WorkOrderLifecycle` still documents future transitions, but this adapter intentionally does not expose RELEASE, START or COMPLETE until Logistics/Workflow accepts the component reservation/issue/rollback and finished-receipt transaction boundary. Root reactor/canonical-app registration remains Core-owned, and no UI or full production workflow is claimed by this proposal.
 
