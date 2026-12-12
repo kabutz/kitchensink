@@ -2,6 +2,49 @@
 
 AI-generated educational example. Not production software.
 
+## Current Core handoff — 2026-12-12
+
+- Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
+  `feature/core`. This checkpoint began at
+  `ec6d06a4e8547845209d4153590f45d58c0d1314`, a documentation-only UI merge on
+  top of runtime-code revision `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`.
+- The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
+  Subscriptions and Storefront contracts remain available in the checkout. Their
+  public signatures and semantics are documented below and in
+  `docs/module-dependencies.md`.
+- The root reactor/app already register Projects, Workforce and Assets. The
+  dependency table and migration-head list were missing those modules and now
+  reflect their actual JPMS edges and V17001–V17003/V18001/V19001 migrations.
+  Their contracts/source are present but those Operations modules remain PARTIAL;
+  see `docs/agents/operations/handoff.md` for owner-reported acceptance gaps.
+- Finance modules (Accounting, Receivables, Payables, Treasury, Risk) and
+  Logistics modules (Inventory, Procurement, Fulfillment) remain owner-owned and
+  PARTIAL. Their current handoffs document incomplete cross-module accounting,
+  coverage or acceptance work; Core made no changes to their source.
+- QA records Treasury `QA-0001` as VERIFIED. `docs/financial-postings.md` was
+  corrected: `JdbcAccountingService.postDraft` calls the Platform posting-period
+  guard; coordinated cross-module posting remains pending Workflow.
+- Platform prompt 01 remains PARTIAL. Remaining staff/stock/fiscal-period
+  orchestration belongs at public module/Workflow boundaries; background
+  scheduling, extra job types, attachment deletion/versioning and unrestricted
+  outbound-network testing are not claimed. Storefront checkout and subscription
+  billing still await Workflow/Receivables; no alternate posting path was added.
+- The most recent recorded complete Java 25 verification for runtime code is at
+  `e2e61e2`: 312 Surefire and 13 Failsafe tests, zero failures/errors/skips
+  (documented by UI). A new clean verify was stopped before completion after
+  observing concurrent clean builds in other worktrees; it is not test evidence.
+- `specs/agents/00-shared-contract.md` is absent from this checkout; the shared
+  contract included in the continuation instructions was followed. No Integration
+  status/handoff file is present under `docs/agents/integration/`; Workflow,
+  Reporting and demo-data are not registered here.
+
+The public foundation signatures remain: `EntityId(long)`, `Money(BigDecimal,
+Currency)`, `Quantity(BigDecimal, String)`, `PageRequest(int, int)`,
+`Page<T>(List<T>, PageRequest, boolean)` and `AuditTrail.recordAuditEvent(Actor,
+String)`. Core module registration protocol and migration ownership are in
+`docs/module-dependencies.md`. Incoming agents should use the current
+`feature/core` revision after the owner makes this checkpoint available.
+
 ## Foundation contracts checkpoint
 
 The original additive foundation and architecture checkpoint is
