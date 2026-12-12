@@ -111,7 +111,7 @@ AI-generated educational example. Not production software.
 - Required floors are `90%` line / `85%` branch for business logic and `80%` / `70%` overall. All five assigned modules now meet both applicable floors.
 - `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` checks the EUR 10 × 40 receipt, 3 × 70 shipment/invoice at 20% VAT, payments `100 + 152`, balanced trial balance, `AR=0`, `AP=0`, inventory `280`, COGS `120`, and P&L `90`. This is a manual ledger replay, **not** an end-to-end exercise of the Inventory, Procurement, Receivables and Payables public APIs.
 - `DistributionIT` passes but contains no receivables/payables reference-flow routes. Integration still owns the real cross-module acceptance flow and Workflow owns coordinated receipt accrual/stock/return effects.
-- `./mvnw clean verify` on a clean Integration checkout was not run; this work stayed in the assigned finance worktree. The Integration worktree is at `ccc574e`, and this finance branch will be 12 commits ahead and 4 behind `origin/master` after this documentation checkpoint; no merge was authorized or attempted.
+- `./mvnw clean verify` on a clean Integration checkout was not run; this work stayed in the assigned finance worktree. Finance is not synchronized with `origin/master`; no merge was authorized or attempted.
 - No standalone app was launched in this continuation; HTTP `8083` was not exercised. Acceptance tests used their own temporary databases and ephemeral ports.
 
 ## QA-0001 fix evidence
