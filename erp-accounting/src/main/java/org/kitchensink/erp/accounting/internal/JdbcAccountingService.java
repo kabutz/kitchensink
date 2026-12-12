@@ -732,7 +732,7 @@ public class JdbcAccountingService implements AccountingService {
         String normalizedSourceReference = required(sourceReference, 80, "source reference");
         LocalDate journalDate = validateDate(date, "journal date");
         String memo = required(description, 240, "journal description");
-        List<ValidatedLine> validated = validateLines(actor, entityId, lines);
+        List<ValidatedLine> validated = validateLines(actor, entityId, lines, reversalOfId != null);
         LegalEntity entity = platform.legalEntity(actor, entityId);
         try {
             long id = insertId("INSERT INTO accounting_journal "
@@ -758,7 +758,8 @@ public class JdbcAccountingService implements AccountingService {
         }
     }
 
-    private List<ValidatedLine> validateLines(Actor actor, long entityId, List<JournalLineRequest> lines) {
+    private List<ValidatedLine> validateLines(Actor actor, long entityId, List<JournalLineRequest> lines,
+                                             boolean allowInactiveReferences) {
         if (lines == null || lines.size() < 2 || lines.size() > 200) {
             throw new IllegalArgumentException("A journal requires two to two hundred lines.");
         }
@@ -770,7 +771,7 @@ public class JdbcAccountingService implements AccountingService {
                 throw new IllegalArgumentException("Journal lines cannot be missing.");
             }
             AccountingAccount account = requireAccount(actor, entityId, line.accountId(), false);
-            if (!account.active()) {
+            if (!allowInactiveReferences && !account.active()) {
                 throw new IllegalArgumentException("Inactive accounts cannot be used for new journals.");
             }
             BigDecimal debit = moneyInput(line.debit(), "debit");
@@ -779,7 +780,7 @@ public class JdbcAccountingService implements AccountingService {
                 throw new IllegalArgumentException("Each journal line must have exactly one positive side.");
             }
             CostCenter center = line.costCenterId() == null ? null : requireCostCenter(entityId, line.costCenterId());
-            if (center != null && !center.active()) {
+            if (!allowInactiveReferences && center != null && !center.active()) {
                 throw new IllegalArgumentException("Inactive cost centers cannot be used for new journals.");
             }
             String memo = line.memo() == null ? "" : line.memo().strip();

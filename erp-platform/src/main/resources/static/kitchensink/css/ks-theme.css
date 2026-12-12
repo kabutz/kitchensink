@@ -144,6 +144,23 @@ a:hover {
   --bs-table-hover-color: var(--ks-text);
 }
 
+@media (max-width: 575.98px) {
+  .ks-main table:not(.table-responsive table),
+  body > main table:not(.table-responsive table) {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .ks-main table:focus-visible,
+  body > main table:focus-visible {
+    outline: 3px solid var(--ks-focus);
+    outline-offset: -3px;
+  }
+}
+
 .card {
   --bs-card-bg: var(--ks-surface);
   --bs-card-border-color: var(--ks-border);

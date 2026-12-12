@@ -6,11 +6,13 @@ AI-generated educational example. Not production software.
 
 This matrix maps `specs/26-end-to-end.md` scenarios to packaged tests in `erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java`. It distinguishes a passing test from completion of the full business scenario. `PARTIAL` means some component behavior is exercised but required cross-module effects or reconciliation are missing; `NOT EVIDENCED` means no corresponding packaged workflow was found. Proposed test names below are targets, not existing tests.
 
-On the current `feature/integration` checkout at `ec6d06a`, the following Java 25 command passed all 13 packaged `DistributionIT` tests with zero failures, errors, or skips:
+On application source revision `6b8f9d8`, the following Java 25 command passed all 13 packaged `DistributionIT` tests and 59 app tests with zero failures, errors, or skips. A later external master merge `6107031` added QA-owned tests and docs. Rerunning the command at that branch HEAD failed one Accounting QA test before downstream/packaged acceptance modules ran; the prior pass is not current green evidence:
 
 ```text
 JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify
 ```
+
+Current failure: `AccountingQaReversalInactiveAccountTest.postedJournalRemainsReversibleAfterItsAccountIsDeactivated` (19/20 Accounting tests passed). The test expects reversal of a posted journal to remain possible after account deactivation; Accounting currently rejects the inactive account while constructing the reversal. Finance/Accounting owns the behavior fix and QA owns the regression test. The acceptance modules were skipped after this failure.
 
 This is not a full root `clean verify`, an upgrade-path test, or evidence that all scenarios below are complete. Existing tests launch the named-module distribution against temporary H2 files and exercise HTTP/session/CSRF behavior; test results do not imply missing workflows exist.
 

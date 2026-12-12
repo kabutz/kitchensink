@@ -34,12 +34,40 @@ public interface WorkforceService {
                         BigDecimal hourlyRate, int annualLeaveDays);
 
     /**
+     * Updates an active employee's team and fictional display label; rate and leave changes are guarded by history.
+     * An hourly rate cannot change after any time entry, and an annual allowance cannot change after a leave request.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId employee to update
+     * @param teamId entity-owned team
+     * @param displayName fictional display label
+     * @param hourlyRate illustrative hourly rate at four decimal places
+     * @param annualLeaveDays annual weekday allowance
+     * @param reason fictional explanation recorded in Workforce history
+     * @return the updated employee snapshot
+     */
+    WorkforceEmployee updateEmployeeProfile(Actor actor, long entityId, long employeeId, long teamId,
+                                             String displayName, BigDecimal hourlyRate, int annualLeaveDays,
+                                             String reason);
+
+    /**
      * Lists active and inactive employee snapshots in stable ID order.
      * @param actor administrator because rates are present
      * @param entityId owning legal entity
      * @return employees scoped to the entity
      */
     List<WorkforceEmployee> employees(Actor actor, long entityId);
+
+    /**
+     * Deactivates an employee without deleting historical Workforce records.
+     * Deactivation is blocked while future shifts or submitted approvals remain; repeating it is harmless.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId employee to deactivate
+     * @param reason fictional explanation recorded in Workforce history
+     * @return the retained inactive employee record
+     */
+    WorkforceEmployee deactivateEmployee(Actor actor, long entityId, long employeeId, String reason);
 
     /**
      * Lists entity-owned teams in stable ID order.

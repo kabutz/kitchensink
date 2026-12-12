@@ -146,12 +146,82 @@ public class JdbcWorkforceService implements WorkforceService {
     }
 
     @Override
+    @Transactional
+    public WorkforceEmployee updateEmployeeProfile(Actor actor, long entityId, long employeeId, long teamId,
+                                                    String displayName, BigDecimal hourlyRate, int annualLeaveDays,
+                                                    String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceEmployee employee = lockEmployee(entityId, employeeId);
+        WorkforceTeam team = requireTeam(entityId, teamId);
+        String name = text(displayName, 120, "Fictional employee display name");
+        BigDecimal rate = exact(hourlyRate, 4, 12, "Illustrative hourly rate", true);
+        String note = text(reason, 300, "Employee profile update reason");
+        if (annualLeaveDays < 0 || annualLeaveDays > 60) {
+            throw new IllegalArgumentException("Annual leave allowance must be between 0 and 60 weekdays.");
+        }
+        if (employee.hourlyRate().compareTo(rate) != 0
+                && (exists("SELECT id FROM workforce_time_entry WHERE entity_id = ? AND employee_id = ?",
+                entityId, employeeId)
+                || exists("SELECT payroll_run_id FROM workforce_payroll_line WHERE entity_id = ? AND employee_id = ?",
+                entityId, employeeId))) {
+            throw new IllegalStateException("Hourly rate cannot change after time has been recorded.");
+        }
+        if (employee.annualLeaveDays() != annualLeaveDays
+                && exists("SELECT id FROM workforce_leave_request WHERE entity_id = ? AND employee_id = ?",
+                entityId, employeeId)) {
+            throw new IllegalStateException("Annual leave allowance cannot change after leave history exists.");
+        }
+        if (employee.teamId() == team.id() && employee.displayName().equals(name)
+                && employee.hourlyRate().compareTo(rate) == 0 && employee.annualLeaveDays() == annualLeaveDays) {
+            return employee;
+        }
+        int updated = jdbc.update("""
+                UPDATE workforce_employee SET team_id = ?, display_name = ?, hourly_rate = ?, annual_leave_days = ?
+                WHERE entity_id = ? AND id = ? AND active = TRUE
+                """, team.id(), name, rate, annualLeaveDays, entityId, employeeId);
+        if (updated != 1) {
+            throw new IllegalStateException("Employee status changed while the profile was being updated.");
+        }
+        event(actor, entityId, "EMPLOYEE", employeeId, "EMPLOYEE_UPDATED", note, clock.instant());
+        return requireEmployee(entityId, employeeId);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<WorkforceEmployee> employees(Actor actor, long entityId) {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
         return jdbc.query("SELECT * FROM workforce_employee WHERE entity_id = ? ORDER BY id",
                 EMPLOYEE_ROW, entityId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceEmployee deactivateEmployee(Actor actor, long entityId, long employeeId, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String note = text(reason, 300, "Employee deactivation reason");
+        List<WorkforceEmployee> rows = jdbc.query("""
+                SELECT * FROM workforce_employee WHERE entity_id = ? AND id = ? FOR UPDATE
+                """, EMPLOYEE_ROW, entityId, employeeId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Employee does not exist in the selected entity.");
+        }
+        WorkforceEmployee employee = rows.getFirst();
+        if (!employee.active()) {
+            return employee;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        ensureNoPendingEmployeeWork(entityId, employeeId, now);
+        int updated = jdbc.update("""
+                UPDATE workforce_employee SET active = FALSE WHERE entity_id = ? AND id = ? AND active = TRUE
+                """, entityId, employeeId);
+        if (updated != 1) {
+            throw new IllegalStateException("Employee status changed while deactivation was being processed.");
+        }
+        event(actor, entityId, "EMPLOYEE", employeeId, "EMPLOYEE_DEACTIVATED", note, clock.instant());
+        return requireEmployee(entityId, employeeId);
     }
 
     @Override
@@ -681,6 +751,27 @@ public class JdbcWorkforceService implements WorkforceService {
                     AND status = 'APPROVED' AND ? BETWEEN starts_on AND ends_on
                 """, entityId, employeeId, workDate)) {
             throw new IllegalStateException("Approved leave prevents time entry on this date.");
+        }
+    }
+
+    private void ensureNoPendingEmployeeWork(long entityId, long employeeId, LocalDateTime now) {
+        if (exists("""
+                SELECT id FROM workforce_shift WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'SCHEDULED' AND starts_at > ?
+                """, entityId, employeeId, now)
+                || exists("""
+                SELECT id FROM workforce_leave_request WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'SUBMITTED'
+                """, entityId, employeeId)
+                || exists("""
+                SELECT id FROM workforce_time_entry WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'SUBMITTED'
+                """, entityId, employeeId)
+                || exists("""
+                SELECT id FROM workforce_expense_claim WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'SUBMITTED'
+                """, entityId, employeeId)) {
+            throw new IllegalStateException("Cancel future shifts and resolve submitted approvals before deactivation.");
         }
     }
 
