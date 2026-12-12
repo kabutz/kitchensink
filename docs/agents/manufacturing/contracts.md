@@ -35,6 +35,21 @@ For each date in order, confirmed supply is added before demand is subtracted. I
 
 Input must have one policy and one base unit per referenced SKU, unique source references per SKU and date-bounded demands/supplies. Missing policies, duplicate source references, inconsistent units and invalid horizons are errors. Callers are responsible for supplying only truly available quantities, excluding reservations, quarantine, expiry and other blocks, and for enforcing entity ownership. Identical input snapshots produce identical sorted plans; the calculator creates no purchase orders, work orders, inventory movements or journal entries. Connecting MRP to BOM, Inventory and Procurement remains blocked pending accepted owner/workflow contracts.
 
+## Proposed combined BOM-to-MRP preview API
+
+Status: PROPOSED; the pure calculator is implemented on this branch. It combines BOM and MRP snapshots but does not connect to Inventory, Procurement, persisted work orders or an application page.
+
+Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
+
+The entry point is `BomMrpPlanner.plan(BomMrpPlanRequest) -> BomMrpPlan`:
+
+- `ProductionRequirement(reference, skuId, unitCode, quantity, componentsRequiredOn)` describes planned finished output and the explicit date on which its components are needed; it does not persist or release a work order.
+- `BomMrpPlanRequest(asOf, through, productionRequirements, revisions, supplies, policies)` contains an inclusive horizon, effective-dated BOM snapshots, caller-confirmed usable supply and one MRP policy for each referenced component or supply SKU. Production references are unique and component-required dates must fall within the horizon.
+- Each production requirement is exploded with `BomExplosionCalculator` on `componentsRequiredOn`. For each per-SKU component total, the planner creates one `MrpDemand` with the same required date and the deterministic source reference `<production reference>/SKU-<sku id>`. Intermediate assemblies and their descendants both remain demands; a MAKE policy describes a planned work-order suggestion while descendant demands are netted independently.
+- `BomMrpPlan` returns reference-sorted `ProductionMaterialBreakdown` snapshots plus the existing SKU-sorted `MrpPlan`. Identical request snapshots produce identical results. BOM effectivity, cycle, unit and scrap-rounding behavior are unchanged; MRP supply dates, order multiples and suggestion rules are unchanged.
+
+This calculation performs no Catalog lookup, inventory query, reservation, work-order or purchase-order creation, capacity check, movement, or posting. The caller must pass base-unit BOM snapshots and exclude reserved, quarantined, expired and otherwise unavailable quantities from `MrpSupply`; it must choose the component-required dates and enforce entity ownership. `BomMrpPlannerTest` covers a two-level BOM with scrap, MAKE/BUY results and usable-stock netting, repeated-run determinism, combined source references, cycles, date bounds, missing policies and immutable inputs.
+
 ## Proposed routing and capacity schedule API
 
 Status: PROPOSED; the pure schedule preview is implemented on this branch, but no scheduler persistence, work-center master data or work-order lifecycle exists.

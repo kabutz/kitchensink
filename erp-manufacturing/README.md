@@ -25,6 +25,14 @@ The persisted service delegates date selection, scrap gross-up, lineage, unit co
 
 Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, safety stock 1, minimum order 5, order multiple 4 and ten calendar days' lead time produce a shortage of 6, a preview suggestion of 8, projected ending balance 3 and release date 2026-03-26 (expedited). No order is persisted.
 
+## Combined BOM-to-MRP preview (`MFG-MRP-BOM-01`)
+
+`BomMrpPlanner` joins dated planned finished output to the existing BOM explosion and MRP rules. Each `ProductionRequirement` supplies its Catalog base unit, stable reference, quantity and explicit component-required date. The selected effective BOM is exploded for that date; every SKU total, including intermediate assemblies and their descendants, becomes a dated MRP demand with a stable production/SKU reference. `MrpPolicy` then distinguishes `MAKE` from `BUY` suggestions and applies safety stock and lot sizing. Repeated identical snapshots produce the same per-production breakdown and SKU-sorted plan.
+
+Worked example: a requirement for 2 `EA` on 2026-04-05 needs 1.5 `EA` subassemblies per finished unit with 25% expected scrap, 3 `EA` fasteners per finished unit and 2.5 `KG` raw material per subassembly. Gross requirements are 4 subassemblies, 6 fasteners and 10 `KG` raw material. With 1 subassembly, 6 fasteners and 4 `KG` raw material usable on hand, a `MAKE` multiple of 1 for subassemblies, and a `BUY` multiple of 4 for raw material, the preview suggests making 3 subassemblies and buying 8 `KG`; it suggests no fasteners. Neither suggestion creates an order.
+
+This remains a pure preview over caller-supplied BOM, inventory, supply and policy snapshots. The caller chooses the component-required date and must exclude reserved, quarantined, expired or otherwise unusable stock. It does not retrieve inventory, create work orders or purchase orders, reserve stock, schedule capacity or post cost.
+
 ## Routing capacity preview (`MFG-ROUTE-01`–`MFG-ROUTE-04`)
 
 `CapacityScheduler` accepts already-selected route and daily work-center capacity snapshots. Work orders are prioritized by due date then stable reference; each route is allocated backward by operation sequence, using `setup minutes + run minutes per unit × quantity` and exact minute arithmetic. Operations may span daily windows, with same-day sequence precedence only at date granularity. Existing commitments reduce available capacity. If any operation cannot fit, that entire work order is returned unscheduled with a capacity shortage and none of its tentative allocations are retained, so later requests can use those minutes. `RoutingService.previewSchedule` resolves persisted routes and entity-owned work centers before delegating to this pure scheduler, while capacity/commitment windows remain caller inputs. Neither interface reserves capacity or persists a work order.
@@ -62,6 +70,7 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Safety stock and minimum order multiples | MFG-MRP-02 | `suggestsSmallestLotMultipleToCoverSafetyShortageAndMarksExpedite`, `replenishesSafetyStockEvenWhenThereIsNoDatedDemand` |
 | Dated suggestions and lead-time boundary | MFG-MRP-03 | `exactLeadTimeBoundaryIsNotExpeditedAndRepeatedPlanningIsDeterministic`, `emitsDatedSuggestionsAndCarriesEarlierSuggestionsIntoLaterNetting` |
 | Exact arithmetic and input validation | MFG-MRP-04 | `preservesExactFractionalQuantitiesAndSortsSkuPlans`, `rejectsInvalidHorizonPoliciesReferencesUnitsAndUnavailableDates` |
+| Multilevel BOM-to-MRP netting and reproducibility | MFG-MRP-BOM-01 | `explodesMultilevelProductionDemandAndNetsAllMaterialLevels`, `combinesSameSkuRequirementsWithStableSourceReferences`, `rejectsDuplicateReferencesOutOfHorizonDemandsCyclesAndMissingPolicies` |
 | Setup/run capacity calculation and backward operations | MFG-ROUTE-01 | `schedulesOperationsBackwardUsingSetupRunRateAndExistingCapacity`, `preservesExactFractionalMinuteArithmetic` |
 | Split-day allocation and route precedence | MFG-ROUTE-02 | `splitsOperationAcrossDailyWindowsInLatestFirstAllocationOrder`, `enforcesRoutingSequenceDateDeadline` |
 | Capacity conflict priority and rollback | MFG-ROUTE-03 | `reportsCapacityAfterExistingCommitmentsAndOrdersByDueDate`, `releasesTentativeCapacityWhenAnEarlierOperationCannotFit` |
