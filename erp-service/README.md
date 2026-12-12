@@ -2,7 +2,15 @@
 
 AI-generated educational example. Not production software.
 
-This module currently contains pure warranty-eligibility and business-time SLA calculations. It does not persist service assets/tickets, select an actual shipment or customer, schedule technicians, reserve/consume parts, process returns, create estimates or bill. Its snapshot references are opaque; later adapters must resolve the actual CRM, Catalog, Sales, Inventory and Fulfillment records through their public APIs.
+This module contains evidence-backed installed-asset persistence, pure warranty-eligibility and business-time SLA calculations. Installed assets can be registered only from the exact serialized unit on a delivered Fulfillment shipment; Service resolves its Sales order, CRM customer, Catalog SKU and latest Inventory trace through public APIs. The operator supplies warranty dates with a cited evidence reference because Catalog does not publish a warranty term. Registration does not reserve or change stock, create a ticket, schedule a technician, estimate charges or bill.
+
+## Installed equipment (`SRV-ASSET-01`–`SRV-ASSET-05`)
+
+- `InstalledAssetService.registerFromDeliveredShipment` requires an administrator, an entity-owned delivered shipment, one exact `SHIPMENT_ISSUE` effect for the serial, the matching Sales line and serial-tracked Catalog SKU, and a latest Inventory trace pointing to that same movement line.
+- Service derives and snapshots the CRM account, SKU and source document references. A stable entity-scoped request key is idempotent only for the same payload; `(entity, SKU, serial)` is unique. Asset terms and initial history are immutable through the public API.
+- Warranty start/end dates are inclusive, and excluded issue codes and a non-empty evidence reference are persisted. Eligibility preview is informational and does not create a ticket or determine a charge.
+- `/service/assets` provides entity-scoped literal search, bounded paging and an administrator registration form. `/service/assets/{id}` displays source/history snapshots and a non-posting warranty preview.
+- `InstalledAssetServiceTest` covers exact lineage, inclusive dates/exclusions, duplicate/changed retries, stale/missing/non-serial source rejection, entity access, literal search/paging, rollback on audit failure, and the rendered HTTP routes.
 
 ## Warranty coverage (`SRV-WARRANTY-01`–`SRV-WARRANTY-02`)
 
@@ -18,6 +26,12 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 
 | Rule | Test evidence |
 | --- | --- |
+| SRV-ASSET-01 delivered serial and immutable lineage | `registersDeliveredSerialAndReturnsExactRetryWithoutAnotherAudit` |
+| SRV-ASSET-02 changed retries and duplicate serial | `rejectsChangedRetryAndDuplicateInstalledSerial` |
+| SRV-ASSET-03 source state, serial and latest physical trace | `rejectsUndeliveredMissingAndStaleOrBulkShipmentEvidence` |
+| SRV-ASSET-04 entity, role, literal search and paging | `enforcesEntityRoleAndLiteralBoundedSearch` |
+| SRV-ASSET-05 transactional rollback | `rollsBackAssetAndHistoryWhenAuditFails` |
+| SRV-ASSET-UI-01 real module pages and registration | `rendersAssetPagesAndRegistersThroughTheActualServiceRoute` |
 | SRV-WARRANTY-01 inclusive expiry and start | `treatsCoverageStartAndExpiryAsInclusive` |
 | SRV-WARRANTY-02 exclusions and ownership | `excludedIssueRemainsChargeableDuringActiveWarrantyDates`, `rejectsDifferentEntityCustomerSkuOrSerial`, `rejectsInvalidAssetTermsAndTicketIdentity` |
 | SRV-SLA-01 business hours/holiday/zone arithmetic | `excludesClosedHoursWeekendsAndConfiguredHolidays`, `resolvesBusinessWindowsInTheCalendarZoneAcrossDaylightSavingChange`, `returnsZeroBusinessTimeOutsideTheWorkingCalendar` |
@@ -25,4 +39,4 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 
 ## Blocked integrations
 
-No installed-asset or service-ticket database, page, lifecycle history or ownership adapter exists. A future adapter must resolve the CRM account and Sales order, confirm the Fulfillment shipment/serial lineage, and enforce entity scope before calling these calculations. Parts reservation/consumption rollback and duplicate work-order completion require an accepted cross-module transaction boundary; hand billing remains a Finance/Workflow responsibility. This module currently has no production business-module dependency edges and is not registered in the root reactor/application.
+Service-ticket lifecycle/history, technician dispatch and skills, SLA monitoring on persisted tickets, parts reservation/consumption rollback, repair/return outcomes and estimates remain unimplemented. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.

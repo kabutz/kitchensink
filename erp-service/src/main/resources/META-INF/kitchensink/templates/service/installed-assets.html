@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Installed equipment | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Installed equipment</h1>
+    <p>Equipment is registered from a delivered shipment’s verified serial history. Registration does not change stock,
+      create a service ticket, or post a charge.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/}">Home</a> · <a th:href="@{/service/assets}">Installed equipment</a>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="asset-search-heading">
+      <h2 id="asset-search-heading">Search installed equipment</h2>
+      <form method="get" th:action="@{/service/assets}" class="row g-2">
+        <label for="assetText">Serial, SKU, customer, order or shipment reference</label>
+        <input class="form-control" id="assetText" name="text" maxlength="100" th:value="${text}">
+        <button class="btn btn-primary" type="submit">Search equipment</button>
+      </form>
+      <p th:if="${#lists.isEmpty(assets.entries())}">No installed equipment matches this search.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Entity-owned serialized equipment and its recorded source lineage</caption>
+          <thead><tr><th scope="col">SKU</th><th scope="col">Serial</th><th scope="col">Customer</th>
+            <th scope="col">Source shipment</th><th scope="col">Coverage dates</th></tr></thead>
+          <tbody>
+          <tr th:each="asset : ${assets.entries()}">
+            <td><span th:text="${asset.skuCode() + ' — ' + asset.skuName()}"></span></td>
+            <td><a th:href="@{/service/assets/{id}(id=${asset.id()})}"
+                   th:text="${asset.snapshot().serialCode()}"></a></td>
+            <td th:text="${asset.customerReference() + ' — ' + asset.customerName()}"></td>
+            <td th:text="${asset.sourceShipmentReference()}"></td>
+            <td th:text="${asset.snapshot().coverageStartsOn() + ' through ' + asset.snapshot().coverageEndsOnInclusive()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="Installed equipment pages">
+        <a th:if="${page > 0}" th:href="@{/service/assets(text=${text},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${assets.hasNext()}" th:href="@{/service/assets(text=${text},page=${page + 1})}">Next</a>
+      </nav>
+    </section>
+
+    <section class="mb-4" aria-labelledby="register-asset-heading">
+      <h2 id="register-asset-heading">Register from a delivered shipment</h2>
+      <p>Enter the exact serial and warranty dates from a cited document. The customer and SKU are derived from the
+        shipment, Sales order and Catalog; the UI cannot select another customer or product.</p>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/service/assets}">
+        <input type="hidden" name="requestKey" th:value="${requestKey}">
+        <label for="shipmentId">Delivered shipment ID</label>
+        <input class="form-control" id="shipmentId" name="shipmentId" type="number" min="1" required>
+        <label for="serialCode">Exact serial code</label>
+        <input class="form-control" id="serialCode" name="serialCode" maxlength="60"
+               pattern="[A-Za-z0-9._-]{1,60}" required>
+        <label for="coverageStartsOn">Inclusive coverage start</label>
+        <input class="form-control" id="coverageStartsOn" name="coverageStartsOn" type="date" required>
+        <label for="coverageEndsOnInclusive">Inclusive coverage expiry</label>
+        <input class="form-control" id="coverageEndsOnInclusive" name="coverageEndsOnInclusive" type="date" required>
+        <label for="excludedIssueCodes">Excluded issue codes (comma-separated)</label>
+        <input class="form-control" id="excludedIssueCodes" name="excludedIssueCodes" maxlength="4000">
+        <label for="warrantyEvidenceReference">Warranty evidence reference</label>
+        <input class="form-control" id="warrantyEvidenceReference" name="warrantyEvidenceReference"
+               maxlength="160" required>
+        <button class="btn btn-primary mt-2" type="submit">Register installed equipment</button>
+      </form>
+      <p th:if="${actor.role().name() != 'ADMIN'}">Only an administrator can register installed equipment.</p>
+    </section>
+  </main>
+</body>
+</html>
