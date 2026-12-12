@@ -63,7 +63,7 @@ merge_branch() {
 }
 
 # Preferred dependency order; actual readiness still needs human review.
-ordered=(feature/ui feature/logistics feature/finance feature/operations
+ordered=(feature/core feature/ui feature/logistics feature/finance feature/operations
          feature/manufacturing feature/integration)
 for branch in "${ordered[@]}"; do
     if is_worktree_branch "$branch"; then
@@ -74,7 +74,7 @@ done
 # Include additional feature worktrees, leaving independent QA until last.
 while IFS= read -r branch; do
     case "$branch" in
-        ''|feature/ui|feature/logistics|feature/finance|feature/operations|feature/manufacturing|feature/integration|feature/junie-qa) continue ;;
+        ''|feature/core|feature/ui|feature/logistics|feature/finance|feature/operations|feature/manufacturing|feature/integration|feature/junie-qa) continue ;;
     esac
     merge_branch "$branch"
 done <<< "$feature_branches"

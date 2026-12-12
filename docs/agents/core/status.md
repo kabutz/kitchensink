@@ -63,5 +63,6 @@ AI-generated educational example. Not production software.
 Continue Platform prompt 01 against its remaining requirements and test/doc
 matrix without changing UI-owned assets. Continue the ready, independent
 Storefront prompt 21 work; keep Sales order/reservation orchestration pending
-Workflow rather than adding a competing posting path. Preserve the existing
-V05002 database validation failure as an explicit migration-recovery blocker.
+Workflow rather than adding a competing posting path. The default demo
+database's V05002 startup failure was cleared by the user reset; its running
+application was confirmed responding on port 8080.
