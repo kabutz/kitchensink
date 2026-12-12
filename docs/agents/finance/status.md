@@ -19,7 +19,7 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | Local `feature/finance`, `origin/feature/finance`, and `origin/master` are aligned at integrated revision `1f73bc2fcc90573011e73e54708218ec50d102b2`. |
+| Branch sync | Local and remote `feature/finance` are aligned at `3a3a51b`; the branch is 1 commit ahead and 0 behind `origin/master` (`1f73bc2`). |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — the five assigned module reactor passes; Integration/Workflow’s public-API financial acceptance, QA’s independent QA-0002 closure, and owner review of the fiscal-period documentation discrepancy remain open. Current packaged acceptance is blocked by an Integration-owned Demo Data row-lock timeout. Accounting reversal of journals with subsequently inactive references is fixed in `efcab89`. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
