@@ -17,6 +17,8 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
+import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesService;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -25,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
  "spring.datasource.url=jdbc:h2:mem:demo-data-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
  "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
- "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
+ "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
  "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
@@ -37,6 +39,7 @@ class DemoDataServiceTest {
     @Autowired PlatformService platform;
     @Autowired InventoryService inventory;
     @Autowired QuotationService quotations;
+    @Autowired SalesService sales;
     @Autowired org.kitchensink.erp.catalog.api.CatalogService catalog;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
@@ -76,7 +79,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(22, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(23, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(860, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
@@ -106,6 +109,19 @@ class DemoDataServiceTest {
                 submittedQuote.currentRevision()).status());
         assertEquals(1, quotations.history(ADMIN, entity, submittedQuote.id()).stream()
                 .filter(event -> event.status() == QuotationStatus.SUBMITTED).count());
+        var draftOrders = sales.searchOrders(ADMIN, entity, "DEMO-SO-001", null, 0, 10);
+        assertEquals(1, draftOrders.total());
+        var draftOrder = draftOrders.entries().getFirst();
+        assertEquals(SalesOrderStatus.DRAFT, draftOrder.status());
+        assertEquals(new BigDecimal("30.00"), draftOrder.grossAmount());
+        assertEquals(0, draftOrder.lines().getFirst().reservedQuantity().compareTo(BigDecimal.ZERO));
+        assertTrue(sales.reservations(ADMIN, entity, draftOrder.id()).isEmpty());
+        assertEquals(3, platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
+                .mapToLong(e -> sales.searchOrders(ADMIN, e.id(), "DEMO-SO-001", null, 0, 10).total()).sum());
+        mvc.perform(get("/sales/orders/" + draftOrder.id()).sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", entity))
+                .andExpect(status().isOk()).andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("DEMO-SO-001")));
         assertEquals(66, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
         assertEquals(3, platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
                 .mapToLong(e -> quotations.searchQuotes(ADMIN, e.id(), "DEMO-QUOTE-001", null, 0, 10).total()).sum());
@@ -117,7 +133,8 @@ class DemoDataServiceTest {
         mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Reserved sink demand")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation draft")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation awaiting review")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation awaiting review")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer sales-order draft")));
         mvc.perform(post("/demo-data").sessionAttr("persona", "admin")
                 .param("profile", "SMALL").param("referenceDate", "2026-01-01"))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/demo-data"));

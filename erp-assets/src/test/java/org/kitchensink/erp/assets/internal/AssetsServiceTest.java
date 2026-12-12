@@ -23,7 +23,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
@@ -667,12 +670,94 @@ class AssetsServiceTest {
     @Test
     void assetRegisterRendersForAdminAndHidesFinancialDataFromViewer() throws Exception {
         long entityId = newEntity();
-        mvc.perform(get("/assets").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+        String adminPage = mvc.perform(get("/assets").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
-                .andExpect(view().name("assets/index"));
-        mvc.perform(get("/assets").sessionAttr("persona", "viewer").sessionAttr("entityId", entityId))
+                .andExpect(view().name("assets/index"))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(adminPage.contains("Current register by cost center"));
+        String viewerPage = mvc.perform(get("/assets").sessionAttr("persona", "viewer").sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
-                .andExpect(view().name("assets/index"));
+                .andExpect(view().name("assets/index"))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(viewerPage.contains("Current register by cost center"));
+    }
+
+    @Test
+    void costCenterReportFollowsCurrentAssignmentAndExcludesDisposedAndOtherEntityAssets() {
+        long entityId = newEntity();
+        long otherEntity = newEntity();
+        long skuId = sku(entityId, TrackingPolicy.BULK);
+        long firstCostCenter = accounting.createCostCenter(ADMIN, entityId, reference("CC"), "Fictional First Center");
+        long secondCostCenter = accounting.createCostCenter(ADMIN, entityId, reference("CC"), "Fictional Second Center");
+        long transferredAsset = assets.registerAcquisition(ADMIN, entityId, reference("AST"), skuId, null,
+                reference("AP"), LocalDate.of(2028, 2, 1), new BigDecimal("2000.00"),
+                new BigDecimal("200.00"), 12, DepreciationMethod.DECLINING_BALANCE,
+                new BigDecimal("24.0000"), firstCostCenter, "report-acquire-" + UUID.randomUUID());
+        assets.activateAsset(ADMIN, entityId, transferredAsset, LocalDate.of(2028, 2, 1), "Fictional activation");
+        var february = assets.previewDepreciation(ADMIN, entityId, transferredAsset,
+                LocalDate.of(2028, 2, 1), LocalDate.of(2028, 2, 29), "report-dep-feb-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, february.id());
+        assets.transferAsset(ADMIN, entityId, transferredAsset, secondCostCenter, LocalDate.of(2028, 3, 1),
+                "Fictional report transfer", "report-transfer-" + UUID.randomUUID());
+        var impairment = assets.recordImpairment(ADMIN, entityId, transferredAsset, LocalDate.of(2028, 3, 1),
+                new BigDecimal("100.00"), reference("IMP"), "Fictional report impairment",
+                "report-impair-" + UUID.randomUUID());
+        assets.approveImpairmentPreview(ADMIN, entityId, impairment.id());
+
+        long retainedAsset = assets.registerAcquisition(ADMIN, entityId, reference("AST"), skuId, null,
+                reference("AP"), LocalDate.of(2028, 2, 1), new BigDecimal("500.00"), BigDecimal.ZERO,
+                12, DepreciationMethod.STRAIGHT_LINE, null, firstCostCenter,
+                "report-retained-" + UUID.randomUUID());
+        assets.activateAsset(ADMIN, entityId, retainedAsset, LocalDate.of(2028, 2, 1), "Fictional activation");
+        assets.registerAcquisition(ADMIN, entityId, reference("AST"), skuId, null, reference("AP"),
+                LocalDate.of(2028, 2, 1), new BigDecimal("100.00"), BigDecimal.ZERO,
+                12, DepreciationMethod.STRAIGHT_LINE, null, null, "report-unassigned-" + UUID.randomUUID());
+
+        long otherSku = sku(otherEntity, TrackingPolicy.BULK);
+        long otherCostCenter = accounting.createCostCenter(ADMIN, otherEntity, reference("CC"), "Fictional Other Center");
+        assets.registerAcquisition(ADMIN, otherEntity, reference("AST"), otherSku, null, reference("AP"),
+                LocalDate.of(2028, 2, 1), new BigDecimal("9000.00"), BigDecimal.ZERO,
+                12, DepreciationMethod.STRAIGHT_LINE, null, otherCostCenter,
+                "report-other-entity-" + UUID.randomUUID());
+
+        var report = assets.costCenterReport(ADMIN, entityId);
+        assertEquals(3, report.size());
+        var unassigned = report.get(0);
+        assertNull(unassigned.costCenterId());
+        assertEquals(1, unassigned.registeredAssets());
+        assertEquals(1, unassigned.draftAssets());
+        assertEquals(0, unassigned.inServiceAssets());
+        assertEquals(new BigDecimal("100.00"), unassigned.acquisitionCost());
+        assertEquals(new BigDecimal("100.00"), unassigned.estimatedCarryingValue());
+
+        var firstCenter = report.get(1);
+        assertEquals(firstCostCenter, firstCenter.costCenterId());
+        assertEquals(1, firstCenter.registeredAssets());
+        assertEquals(1, firstCenter.inServiceAssets());
+        assertEquals(new BigDecimal("500.00"), firstCenter.estimatedCarryingValue());
+
+        var secondCenter = report.get(2);
+        assertEquals(secondCostCenter, secondCenter.costCenterId());
+        assertEquals(1, secondCenter.registeredAssets());
+        assertEquals(1, secondCenter.inServiceAssets());
+        assertEquals(new BigDecimal("2000.00"), secondCenter.acquisitionCost());
+        assertEquals(new BigDecimal("40.00"), secondCenter.accumulatedDepreciation());
+        assertEquals(new BigDecimal("100.00"), secondCenter.approvedImpairments());
+        assertEquals(new BigDecimal("1860.00"), secondCenter.estimatedCarryingValue());
+        assertEquals("EUR", secondCenter.currency());
+        assertEquals(AssetLedgerStatus.NOT_POSTED, secondCenter.ledgerStatus());
+        assertThrows(SecurityException.class, () -> assets.costCenterReport(VIEWER, entityId));
+        assertEquals(Long.valueOf(otherCostCenter), assets.costCenterReport(ADMIN, otherEntity).getFirst().costCenterId());
+
+        var march = assets.previewDepreciation(ADMIN, entityId, transferredAsset,
+                LocalDate.of(2028, 3, 1), LocalDate.of(2028, 3, 31), "report-dep-mar-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, march.id());
+        assets.disposeAsset(ADMIN, entityId, transferredAsset, LocalDate.of(2028, 3, 31),
+                new BigDecimal("1000.00"), reference("DSP"), "Fictional disposal", "report-disposal-" + UUID.randomUUID());
+        var afterDisposal = assets.costCenterReport(ADMIN, entityId);
+        assertEquals(2, afterDisposal.size());
+        assertTrue(afterDisposal.stream().noneMatch(row -> row.costCenterId() != null
+                && row.costCenterId() == secondCostCenter));
     }
 
     private long newEntity() {
