@@ -6,6 +6,7 @@
   <parent><groupId>org.kitchensink.erp</groupId><artifactId>erp-parent</artifactId><version>0.1.0</version></parent>
   <artifactId>erp-manufacturing</artifactId>
   <dependencies>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-foundation</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
   </dependencies>
 </project>
