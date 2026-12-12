@@ -228,3 +228,12 @@ shows actual posted line snapshots, not current Catalog cost, and rejects foreig
 identities. Trace data has no stock, audit or journal side effect. Tests cover a
 receipt/issue/transfer reversal/return/depletion chain, identical codes across SKUs,
 retirement, line paging, restock versus scrap, bulk @BULK and rendered links/errors.
+
+INV-SERIAL-03: two synchronized, distinct receipt documents for the same SKU and
+serial in different bins have exactly one posting winner. The losing receipt
+stays DRAFT with no movement or FIFO layer; it can be cancelled for supplier
+correction. The winner's bin, quantity and unit cost determine the single stock
+balance and valuation. Retrying the winner returns its event, and retrying the
+loser remains rejected. `competingSerialReceiptsHaveOneWinnerWithoutLosingEffects`
+checks these facts through public reads and the owned FIFO table; it accepts
+either scheduler winner and uses bounded synchronization without sleeps.

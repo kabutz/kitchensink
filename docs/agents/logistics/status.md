@@ -447,3 +447,17 @@ Log /tmp/logistics-fulfillment-field-verify.log. Fulfillment JaCoCo unit/databas
 Owned files: Fulfillment API/service/test/README, logistics status/handoff.
 Next: pin this commit and run clean reactor/module-path verification; then resume
 inventory rule/negative-path audit while awaiting accepted cross-owner contracts.
+
+## Inventory concurrent serial uniqueness evidence
+
+INV-SERIAL-03 adds a synchronized race between two distinct drafts containing the
+same serial in different bins at different costs. Exactly one posting succeeds;
+the loser remains DRAFT with no movement/layer. Assert winner bin, one unit, exact
+11.00 or 17.00 valuation, one serial/event/layer, stable winner retries, rejected
+loser retry and safe loser cancellation. Either scheduler winner is valid; bounded
+latches/futures and unique entity/database fixtures avoid sleeps/order dependence.
+No production contract/source/schema changed. First focused run failed compilation
+because the new assertion import was missing; corrected it and reran Java 25
+`./mvnw -pl erp-inventory -am verify` outside sandbox. PASS at 2026-12-12 15:39:26
+Europe/Athens: Foundation 4, Catalog 13, Inventory 38 tests, zero failures/errors/
+skips. Log /tmp/logistics-serial-race-verify-final.log. No gates disabled.
