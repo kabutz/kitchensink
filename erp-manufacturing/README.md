@@ -49,7 +49,7 @@ Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10
 
 `previewSchedule` accepts an explicit route-selection date, planned output quantity, due date, and caller-supplied daily capacity/commitment snapshots. It resolves the persisted route and base unit, verifies center ownership, and returns the deterministic schedule without persisting an order, reserving capacity, reading stock or writing accounting entries. Work-center calendars and live committed load remain inputs; the scheduling page is a draft preview, not an operational reservation system.
 
-## Routing configuration and scheduling page (`MFG-SCHED-UI-01`–`MFG-SCHED-UI-04`)
+## Routing configuration and scheduling page (`MFG-SCHED-UI-01`–`MFG-SCHED-UI-05`)
 
 `GET /manufacturing/schedule` shows the first 100 same-entity work centers and routing revisions, active Catalog SKUs, and current-date defaults. Administrators can create a work center with `POST /manufacturing/work-centers` and save an immutable, effective-dated route via `POST /manufacturing/routings`; both delegate to `RoutingService`, including entity/role validation, request-key idempotency and transactional Platform audit. Operations are entered as `sequence,workCenterId,setupMinutes,runMinutesPerUnit`; the UI requires persisted center IDs and active Catalog SKU IDs.
 
@@ -98,7 +98,7 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Catalog/center ownership and bounded literal search | MFG-ROUTE-PERSIST-03 | `validatesCatalogReferencesWorkCenterOwnershipAndSearchBounds` |
 | Persisted-route scheduling preview and no-mutation boundary | MFG-ROUTE-PERSIST-04 | `previewsScheduleFromPersistedRouteAndCallerCapacityWithoutMutation` |
 | Work-center/routing UI creation and route listing, feasible schedule, shortage, malformed input, bounds and entity scope | MFG-SCHED-UI-01–04 | `ManufacturingControllerTest.rendersPersistedRouteAllocationsAndCapacityShortage`, `rejectsMalformedCapacityWindowInput`, `mapsInvalidScheduleDatesAndEntityScopeToRequestErrors`, `rejectsViewerWorkCenterCreationAndMalformedRoutingRevision` |
-| Optional release-date schedule form and date-range validation | MFG-SCHED-UI-05 | `ManufacturingControllerTest` |
+| Optional release-date schedule form and date-range validation | MFG-SCHED-UI-05 | `ManufacturingControllerTest.rendersPersistedRouteAllocationsAndCapacityShortage`, `mapsInvalidScheduleDatesAndEntityScopeToRequestErrors` |
 | Atomic routing header/operation/audit rollback | MFG-ROUTE-ROLLBACK-01 | `rollsBackRoutingHeaderAndEarlierOperationsWhenALaterOperationFails` |
 | Routing input and immutable snapshot validation | MFG-ROUTE-CONTRACT-01 | `RoutingContractsTest` |
 | Work-order transitions and duplicate completion | MFG-WO-01 | `allowsOnlyTheDocumentedDraftReleaseStartCompleteAndCancelTransitions`, `rejectsSkippedStepsRepeatedCompletionAndTransitionsFromTerminalStates`, `requiresAnExplicitCurrentStateAndCommand` |
