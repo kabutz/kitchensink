@@ -8,6 +8,7 @@ requires org.kitchensink.erp.catalog;
 requires org.kitchensink.erp.pricing;
 requires org.kitchensink.erp.inventory;
 requires org.kitchensink.erp.procurement;
+requires org.kitchensink.erp.quotations;
 requires spring.context;
 requires spring.beans;
 requires spring.core;
