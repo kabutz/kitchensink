@@ -3,11 +3,15 @@ package org.kitchensink.erp.accounting.internal;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,9 +31,12 @@ import org.kitchensink.erp.accounting.api.FinancialStatement;
 import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLine;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalPostingRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.JournalStatusEvent;
 import org.kitchensink.erp.accounting.api.PeriodClose;
+import org.kitchensink.erp.accounting.api.PostingBatch;
+import org.kitchensink.erp.accounting.api.PostingBatchRequest;
 import org.kitchensink.erp.accounting.api.RecurringAccrual;
 import org.kitchensink.erp.accounting.api.StatementRow;
 import org.kitchensink.erp.accounting.api.TrialBalanceRow;
@@ -290,6 +297,90 @@ public class JdbcAccountingService implements AccountingService {
     public long postOpeningBalances(Actor actor, long entityId, String reference, String sourceReference,
                                     LocalDate date, String description, List<JournalLineRequest> lines) {
         return postBalanced(actor, entityId, reference, "OPENING", sourceReference, date, description, lines);
+    }
+
+    @Override
+    @Transactional
+    public PostingBatch postBalancedBatch(Actor actor, long entityId, PostingBatchRequest request) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        PostingBatchRequest normalized = normalizeBatchRequest(request);
+        String hash = postingBatchHash(normalized);
+        Long existingId = jdbc.query("SELECT id FROM accounting_posting_batch "
+                        + "WHERE entity_id = ? AND source_type = ? AND source_reference = ?",
+                (rs, row) -> rs.getLong(1), entityId, normalized.sourceType(), normalized.sourceReference())
+                .stream().findFirst().orElse(null);
+        if (existingId != null) {
+            String existingHash = jdbc.queryForObject("SELECT payload_hash FROM accounting_posting_batch "
+                    + "WHERE entity_id = ? AND id = ?", String.class, entityId, existingId);
+            if (!hash.equals(existingHash)) {
+                throw new IllegalArgumentException("The batch source reference already exists with different content.");
+            }
+            return requirePostingBatch(entityId, existingId);
+        }
+
+        Long existingReferenceId = jdbc.query("SELECT id FROM accounting_posting_batch "
+                        + "WHERE entity_id = ? AND reference = ?",
+                (rs, row) -> rs.getLong(1), entityId, normalized.reference()).stream().findFirst().orElse(null);
+        if (existingReferenceId != null) {
+            throw new IllegalArgumentException("The posting batch reference already exists in this entity.");
+        }
+
+        long batchId = insertId("INSERT INTO accounting_posting_batch "
+                        + "(entity_id, reference, source_type, source_reference, journal_date, description, "
+                        + "payload_hash, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, normalized.reference(), normalized.sourceType(), normalized.sourceReference(),
+                normalized.journalDate(), normalized.description(), hash, actor.id());
+        int sequence = 0;
+        for (JournalPostingRequest journal : normalized.journals()) {
+            Long referencedJournal = jdbc.query("SELECT id FROM accounting_journal "
+                            + "WHERE entity_id = ? AND reference = ?",
+                    (rs, row) -> rs.getLong(1), entityId, journal.reference()).stream().findFirst().orElse(null);
+            if (referencedJournal != null) {
+                JournalEntry prior = requireJournal(actor, entityId, referencedJournal);
+                if (!prior.sourceType().equals(journal.sourceType())
+                        || !prior.sourceReference().equals(journal.sourceReference())) {
+                    throw new IllegalArgumentException("A journal reference already belongs to a different source.");
+                }
+            }
+            long journalId = postBalanced(actor, entityId, journal.reference(), journal.sourceType(),
+                    journal.sourceReference(), normalized.journalDate(), journal.description(), journal.lines());
+            Long priorBatchId = jdbc.query("SELECT batch_id FROM accounting_posting_batch_journal "
+                            + "WHERE entity_id = ? AND journal_id = ?",
+                    (rs, row) -> rs.getLong(1), entityId, journalId).stream().findFirst().orElse(null);
+            if (priorBatchId != null) {
+                throw new IllegalArgumentException("A journal cannot belong to more than one posting batch.");
+            }
+            jdbc.update("INSERT INTO accounting_posting_batch_journal "
+                            + "(entity_id, batch_id, journal_id, sequence_number) VALUES (?, ?, ?, ?)",
+                    entityId, batchId, journalId, ++sequence);
+        }
+        audit(actor, "Accounting posting batch posted: " + normalized.reference()
+                + " for entity " + entityId + " (" + sequence + " journals)");
+        return requirePostingBatch(entityId, batchId);
+    }
+
+    @Override
+    public PostingBatch postingBatch(Actor actor, long entityId, long batchId) {
+        authorizeRead(actor, entityId);
+        return requirePostingBatch(entityId, batchId);
+    }
+
+    @Override
+    public AccountingPage<PostingBatch> searchPostingBatches(Actor actor, long entityId, String text,
+                                                              int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(text, page, size);
+        List<Long> ids = jdbc.query("SELECT id FROM accounting_posting_batch WHERE entity_id = ? AND "
+                        + "(LOCATE(LOWER(?), LOWER(reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(source_reference)) > 0 "
+                        + "OR LOCATE(LOWER(?), LOWER(description)) > 0) "
+                        + "ORDER BY journal_date DESC, id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, text, text, text, size + 1, (long) page * size);
+        boolean hasNext = ids.size() > size && page < 1000;
+        List<PostingBatch> entries = (hasNext ? ids.subList(0, size) : ids).stream()
+                .map(id -> requirePostingBatch(entityId, id)).toList();
+        return new AccountingPage<>(entries, hasNext);
     }
 
     @Override
@@ -845,6 +936,108 @@ public class JdbcAccountingService implements AccountingService {
                 header.createdAt(), header.postedBy(), header.postedAt(), lines);
     }
 
+    private PostingBatch requirePostingBatch(long entityId, long id) {
+        PostingBatchHeader header = jdbc.query("SELECT id, reference, source_type, source_reference, journal_date, "
+                        + "description, created_by, created_at FROM accounting_posting_batch "
+                        + "WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new PostingBatchHeader(rs.getLong("id"), rs.getString("reference"),
+                        rs.getString("source_type"), rs.getString("source_reference"),
+                        rs.getDate("journal_date").toLocalDate(), rs.getString("description"),
+                        rs.getString("created_by"), rs.getTimestamp("created_at").toInstant()),
+                entityId, id).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Posting batch not found in this entity."));
+        List<Long> journalIds = jdbc.query("SELECT journal_id FROM accounting_posting_batch_journal "
+                        + "WHERE entity_id = ? AND batch_id = ? ORDER BY sequence_number",
+                (rs, row) -> rs.getLong(1), entityId, id);
+        return new PostingBatch(header.id(), entityId, header.reference(), header.sourceType(),
+                header.sourceReference(), header.journalDate(), header.description(), header.createdBy(),
+                header.createdAt(), journalIds);
+    }
+
+    private PostingBatchRequest normalizeBatchRequest(PostingBatchRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("A posting batch is required.");
+        }
+        String reference = code(request.reference(), "batch reference");
+        String sourceType = code(request.sourceType(), "batch source type");
+        String sourceReference = required(request.sourceReference(), 80, "batch source reference");
+        LocalDate date = request.journalDate();
+        validateDate(date, "batch journal date");
+        String description = required(request.description(), 240, "batch description");
+        if (request.journals().isEmpty() || request.journals().size() > 100) {
+            throw new IllegalArgumentException("A posting batch must contain between 1 and 100 journals.");
+        }
+        Set<String> journalReferences = new HashSet<>();
+        Set<String> journalSources = new HashSet<>();
+        List<JournalPostingRequest> journals = new ArrayList<>();
+        for (JournalPostingRequest journal : request.journals()) {
+            if (journal == null) {
+                throw new IllegalArgumentException("A posting batch cannot contain a missing journal.");
+            }
+            String journalReference = code(journal.reference(), "journal reference");
+            String journalSourceType = code(journal.sourceType(), "journal source type");
+            String journalSourceReference = required(journal.sourceReference(), 80, "journal source reference");
+            if (!journalReferences.add(journalReference)
+                    || !journalSources.add(journalSourceType + "\u0000" + journalSourceReference)) {
+                throw new IllegalArgumentException("A posting batch cannot repeat a journal reference or source.");
+            }
+            String journalDescription = required(journal.description(), 240, "journal description");
+            List<JournalLineRequest> lines = new ArrayList<>();
+            for (JournalLineRequest line : journal.lines()) {
+                if (line == null) {
+                    throw new IllegalArgumentException("A posting batch cannot contain a missing journal line.");
+                }
+                String memo = line.memo() == null ? "" : line.memo().strip();
+                if (memo.length() > 240) {
+                    throw new IllegalArgumentException("Invalid line memo.");
+                }
+                lines.add(new JournalLineRequest(line.accountId(), moneyInput(line.debit(), "Debit"),
+                        moneyInput(line.credit(), "Credit"), line.costCenterId(), memo));
+            }
+            journals.add(new JournalPostingRequest(journalReference, journalSourceType,
+                    journalSourceReference, journalDescription, lines));
+        }
+        return new PostingBatchRequest(reference, sourceType, sourceReference, date, description, journals);
+    }
+
+    private String postingBatchHash(PostingBatchRequest request) {
+        StringBuilder payload = new StringBuilder();
+        appendHashField(payload, request.reference());
+        appendHashField(payload, request.sourceType());
+        appendHashField(payload, request.sourceReference());
+        appendHashField(payload, request.journalDate().toString());
+        appendHashField(payload, request.description());
+        appendHashField(payload, Integer.toString(request.journals().size()));
+        for (JournalPostingRequest journal : request.journals()) {
+            appendHashField(payload, journal.reference());
+            appendHashField(payload, journal.sourceType());
+            appendHashField(payload, journal.sourceReference());
+            appendHashField(payload, journal.description());
+            appendHashField(payload, Integer.toString(journal.lines().size()));
+            for (JournalLineRequest line : journal.lines()) {
+                appendHashField(payload, Long.toString(line.accountId()));
+                appendHashField(payload, line.debit().toPlainString());
+                appendHashField(payload, line.credit().toPlainString());
+                appendHashField(payload, line.costCenterId() == null ? null : line.costCenterId().toString());
+                appendHashField(payload, line.memo());
+            }
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(payload.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is required by the Java runtime.", ex);
+        }
+    }
+
+    private static void appendHashField(StringBuilder payload, String value) {
+        if (value == null) {
+            payload.append("-1:");
+        } else {
+            payload.append(value.length()).append(':').append(value);
+        }
+    }
+
     private AccountingAccount requireAccount(Actor actor, long entityId, long id, boolean lock) {
         if (id < 1) {
             throw new IllegalArgumentException("Invalid ledger account identifier.");
@@ -1091,4 +1284,7 @@ public class JdbcAccountingService implements AccountingService {
                                  Long reversalOf, Long reversedBy, String createdBy, Instant createdAt,
                                  String postedBy, Instant postedAt) {}
     private record WorksheetHeader(String currency, LocalDate asOf) {}
+    private record PostingBatchHeader(long id, String reference, String sourceType, String sourceReference,
+                                      LocalDate journalDate, String description, String createdBy,
+                                      Instant createdAt) {}
 }
