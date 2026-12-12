@@ -50,6 +50,12 @@ class UiWebTest {
     }
 
     @Test
+    void deniedAndMissingRoutesUseTheSharedSafeErrorView() throws Exception {
+        assertErrorPage("/personas/search", 403, "Access denied");
+        assertErrorPage("/missing-ui-route", 404, "Page not found");
+    }
+
+    @Test
     void galleryMarksItsSampleContentAsEducationalExamples() throws Exception {
         Response response = get("/ui-gallery");
 
@@ -93,6 +99,7 @@ class UiWebTest {
                 (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(5000);
+        connection.setRequestProperty("Accept", "text/html");
         try {
             int status = connection.getResponseCode();
             var input = status < 400 ? connection.getInputStream() : connection.getErrorStream();
@@ -101,6 +108,18 @@ class UiWebTest {
         } finally {
             connection.disconnect();
         }
+    }
+
+    private void assertErrorPage(String path, int expectedStatus, String title) throws Exception {
+        Response response = get(path);
+
+        assertEquals(expectedStatus, response.statusCode(), path);
+        assertTrue(response.contentType().contains("text/html"), path);
+        assertTrue(response.body().contains(title), path);
+        assertTrue(response.body().contains("Return to dashboard"), path);
+        assertTrue(response.body().contains("AI-generated educational example for design patterns exercises."), path);
+        assertFalse(response.body().contains("Whitelabel Error Page"), path);
+        assertFalse(response.body().contains("java.lang."), path);
     }
 
     private record Response(int statusCode, String contentType, String body) {}
