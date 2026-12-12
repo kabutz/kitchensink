@@ -17,6 +17,7 @@ import java.util.Objects;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.CostCenter;
 import org.kitchensink.erp.assets.api.Asset;
+import org.kitchensink.erp.assets.api.AssetCostCenterSummary;
 import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetEstimateRevision;
 import org.kitchensink.erp.assets.api.AssetImpairmentPreview;
@@ -820,6 +821,46 @@ public class JdbcAssetService implements AssetService {
                 Long.class, entityId);
         return new AssetRegisterSummary(acquisitionCost, depreciation, impairments, carrying, proceeds, gainLoss,
                 activeCount, disposedCount, entity.currency(), AssetLedgerStatus.NOT_POSTED);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssetCostCenterSummary> costCenterReport(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        return jdbc.query("""
+                SELECT a.cost_center_id,
+                    COUNT(*) AS registered_assets,
+                    SUM(CASE WHEN a.status = 'DRAFT' THEN 1 ELSE 0 END) AS draft_assets,
+                    SUM(CASE WHEN a.status = 'IN_SERVICE' THEN 1 ELSE 0 END) AS in_service_assets,
+                    SUM(a.cost_amount) AS acquisition_cost,
+                    SUM(COALESCE(d.amount, CAST(0 AS DECIMAL(19, 2)))) AS accumulated_depreciation,
+                    SUM(COALESCE(i.amount, CAST(0 AS DECIMAL(19, 2)))) AS approved_impairments,
+                    SUM(a.cost_amount - COALESCE(d.amount, CAST(0 AS DECIMAL(19, 2)))
+                        - COALESCE(i.amount, CAST(0 AS DECIMAL(19, 2)))) AS estimated_carrying_value
+                FROM assets_asset a
+                LEFT JOIN (
+                    SELECT entity_id, asset_id, SUM(depreciation_amount) AS amount
+                    FROM assets_depreciation_preview WHERE status = 'APPROVED_PREVIEW'
+                    GROUP BY entity_id, asset_id
+                ) d ON d.entity_id = a.entity_id AND d.asset_id = a.id
+                LEFT JOIN (
+                    SELECT entity_id, asset_id, SUM(amount) AS amount
+                    FROM assets_impairment_preview WHERE status = 'APPROVED_PREVIEW'
+                    GROUP BY entity_id, asset_id
+                ) i ON i.entity_id = a.entity_id AND i.asset_id = a.id
+                WHERE a.entity_id = ? AND a.status <> 'DISPOSED'
+                GROUP BY a.cost_center_id
+                ORDER BY CASE WHEN a.cost_center_id IS NULL THEN 0 ELSE 1 END, a.cost_center_id
+                """, (rs, row) -> {
+            long id = rs.getLong("cost_center_id");
+            Long costCenterId = rs.wasNull() ? null : id;
+            return new AssetCostCenterSummary(costCenterId, rs.getLong("registered_assets"),
+                    rs.getLong("draft_assets"), rs.getLong("in_service_assets"),
+                    rs.getBigDecimal("acquisition_cost"), rs.getBigDecimal("accumulated_depreciation"),
+                    rs.getBigDecimal("approved_impairments"), rs.getBigDecimal("estimated_carrying_value"),
+                    entity.currency(), AssetLedgerStatus.NOT_POSTED);
+        }, entityId);
     }
 
     @Override
