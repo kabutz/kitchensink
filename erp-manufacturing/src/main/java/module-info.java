@@ -2,6 +2,15 @@
 /** Manufacturing planning calculations and production workflows. */
 module org.kitchensink.erp.manufacturing {
     requires transitive org.kitchensink.erp.foundation;
+    requires org.kitchensink.erp.platform;
+    requires org.kitchensink.erp.catalog;
+    requires spring.context;
+    requires spring.beans;
+    requires spring.jdbc;
+    requires spring.tx;
+    requires java.sql;
 
     exports org.kitchensink.erp.manufacturing.api;
+    exports org.kitchensink.erp.manufacturing.config;
+    opens org.kitchensink.erp.manufacturing.internal to spring.core, spring.beans, spring.context;
 }
