@@ -411,8 +411,9 @@ passed, including all 13 packaged acceptance tests, with JaCoCo 0.8.16 and
 without unsupported-class-version instrumentation errors. A Java 25
 `clean verify` subsequently passed after an earlier run failed with a missing
 Foundation class while another Maven `clean verify` was running in this
-checkout. A Java 26 `clean verify` failed during Accounting tests because the
-Foundation JAR was missing; its full verification remains incomplete.
+checkout. A Java 26 `clean verify` also passed in an isolated source snapshot;
+an earlier attempt in the shared checkout failed because the Foundation JAR
+was missing.
 
 ## Platform decisions and open work
 
