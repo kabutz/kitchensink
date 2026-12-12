@@ -4,10 +4,10 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified source revision: `a23c55b708a93b8e922e9af0ebdbc98ac8560f90` on `feature/finance`; the focused Finance reactor passed across 16 reactor projects with 229 tests and no failures, errors, or skips. See `status.md` for exact command and module breakdown.
-- Local and remote `feature/finance` are aligned; the branch contains `origin/master` `4f726b470bef8b8e3cd97695249e8efcf67a44b2` with no commits behind. The Accounting fix is committed as `efcab89`.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but Integration/Workflow’s real cross-module numerical flow remains absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`; QA-0002’s Finance-side regression and 24-test Accounting reactor passed, with independent QA closure still pending. Packaged acceptance previously passed all 13 `DistributionIT` tests.
-- The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
+- Latest verified code revision: `1f73bc2fcc90573011e73e54708218ec50d102b2` on `feature/finance`; the focused Finance reactor passed across 16 reactor projects, with no aggregate test count in the terminal summary. The QA-0002 inactive-account reversal regression passed 1/1 at this revision; details are in `status.md`.
+- At that tested baseline, local `feature/finance`, `origin/feature/finance`, and `origin/master` were aligned at `1f73bc2`. The Accounting fix is committed as `efcab89`.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their recorded JaCoCo floors, but Integration/Workflow’s real cross-module numerical flow remains absent. QA-0001 is independently **VERIFIED** in `docs/qa-findings.md`; QA-0002 passes Finance-side regression but remains open pending independent QA verification and official closure. The latest packaged acceptance attempt failed in Integration-owned `erp-demo-data` due a 30-second row-lock timeout; app and distribution tests did not run.
+- Named-module distribution tests passed at an earlier checkpoint; they did not run in the current packaged acceptance attempt because Demo Data failed first. No standalone server was started on port `8083`; tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
 ## Contract proposals
@@ -152,5 +152,5 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
-12. QA-0002 — Finance fix `efcab89` passed its targeted regression and Accounting reactor at `4f726b4`; independent QA verification and official finding closure remain with QA.
-13. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned coverage floors pass; Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance, and QA still needs to independently verify QA-0002. `feature/finance` contains `origin/master` with no commits behind; Workflow owns receipt accrual+stock coupling.
+12. QA-0002 — Finance fix `efcab89` and its targeted regression passed at integrated source `1f73bc2`; independent QA verification and official finding closure remain with QA.
+13. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: the Finance reactor passes, but Integration/Workflow still need to deliver and verify the public-API reference-flow acceptance, and QA still needs to independently verify QA-0002. Packaged acceptance is currently blocked by Integration-owned Demo Data's concurrent seed row-lock timeout; Workflow owns receipt accrual+stock coupling.
