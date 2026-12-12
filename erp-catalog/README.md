@@ -19,7 +19,9 @@ variants, compatibility relations, packaging and local images there. Use
 **Compare** with two to four SKU IDs for a side-by-side view. **Catalog
 publications** manages channel-specific drafts; each draft can include active
 SKUs before activation. Channel pages show only currently eligible active
-SKUs. **CSV import** offers an explicit dry run and an all-or-nothing import.
+SKUs. Channel search can combine literal text with exact family and category
+facets; Catalog applies those filters before bounded pagination. **CSV import**
+offers an explicit dry run and an all-or-nothing import.
 Every write is administrator-only, requires the application's CSRF token and
 records a platform audit event in the same transaction.
 
@@ -54,7 +56,8 @@ current state is a no-op. Publications transition from `DRAFT` to `ACTIVE` or
 `CLOSED`, and from `ACTIVE` to `CLOSED`; `CLOSED` is terminal. A publication
 can activate only when it contains an active SKU. A publication's included
 SKU list remains readable for draft review and historical inspection, while
-channel search requires an active publication and active SKU.
+channel search requires an active publication and active SKU. Optional family
+and category facets compare normalized codes and are applied before paging.
 
 Only bundle-component and supersession edges are cycle-checked; bundle
 components require a positive quantity. Compatibility and alternate relations
@@ -76,6 +79,7 @@ The migration is `V03001__catalog_product_master.sql`. Schema ownership is in
 [`../docs/data-ownership.md`](../docs/data-ownership.md), and implementation
 progress and measured build results are in
 [`../docs/implementation-status.md`](../docs/implementation-status.md).
-Focused database and MVC tests use the actual migrations. The packaged
-acceptance test uses the flat distribution on the named module path, a
+Focused database and MVC tests cover channel facet combinations, validation and
+pagination along with the other product rules. They use the actual migrations.
+The packaged acceptance test uses the flat distribution on the named module path, a
 temporary file database, CSRF/session workflows and restart persistence.

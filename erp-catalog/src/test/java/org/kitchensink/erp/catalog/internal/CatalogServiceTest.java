@@ -201,6 +201,35 @@ class CatalogServiceTest {
         assertTrue(publicationPage.hasNext());
     }
 
+    /** CAT-015: channel family/category facets filter eligible records before pagination. */
+    @Test
+    void channelSearchFacetsFilterBeforePaging() {
+        Fixture first = fixture("FACET-A");
+        Fixture second = fixture("FACET-B");
+        long firstSku = product(first, "FACET-A-1", "Facet A product");
+        long secondSku = product(second, "FACET-B-1", "Facet B product");
+        catalog.changeLifecycle(ADMIN, 1, firstSku, CatalogLifecycle.ACTIVE);
+        catalog.changeLifecycle(ADMIN, 1, secondSku, CatalogLifecycle.ACTIVE);
+        long publication = catalog.createPublication(ADMIN, 1, "FACET-B2C", "Facet catalog", CatalogChannel.B2C);
+        catalog.includeSku(ADMIN, 1, publication, firstSku);
+        catalog.includeSku(ADMIN, 1, publication, secondSku);
+        catalog.changePublicationStatus(ADMIN, 1, publication, PublicationStatus.ACTIVE);
+
+        var familyPage = catalog.searchChannelSkus(VIEWER, 1, CatalogChannel.B2C, "",
+                " f-facet-a ", "", 0, 1);
+        assertEquals(firstSku, familyPage.entries().getFirst().id());
+        assertFalse(familyPage.hasNext());
+        assertEquals(secondSku, catalog.searchChannelSkus(VIEWER, 1, CatalogChannel.B2C, "",
+                "", "c-facet-b", 0, 10).entries().getFirst().id());
+        assertTrue(catalog.searchChannelSkus(VIEWER, 1, CatalogChannel.B2C, "",
+                "F-FACET-A", "C-FACET-B", 0, 10).entries().isEmpty());
+        assertTrue(catalog.searchChannelSkus(VIEWER, 1, CatalogChannel.B2C, "", "", "", 0, 1).hasNext());
+        assertThrows(IllegalArgumentException.class, () -> catalog.searchChannelSkus(VIEWER, 1,
+                CatalogChannel.B2C, "", ".", "", 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> catalog.searchChannelSkus(VIEWER, 1,
+                CatalogChannel.B2C, "", "", "BAD!", 0, 10));
+    }
+
     /** Verifies bounded local image persistence, replacement and defensive reads. */
     @Test
     void localImageValidationAndReplacement() {

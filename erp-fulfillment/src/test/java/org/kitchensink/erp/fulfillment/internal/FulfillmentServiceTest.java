@@ -3,6 +3,11 @@ package org.kitchensink.erp.fulfillment.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +30,7 @@ import org.kitchensink.erp.fulfillment.api.PickWaveStatus;
 import org.kitchensink.erp.fulfillment.api.ReturnCondition;
 import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
 import org.kitchensink.erp.fulfillment.api.ShipmentStatus;
+import org.kitchensink.erp.fulfillment.api.StockEffectType;
 import org.kitchensink.erp.fulfillment.api.TrackingEventType;
 import org.kitchensink.erp.inventory.api.InventoryBalance;
 import org.kitchensink.erp.inventory.api.InventoryService;
@@ -36,6 +42,9 @@ import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +55,7 @@ import org.springframework.transaction.annotation.Propagation;
         "spring.datasource.url=jdbc:h2:mem:fulfillment_service;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
         "spring.aop.proxy-target-class=false",
+        "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,"
@@ -57,6 +67,7 @@ import org.springframework.transaction.annotation.Propagation;
                 + "classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration"
 })
+@AutoConfigureMockMvc
 @Transactional
 @Rollback
 class FulfillmentServiceTest {
@@ -71,6 +82,7 @@ class FulfillmentServiceTest {
     @Autowired private InventoryService inventory;
     @Autowired private SalesService sales;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private MockMvc mvc;
 
     private String suffix;
     private long accountId;
@@ -275,6 +287,113 @@ class FulfillmentServiceTest {
                 () -> fulfillment.searchReturns(VIEWER, 1, "", "UNKNOWN", 0, 10));
         assertThrows(IllegalArgumentException.class,
                 () -> fulfillment.searchReturns(VIEWER, 1, "", null, 0, 101));
+    }
+
+    /** FF-STOCK-01/02: public effects expose immutable signed costs and original issue genealogy. */
+    @Test
+    void stockEffectReadsExposeExactIssueRestockAndScrapWithoutPosting() throws Exception {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-EFFECT-WAVE-" + suffix, orderId,
+                List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = openPackedShipment(wave, "FF-EFFECT-SHIP-" + suffix);
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).isEmpty());
+        long stockReservation = sales.reservations(ADMIN, 1, orderId).stream()
+                .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow().inventoryReservationId();
+        String issueReference = "RSV-" + inventory.reservation(ADMIN, 1, stockReservation).reference();
+        // Eleven higher-dated text matches must not hide a returned event ID behind search pagination.
+        for (int i = 0; i < 11; i++) {
+            inventory.adjust(ADMIN, 1, "FF-N-" + suffix + "-" + i, binId, skuId,
+                    new BigDecimal("0.001"), "EA", BigDecimal.ZERO, DATE.plusDays(1), null, null,
+                    List.of(), "Unrelated " + issueReference);
+        }
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        var issueEffects = fulfillment.shipmentStockEffects(VIEWER, 1, shipment);
+        assertEquals(1, issueEffects.size());
+        var issue = issueEffects.getFirst();
+        assertEquals(StockEffectType.SHIPMENT_ISSUE, issue.type());
+        assertEquals(new BigDecimal("1.000000"), issue.quantity());
+        assertEquals(new BigDecimal("-1.000000"), issue.stockQuantityChange());
+        assertEquals(new BigDecimal("-20.00"), issue.stockValueChange());
+        assertEquals("EUR", issue.currency());
+        assertEquals("EA", issue.unitCode());
+        assertEquals(skuId, issue.skuId());
+        assertEquals(binId, issue.binId());
+        assertEquals(DATE, issue.movementDate());
+        assertEquals(issue.inventoryMovementId(), issue.sourceIssueMovementId());
+        assertEquals(issue.inventoryMovementLineNumber(), issue.sourceIssueMovementLineNumber());
+        assertNull(issue.returnId());
+        long authorization = sales.requestReturn(ADMIN, 1, orderId, "FF-EFFECT-RA-" + suffix,
+                "FF-EFFECT-SOURCE-" + suffix, "Partial customer return",
+                List.of(new SalesReturnLineRequest(1, new BigDecimal("0.5"))));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        long scrap = fulfillment.receiveReturn(ADMIN, 1, "FF-EFFECT-SCRAP-" + suffix, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        assertTrue(fulfillment.returnStockEffects(VIEWER, 1, scrap).isEmpty());
+        fulfillment.inspectReturnLine(ADMIN, 1, scrap, 1, ReturnCondition.DAMAGED, "Damaged unit");
+        assertTrue(fulfillment.returnStockEffects(VIEWER, 1, scrap).isEmpty());
+        fulfillment.postReturnDisposition(ADMIN, 1, scrap, binId, DATE);
+        var damaged = fulfillment.returnStockEffects(VIEWER, 1, scrap).getFirst();
+        assertEquals(StockEffectType.RETURN_SCRAP, damaged.type());
+        assertEquals(new BigDecimal("0.250000"), damaged.quantity());
+        assertEquals(0, damaged.stockQuantityChange().signum());
+        assertEquals(new BigDecimal("0.00"), damaged.stockValueChange());
+        long restock = fulfillment.receiveReturn(ADMIN, 1, "FF-EFFECT-RESTOCK-" + suffix, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        fulfillment.inspectReturnLine(ADMIN, 1, restock, 1, ReturnCondition.RESTOCKABLE, "Unused unit");
+        fulfillment.postReturnDisposition(ADMIN, 1, restock, binId, DATE);
+        var returned = fulfillment.returnStockEffects(VIEWER, 1, restock).getFirst();
+        assertEquals(StockEffectType.RETURN_RESTOCK, returned.type());
+        assertEquals(new BigDecimal("0.250000"), returned.stockQuantityChange());
+        assertEquals(new BigDecimal("5.00"), returned.stockValueChange());
+        assertEquals("EUR", returned.currency());
+        assertEquals(issue.sourceIssueMovementId(), returned.sourceIssueMovementId());
+        assertEquals(issue.sourceIssueMovementLineNumber(), returned.sourceIssueMovementLineNumber());
+        assertEquals(issue.batchCode(), returned.batchCode());
+        assertEquals(shipment, returned.shipmentId());
+        assertEquals(restock, returned.returnId().longValue());
+        assertEquals(1, returned.salesLineNumber());
+        assertTrue(returned.inventoryMovementId() != issue.inventoryMovementId());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.postReturnDisposition(ADMIN, 1, restock, binId + 999999, DATE));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.postReturnDisposition(ADMIN, 1, restock, binId, DATE.plusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.postReturnDisposition(ADMIN, 1, restock, binId, null));
+        int history = jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history WHERE entity_id = 1",
+                Integer.class);
+        var value = inventory.valuation(VIEWER, 1, null);
+        fulfillment.postReturnDisposition(ADMIN, 1, restock, binId, DATE);
+        assertEquals(issueEffects, fulfillment.shipmentStockEffects(VIEWER, 1, shipment));
+        assertEquals(returned, fulfillment.returnStockEffects(VIEWER, 1, restock).getFirst());
+        assertEquals(value, inventory.valuation(VIEWER, 1, null));
+        assertEquals(history, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history WHERE entity_id = 1",
+                Integer.class));
+        var session = new MockHttpSession();
+        session.setAttribute("persona", "viewer");
+        session.setAttribute("entityId", 1L);
+        mvc.perform(get("/fulfillment/shipments/" + shipment).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .string(containsString("Physical stock effects")))
+                .andExpect(content()
+                        .string(containsString("-20.00 EUR")));
+        mvc.perform(get("/fulfillment/returns/" + restock).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .string(containsString("5.00 EUR")));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.shipmentStockEffects(VIEWER, 1, Long.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.returnStockEffects(VIEWER, 1, Long.MAX_VALUE));
+        platform.createLegalEntity(ADMIN, "FF-READ-" + suffix, "Other stock-effect books", "GBP");
+        long other = platform.legalEntities(ADMIN).stream().filter(row -> row.code().equals("FF-READ-" + suffix))
+                .findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.shipmentStockEffects(ADMIN, other, shipment));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.returnStockEffects(ADMIN, other, restock));
+        platform.setViewerEntityAccess(ADMIN, other, false);
+        assertThrows(SecurityException.class, () -> fulfillment.shipmentStockEffects(VIEWER, other, shipment));
+        assertThrows(SecurityException.class, () -> fulfillment.returnStockEffects(VIEWER, other, restock));
     }
 
     /** A later reservation failure rolls back earlier Inventory issue and Sales reconciliation. */

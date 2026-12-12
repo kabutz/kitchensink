@@ -2,15 +2,15 @@
 
 AI-generated educational example. Not production software.
 
-## Available checkpoint
+## Foundation contracts checkpoint
 
-The verified additive foundation and architecture checkpoint is
+The original additive foundation and architecture checkpoint is
 `42f57ca41dc0a900d06224ca890d525f8d74498c` on `master`, based on
 `16edff5a74faaed8de5af7254879f4acc808d6e3`. The revision is committed locally;
 it has not been pushed or merged into the other worktree branches. Please make
 this revision available to incoming agents before they consume the new
 foundation contracts. The unrelated untracked `scripts/sync-worktrees.sh` was
-left untouched.
+left untouched at that checkpoint.
 
 ## Contracts available at this SHA
 
@@ -34,10 +34,11 @@ Foundation public API in `org.kitchensink.erp.foundation.api`:
 - Time convention: business dates are `LocalDate`, event timestamps are UTC
   `Instant`, and time-dependent behavior uses an injected `Clock`.
 
-The existing Platform, CRM, Catalog and Pricing contracts are available and
-remain unchanged apart from the additive `AuditTrail` superinterface on
-PlatformService. Relevant service signatures and semantics are listed in
-`docs/module-dependencies.md`. In particular:
+The existing Platform, CRM, Catalog and Pricing contracts are available.
+`PlatformService` extends the additive `AuditTrail` contract, and Catalog now
+also has a backward-compatible family/category channel-search overload
+documented in the latest checkpoint below. Relevant service signatures and
+semantics are listed in `docs/module-dependencies.md`. In particular:
 
 - `PlatformService.legalEntity(Actor, long)`,
   `recordAuditEvent(Actor, String)` and
@@ -104,9 +105,9 @@ merge, push or edits in another worktree were performed.
 ## Subscriptions prompt 20 checkpoint
 
 The Subscriptions slice is implemented and verified in the current `master`
-worktree; its coherent commit SHA will be recorded here after commit. This does
-not complete the wider Core assignment: Platform prompt 01 remains partial and
-Storefront prompt 21 is not started.
+worktree; its contracts and verification are recorded below. This does not
+complete the wider Core assignment: Platform prompt 01 remains partial and
+Storefront prompt 21 remains partial.
 
 ### Public contract
 
@@ -159,3 +160,35 @@ second invoice or posting path. The acceptance scenario does not claim
 concurrent duplicate-request coverage or multi-currency conversion. Do not
 stage the existing `.idea` changes or the unrelated pre-staged
 `scripts/sync-worktrees.sh` with this checkpoint.
+
+## Latest Core commercial checkpoint — Storefront search facets
+
+Commit `a89e282bf5500867a7d3fc89b1c226a82d00387f` is the latest verified
+Catalog/Storefront slice on `master`. It is committed locally and has not been
+pushed. The Java 25 command
+`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` passed:
+301 Surefire tests and 13 Failsafe acceptance tests, with no failures, errors
+or skips. The focused Catalog/Storefront test run also passed (13 Catalog and
+5 Storefront module tests).
+
+Additive public signatures:
+
+- `CatalogService.searchChannelSkus(Actor, long, CatalogChannel, String, String,
+  String, int, int)` accepts text, family code, category code, page and size.
+  The pre-existing overload remains available and delegates with blank facets.
+- `StorefrontService.searchProducts(Actor, long, String, String, String, int,
+  int)` accepts text, family code, category code, page and size. Its previous
+  overload also remains available.
+
+Optional facet codes are normalized case-insensitively and validated. Blank
+facets are ignored; malformed codes fail explicitly; unknown valid codes return
+no matches. Catalog applies both filters before pagination. Storefront exposes
+the facets as query parameters and selector controls and preserves them in
+pagination links. No migration or root registration change was needed.
+Checkout remains a pending-Workflow simulation: this slice adds no Sales order,
+payment posting or stock reservation.
+
+The reported `V05002` Flyway validation failure on an existing file database
+remains unresolved. It was not repaired, ignored, or run out of order; the
+successful full verification does not establish that the existing database can
+start.

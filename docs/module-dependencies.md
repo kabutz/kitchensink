@@ -80,7 +80,9 @@ The shared APIs available in this checkout include:
   entity-scoped; account references remain resolvable after merge.
 * `CatalogService`: `CatalogSku sku(Actor, long, long)`,
   `CatalogPage<CatalogSku> searchChannelSkus(Actor, long, CatalogChannel,
-  String, int, int)`, `CatalogUnit unit(Actor, long, String)` and
+  String, int, int)` and the additive facet overload
+  `searchChannelSkus(Actor, long, CatalogChannel, String, String, String,
+  int, int)`, `CatalogUnit unit(Actor, long, String)` and
   `BigDecimal convertQuantity(Actor, long, BigDecimal, String, String)`.
   Conversion uses Catalog's entity-owned units and rounds once to six places
   HALF_UP.
@@ -112,7 +114,9 @@ The shared APIs available in this checkout include:
   currencies, usage quantities are exact, and previews are `PREVIEW` only:
   they never post invoices or journals. Receivables/Workflow own future billing
   and posting integration.
-* `StorefrontService`: `searchProducts(Actor, long, String, int, int)`,
+* `StorefrontService`: `searchProducts(Actor, long, String, int, int)` and
+  the additive family/category facet overload
+  `searchProducts(Actor, long, String, String, String, int, int)`,
   `product(Actor, long, long)`, `cart(Actor, long)`,
   `setCartQuantity(Actor, long, long, BigDecimal)`,
   `removeCartLine(Actor, long, long)`, `wishlist(Actor, long)`,

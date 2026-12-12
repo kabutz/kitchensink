@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<header xmlns:th="http://www.thymeleaf.org" th:fragment="moduleHeader" class="ks-module-header no-print">
+  <a class="ks-module-skip-link" href="#page-main">Skip to main content</a>
+  <div class="ks-module-header-inner">
+    <a class="ks-module-brand" th:href="@{/dashboard}" aria-label="KitchenSink ERP dashboard">
+      <img src="/kitchensink/img/kitchensink-icon.svg" width="36" height="36" alt="">
+      <span class="ks-module-brand-copy">
+        <span class="ks-module-brand-name">KitchenSink <strong>ERP</strong></span>
+        <span class="ks-module-brand-tagline">THE ALL-IN-ONE BUSINESS SUITE</span>
+      </span>
+    </a>
+    <nav class="ks-module-nav" aria-label="Main navigation">
+      <a th:href="@{/dashboard}">Executive Dashboard</a>
+      <a th:href="@{/}">Platform Workspace</a>
+      <a th:href="@{/about}">About</a>
+    </nav>
+  </div>
+</header>

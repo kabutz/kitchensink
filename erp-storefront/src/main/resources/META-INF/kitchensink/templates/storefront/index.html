@@ -22,9 +22,25 @@
       <a class="btn btn-outline-primary" th:href="@{/storefront/orders}">Checkout history</a>
     </div>
     <form method="get" th:action="@{/storefront}" class="row g-2 my-3">
-      <div class="col-sm-8 col-lg-5">
+      <div class="col-sm-6 col-lg-4">
         <label class="form-label" for="catalogText">Search products</label>
         <input class="form-control" id="catalogText" name="text" maxlength="100" th:value="${text}">
+      </div>
+      <div class="col-sm-3 col-lg-3">
+        <label class="form-label" for="familyCode">Family</label>
+        <select class="form-select" id="familyCode" name="familyCode">
+          <option value="" th:selected="${familyCode == ''}">All families</option>
+          <option th:each="family : ${families}" th:value="${family.code()}"
+                  th:selected="${family.code().equalsIgnoreCase(familyCode)}" th:text="${family.name()}"></option>
+        </select>
+      </div>
+      <div class="col-sm-3 col-lg-3">
+        <label class="form-label" for="categoryCode">Category</label>
+        <select class="form-select" id="categoryCode" name="categoryCode">
+          <option value="" th:selected="${categoryCode == ''}">All categories</option>
+          <option th:each="category : ${categories}" th:value="${category.code()}"
+                  th:selected="${category.code().equalsIgnoreCase(categoryCode)}" th:text="${category.name()}"></option>
+        </select>
       </div>
       <div class="col-auto align-self-end"><button class="btn btn-secondary" type="submit">Search</button></div>
     </form>
@@ -57,9 +73,9 @@
       </table>
       <nav aria-label="Catalog pages" class="d-flex gap-2">
         <a class="btn btn-outline-secondary" th:if="${page > 0}"
-           th:href="@{/storefront(text=${text},page=${page - 1})}">Previous</a>
+           th:href="@{/storefront(text=${text},familyCode=${familyCode},categoryCode=${categoryCode},page=${page - 1})}">Previous</a>
         <a class="btn btn-outline-secondary" th:if="${products.hasNext()}"
-           th:href="@{/storefront(text=${text},page=${page + 1})}">Next</a>
+           th:href="@{/storefront(text=${text},familyCode=${familyCode},categoryCode=${categoryCode},page=${page + 1})}">Next</a>
       </nav>
     </div>
   </section>

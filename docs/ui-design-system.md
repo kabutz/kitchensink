@@ -52,6 +52,29 @@ generic metadata-driven form or table engines. Render record content with
 `th:text`; never render business data as raw HTML. Only use the `metricCard`
 fragment for values supplied by an authorized server-side reporting contract.
 
+## Feature-module page chrome
+
+The existing feature controllers return standalone templates with their own
+page-specific model contracts. These views share a platform-owned brand header
+without changing their routes, forms or server-side behavior:
+
+```html
+<div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+<main id="page-main" tabindex="-1">
+  <!-- Existing module-owned page content -->
+</main>
+```
+
+The fragment provides the local compact mark, KitchenSink ERP wordmark,
+Dashboard, Platform Workspace and About links, and a keyboard skip link. It
+does not imply that unavailable features exist or replace module authorization.
+All 112 standalone page templates declare the dark Bootstrap theme, responsive
+viewport and local `ks-theme.css`, `ks-components.css` and
+`ks-module-pages.css` in that order. The latter provides shared page typography,
+responsive spacing, table/form treatments and print colors; module-specific
+content remains in its owning template. Dedicated print views hide the
+navigation and use a white document background.
+
 ## Layout and accessibility
 
 Desktop uses a 248px sidebar, 64px sticky top bar and fluid content region. The

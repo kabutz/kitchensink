@@ -120,6 +120,12 @@ class StorefrontServiceTest {
         assertEquals(skuId, products.entries().getFirst().skuId());
         assertFalse(products.hasNext());
         assertEquals(new BigDecimal("3.000000"), products.entries().getFirst().available());
+        var faceted = storefront.searchProducts(ADMIN, 1, "SF-PUBLISHED",
+                "sf-family", "SF-CATEGORY", 0, 10);
+        assertEquals(skuId, faceted.entries().getFirst().skuId());
+        assertTrue(storefront.searchProducts(ADMIN, 1, "", "OTHER-FAMILY", "", 0, 10).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> storefront.searchProducts(ADMIN, 1, "", ".", "", 0, 10));
         assertThrows(IllegalArgumentException.class, () -> storefront.product(ADMIN, 1, unpublishedSkuId));
         assertThrows(IllegalArgumentException.class, () -> storefront.searchProducts(ADMIN, 1, "", -1, 10));
         assertThrows(IllegalArgumentException.class, () -> storefront.searchProducts(ADMIN, 1, "", 0, 101));

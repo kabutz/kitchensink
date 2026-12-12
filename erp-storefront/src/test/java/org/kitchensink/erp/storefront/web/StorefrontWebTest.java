@@ -42,6 +42,8 @@ class StorefrontWebTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("storefront/index"))
                 .andExpect(content().string(containsString("Online Store")))
+                .andExpect(content().string(containsString("All families")))
+                .andExpect(content().string(containsString("All categories")))
                 .andExpect(content().string(containsString("No active B2C products match this search")));
         mvc.perform(get("/storefront/orders").session(session))
                 .andExpect(status().isOk())
@@ -49,6 +51,8 @@ class StorefrontWebTest {
                 .andExpect(content().string(containsString("Checkout history")))
                 .andExpect(content().string(containsString("No checkout simulations have been recorded")));
         mvc.perform(get("/storefront?text=&page=-1").session(session))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/storefront?familyCode=.").session(session))
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/storefront/orders?page=1001").session(session))
                 .andExpect(status().isBadRequest());

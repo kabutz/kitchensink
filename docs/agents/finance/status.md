@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Verified source SHA | `f761a554ca09a64c2aa9c3e279d6755f0d2335af` (Risk validation and coverage checkpoint) |
+| Verified source SHA | `141cf4338a824efe89f9d0fe778cebb268611d25` (Finance reactor verification; 16 reactor modules succeeded) |
 | Receivables module SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (approval override, proposal payload idempotency, coverage) |
@@ -19,7 +19,7 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | `feature/finance` is 12 commits ahead and 4 behind `origin/master` after this documentation checkpoint; no fetch/merge performed pending owner authorization |
+| Branch sync | `feature/finance` is 6 commits behind and 0 ahead of `origin/master`; `HEAD` is the current merge base. No fetch/merge performed; owner authorization is still required |
 | Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass; Integration’s cross-module financial acceptance scenario and QA-0001 re-verification remain open |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
@@ -93,6 +93,7 @@ AI-generated educational example. Not production software.
 ## Latest verification and coverage
 
 - Runtime: Amazon Corretto `25.0.4.1`; Maven `3.9.11`; Spring Boot `4.0.9`.
+- Current Finance reactor: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify` on `141cf4338a824efe89f9d0fe778cebb268611d25` → **BUILD SUCCESS**, all 16 reactor modules succeeded. The command output did not provide an aggregate test count; no count is claimed here.
 - Accounting checkpoint: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-accounting -am verify -B` → **BUILD SUCCESS**, 19 reactor tests, 0 failures, 0 errors, 0 skipped; 15 tests in `erp-accounting`.
 - Accounting JaCoCo `0.8.14`: module `85.1%` line / `86.3%` branch; `internal` package `96.8%` / `90.4%`.
 - Focused finance reactor: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify -B` → **BUILD SUCCESS**, **193 tests across 33 class reports**, 0 failures, 0 errors, 0 skipped. Assigned module counts: accounting 15, receivables 21, payables 32, treasury 16, risk 16.
@@ -111,7 +112,7 @@ AI-generated educational example. Not production software.
 - Required floors are `90%` line / `85%` branch for business logic and `80%` / `70%` overall. All five assigned modules now meet both applicable floors.
 - `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` checks the EUR 10 × 40 receipt, 3 × 70 shipment/invoice at 20% VAT, payments `100 + 152`, balanced trial balance, `AR=0`, `AP=0`, inventory `280`, COGS `120`, and P&L `90`. This is a manual ledger replay, **not** an end-to-end exercise of the Inventory, Procurement, Receivables and Payables public APIs.
 - `DistributionIT` passes but contains no receivables/payables reference-flow routes. Integration still owns the real cross-module acceptance flow and Workflow owns coordinated receipt accrual/stock/return effects.
-- `./mvnw clean verify` on a clean Integration checkout was not run; this work stayed in the assigned finance worktree. Finance is not synchronized with `origin/master`; no merge was authorized or attempted.
+- `./mvnw clean verify` on a clean Integration checkout was not run; this work stayed in the assigned finance worktree. `feature/finance` is currently six commits behind `origin/master`; no merge was authorized or attempted.
 - No standalone app was launched in this continuation; HTTP `8083` was not exercised. Acceptance tests used their own temporary databases and ephemeral ports.
 
 ## QA-0001 fix evidence

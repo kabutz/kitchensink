@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section th:fragment="effects(rows)" class="mt-4">
+  <h2 class="h4">Physical stock effects</h2>
+  <p>Captured Inventory quantities and values for reconciliation. Journals remain pending Workflow.</p>
+  <p th:if="${#lists.isEmpty(rows)}">No physical stock effects have been recorded for this document.</p>
+  <div class="table-responsive" th:unless="${#lists.isEmpty(rows)}">
+    <table class="table">
+      <thead><tr><th>Date</th><th>Type</th><th>SKU / lot / serial</th><th>Bin ID</th>
+        <th class="text-end">Physical quantity</th><th class="text-end">Stock change</th>
+        <th class="text-end">Value change</th><th>Inventory event / line</th><th>Original issue / line</th></tr></thead>
+      <tbody><tr th:each="row : ${rows}">
+        <td th:text="${row.movementDate()}"></td><td th:text="${row.type()}"></td>
+        <td><span th:text="${row.sku()}"></span> / <span th:text="${row.batchCode()}"></span>
+          <span th:if="${row.serialCode() != null}" th:text="${' / ' + row.serialCode()}"></span></td>
+        <td th:text="${row.binId()}"></td>
+        <td class="text-end" th:text="${row.quantity() + ' ' + row.unitCode()}"></td>
+        <td class="text-end" th:text="${row.stockQuantityChange() + ' ' + row.unitCode()}"></td>
+        <td class="text-end" th:text="${row.stockValueChange() + ' ' + row.currency()}"></td>
+        <td th:text="${row.inventoryMovementId() + ':' + row.inventoryMovementLineNumber()}"></td>
+        <td th:text="${row.sourceIssueMovementId() + ':' + row.sourceIssueMovementLineNumber()}"></td>
+      </tr></tbody>
+    </table>
+  </div>
+</section>
+</body>
+</html>

@@ -110,7 +110,12 @@ public interface ProcurementService {
     /** Searches supplier receipts by reference, source key, order or status. */
     ProcurementPage<PurchaseReceipt> searchReceipts(Actor actor, long entityId, String text,
                                                      int page, int size);
-    /** Records a bounded vendor return against a previously received line. */
+    /**
+     * Records a bounded purchasing-only return; exact entity/reference retries return the original ID.
+     * Changed receipt/line/quantity/date/reason is rejected. New returns cannot precede receipt.
+     * This operation joins the caller transaction, requires ADMIN/entity access and writes no stock
+     * or journal effect; RECORDED remains pending Workflow integration.
+     */
     long returnToSupplier(Actor actor, long entityId, long receiptId, int lineNumber,
                           String reference, BigDecimal quantity, LocalDate returnedOn, String reason);
     /** Searches vendor returns by reference, receipt or status. */
