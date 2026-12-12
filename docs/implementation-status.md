@@ -44,10 +44,10 @@ is not a production security boundary or an ERP feature baseline.
 ### Latest verification
 
 With Amazon Corretto 25.0.4.1 and Maven 3.9.11, `./mvnw -B clean verify`
-passed: 301 Surefire unit, database, MVC, concurrency and contract tests and
-13 packaged Failsafe acceptance tests; no
-failures, errors or skips. The subprocess runs the actual named-module
-application, verifies the named first-party modules, checks Bootstrap, CSRF, session roles, rename and
+passed: 312 Surefire unit, database, MVC, concurrency and contract tests and
+13 packaged Failsafe acceptance tests; no failures, errors or skips. Aggregate
+JaCoCo coverage was 95.68% line and 79.20% branch. The subprocess runs the
+actual named-module application, verifies the named first-party modules, checks Bootstrap, CSRF, session roles, rename and
 audit search, paging, access denial, entity creation, search and selection, notification
 isolation, read state and paginated read-filtered search, persona creation, activation, roles, membership, paged management, off-page selection and notification recipients, time zones, configurable page sizes, paged unit, location, fiscal-period and number-series management and search,
 fiscal periods and date lookup, configuration snapshots, readiness failure/recovery, failure-history access, local attachments, archive-status filters and off-page location links, optional sample creation and retries, and restarts against
