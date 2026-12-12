@@ -48,7 +48,12 @@ public interface ProcurementService {
     /** Searches requisitions by reference, SKU or status. */
     ProcurementPage<PurchaseRequisition> searchRequisitions(Actor actor, long entityId, String text,
                                                             String status, int page, int size);
-    /** Submits a draft for approval, snapshotting the calculated estimate. */
+    /**
+     * Submits a draft for approval, snapshotting the calculated estimate and latest
+     * explicit FX observation on or before submission date across Pricing's supported
+     * pages. Missing dated FX rejects without changing the draft; later observations
+     * do not recalculate a submitted approval snapshot.
+     */
     void submitRequisition(Actor actor, long entityId, long requisitionId);
     /** Approves a submitted requisition if its estimate is within the configured limit. */
     void approveRequisition(Actor actor, long entityId, long requisitionId, String note);
@@ -98,7 +103,12 @@ public interface ProcurementService {
     /** Searches orders by reference, supplier, SKU or status. */
     ProcurementPage<PurchaseOrder> searchPurchaseOrders(Actor actor, long entityId, String text,
                                                         String status, int page, int size);
-    /** Submits an order, applying configured approval limit and approval state. */
+    /**
+     * Submits an order and captures the approval amount using the latest explicit FX
+     * observation on or before its order date across Pricing's supported pages.
+     * Missing dated FX rejects without changing the draft. Approval uses the captured
+     * amount even after later observations are added.
+     */
     void submitPurchaseOrder(Actor actor, long entityId, long purchaseOrderId);
     /** Approves a submitted order within the configured amount limit. */
     void approvePurchaseOrder(Actor actor, long entityId, long purchaseOrderId, String note);

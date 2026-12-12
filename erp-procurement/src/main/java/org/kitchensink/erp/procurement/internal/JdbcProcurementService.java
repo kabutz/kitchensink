@@ -1421,16 +1421,28 @@ public class JdbcProcurementService implements ProcurementService {
         catalog.convertQuantity(actor, entityId, BigDecimal.ONE, unitCode, sku.unitCode());
     }
 
+    /** Selects dated approval FX across Pricing's supported public result pages. */
     private BigDecimal fxRate(Actor actor, long entityId, String source, String target, LocalDate asOf) {
         if (source.equals(target)) {
             return BigDecimal.ONE.setScale(8);
         }
-        List<PricingFxRate> rates = pricing.searchFxRates(actor, entityId, source, target, 0, 100).entries();
-        return rates.stream().filter(rate -> !rate.asOf().isAfter(asOf))
-                .max(java.util.Comparator.comparing(PricingFxRate::asOf))
-                .map(PricingFxRate::rate)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "No explicit " + source + " to " + target + " FX observation exists on or before " + asOf + "."));
+        PricingFxRate selected = null;
+        for (int page = 0; ; page++) {
+            var observations = pricing.searchFxRates(actor, entityId, source, target, page, 100);
+            for (PricingFxRate rate : observations.entries()) {
+                if (!rate.asOf().isAfter(asOf) && (selected == null || rate.asOf().isAfter(selected.asOf()))) {
+                    selected = rate;
+                }
+            }
+            if (!observations.hasNext()) {
+                break;
+            }
+        }
+        if (selected == null) {
+            throw new IllegalArgumentException(
+                    "No explicit " + source + " to " + target + " FX observation exists on or before " + asOf + ".");
+        }
+        return selected.rate();
     }
 
     private BigDecimal approvalLimit(long entityId) {

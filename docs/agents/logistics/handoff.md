@@ -610,3 +610,16 @@ measured floors. No production calculation, schema, role policy, stock or financ
 change. Explicitly revoke newly created entity's default viewer membership in the
 test before checking denial. Financial orchestration and rounding owner decisions
 remain pending; measured coverage does not certify scope acceptance.
+
+## Dated Procurement FX review
+
+PROC-FX-01 local correction ready for review after Java 25 focused clean verify/
+Javadoc PASS 138/0/0/0 (Procurement 28), 2026-12-13 00:17:50 Europe/Athens,
+log /tmp/logistics-procurement-fx-clean-verify.log. Proposal remains PROPOSED.
+Historical eligible rates behind 101 newer observations now work for requisitions
+and dated orders. Missing FX preserves drafts; explicit observations allow recovery;
+approval snapshots retain EUR 90.00 / EUR 80.00 after later observations. No
+schema/module edge/root wiring/calculation rounding or journal change. Pricing
+page ceiling still applies: request a public targeted as-of observation contract
+from its owner for histories beyond that ceiling; do not query private tables.
+Rounding discrepancy remains a separate unresolved owner decision.

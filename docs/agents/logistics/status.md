@@ -918,3 +918,25 @@ needed explicit generic types for null-containing fixture lists; first search ru
 incorrectly assumed newly created entities deny the default viewer. Fixed the test
 by revoking membership through Platform before denial assertions; no access policy
 changed. Combined full-reactor proof follows the commit, not assumed from older pins.
+
+## Procurement dated FX continuation — 2026-12-13 00:17 Europe/Athens
+
+PROC-FX-01 / PC-005/010: proposal procurement-fx-history-proposal.md precedes
+correction to approval FX lookup. Both requisition/PO submission now read supported
+Pricing result pages and select the latest explicit rate on/before their existing
+dates. Same-currency handling, original rounding, snapshots, schema and journals
+unchanged. Baseline two tests: 2/0/2/0, log /tmp/logistics-procurement-fx-before.log;
+101 newer observations hid eligible historical rates and even explicit correction
+could not recover. Tests cover exact-date selection, EUR 90/80 captured amounts,
+missing-rate no-effects, recovery and later observations preserving approval values.
+One corrected-run fixture tried replacing an immutable Pricing pair/date; moved the
+later observation to a distinct date, without changing Pricing behavior.
+
+Java 25 `./mvnw -pl erp-procurement -am clean verify javadoc:javadoc` PASS at
+2026-12-13 00:17:50 Europe/Athens: 138/0/0/0, Procurement 28. Log
+/tmp/logistics-procurement-fx-clean-verify.log. Module 1063/1196 lines (88.88%),
+354/423 branches (83.69%); service 962/989 lines (97.27%), 349/397 branches
+(87.91%). Existing Javadoc warnings remain. Public documentation clarifies date/
+snapshot semantics. Pricing's own page ceiling remains; a targeted as-of read for
+larger histories needs the Pricing owner. No unbounded-history claim or private
+Pricing table access. Combined full proof follows the commit; financial E2E pending.

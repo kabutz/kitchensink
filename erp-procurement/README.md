@@ -156,3 +156,19 @@ recreated between these methods; no developer data or foreign-table writes are
 used to manufacture eligibility. Viewer denial first revokes the default new-entity
 membership through Platform's public API. A partial receipt/return read scenario
 retains gross received 2 and returned 1, with no Inventory movement or journal.
+
+## Dated approval FX history
+
+PC-005/010 / PROC-FX-01: approval FX selection reads all supported pages from the
+public Pricing API, rather than only the newest 100 observations. It selects the
+latest source/functional-currency observation on or before requisition submission
+date or PO order date. At USD 100, a captured rate 0.90000000 yields EUR 90.00;
+a PO dated earlier at 0.80000000 captures EUR 80.00. Adding later observations
+does not recompute either approval snapshot. No inverse or default rate is invented.
+
+Tests create 101 newer observations ahead of eligible historical dates; exact-date
+selection, missing-rate rejection, unchanged draft/history/audit and explicit-rate
+recovery are verified through real Pricing APIs. Existing requisition/PO rounding
+is preserved. Pricing's public page ceiling still applies; an unbounded targeted
+as-of read for histories beyond that ceiling requires a Pricing owner contract.
+There is no direct Pricing table access or financial posting.

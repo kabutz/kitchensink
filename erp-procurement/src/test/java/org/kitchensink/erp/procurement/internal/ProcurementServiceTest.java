@@ -1065,6 +1065,81 @@ class ProcurementServiceTest {
     /** Test-only search request used to run the same externally visible bounds against all seven APIs. */
     private record ProcurementSearchInput(Actor actor, long entityId, String text, int page, int size) {}
 
+    /** PC-005/010: dated selection reads past a full page of future Pricing observations. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void datedFxSelectionReadsPastFirstPricingPageAndPreservesApprovalSnapshots() {
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.minusDays(60), new BigDecimal("0.80000000"));
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.minusDays(31), new BigDecimal("0.90000000"));
+        for (int day = 1; day <= 101; day++) {
+            pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.plusDays(day), new BigDecimal("0.95000000"));
+        }
+        long req = procurement.createRequisition(admin, 1, "REQ-FX-HISTORY", TODAY.plusDays(5), "USD",
+                List.of(new ProcurementRequestLine(skuId, BigDecimal.TEN, "EA", BigDecimal.TEN)));
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-FX-HISTORY", supplierOne, "USD",
+                TODAY.minusDays(60), List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.TEN, "EA",
+                        BigDecimal.TEN, "Historical commitment")));
+        procurement.submitRequisition(admin, 1, req);
+        procurement.submitPurchaseOrder(admin, 1, order);
+        assertEquals(new BigDecimal("90.00"), jdbc.queryForObject(
+                "SELECT functional_amount FROM procurement_requisition WHERE id = ?", BigDecimal.class, req));
+        assertEquals(new BigDecimal("0.90000000"), jdbc.queryForObject(
+                "SELECT approval_fx_rate FROM procurement_requisition WHERE id = ?", BigDecimal.class, req));
+        assertEquals(new BigDecimal("80.00"), jdbc.queryForObject(
+                "SELECT functional_amount FROM procurement_purchase_order WHERE id = ?", BigDecimal.class, order));
+        assertEquals(new BigDecimal("0.80000000"), jdbc.queryForObject(
+                "SELECT approval_fx_rate FROM procurement_purchase_order WHERE id = ?", BigDecimal.class, order));
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.99000000"));
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.minusDays(59), new BigDecimal("0.98000000"));
+        procurement.configure(admin, 1, new BigDecimal("90.00"), BigDecimal.ZERO);
+        procurement.approveRequisition(admin, 1, req, "At captured limit");
+        procurement.approvePurchaseOrder(admin, 1, order, "Within captured limit");
+        assertEquals("APPROVED", procurement.requisition(admin, 1, req).status());
+        assertEquals("APPROVED", procurement.purchaseOrder(admin, 1, order).status());
+        assertEquals(new BigDecimal("80.00"), jdbc.queryForObject(
+                "SELECT functional_amount FROM procurement_purchase_order WHERE id = ?", BigDecimal.class, order));
+    }
+
+    /** PC-005/010: no eligible historical FX leaves drafts unchanged and explicit corrections allow recovery. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void missingDatedFxBeyondFirstPagePreservesDraftAndRecovers() {
+        for (int day = 1; day <= 101; day++) {
+            pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.plusDays(day), new BigDecimal("0.95000000"));
+        }
+        long req = procurement.createRequisition(admin, 1, "REQ-FX-RECOVER", TODAY.plusDays(5), "USD",
+                List.of(new ProcurementRequestLine(skuId, BigDecimal.TEN, "EA", BigDecimal.TEN)));
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-FX-RECOVER", supplierOne, "USD",
+                TODAY.minusDays(50), List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.TEN, "EA",
+                        BigDecimal.TEN, "Awaiting dated observation")));
+        var reqBefore = procurement.requisition(admin, 1, req);
+        var orderBefore = procurement.purchaseOrder(admin, 1, order);
+        var reqHistory = procurement.history(admin, 1, "REQUISITION", req);
+        var orderHistory = procurement.history(admin, 1, "ORDER", order);
+        int audit = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        assertThrows(IllegalArgumentException.class, () -> procurement.submitRequisition(admin, 1, req));
+        assertThrows(IllegalArgumentException.class, () -> procurement.submitPurchaseOrder(admin, 1, order));
+        assertEquals(reqBefore, procurement.requisition(admin, 1, req));
+        assertEquals(orderBefore, procurement.purchaseOrder(admin, 1, order));
+        assertEquals(reqHistory, procurement.history(admin, 1, "REQUISITION", req));
+        assertEquals(orderHistory, procurement.history(admin, 1, "ORDER", order));
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.90000000"));
+        procurement.submitRequisition(admin, 1, req);
+        assertEquals("SUBMITTED", procurement.requisition(admin, 1, req).status());
+        assertThrows(IllegalArgumentException.class, () -> procurement.submitPurchaseOrder(admin, 1, order));
+        assertEquals(orderBefore, procurement.purchaseOrder(admin, 1, order));
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.minusDays(50), new BigDecimal("0.80000000"));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, order).status());
+        assertEquals(new BigDecimal("80.00"), jdbc.queryForObject(
+                "SELECT functional_amount FROM procurement_purchase_order WHERE id = ?", BigDecimal.class, order));
+        assertEquals(2, procurement.history(admin, 1, "ORDER", order).size());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
+    }
+
     @TestConfiguration
     static class FixedClockConfiguration {
         /** Supplies a fixed business date to RFQ and bid lifecycle tests. */
