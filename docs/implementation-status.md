@@ -469,9 +469,10 @@ real H2 transactions.
 
 Renewals are deliberately `PREVIEW` only: no invoice, receivable or journal is
 created. Customer billing and accounting effects remain pending the owning
-Receivables and Workflow integrations. Concurrent duplicate-request acceptance
-coverage and multi-currency conversion are not claimed by the current
-Subscriptions scenario. Platform prompt 01 remains partial; the Storefront
+Receivables and Workflow integrations. Concurrent exact-create retries and
+conflicting plan terms are covered by `SubscriptionConcurrencyTest`, but are not
+part of the packaged Subscriptions acceptance scenario. Multi-currency
+conversion is not claimed. Platform prompt 01 remains partial; the Storefront
 checkpoint below documents its current scope and pending Workflow integration.
 This does not complete the full Core assignment.
 Do not mark platform complete until its
