@@ -82,6 +82,92 @@ public interface ProjectsService {
                                          String text, int page, int size);
 
     /**
+     * Adds an immutable planning assignment to a same-project task. The total assigned hours may not
+     * exceed the task estimate, and the assignment dates must fit the task schedule. Resource references
+     * are opaque external identifiers and are not validated against Workforce.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param projectId owning project
+     * @param taskId assigned task
+     * @param reference entity-unique allocation reference
+     * @param resourceReference opaque employee/team reference supplied by the caller
+     * @param startsOn inclusive assignment start within task dates
+     * @param endsOn inclusive assignment end within task dates
+     * @param allocatedHours positive exact decimal hours
+     * @param idempotencyKey stable entity-scoped replay key
+     * @return existing or newly created allocation ID
+     * @throws IllegalArgumentException for invalid scope, dates, precision, payload replay or task capacity
+     * @throws IllegalStateException when the project is inactive or task is complete
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    long createResourceAllocation(Actor actor, long entityId, long projectId, long taskId,
+                                  String reference, String resourceReference, LocalDate startsOn,
+                                  LocalDate endsOn, BigDecimal allocatedHours, String idempotencyKey);
+
+    /**
+     * Searches immutable task allocations by literal allocation, resource or task reference/name.
+     * @param actor caller with selected-entity access
+     * @param entityId owning legal entity
+     * @param projectId owning project
+     * @param text literal search text
+     * @param page zero-based page
+     * @param size page size, 1–100
+     * @return bounded result page in stable ID order
+     */
+    ProjectPage<ProjectResourceAllocation> searchResourceAllocations(Actor actor, long entityId, long projectId,
+                                                                      String text, int page, int size);
+
+    /**
+     * Submits an immutable request to apply an exact budget delta in the project currency and extend (or retain)
+     * the project end date. The request snapshots baseline and current values; only approval updates current values.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param projectId active project
+     * @param reference entity-unique request reference
+     * @param reason nonblank explanation
+     * @param budgetDelta signed exact two-decimal budget adjustment
+     * @param requestedEndsOn requested inclusive end date, not earlier than current project end
+     * @param idempotencyKey stable entity-scoped submission replay key
+     * @return existing or newly submitted request
+     * @throws IllegalArgumentException for invalid values, precision, or conflicting replay
+     * @throws IllegalStateException if another request is submitted or the resulting budget is negative
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    ProjectChangeRequest submitChangeRequest(Actor actor, long entityId, long projectId,
+                                             String reference, String reason, BigDecimal budgetDelta,
+                                             LocalDate requestedEndsOn, String idempotencyKey);
+
+    /**
+     * Approves or rejects a submitted request. Approval applies the captured adjustment atomically and
+     * verifies the project values have not changed since submission.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param projectId owning project
+     * @param changeRequestId request to resolve
+     * @param approve true to approve, false to reject
+     * @param resolutionNote recorded decision rationale
+     * @param idempotencyKey stable entity-scoped decision replay key
+     * @return resolved request, or its prior result for an exact retry
+     * @throws IllegalStateException when the request is resolved or the captured project values are stale
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    ProjectChangeRequest resolveChangeRequest(Actor actor, long entityId, long projectId, long changeRequestId,
+                                              boolean approve, String resolutionNote, String idempotencyKey);
+
+    /**
+     * Searches change requests by literal reference/reason in stable ID order.
+     * @param actor caller with selected-entity access
+     * @param entityId owning legal entity
+     * @param projectId owning project
+     * @param text literal search text
+     * @param page zero-based page
+     * @param size page size, 1–100
+     * @return bounded result page
+     */
+    ProjectPage<ProjectChangeRequest> searchChangeRequests(Actor actor, long entityId, long projectId,
+                                                           String text, int page, int size);
+
+    /**
      * Adds an idempotent predecessor-to-successor edge, rejecting self-links and cycles.
      * The predecessor end date must be strictly before the successor start date.
      * @param actor administrator

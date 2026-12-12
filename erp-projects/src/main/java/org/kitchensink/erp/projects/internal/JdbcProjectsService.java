@@ -23,12 +23,15 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.Project;
 import org.kitchensink.erp.projects.api.ProjectBillingPreview;
 import org.kitchensink.erp.projects.api.ProjectBillingPreviewStatus;
+import org.kitchensink.erp.projects.api.ProjectChangeRequest;
+import org.kitchensink.erp.projects.api.ProjectChangeRequestStatus;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshot;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshotType;
 import org.kitchensink.erp.projects.api.ProjectCostSummary;
 import org.kitchensink.erp.projects.api.ProjectMilestone;
 import org.kitchensink.erp.projects.api.ProjectMilestoneStatus;
 import org.kitchensink.erp.projects.api.ProjectPage;
+import org.kitchensink.erp.projects.api.ProjectResourceAllocation;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.projects.api.ProjectTask;
 import org.kitchensink.erp.projects.api.ProjectTaskDependency;
@@ -48,7 +51,8 @@ public class JdbcProjectsService implements ProjectsService {
             rs.getString("customer_name_snapshot"), rs.getDate("starts_on").toLocalDate(),
             rs.getDate("ends_on").toLocalDate(), rs.getBigDecimal("budget_amount"),
             rs.getString("currency"), ProjectStatus.valueOf(rs.getString("status")),
-            rs.getObject("created_at", OffsetDateTime.class).toInstant());
+            rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+            rs.getBigDecimal("baseline_budget_amount"), rs.getDate("baseline_ends_on").toLocalDate());
 
     private static final RowMapper<ProjectTask> TASK_ROW = (rs, row) -> {
         long parentId = rs.getLong("parent_task_id");
@@ -64,6 +68,27 @@ public class JdbcProjectsService implements ProjectsService {
             new ProjectTaskDependency(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("project_id"),
                     rs.getLong("predecessor_task_id"), rs.getLong("successor_task_id"),
                     rs.getObject("created_at", OffsetDateTime.class).toInstant());
+
+    private static final RowMapper<ProjectResourceAllocation> RESOURCE_ALLOCATION_ROW = (rs, row) ->
+            new ProjectResourceAllocation(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("project_id"),
+                    rs.getLong("task_id"), rs.getString("reference"), rs.getString("resource_reference"),
+                    rs.getString("task_reference"), rs.getString("task_name"),
+                    rs.getDate("starts_on").toLocalDate(), rs.getDate("ends_on").toLocalDate(),
+                    rs.getBigDecimal("allocated_hours"), rs.getString("idempotency_key"),
+                    rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+
+    private static final RowMapper<ProjectChangeRequest> CHANGE_REQUEST_ROW = (rs, row) -> {
+        OffsetDateTime resolvedAt = rs.getObject("resolved_at", OffsetDateTime.class);
+        return new ProjectChangeRequest(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("project_id"),
+                rs.getString("reference"), rs.getString("reason"), rs.getBigDecimal("baseline_budget_amount"),
+                rs.getDate("baseline_ends_on").toLocalDate(), rs.getBigDecimal("budget_before"),
+                rs.getDate("ends_on_before").toLocalDate(), rs.getBigDecimal("budget_delta"),
+                rs.getDate("requested_ends_on").toLocalDate(),
+                ProjectChangeRequestStatus.valueOf(rs.getString("status")), rs.getString("submitted_by"),
+                rs.getObject("submitted_at", OffsetDateTime.class).toInstant(), rs.getString("resolved_by"),
+                rs.getString("resolution_note"), rs.getString("resolution_idempotency_key"),
+                resolvedAt == null ? null : resolvedAt.toInstant(), rs.getString("idempotency_key"));
+    };
 
     private static final RowMapper<ProjectMilestone> MILESTONE_ROW = (rs, row) -> {
         java.sql.Date acceptedDate = rs.getDate("accepted_on");
@@ -136,8 +161,8 @@ public class JdbcProjectsService implements ProjectsService {
         if (existing != null) {
             if (existing.reference().equals(projectReference) && existing.name().equals(projectName)
                     && existing.customerAccountId() == customerAccountId
-                    && existing.startsOn().equals(startsOn) && existing.endsOn().equals(endsOn)
-                    && existing.budgetAmount().compareTo(budget) == 0
+                    && existing.startsOn().equals(startsOn) && existing.baselineEndsOn().equals(endsOn)
+                    && existing.baselineBudgetAmount().compareTo(budget) == 0
                     && existing.currency().equals(entity.currency())) {
                 return existing.id();
             }
@@ -152,8 +177,9 @@ public class JdbcProjectsService implements ProjectsService {
         long projectId = insert("""
                 INSERT INTO projects_project (entity_id, reference, name, customer_account_id,
                     customer_reference_snapshot, customer_name_snapshot, starts_on, ends_on,
-                    budget_amount, currency, status, idempotency_key, created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)
+                    budget_amount, baseline_budget_amount, baseline_ends_on, currency, status,
+                    idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)
                 """, statement -> {
             statement.setLong(1, entityId);
             statement.setString(2, projectReference);
@@ -164,10 +190,12 @@ public class JdbcProjectsService implements ProjectsService {
             statement.setObject(7, startsOn);
             statement.setObject(8, endsOn);
             statement.setBigDecimal(9, budget);
-            statement.setString(10, entity.currency());
-            statement.setString(11, key);
-            statement.setString(12, actor.id());
-            statement.setObject(13, offset(now));
+            statement.setBigDecimal(10, budget);
+            statement.setObject(11, endsOn);
+            statement.setString(12, entity.currency());
+            statement.setString(13, key);
+            statement.setString(14, actor.id());
+            statement.setObject(15, offset(now));
         });
         addEvent(entityId, projectId, "PROJECT_CREATED", "Project opened in ACTIVE state.", actor, now);
         platform.recordAuditEvent(actor, "Project created: " + projectReference + " (entity " + entityId + ")");
@@ -283,6 +311,258 @@ public class JdbcProjectsService implements ProjectsService {
         parameters.add(size + 1);
         parameters.add((long) page * size);
         List<ProjectTask> results = jdbc.query(sql.toString(), TASK_ROW, parameters.toArray());
+        return page(results, size);
+    }
+
+    @Override
+    @Transactional
+    public long createResourceAllocation(Actor actor, long entityId, long projectId, long taskId,
+                                        String reference, String resourceReference, LocalDate startsOn,
+                                        LocalDate endsOn, BigDecimal allocatedHours, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockProject(entityId, projectId);
+        Project project = requireProject(entityId, projectId);
+        requireActive(project);
+        ProjectTask task = requireTask(entityId, projectId, taskId);
+        String allocationReference = reference(reference);
+        String resource = reference(resourceReference);
+        dateRange(startsOn, endsOn, "Allocation");
+        if (startsOn.isBefore(task.startsOn()) || endsOn.isAfter(task.endsOn())) {
+            throw new IllegalArgumentException("Allocation dates must fit within the inclusive task dates.");
+        }
+        BigDecimal hours = hours(allocatedHours);
+        String key = idempotencyKey(idempotencyKey);
+
+        ProjectResourceAllocation existing = resourceAllocationForIdempotency(entityId, key);
+        if (existing != null) {
+            if (existing.projectId() == projectId && existing.taskId() == taskId
+                    && existing.reference().equals(allocationReference)
+                    && existing.resourceReference().equals(resource)
+                    && existing.startsOn().equals(startsOn) && existing.endsOn().equals(endsOn)
+                    && existing.allocatedHours().compareTo(hours) == 0) {
+                return existing.id();
+            }
+            throw new IllegalArgumentException("The allocation idempotency key was already used with a different payload.");
+        }
+        if (task.status() == ProjectTaskStatus.COMPLETE) {
+            throw new IllegalStateException("Completed tasks cannot receive resource allocations.");
+        }
+        if (exists("SELECT id FROM projects_resource_allocation WHERE entity_id = ? AND reference = ?",
+                entityId, allocationReference)) {
+            throw new IllegalArgumentException("Allocation reference already exists in this legal entity.");
+        }
+        BigDecimal allocated = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(allocated_hours), 0.00) FROM projects_resource_allocation
+                WHERE entity_id = ? AND project_id = ? AND task_id = ?
+                """, BigDecimal.class, entityId, projectId, taskId);
+        if (allocated.add(hours).compareTo(task.plannedHours()) > 0) {
+            throw new IllegalArgumentException("Task allocations cannot exceed the planned task hours.");
+        }
+
+        Instant now = clock.instant();
+        long allocationId = insert("""
+                INSERT INTO projects_resource_allocation (entity_id, project_id, task_id, reference,
+                    resource_reference, task_reference, task_name, starts_on, ends_on, allocated_hours,
+                    idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, statement -> {
+            statement.setLong(1, entityId);
+            statement.setLong(2, projectId);
+            statement.setLong(3, taskId);
+            statement.setString(4, allocationReference);
+            statement.setString(5, resource);
+            statement.setString(6, task.reference());
+            statement.setString(7, task.name());
+            statement.setObject(8, startsOn);
+            statement.setObject(9, endsOn);
+            statement.setBigDecimal(10, hours);
+            statement.setString(11, key);
+            statement.setString(12, actor.id());
+            statement.setObject(13, offset(now));
+        });
+        addEvent(entityId, projectId, "RESOURCE_ALLOCATED",
+                "Allocation " + allocationReference + " assigned " + hours + " hours to task " + task.reference() + ".",
+                actor, now);
+        platform.recordAuditEvent(actor, "Project resource allocation added: " + allocationReference
+                + " to " + project.reference() + " (entity " + entityId + ")");
+        return allocationId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProjectPage<ProjectResourceAllocation> searchResourceAllocations(Actor actor, long entityId,
+                                                                             long projectId, String text,
+                                                                             int page, int size) {
+        platform.legalEntity(actor, entityId);
+        requireProject(entityId, projectId);
+        validatePage(text, page, size);
+        StringBuilder sql = new StringBuilder("""
+                SELECT * FROM projects_resource_allocation WHERE entity_id = ? AND project_id = ?
+                """);
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(entityId);
+        parameters.add(projectId);
+        String search = text.trim();
+        if (!search.isEmpty()) {
+            sql.append(" AND (LOWER(reference) LIKE ? ESCAPE '!' OR LOWER(resource_reference) LIKE ? ESCAPE '!'");
+            sql.append(" OR LOWER(task_reference) LIKE ? ESCAPE '!' OR LOWER(task_name) LIKE ? ESCAPE '!')");
+            String pattern = "%" + escapeLike(search.toLowerCase()) + "%";
+            parameters.add(pattern);
+            parameters.add(pattern);
+            parameters.add(pattern);
+            parameters.add(pattern);
+        }
+        sql.append(" ORDER BY id LIMIT ? OFFSET ?");
+        parameters.add(size + 1);
+        parameters.add((long) page * size);
+        List<ProjectResourceAllocation> results = jdbc.query(sql.toString(), RESOURCE_ALLOCATION_ROW,
+                parameters.toArray());
+        return page(results, size);
+    }
+
+    @Override
+    @Transactional
+    public ProjectChangeRequest submitChangeRequest(Actor actor, long entityId, long projectId,
+                                                    String reference, String reason, BigDecimal budgetDelta,
+                                                    LocalDate requestedEndsOn, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockProject(entityId, projectId);
+        Project project = requireProject(entityId, projectId);
+        requireActive(project);
+        String requestReference = reference(reference);
+        String requestReason = text(reason, 500, "Change request reason");
+        BigDecimal delta = signedAmount(budgetDelta, "Budget adjustment");
+        String key = idempotencyKey(idempotencyKey);
+
+        ProjectChangeRequest existing = changeRequestForIdempotency(entityId, key);
+        if (existing != null) {
+            if (existing.projectId() == projectId && existing.reference().equals(requestReference)
+                    && existing.reason().equals(requestReason) && existing.budgetDelta().compareTo(delta) == 0
+                    && existing.requestedEndsOn().equals(requestedEndsOn)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("The change request idempotency key was already used with a different payload.");
+        }
+        if (requestedEndsOn == null || requestedEndsOn.isBefore(project.endsOn())) {
+            throw new IllegalArgumentException("A requested project end date may only extend or retain the current end date.");
+        }
+        if (delta.signum() == 0 && requestedEndsOn.equals(project.endsOn())) {
+            throw new IllegalArgumentException("A change request must change the budget or extend the schedule.");
+        }
+        amount(project.budgetAmount().add(delta), "Revised budget");
+        if (exists("SELECT id FROM projects_change_request WHERE entity_id = ? AND reference = ?",
+                entityId, requestReference)) {
+            throw new IllegalArgumentException("Change request reference already exists in this legal entity.");
+        }
+        if (exists("""
+                SELECT id FROM projects_change_request
+                WHERE entity_id = ? AND project_id = ? AND status = 'SUBMITTED'
+                """, entityId, projectId)) {
+            throw new IllegalStateException("Resolve the project's submitted change request before submitting another.");
+        }
+
+        Instant now = clock.instant();
+        long requestId = insert("""
+                INSERT INTO projects_change_request (entity_id, project_id, reference, reason,
+                    baseline_budget_amount, baseline_ends_on, budget_before, ends_on_before,
+                    budget_delta, requested_ends_on, status, submitted_by, submitted_at, idempotency_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)
+                """, statement -> {
+            statement.setLong(1, entityId);
+            statement.setLong(2, projectId);
+            statement.setString(3, requestReference);
+            statement.setString(4, requestReason);
+            statement.setBigDecimal(5, project.baselineBudgetAmount());
+            statement.setObject(6, project.baselineEndsOn());
+            statement.setBigDecimal(7, project.budgetAmount());
+            statement.setObject(8, project.endsOn());
+            statement.setBigDecimal(9, delta);
+            statement.setObject(10, requestedEndsOn);
+            statement.setString(11, actor.id());
+            statement.setObject(12, offset(now));
+            statement.setString(13, key);
+        });
+        addEvent(entityId, projectId, "CHANGE_REQUEST_SUBMITTED",
+                "Change request " + requestReference + " submitted.", actor, now);
+        platform.recordAuditEvent(actor, "Project change request submitted: " + requestReference
+                + " for " + project.reference() + " (entity " + entityId + ")");
+        return requireChangeRequest(entityId, projectId, requestId);
+    }
+
+    @Override
+    @Transactional
+    public ProjectChangeRequest resolveChangeRequest(Actor actor, long entityId, long projectId,
+                                                       long changeRequestId, boolean approve,
+                                                       String resolutionNote, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockProject(entityId, projectId);
+        Project project = requireProject(entityId, projectId);
+        requireActive(project);
+        ProjectChangeRequest request = requireChangeRequest(entityId, projectId, changeRequestId);
+        String note = text(resolutionNote, 500, "Resolution note");
+        String key = idempotencyKey(idempotencyKey);
+        ProjectChangeRequestStatus decision = approve
+                ? ProjectChangeRequestStatus.APPROVED : ProjectChangeRequestStatus.REJECTED;
+        if (request.status() != ProjectChangeRequestStatus.SUBMITTED) {
+            if (request.status() == decision && request.resolutionNote().equals(note)
+                    && request.resolutionIdempotencyKey().equals(key)) {
+                return request;
+            }
+            throw new IllegalStateException("The change request has already been resolved with a different decision.");
+        }
+        if (approve) {
+            if (project.budgetAmount().compareTo(request.budgetBefore()) != 0
+                    || !project.endsOn().equals(request.endsOnBefore())
+                    || project.baselineBudgetAmount().compareTo(request.baselineBudgetAmount()) != 0
+                    || !project.baselineEndsOn().equals(request.baselineEndsOn())) {
+                throw new IllegalStateException("Project budget or schedule changed after the request was submitted.");
+            }
+            BigDecimal revisedBudget = amount(project.budgetAmount().add(request.budgetDelta()), "Revised budget");
+            jdbc.update("""
+                    UPDATE projects_project SET budget_amount = ?, ends_on = ?
+                    WHERE entity_id = ? AND id = ?
+                    """, revisedBudget, request.requestedEndsOn(), entityId, projectId);
+        }
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE projects_change_request SET status = ?, resolved_by = ?, resolution_note = ?,
+                    resolution_idempotency_key = ?, resolved_at = ?
+                WHERE entity_id = ? AND project_id = ? AND id = ? AND status = 'SUBMITTED'
+                """, decision.name(), actor.id(), note, key, offset(now), entityId, projectId, changeRequestId);
+        addEvent(entityId, projectId, "CHANGE_REQUEST_" + decision.name(),
+                "Change request " + request.reference() + " " + decision.name().toLowerCase() + ".", actor, now);
+        platform.recordAuditEvent(actor, "Project change request " + decision.name().toLowerCase() + ": "
+                + request.reference() + " (entity " + entityId + ")");
+        return requireChangeRequest(entityId, projectId, changeRequestId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProjectPage<ProjectChangeRequest> searchChangeRequests(Actor actor, long entityId, long projectId,
+                                                                  String text, int page, int size) {
+        platform.legalEntity(actor, entityId);
+        requireProject(entityId, projectId);
+        validatePage(text, page, size);
+        StringBuilder sql = new StringBuilder("""
+                SELECT * FROM projects_change_request WHERE entity_id = ? AND project_id = ?
+                """);
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(entityId);
+        parameters.add(projectId);
+        String search = text.trim();
+        if (!search.isEmpty()) {
+            sql.append(" AND (LOWER(reference) LIKE ? ESCAPE '!' OR LOWER(reason) LIKE ? ESCAPE '!')");
+            String pattern = "%" + escapeLike(search.toLowerCase()) + "%";
+            parameters.add(pattern);
+            parameters.add(pattern);
+        }
+        sql.append(" ORDER BY id LIMIT ? OFFSET ?");
+        parameters.add(size + 1);
+        parameters.add((long) page * size);
+        List<ProjectChangeRequest> results = jdbc.query(sql.toString(), CHANGE_REQUEST_ROW, parameters.toArray());
         return page(results, size);
     }
 
@@ -962,6 +1242,30 @@ public class JdbcProjectsService implements ProjectsService {
         return rows.getFirst();
     }
 
+    private ProjectResourceAllocation resourceAllocationForIdempotency(long entityId, String key) {
+        List<ProjectResourceAllocation> rows = jdbc.query("""
+                SELECT * FROM projects_resource_allocation WHERE entity_id = ? AND idempotency_key = ?
+                """, RESOURCE_ALLOCATION_ROW, entityId, key);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private ProjectChangeRequest changeRequestForIdempotency(long entityId, String key) {
+        List<ProjectChangeRequest> rows = jdbc.query("""
+                SELECT * FROM projects_change_request WHERE entity_id = ? AND idempotency_key = ?
+                """, CHANGE_REQUEST_ROW, entityId, key);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private ProjectChangeRequest requireChangeRequest(long entityId, long projectId, long requestId) {
+        List<ProjectChangeRequest> rows = jdbc.query("""
+                SELECT * FROM projects_change_request WHERE entity_id = ? AND project_id = ? AND id = ?
+                """, CHANGE_REQUEST_ROW, entityId, projectId, requestId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Change request does not exist in the selected project and entity.");
+        }
+        return rows.getFirst();
+    }
+
     private Project projectForIdempotency(long entityId, String key) {
         List<Project> rows = jdbc.query("""
                 SELECT * FROM projects_project WHERE entity_id = ? AND idempotency_key = ?
@@ -1074,6 +1378,13 @@ public class JdbcProjectsService implements ProjectsService {
     private static BigDecimal amount(BigDecimal value, String label) {
         if (value == null || value.signum() < 0) {
             throw new IllegalArgumentException(label + " must be nonnegative.");
+        }
+        return exactScale(value, 2, 19, label);
+    }
+
+    private static BigDecimal signedAmount(BigDecimal value, String label) {
+        if (value == null) {
+            throw new IllegalArgumentException(label + " is required.");
         }
         return exactScale(value, 2, 19, label);
     }
