@@ -65,6 +65,17 @@ approved simulations remain pending and create neither Sales orders nor
 Inventory reservations until Workflow owns checkout orchestration.
 Third-party JPMS edges are omitted from this first-party graph.
 
+Integration has proposed a shipment-posting Workflow contract in
+`docs/agents/integration/workflow-shipment-posting-contract.md`, but it is not
+accepted or registered. Spec 00 labels its module map as the direct allowed
+dependency graph, so a phased Workflow implementation may declare only the
+allowed edges it actually uses; it need not declare unused edges merely to
+match the eventual full orchestrator. The current proposed Foundation,
+Platform, Fulfillment and Accounting edges are all in that graph. Registration
+still waits for Finance/Logistics contract acceptance, the Fulfillment UI route
+handoff, available module source and a verified migration plan. Workflow's
+reserved migration range is V23001–V23999; no Workflow migration exists.
+
 ## Shared public contracts
 
 Foundation publishes additive contracts for positive `EntityId`, exact
@@ -160,9 +171,19 @@ Each prompt owns `Vxx001`–`Vxx999` under a unique
 are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
-Treasury V13001, Projects V17001–V17003, Workforce V18001, Assets V19001,
+Treasury V13001, Projects V17001–V17005, Workforce V18001, Assets V19001,
 Subscriptions V20001 and Risk V22001. Applied migrations are immutable; add a
 new version for corrections. Storefront owns V21001–V21999 and currently ends
 at V21002. Coordinate deterministic global discovery and fresh
 database plus upgrade verification. Do not enable out-of-order discovery,
 repair, baseline or migration rewrites to conceal an ordering problem.
+
+The latest integrated migration head is V22001, which is higher than the
+registered Operations migrations (Projects V17001–V17005, Workforce V18001,
+Assets V19001). Fresh-database startup does not prove that an existing database
+which already applied V22001 will receive these lower-version migrations;
+previous-revision upgrade behavior remains unverified. Manufacturing V14001–
+V14002 is not registered and is lower still. Do not register additional lower-
+version migrations or change Flyway ordering until Core, Integration and the
+owning module agree on a deterministic upgrade path and verify it against both
+a fresh database and the previous integrated revision.

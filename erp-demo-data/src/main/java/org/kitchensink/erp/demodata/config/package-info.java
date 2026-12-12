@@ -1,0 +1,3 @@
+// AI-generated educational example. Not production software.
+/** Explicit demo module composition. */
+package org.kitchensink.erp.demodata.config;

@@ -1,0 +1,22 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.demodata.internal;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.context.annotation.Import;
+import org.kitchensink.erp.platform.config.PlatformConfiguration;
+import org.kitchensink.erp.crm.config.CrmConfiguration;
+import org.kitchensink.erp.catalog.config.CatalogConfiguration;
+import org.kitchensink.erp.pricing.config.PricingConfiguration;
+import org.kitchensink.erp.inventory.config.InventoryConfiguration;
+import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
+import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
+/** Real public-service wiring with disposable migrated H2. */
+@SpringBootConfiguration
+@EnableAutoConfiguration
+@Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
+        PricingConfiguration.class, InventoryConfiguration.class, ProcurementConfiguration.class,
+        DemoDataConfiguration.class})
+public class DemoDataTestApplication {
+    /** Creates the test configuration. */
+    public DemoDataTestApplication() {}
+}

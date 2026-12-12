@@ -20,11 +20,10 @@ The repository gate is:
 ./mvnw clean verify
 ```
 
-On the `feature/ui` worktree at `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`,
-the targeted `UiWebTest` run passed all 5 tests. With `JAVA_HOME` set to Amazon
-Corretto 25.0.4.1, `./mvnw -B clean verify` passed with 312 Surefire and 13
-Failsafe tests; failures, errors and skips were all zero. The generated
-aggregate JaCoCo report measured 95.68% line and 79.20% branch coverage.
+On the `feature/ui` worktree starting at `01c8dd6` with the pending shared-table
+change, Java 25 `./mvnw -B clean verify` passed with 324 Surefire and 13 Failsafe
+tests; failures, errors and skips were all zero. The aggregate JaCoCo report
+measured 95.68% line and 79.20% branch coverage.
 
 This verifies the current Maven build, existing tests and named-module
 distribution checks. For a live local run after verification:
@@ -56,14 +55,24 @@ the admin-only Persona search and Audit destinations, as expected. Local
 Bootstrap CSS/JS, shared CSS/JS, the SVG icon sprite and all four supplied SVG
 marks also returned HTTP 200 with the expected content types.
 
-At 360 CSS pixels, `/accounting` is the exception to the responsive sweep:
-document width was 426px against a 360px viewport. The overflowing content is
-the Accounting-owned “Account mappings” table, which is not inside a
-`.table-responsive` wrapper. Other checked module routes (Dashboard, CRM
-accounts, Sales, Inventory and Storefront) fit at 360px. At 720 CSS pixels with
-device scale factor 2 (a 200%-zoom equivalent from a 1440px desktop), Dashboard,
-CRM accounts, Sales, Inventory, Accounting and Storefront had no horizontal
+The packaged `/accounting` page was checked in Chrome 158.0.8127.108 at a
+360x900 CSS-pixel viewport (DPR 1). The shared fallback keeps the document
+within the viewport (345px document/client width) and lets the 611px-wide
+“Account mappings” table scroll inside its 305px container. The table is
+keyboard-focusable (`tabindex="0"`), has the accessible name “Account
+mappings”, retains its native table role in Chrome’s accessibility tree, and
+shows a 3px focus outline. At 1400px the script-added label and tabindex are
+removed and the table returns to normal table display; resizing back to 360px
+reapplies the mobile behavior. The screenshot is
+`docs/screenshots/accounting-responsive-360.png`. No Accounting-owned template
+was changed. Other checked module routes (Dashboard, CRM accounts, Sales,
+Inventory and Storefront) fit at 360px. At 720 CSS pixels with device scale
+factor 2 (a 200%-zoom equivalent from a 1440px desktop), Dashboard, CRM
+accounts, Sales, Inventory, Accounting and Storefront had no horizontal
 overflow.
+
+The current packaged smoke check returned HTTP 200 for `/accounting` and the
+shared theme CSS, shell JavaScript and SVG icon asset.
 
 Keyboard smoke checks confirmed Tab reaches the skip link and then the mobile
 navigation control with visible focus. At 390x844, Enter opened the mobile
@@ -81,15 +90,13 @@ inspected Storefront page; an actual disconnected/offline run was not performed.
 POST validation/error-value retention and a complete no-JavaScript workflow
 remain unverified.
 
-The latest browser sweep used the isolated database
-`data/ui-acceptance-20261212-current.mv.db`; earlier screenshots used
-`data/ui-acceptance-20261212.mv.db`. The current app and Chrome processes were
-stopped, and the latest isolated database and temporary browser profile were
-removed. The existing
-`data/kitchensink-ui.mv.db` was preserved. Its separate Flyway validation
-problem (`05002` is resolved but unapplied) remains a Core/Integration matter,
-not a UI workaround.
+The current 360px check used the isolated database
+`data/ui-responsive-table-20261212.mv.db`. The packaged app, Chrome and their
+temporary browser profiles were stopped and removed with that database. The
+existing `data/kitchensink-ui.mv.db` was preserved. Its separate Flyway
+validation problem (`05002` is resolved but unapplied) remains a Core/Integration
+matter, not a UI workaround.
 
-**Owner handoff needed:** Accounting should wrap the mapping table in its
-responsive table container and recheck `/accounting` at 360 CSS pixels. UI has
-not edited the Accounting-owned template.
+The shared responsive-table fallback handles other unwrapped module tables
+without changing feature-owned templates. No Accounting-specific template
+change is pending.
