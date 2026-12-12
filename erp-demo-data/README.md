@@ -17,9 +17,9 @@ The first usable spec 25 slice includes:
 | --- | ---: | ---: |
 | New fictional legal entities (EUR / GBP / USD) | 3 | 3 |
 | Warehouses / showroom locations | 6 / 4 | 6 / 4 |
-| Active SKUs | 1,200 | 12,000 |
-| Fictional customer accounts, contacts and shipping addresses | 800 | 8,000 |
-| Fictional supplier accounts and contacts | 60 | 600 |
+| SKUs (total / active in channels) | 1,200 / 1,200 | 12,000 / 1,206 |
+| Customer accounts / with contact and address | 800 / 800 | 8,000 / 300 |
+| Supplier accounts / with contact | 60 / 60 | 600 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
 | Physical stock movement documents | 66 | 66 |
@@ -42,8 +42,12 @@ All names/identities are invented; emails use example.invalid; no external call.
 No random generator is needed: versioned integer sequences fix references/names,
 units/prices and distribution. The SHA-256 fingerprint identifies recipe version,
 profile and date (not generated DB IDs). A changed recipe requires a new version.
-Recipe v3 does not upgrade or reseed a database containing v2; preserve that run and
-use a separate fresh database to load the updated recipe.
+Standard retains all target SKU and customer accounts, while keeping only 402
+channel-ready SKUs and detailed contact/address records for the first 100 customers
+per entity; supplier contacts cover the first 20 suppliers per entity. This keeps the
+large profile navigable without repeating small-profile detail for every master row.
+Recipe v4 does not upgrade or reseed a database containing an earlier recipe; preserve
+that run and use a separate fresh database to load the updated recipe.
 
 ## Physical and purchasing examples
 

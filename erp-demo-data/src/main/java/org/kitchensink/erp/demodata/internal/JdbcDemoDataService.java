@@ -31,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** DEMO-01/02: one serialized transaction owns the manifest and joins public business commands. */
 public class JdbcDemoDataService implements DemoDataService {
-    private static final String VERSION = "master-and-scenarios-v3";
+    private static final String VERSION = "master-and-scenarios-v4";
     private static final Duration SEED_LOCK_WAIT_LIMIT = Duration.ofMinutes(10);
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactionTemplate;
@@ -170,26 +170,32 @@ public class JdbcDemoDataService implements DemoDataService {
             long sku = catalog.createProduct(actor, entity, "DEMO-SKU-" + String.format(java.util.Locale.ROOT, "%05d", n + 1),
                     products[n % products.length] + " — model " + (n + 1), "DEMO-KITCHEN", category,
                     "EA", tracking, null, null, null, null, null, Map.of());
-            catalog.changeLifecycle(actor, entity, sku, CatalogLifecycle.ACTIVE);
-            pricing.setBookItem(actor, entity, book, sku, BigDecimal.valueOf(25L + n % 175), "DEMO-STANDARD");
-            pricing.setBookItem(actor, entity, retailBook, sku, BigDecimal.valueOf(35L + n % 175), "DEMO-STANDARD");
-            catalog.includeSku(actor, entity, publication, sku);
+            boolean channelSku = scale == 1 || n < 400 || n == 67 * scale || n == 84 * scale;
+            if (channelSku) {
+                catalog.changeLifecycle(actor, entity, sku, CatalogLifecycle.ACTIVE);
+                pricing.setBookItem(actor, entity, book, sku, BigDecimal.valueOf(25L + n % 175), "DEMO-STANDARD");
+                pricing.setBookItem(actor, entity, retailBook, sku, BigDecimal.valueOf(35L + n % 175), "DEMO-STANDARD");
+                catalog.includeSku(actor, entity, publication, sku);
+            }
             skus.add(sku);
         }
         pricing.changePriceBookStatus(actor, entity, book, PricingStatus.ACTIVE);
         pricing.changePriceBookStatus(actor, entity, retailBook, PricingStatus.ACTIVE);
         catalog.changePublicationStatus(actor, entity, publication, PublicationStatus.ACTIVE);
         int customers = (800 * scale) / 3 + (index < (800 * scale) % 3 ? 1 : 0);
+        int customersWithDetails = scale == 1 ? customers : Math.min(100, customers);
         long firstCustomer = 0;
         for (int n = 0; n < customers; n++) {
             long account = crm.createAccount(actor, entity, "DEMO-CUST-" + (n + 1),
                     "Fictional " + new String[]{"Copperbrook", "Willowhaven", "Alderquay", "Cobalt Vale"}[n % 4]
                             + " Kitchens " + (n + 1), AccountType.ORGANIZATION, null, "DEMO-C-" + (n + 1), null);
             if (n == 0) firstCustomer = account;
-            crm.createContact(actor, entity, account, "Demo buyer " + (n + 1), "Fictional purchasing contact",
-                    "buyer" + (n + 1) + "@example.invalid", "", false);
-            crm.createAddress(actor, entity, account, AddressType.SHIPPING, (n + 1) + " Example Lane", "",
-                    "Fictional Harbour", "", "DEMO1", "GB");
+            if (n < customersWithDetails) {
+                crm.createContact(actor, entity, account, "Demo buyer " + (n + 1), "Fictional purchasing contact",
+                        "buyer" + (n + 1) + "@example.invalid", "", false);
+                crm.createAddress(actor, entity, account, AddressType.SHIPPING, (n + 1) + " Example Lane", "",
+                        "Fictional Harbour", "", "DEMO1", "GB");
+            }
         }
         LocalDate quoteValidity = date.plusDays(30);
         if (quoteValidity.isBefore(minimumQuoteValidity)) quoteValidity = minimumQuoteValidity;
@@ -206,8 +212,10 @@ public class JdbcDemoDataService implements DemoDataService {
             long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1),
                     "Fictional Foundry Supply " + (n + 1), AccountType.ORGANIZATION, null, null, "DEMO-S-" + (n + 1));
             if (n == 0) supplier = account;
-            crm.createContact(actor, entity, account, "Demo supplier desk " + (n + 1), "Order desk",
-                    "supplier" + (n + 1) + "@example.invalid", "", false);
+            if (n < 20) {
+                crm.createContact(actor, entity, account, "Demo supplier desk " + (n + 1), "Order desk",
+                        "supplier" + (n + 1) + "@example.invalid", "", false);
+            }
         }
         for (int n = 0; n < (index < 2 ? 2 : 0); n++) {
             platform.createLocation(actor, entity, "DEMO-STORE-" + (n + 1), "Fictional kitchen showroom " + (n + 1));
