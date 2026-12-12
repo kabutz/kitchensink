@@ -896,3 +896,25 @@ no checks disabled. Public Javadoc/README clarify the tested existing uniqueness
 policy. No full combined-reactor proof of this latest slice yet. Financial E2E and
 coverage limits remain. Rounding inconsistency recorded for owner decision in
 handoff; existing requisition calculation is preserved.
+
+## Procurement public boundary matrix — 2026-12-13 00:13 Europe/Athens
+
+PC-001–015: added six public database matrices for supplier control/contract terminal
+history, supplier/catalog eligibility and field bounds, policy/rating calculations,
+malformed/100-line documents, cancelled requisitions, RFQ/bid eligibility, all seven
+search families and immutable entity-scoped reads. Mutations use real committed
+service transactions in disposable contexts, not an outer test transaction. The
+partial receipt/return scenario preserves received 2 / returned 1 and no physical
+movements. README records feature-to-rule-to-test traceability; no production
+behavior change in this matrix slice.
+
+Java 25 `./mvnw -pl erp-procurement -am clean verify javadoc:javadoc` PASS at
+2026-12-13 00:13:59 Europe/Athens: 136/0/0/0, Procurement 26. Log
+/tmp/logistics-procurement-boundaries-clean-verify.log. Coverage: Procurement module
+1056/1189 lines (88.81%), 345/413 branches (83.54%); JdbcProcurementService
+955/982 lines (97.25%), 340/387 branches (87.86%), meeting both module/business
+floors in this focused pin. Existing Javadoc warnings remain. Early new-test build
+needed explicit generic types for null-containing fixture lists; first search run
+incorrectly assumed newly created entities deny the default viewer. Fixed the test
+by revoking membership through Platform before denial assertions; no access policy
+changed. Combined full-reactor proof follows the commit, not assumed from older pins.

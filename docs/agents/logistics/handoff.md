@@ -599,3 +599,14 @@ PROPOSED. New service/form tests cover duplicate update and insert, unchanged
 snapshot/audit, independent supplier scope and correction under the same ID.
 Baseline expected-red log /tmp/logistics-procurement-catalog-before.log (1/1/0/0).
 No migration, wiring, pricing policy, stock or financial posting changes.
+
+## Procurement public boundary matrix review
+
+Six public database matrices (README has PC-001–015 traceability) pass Java 25
+focused clean verify/Javadoc at 2026-12-13 00:13:59 Europe/Athens, 136/0/0/0,
+Procurement 26. Log /tmp/logistics-procurement-boundaries-clean-verify.log.
+Procurement module 88.81% line / 83.54% branch; service 97.25% / 87.86%, meeting
+measured floors. No production calculation, schema, role policy, stock or financial
+change. Explicitly revoke newly created entity's default viewer membership in the
+test before checking denial. Financial orchestration and rounding owner decisions
+remain pending; measured coverage does not certify scope acceptance.

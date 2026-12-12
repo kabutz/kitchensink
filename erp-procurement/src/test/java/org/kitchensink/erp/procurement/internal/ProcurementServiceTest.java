@@ -717,6 +717,354 @@ class ProcurementServiceTest {
         assertEquals(3, procurement.history(admin, 1, "ORDER", order).size());
     }
 
+    /** PC-002/003: real control transitions and terminal contracts preserve scoped history and audit. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierControlAndContractBoundariesPreserveHistory() {
+        int audit = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        procurement.setSupplierBlocked(admin, 1, supplierOne, false, null);
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        for (String reason : java.util.Arrays.asList(null, " ", "X".repeat(241))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.setSupplierBlocked(admin, 1, supplierOne, true, reason));
+        }
+        assertFalse(procurement.supplierBlocked(admin, 1, supplierOne));
+        procurement.setSupplierBlocked(admin, 1, supplierOne, true, " Procurement review ");
+        var controlHistory = procurement.history(admin, 1, "supplier", supplierOne);
+        assertEquals("Procurement review", controlHistory.getFirst().note());
+        procurement.setSupplierBlocked(admin, 1, supplierOne, true, null);
+        assertEquals(controlHistory, procurement.history(admin, 1, "SUPPLIER", supplierOne));
+        procurement.setSupplierBlocked(admin, 1, supplierOne, false, "Review complete");
+        assertEquals(2, procurement.history(admin, 1, "SUPPLIER", supplierOne).size());
+
+        for (LocalDate[] dates : List.of(new LocalDate[]{null, TODAY}, new LocalDate[]{TODAY, null},
+                new LocalDate[]{TODAY, TODAY.minusDays(1)})) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.createSupplierContract(admin, 1,
+                    supplierOne, "BOUNDARY-CONTRACT", "EUR", dates[0], dates[1]));
+        }
+        assertEquals(0, procurement.searchSupplierContracts(admin, 1, "", null, 0, 100).total());
+        long contract = procurement.createSupplierContract(admin, 1, supplierOne,
+                " boundary-contract ", "eur", TODAY, TODAY);
+        var created = procurement.history(admin, 1, "CONTRACT", contract);
+        procurement.changeSupplierContractStatus(admin, 1, contract, "draft");
+        assertEquals(created, procurement.history(admin, 1, "CONTRACT", contract));
+        procurement.changeSupplierContractStatus(admin, 1, contract, "active");
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.changeSupplierContractStatus(admin, 1, contract, "DRAFT"));
+        procurement.changeSupplierContractStatus(admin, 1, contract, "CLOSED");
+        var closed = procurement.history(admin, 1, "CONTRACT", contract);
+        procurement.changeSupplierContractStatus(admin, 1, contract, "CLOSED");
+        for (String target : java.util.Arrays.asList("ACTIVE", "DRAFT", "OPEN", null)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.changeSupplierContractStatus(admin, 1, contract, target));
+        }
+        assertEquals(closed, procurement.history(admin, 1, "CONTRACT", contract));
+        assertEquals(3, closed.size());
+        assertThrows(IllegalArgumentException.class, () -> procurement.createSupplierContract(admin, 1,
+                supplierOne, "BOUNDARY-CONTRACT", "EUR", TODAY, TODAY));
+        long direct = procurement.createSupplierContract(admin, 1, supplierOne, "DIRECT-CLOSE", "GBP", TODAY, TODAY);
+        procurement.changeSupplierContractStatus(admin, 1, direct, "CLOSED");
+        assertEquals(2, procurement.history(admin, 1, "CONTRACT", direct).size());
+    }
+
+    /** PC-001/004/014: eligibility and invalid prices/units cannot replace a live supplier snapshot. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierCatalogEligibilityAndInputBoundariesAreAtomic() {
+        long item = procurement.setSupplierCatalogItem(admin, 1, supplierOne, skuId,
+                "ELIGIBLE", "EA", BigDecimal.ZERO, "EUR", 0);
+        var before = procurement.searchSupplierCatalog(admin, 1, "", null, 0, 100);
+        int audit = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        for (int lead : new int[]{-1, 3651}) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                    supplierOne, skuId, "ELIGIBLE", "EA", BigDecimal.ONE, "EUR", lead));
+        }
+        for (BigDecimal price : java.util.Arrays.asList(null, new BigDecimal("-0.0001"), new BigDecimal("0.00001"))) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                    supplierOne, skuId, "ELIGIBLE", "EA", price, "EUR", 7));
+        }
+        for (String unit : java.util.Arrays.asList(null, "bad unit", "U".repeat(21), "MISSING")) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                    supplierOne, skuId, "ELIGIBLE", unit, BigDecimal.ONE, "EUR", 7));
+        }
+        for (String currency : java.util.Arrays.asList(null, "JPY")) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                    supplierOne, skuId, "ELIGIBLE", "EA", BigDecimal.ONE, currency, 7));
+        }
+        for (String code : java.util.Arrays.asList(null, "bad code", "C".repeat(61))) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                    supplierOne, skuId, code, "EA", BigDecimal.ONE, "EUR", 7));
+        }
+        assertThrows(SecurityException.class, () -> procurement.setSupplierCatalogItem(platform.localActor("viewer"),
+                1, supplierOne, skuId, "ELIGIBLE", "EA", BigDecimal.ONE, "EUR", 7));
+        assertThrows(SecurityException.class, () -> procurement.configure(null, 1, BigDecimal.ONE, BigDecimal.ZERO));
+        assertEquals(before, procurement.searchSupplierCatalog(admin, 1, "", null, 0, 100));
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+
+        long customer = crm.createAccount(admin, 1, "ONLY-CUSTOMER", "Customer only", AccountType.ORGANIZATION,
+                null, "CUSTOMER-ONLY", null);
+        assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                customer, skuId, "ELIGIBLE", "EA", BigDecimal.ONE, "EUR", 7));
+        procurement.setSupplierBlocked(admin, 1, supplierOne, true, "Qualification expired");
+        assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                supplierOne, skuId, "ELIGIBLE", "EA", BigDecimal.ONE, "EUR", 7));
+        procurement.setSupplierBlocked(admin, 1, supplierOne, false, "Qualification renewed");
+        catalog.changeLifecycle(admin, 1, skuId, CatalogLifecycle.DISCONTINUED);
+        assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(admin, 1,
+                supplierOne, skuId, "ELIGIBLE", "EA", BigDecimal.ONE, "EUR", 7));
+        assertEquals(before, procurement.searchSupplierCatalog(admin, 1, "", null, 0, 100));
+        crm.mergeAccounts(admin, 1, supplierTwo, supplierOne);
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.supplierBlocked(admin, 1, supplierTwo));
+        assertEquals(item, before.entries().getFirst().id());
+    }
+
+    /** PC-005/014: policy validation leaves settings unchanged; weighted ratings use exact bounded scores. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void settingsAndSupplierRatingBoundariesPreservePriorValues() {
+        procurement.configure(admin, 1, BigDecimal.ZERO, BigDecimal.ZERO);
+        var settings = jdbc.queryForMap("SELECT approval_limit, over_receipt_percent FROM procurement_settings WHERE entity_id = 1");
+        int audit = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        for (BigDecimal amount : java.util.Arrays.asList(null, new BigDecimal("-0.01"), new BigDecimal("0.001"))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.configure(admin, 1, amount, BigDecimal.ZERO));
+        }
+        for (BigDecimal percent : java.util.Arrays.asList(null, new BigDecimal("-0.01"),
+                new BigDecimal("0.001"), new BigDecimal("100.01"))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.configure(admin, 1, BigDecimal.ZERO, percent));
+        }
+        assertEquals(settings, jdbc.queryForMap("SELECT approval_limit, over_receipt_percent FROM procurement_settings WHERE entity_id = 1"));
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        procurement.configure(admin, 1, BigDecimal.ZERO, new BigDecimal("100.00"));
+        assertEquals(new BigDecimal("100.00"), jdbc.queryForObject(
+                "SELECT over_receipt_percent FROM procurement_settings WHERE entity_id = 1", BigDecimal.class));
+        assertThrows(IllegalArgumentException.class, () -> procurement.supplierRating(admin, 1, supplierOne));
+        for (int[] scores : List.of(new int[]{0, 3, 3}, new int[]{6, 3, 3}, new int[]{3, 0, 3},
+                new int[]{3, 6, 3}, new int[]{3, 3, 0}, new int[]{3, 3, 6})) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.rateSupplier(admin, 1, supplierOne,
+                    TODAY, scores[0], scores[1], scores[2], "Invalid score"));
+        }
+        assertThrows(IllegalArgumentException.class, () -> procurement.rateSupplier(admin, 1, supplierOne,
+                null, 3, 3, 3, "Missing date"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.rateSupplier(admin, 1, supplierOne,
+                TODAY, 3, 3, 3, "X".repeat(241)));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_supplier_rating", Integer.class));
+        procurement.rateSupplier(admin, 1, supplierOne, TODAY, 1, 1, 1, null);
+        procurement.rateSupplier(admin, 1, supplierOne, TODAY.plusDays(1), 5, 5, 5, " ");
+        var rating = procurement.supplierRating(admin, 1, supplierOne);
+        assertEquals(2, rating.observationCount());
+        assertEquals(3, rating.deliveryScore());
+        assertEquals(3, rating.qualityScore());
+        assertEquals(3, rating.serviceScore());
+        assertEquals(new BigDecimal("3.00"), rating.weightedScore());
+    }
+
+    /** PC-005/006/010: invalid line sets leave no document/history and terminal requisitions stay terminal. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void requisitionAndOrderInputBoundariesLeaveNoPartialDocuments() {
+        var line = new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", BigDecimal.ONE);
+        for (List<ProcurementRequestLine> lines : java.util.Arrays.<List<ProcurementRequestLine>>asList(null, List.<ProcurementRequestLine>of(),
+                java.util.Collections.singletonList(null), java.util.Collections.nCopies(101, line))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.createRequisition(admin, 1, "REQ-BOUND", TODAY, "EUR", lines));
+        }
+        var orderLine = new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA", BigDecimal.ONE, "Item");
+        for (List<PurchaseOrderLineRequest> lines : java.util.Arrays.<List<PurchaseOrderLineRequest>>asList(null, List.<PurchaseOrderLineRequest>of(),
+                java.util.Collections.singletonList(null), java.util.Collections.nCopies(101, orderLine))) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.createPurchaseOrder(admin, 1,
+                    "PO-BOUND", supplierOne, "EUR", TODAY, lines));
+        }
+        for (BigDecimal quantity : java.util.Arrays.asList(null, BigDecimal.ZERO, new BigDecimal("-1"),
+                new BigDecimal("0.0000001"))) {
+            assertThrows(IllegalArgumentException.class, () -> procurement.createRequisition(admin, 1,
+                    "REQ-BOUND", TODAY, "EUR", List.of(new ProcurementRequestLine(skuId, quantity, "EA", BigDecimal.ONE))));
+        }
+        assertEquals(0, procurement.searchRequisitions(admin, 1, "", "", 0, 100).total());
+        assertEquals(0, procurement.searchPurchaseOrders(admin, 1, "", "", 0, 100).total());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history", Integer.class));
+        long requisition = procurement.createRequisition(admin, 1, "REQ-BOUND", TODAY, "EUR", List.of(line));
+        procurement.submitRequisition(admin, 1, requisition);
+        procurement.cancelRequisition(admin, 1, requisition, "Not required");
+        var cancelled = procurement.requisition(admin, 1, requisition);
+        var history = procurement.history(admin, 1, "REQUISITION", requisition);
+        assertEquals("CANCELLED", cancelled.status());
+        assertEquals(new BigDecimal("0.000000"), cancelled.lines().getFirst().approvedQuantity());
+        for (Runnable action : List.<Runnable>of(
+                () -> procurement.submitRequisition(admin, 1, requisition),
+                () -> procurement.approveRequisition(admin, 1, requisition, "Too late"),
+                () -> procurement.rejectRequisition(admin, 1, requisition, "Too late"),
+                () -> procurement.cancelRequisition(admin, 1, requisition, "Again"))) {
+            assertThrows(IllegalArgumentException.class, action::run);
+        }
+        assertEquals(cancelled, procurement.requisition(admin, 1, requisition));
+        assertEquals(history, procurement.history(admin, 1, "REQUISITION", requisition));
+        long maximum = procurement.createRequisition(admin, 1, "REQ-MAX", TODAY, "EUR",
+                java.util.Collections.nCopies(100, line));
+        assertEquals(100, procurement.requisition(admin, 1, maximum).lines().size());
+    }
+
+    /** PC-007/008/009: RFQ invitations, bid completeness and terminal decisions are checked server-side. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void rfqAndBidEligibilityPreserveUnchangedSnapshotsOnRejection() {
+        long req = procurement.createRequisition(admin, 1, "REQ-RULES", TODAY, "EUR",
+                List.of(new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", BigDecimal.TEN)));
+        assertThrows(IllegalArgumentException.class, () -> procurement.createRequestForQuote(admin, 1,
+                "RFQ-RULES", req, TODAY, List.of(supplierOne, supplierTwo)));
+        procurement.submitRequisition(admin, 1, req);
+        procurement.approveRequisition(admin, 1, req, "Approved");
+        for (List<Long> suppliers : java.util.Arrays.asList(null, List.<Long>of(), List.of(supplierOne),
+                List.of(supplierOne, supplierOne), java.util.stream.LongStream.range(1, 22).boxed().toList())) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.createRequestForQuote(admin, 1, "RFQ-RULES", req, TODAY, suppliers));
+        }
+        long expired = procurement.createRequestForQuote(admin, 1, "RFQ-PAST", req, TODAY.minusDays(1),
+                List.of(supplierOne, supplierTwo));
+        assertThrows(IllegalArgumentException.class, () -> procurement.openRequestForQuote(admin, 1, expired));
+        assertEquals("DRAFT", procurement.requestForQuote(admin, 1, expired).status());
+        procurement.closeRequestForQuote(admin, 1, expired, "Window expired");
+        long rfq = procurement.createRequestForQuote(admin, 1, "RFQ-RULES", req, TODAY,
+                List.of(supplierOne, supplierTwo));
+        var offer = new SupplierOfferLine(skuId, BigDecimal.ONE, "EA", BigDecimal.ONE);
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.submitBid(admin, 1, rfq, supplierOne, "EUR", TODAY, List.of(offer)));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.createPurchaseOrderFromAward(admin, 1, rfq, "PO-NO-AWARD", TODAY));
+        procurement.openRequestForQuote(admin, 1, rfq);
+        var open = procurement.requestForQuote(admin, 1, rfq);
+        for (List<SupplierOfferLine> offers : java.util.Arrays.<List<SupplierOfferLine>>asList(null, List.<SupplierOfferLine>of(),
+                java.util.Collections.singletonList(null), List.of(offer, offer),
+                List.of(new SupplierOfferLine(skuId + 9999, BigDecimal.ONE, "EA", BigDecimal.ONE)),
+                List.of(new SupplierOfferLine(skuId, BigDecimal.TEN, "EA", BigDecimal.ONE)),
+                List.of(new SupplierOfferLine(skuId, BigDecimal.ONE, "PAIR", BigDecimal.ONE)))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.submitBid(admin, 1, rfq, supplierOne, "EUR", TODAY, offers));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.submitBid(admin, 1, rfq, supplierOne, "USD", TODAY, List.of(offer)));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.submitBid(admin, 1, rfq, supplierOne, "EUR", TODAY.minusDays(1), List.of(offer)));
+        assertTrue(procurement.bids(admin, 1, rfq).isEmpty());
+        assertEquals(open, procurement.requestForQuote(admin, 1, rfq));
+        long bid = procurement.submitBid(admin, 1, rfq, supplierOne, "EUR", TODAY, List.of(offer));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.submitBid(admin, 1, rfq, supplierOne, "EUR", TODAY, List.of(offer)));
+        procurement.withdrawBid(admin, 1, rfq, bid, "Withdrawn");
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.withdrawBid(admin, 1, rfq, bid, "Again"));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.selectBid(admin, 1, rfq, bid, "Cannot select a withdrawn bid"));
+        procurement.closeRequestForQuote(admin, 1, rfq, "No remaining bid");
+        var closed = procurement.history(admin, 1, "RFQ", rfq);
+        procurement.closeRequestForQuote(admin, 1, rfq, null);
+        assertEquals(closed, procurement.history(admin, 1, "RFQ", rfq));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.selectBid(admin, 1, rfq, bid, "Closed"));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.withdrawBid(admin, 1, rfq, bid, "Closed"));
+    }
+
+    /** PC-001/015: every public search enforces bounds, literal text, paging and entity scope. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void publicSearchAndDocumentReadsPreserveEntityScopeAndImmutableSnapshots() {
+        procurement.createSupplierContract(admin, 1, supplierOne, "READ-CONTRACT", "EUR", TODAY, TODAY);
+        procurement.setSupplierCatalogItem(admin, 1, supplierOne, skuId, "READ-CATALOG", "EA", BigDecimal.ONE, "EUR", 1);
+        long rfq = openRfqWithTwoBids("RFQ-READ");
+        long req = procurement.requestForQuote(admin, 1, rfq).requisitionId();
+        long bid = procurement.bids(admin, 1, rfq).getFirst().id();
+        procurement.selectBid(admin, 1, rfq, bid, "Approved comparison");
+        long order = procurement.createPurchaseOrderFromAward(admin, 1, rfq, "PO-READ", TODAY);
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-READ", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "read-source", "READ-RECEIPT", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("2"), "EA", null, null)));
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "READ-RETURN", BigDecimal.ONE, TODAY, "Returned");
+        platform.createLegalEntity(admin, "PROC-EMPTY", "Other procurement books", "GBP");
+        long other = platform.legalEntities(admin).stream().filter(e -> e.code().equals("PROC-EMPTY"))
+                .findFirst().orElseThrow().id();
+        platform.setViewerEntityAccess(admin, other, false);
+        Actor viewer = platform.localActor("viewer");
+        List<java.util.function.Function<ProcurementSearchInput, org.kitchensink.erp.procurement.api.ProcurementPage<?>>> searches = List.of(
+                f -> procurement.searchSupplierContracts(f.actor(), f.entityId(), f.text(), null, f.page(), f.size()),
+                f -> procurement.searchSupplierCatalog(f.actor(), f.entityId(), f.text(), null, f.page(), f.size()),
+                f -> procurement.searchRequisitions(f.actor(), f.entityId(), f.text(), null, f.page(), f.size()),
+                f -> procurement.searchRequestsForQuote(f.actor(), f.entityId(), f.text(), null, f.page(), f.size()),
+                f -> procurement.searchPurchaseOrders(f.actor(), f.entityId(), f.text(), null, f.page(), f.size()),
+                f -> procurement.searchReceipts(f.actor(), f.entityId(), f.text(), f.page(), f.size()),
+                f -> procurement.searchSupplierReturns(f.actor(), f.entityId(), f.text(), f.page(), f.size()));
+        for (var search : searches) {
+            var first = search.apply(new ProcurementSearchInput(viewer, 1, "", 0, 1));
+            assertEquals(1, first.total());
+            assertEquals(1, first.entries().size());
+            assertFalse(first.hasNext());
+            assertThrows(UnsupportedOperationException.class, () -> first.entries().clear());
+            var afterLast = search.apply(new ProcurementSearchInput(admin, 1, "", 1, 1));
+            assertEquals(1, afterLast.total());
+            assertTrue(afterLast.entries().isEmpty());
+            assertFalse(afterLast.hasNext());
+            assertTrue(search.apply(new ProcurementSearchInput(admin, 1, "", 1000, 100)).entries().isEmpty());
+            assertEquals(0, search.apply(new ProcurementSearchInput(admin, other, "", 0, 100)).total());
+            for (String text : List.of("%", "_", "Z".repeat(100))) {
+                assertEquals(0, search.apply(new ProcurementSearchInput(admin, 1, text, 0, 100)).total());
+            }
+            for (ProcurementSearchInput input : List.of(new ProcurementSearchInput(admin, 1, null, 0, 10),
+                    new ProcurementSearchInput(admin, 1, "Z".repeat(101), 0, 10),
+                    new ProcurementSearchInput(admin, 1, "", -1, 10),
+                    new ProcurementSearchInput(admin, 1, "", 1001, 10),
+                    new ProcurementSearchInput(admin, 1, "", 0, 0),
+                    new ProcurementSearchInput(admin, 1, "", 0, 101))) {
+                assertThrows(IllegalArgumentException.class, () -> search.apply(input));
+            }
+            assertThrows(SecurityException.class,
+                    () -> search.apply(new ProcurementSearchInput(viewer, other, "", 0, 10)));
+            assertThrows(SecurityException.class,
+                    () -> search.apply(new ProcurementSearchInput(null, 1, "", 0, 10)));
+        }
+        assertEquals(List.of(procurement.requisition(viewer, 1, req)),
+                procurement.searchRequisitions(viewer, 1, "proc-sku", "approved", 0, 10).entries());
+        assertEquals(List.of(procurement.requestForQuote(viewer, 1, rfq)),
+                procurement.searchRequestsForQuote(viewer, 1, "supplier one", "awarded", 0, 10).entries());
+        assertEquals(List.of(procurement.purchaseOrder(viewer, 1, order)),
+                procurement.searchPurchaseOrders(viewer, 1, "supplier one", "partially_received", 0, 10).entries());
+        assertEquals(List.of(procurement.receipt(viewer, 1, receipt)),
+                procurement.searchReceipts(viewer, 1, "read-source", 0, 10).entries());
+        for (java.util.function.LongConsumer read : List.<java.util.function.LongConsumer>of(
+                entity -> procurement.requisition(admin, entity, req),
+                entity -> procurement.requestForQuote(admin, entity, rfq),
+                entity -> procurement.purchaseOrder(admin, entity, order),
+                entity -> procurement.purchaseOrderAmendments(admin, entity, order),
+                entity -> procurement.receipt(admin, entity, receipt),
+                entity -> procurement.bids(admin, entity, rfq))) {
+            assertThrows(IllegalArgumentException.class, () -> read.accept(other));
+        }
+        for (var identity : java.util.Map.of("REQUISITION", req, "RFQ", rfq, "BID", bid,
+                "ORDER", order, "RECEIPT", receipt, "RETURN", returned).entrySet()) {
+            var history = procurement.history(viewer, 1, identity.getKey(), identity.getValue());
+            assertFalse(history.isEmpty());
+            assertThrows(UnsupportedOperationException.class, history::clear);
+            assertThrows(IllegalArgumentException.class,
+                    () -> procurement.history(admin, other, identity.getKey(), identity.getValue()));
+        }
+        assertThrows(IllegalArgumentException.class, () -> procurement.history(admin, 1, "INVALID", order));
+        assertEquals(new BigDecimal("2.000000"), procurement.purchaseOrder(admin, 1, order).lines().getFirst().receivedQuantity());
+        assertEquals(new BigDecimal("1.000000"), procurement.purchaseOrder(admin, 1, order).lines().getFirst().returnedQuantity());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
+    }
+
+    /** Test-only search request used to run the same externally visible bounds against all seven APIs. */
+    private record ProcurementSearchInput(Actor actor, long entityId, String text, int page, int size) {}
+
     @TestConfiguration
     static class FixedClockConfiguration {
         /** Supplies a fixed business date to RFQ and bid lifecycle tests. */

@@ -136,3 +136,23 @@ same friendly validation message. Rejected changes preserve every existing item
 snapshot and audit history. Correcting the code updates the same supplier/SKU ID;
 the same code for a different supplier remains valid. No stock or journal changes.
 Service and actual form tests cover collision, unchanged state and correction.
+
+## Public boundary verification
+
+The database-backed `ProcurementServiceTest` matrix supplements PC-001–015:
+
+| Rules | Public behavior | Test |
+| --- | --- | --- |
+| PC-002/003 | Block/unblock no-ops, required reasons, contract dates and terminal transitions preserve history | supplierControlAndContractBoundariesPreserveHistory |
+| PC-001/004 | Supplier/catalog eligibility, compatible units, exact price precision, currency and lead-time bounds preserve live snapshots | supplierCatalogEligibilityAndInputBoundariesAreAtomic |
+| PC-005/014 | Policy/rating limits reject atomically; 1/1/1 and 5/5/5 observations average to 3.00 | settingsAndSupplierRatingBoundariesPreservePriorValues |
+| PC-005/006/010 | Malformed line sets leave no document/history; 100 lines are accepted; cancelled requisitions remain terminal | requisitionAndOrderInputBoundariesLeaveNoPartialDocuments |
+| PC-007/008/009 | Invitation counts, expired opening, complete matching bids, withdrawal and closed RFQ eligibility | rfqAndBidEligibilityPreserveUnchangedSnapshotsOnRejection |
+| PC-001/015 | All seven search families validate input/page bounds, literal text and entity access; immutable detail/history reads preserve quantities | publicSearchAndDocumentReadsPreserveEntityScopeAndImmutableSnapshots |
+
+Each matrix test uses real public CRM/Catalog/Pricing/Platform fixtures and committed
+service transactions against a disposable Flyway/H2 database. The test context is
+recreated between these methods; no developer data or foreign-table writes are
+used to manufacture eligibility. Viewer denial first revokes the default new-entity
+membership through Platform's public API. A partial receipt/return read scenario
+retains gross received 2 and returned 1, with no Inventory movement or journal.
