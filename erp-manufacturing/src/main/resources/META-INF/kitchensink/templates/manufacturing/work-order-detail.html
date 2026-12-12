@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Work order detail | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Manufacturing pages" class="mb-3">
+      <a th:href="@{/}">Home</a> · <a th:href="@{/manufacturing/work-orders}">Work orders</a>
+    </nav>
+    <h1 th:text="${'Work order ' + workOrder.reference()}"></h1>
+    <p>Draft planning record only. This page does not reserve or issue components or post production cost.</p>
+    <dl class="row">
+      <dt class="col-sm-3">Finished SKU</dt><dd class="col-sm-9" th:text="${workOrder.skuCode() + ' — ' + workOrder.skuName()}"></dd>
+      <dt class="col-sm-3">Planned output</dt><dd class="col-sm-9" th:text="${workOrder.quantity() + ' ' + workOrder.unitCode()}"></dd>
+      <dt class="col-sm-3">Components required</dt><dd class="col-sm-9" th:text="${workOrder.requiredOn()}"></dd>
+      <dt class="col-sm-3">State</dt><dd class="col-sm-9" th:text="${workOrder.state()}"></dd>
+      <dt class="col-sm-3">Created at (UTC)</dt><dd class="col-sm-9" th:text="${workOrder.createdAt()}"></dd>
+    </dl>
+
+    <section class="mb-4" aria-labelledby="material-breakdown-heading">
+      <h2 id="material-breakdown-heading">Frozen BOM material lineage</h2>
+      <p th:if="${#lists.isEmpty(workOrder.materials())}">The selected BOM has no component lines.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Path-level gross component requirements captured when the draft was created</caption>
+          <thead><tr><th scope="col">Line</th><th scope="col">Component SKU ID</th><th scope="col">Gross requirement</th>
+            <th scope="col">SKU path</th><th scope="col">BOM revision path</th><th scope="col">BOM line path</th></tr></thead>
+          <tbody>
+          <tr th:each="material : ${workOrder.materials()}">
+            <td th:text="${material.lineNumber()}"></td>
+            <td th:text="${material.component().skuId()}"></td>
+            <td th:text="${material.component().requiredQuantity() + ' ' + material.component().unitCode()}"></td>
+            <td th:text="${material.component().skuPath()}"></td>
+            <td th:text="${material.component().revisionPath()}"></td>
+            <td th:text="${material.component().linePath()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="mb-4" aria-labelledby="work-order-history-heading">
+      <h2 id="work-order-history-heading">Status history</h2>
+      <ol>
+        <li th:each="event : ${workOrder.history()}"
+            th:text="${event.occurredAt() + ' — ' + event.toState() + ' by ' + event.actorId()
+              + (event.reason() == null ? '' : ': ' + event.reason())}"></li>
+      </ol>
+    </section>
+
+    <section th:if="${workOrder.state().name() == 'DRAFT' and actor.role().name() == 'ADMIN'}"
+             aria-labelledby="cancel-work-order-heading">
+      <h2 id="cancel-work-order-heading">Cancel draft</h2>
+      <p>Cancellation preserves the draft and its BOM snapshot; it makes no inventory or accounting changes.</p>
+      <form method="post" th:action="@{/manufacturing/work-orders/{id}/cancel(id=${workOrder.id()})}">
+        <label for="cancelReason">Reason</label>
+        <input class="form-control" id="cancelReason" name="reason" maxlength="240" required>
+        <button class="btn btn-secondary mt-2" type="submit">Cancel work-order draft</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
