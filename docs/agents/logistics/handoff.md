@@ -302,3 +302,9 @@ Java 25 focused verify/Javadoc PASS 2026-12-12 15:36:26 Europe/Athens:
 107 tests, zero failures/errors/skips, Fulfillment 9. Coverage line/branch
 83.87%/63.03%, below targets. See status for exact command/log. Full reactor
 proof will follow on an immutable archive; no journal E2E claim.
+
+INV-SERIAL-03 test-only checkpoint follows the Fulfillment correction 1a65c58:
+competing distinct serial receipt postings are synchronized across two bins;
+verify one winner, exact cost/stock, no losing FIFO/event effects, retry and
+cancellation recovery. Java 25 Inventory focused verify PASS: 55 tests total,
+Inventory 38, zero failures/errors/skips. No production API or migration change.
