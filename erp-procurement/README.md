@@ -127,3 +127,12 @@ Database tests `maximumRfqClosureReasonPreservesBidHistoryAndRejectsOverflow` an
 `maximumAwardRationalePreservesDecisionAndPurchaseOrderEvidence` cover both bounds,
 all affected histories, one selected award, 10 EA at 10.0000 = 100.00 transferred
 to the PO, closure retries and zero stock movements. No financial posting is added.
+
+## Supplier catalog code correction
+
+PROC-CAT-01 / PC-004: supplier-item codes are unique within each entity/supplier.
+Insertion and replacement both reject a code belonging to another SKU with the
+same friendly validation message. Rejected changes preserve every existing item
+snapshot and audit history. Correcting the code updates the same supplier/SKU ID;
+the same code for a different supplier remains valid. No stock or journal changes.
+Service and actual form tests cover collision, unchanged state and correction.

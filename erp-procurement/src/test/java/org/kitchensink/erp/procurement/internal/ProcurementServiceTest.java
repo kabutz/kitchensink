@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -31,6 +34,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -54,6 +60,7 @@ import org.springframework.transaction.annotation.Propagation;
                 + "classpath:META-INF/kitchensink/procurement/db/migration"
 })
 @Import(ProcurementServiceTest.FixedClockConfiguration.class)
+@AutoConfigureMockMvc
 @Transactional
 @Rollback
 class ProcurementServiceTest {
@@ -65,6 +72,7 @@ class ProcurementServiceTest {
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private MockMvc mvc;
     private long supplierOne;
     private long supplierTwo;
     private long skuId;
@@ -375,6 +383,90 @@ class ProcurementServiceTest {
         procurement.configure(admin, 1, new BigDecimal("250.00"), new BigDecimal("5.00"));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
                 + "WHERE entity_id = 1 AND document_type = 'CONTRACT'", Integer.class));
+    }
+
+    /** PROC-CAT-01: duplicate insert/update codes fail atomically and corrected replacement retains identity. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierCatalogCodeCollisionPreservesSnapshotsAndCanBeCorrected() {
+        long secondSku = secondActiveSku();
+        long first = procurement.setSupplierCatalogItem(admin, 1, supplierOne, skuId,
+                "PART-A", "EA", new BigDecimal("9.2500"), "EUR", 14);
+        long second = procurement.setSupplierCatalogItem(admin, 1, supplierOne, secondSku,
+                "PART-B", "EA", new BigDecimal("4.0000"), "GBP", 7);
+        procurement.setSupplierCatalogItem(admin, 1, supplierTwo, secondSku,
+                "PART-A", "EA", BigDecimal.ONE, "USD", 0);
+        var before = procurement.searchSupplierCatalog(admin, 1, "", null, 0, 100);
+        int audit = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        var failure = assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(
+                admin, 1, supplierOne, secondSku, " part-a ", "EA", new BigDecimal("99.0000"), "USD", 3650));
+        assertEquals("Supplier item code is already in use.", failure.getMessage());
+        assertEquals(before, procurement.searchSupplierCatalog(admin, 1, "", null, 0, 100));
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        failure = assertThrows(IllegalArgumentException.class, () -> procurement.setSupplierCatalogItem(
+                admin, 1, supplierTwo, skuId, "PART-A", "EA", BigDecimal.TEN, "EUR", 5));
+        assertEquals("Supplier item code is already in use.", failure.getMessage());
+        assertEquals(before, procurement.searchSupplierCatalog(admin, 1, "", null, 0, 100));
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+
+        assertEquals(second, procurement.setSupplierCatalogItem(admin, 1, supplierOne, secondSku,
+                " part-c ", "ea", new BigDecimal("99.0000"), "usd", 3650));
+        var corrected = procurement.searchSupplierCatalog(admin, 1, "part-c", supplierOne, 0, 100);
+        assertEquals(1, corrected.total());
+        var item = corrected.entries().getFirst();
+        assertEquals(second, item.id());
+        assertEquals("PART-C", item.supplierItemCode());
+        assertEquals(new BigDecimal("99.0000"), item.unitPrice());
+        assertEquals("USD", item.currency());
+        assertEquals(3650, item.leadDays());
+        assertEquals("EA", item.unitCode());
+        assertEquals(before.entries().stream().filter(row -> row.id() == first).findFirst().orElseThrow(),
+                procurement.searchSupplierCatalog(admin, 1, "PART-A", supplierOne, 0, 100).entries().getFirst());
+        assertEquals(audit + 1, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
+    }
+
+    /** PROC-CAT-01: the real replacement form reports a collision and accepts correction. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierCatalogFormRejectsCollisionAndAcceptsCorrection() throws Exception {
+        long secondSku = secondActiveSku();
+        procurement.setSupplierCatalogItem(admin, 1, supplierOne, skuId,
+                "FORM-A", "EA", BigDecimal.TEN, "EUR", 0);
+        long second = procurement.setSupplierCatalogItem(admin, 1, supplierOne, secondSku,
+                "FORM-B", "EA", BigDecimal.ONE, "EUR", 1);
+        var before = procurement.searchSupplierCatalog(admin, 1, "", supplierOne, 0, 100);
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", "admin");
+        session.setAttribute("entityId", 1L);
+        mvc.perform(post("/procurement/supplier-catalog").session(session)
+                        .param("supplierId", Long.toString(supplierOne)).param("skuId", Long.toString(secondSku))
+                        .param("supplierItemCode", "FORM-A").param("unitCode", "EA")
+                        .param("unitPrice", "5.0000").param("currency", "EUR").param("leadDays", "7"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", "Supplier item code is already in use."));
+        assertEquals(before, procurement.searchSupplierCatalog(admin, 1, "", supplierOne, 0, 100));
+        mvc.perform(post("/procurement/supplier-catalog").session(session)
+                        .param("supplierId", Long.toString(supplierOne)).param("skuId", Long.toString(secondSku))
+                        .param("supplierItemCode", "FORM-C").param("unitCode", "EA")
+                        .param("unitPrice", "5.0000").param("currency", "EUR").param("leadDays", "7"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        var item = procurement.searchSupplierCatalog(admin, 1, "FORM-C", supplierOne, 0, 100).entries().getFirst();
+        assertEquals(second, item.id());
+        assertEquals(new BigDecimal("5.0000"), item.unitPrice());
+        assertEquals(7, item.leadDays());
+        assertEquals(2, procurement.searchSupplierCatalog(admin, 1, "", supplierOne, 0, 100).total());
+    }
+
+    /** Creates a second independently catalogued active SKU for supplier-code scope checks. */
+    private long secondActiveSku() {
+        long id = catalog.createProduct(admin, 1, "PROC-SKU-2", "Second procurement item", "PROC",
+                "PROC-CAT", "EA", TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, null, java.util.Map.of());
+        catalog.changeLifecycle(admin, 1, id, CatalogLifecycle.ACTIVE);
+        return id;
     }
 
     /** PC-005/006/010: verifies effective FX date selection, inclusive approval limits and access boundaries. */

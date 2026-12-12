@@ -268,25 +268,25 @@ public class JdbcProcurementService implements ProcurementService {
                 + "WHERE entity_id = ? AND supplier_id = ? AND sku_id = ?",
                 (rs, row) -> rs.getLong(1), entityId, supplierId, skuId);
         long id;
-        if (existing.isEmpty()) {
-            try {
+        try {
+            if (existing.isEmpty()) {
                 id = insertId("INSERT INTO procurement_supplier_catalog "
                                     + "(entity_id, supplier_id, supplier_name, sku_id, sku_code, description, "
                                     + "supplier_item_code, unit_code, unit_price, currency, lead_days, created_by) "
                                     + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             entityId, supplierId, supplier.name(), skuId, sku.sku(), sku.name(),
                             supplierCode, unit, price, moneyCode, leadDays, actor.id());
-            } catch (DuplicateKeyException ex) {
-                throw new IllegalArgumentException("Supplier item code is already in use.", ex);
-            }
-        } else {
-            id = existing.getFirst();
-            jdbc.update("UPDATE procurement_supplier_catalog SET supplier_name = ?, sku_code = ?, "
+            } else {
+                id = existing.getFirst();
+                jdbc.update("UPDATE procurement_supplier_catalog SET supplier_name = ?, sku_code = ?, "
                             + "description = ?, supplier_item_code = ?, unit_code = ?, unit_price = ?, "
                             + "currency = ?, lead_days = ?, created_by = ? "
                             + "WHERE entity_id = ? AND id = ?",
-                    supplier.name(), sku.sku(), sku.name(), supplierCode, unit, price, moneyCode,
-                    leadDays, actor.id(), entityId, id);
+                        supplier.name(), sku.sku(), sku.name(), supplierCode, unit, price, moneyCode,
+                        leadDays, actor.id(), entityId, id);
+            }
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Supplier item code is already in use.", ex);
         }
         audit(actor, "Supplier catalog item saved for " + sku.sku() + " at " + supplier.reference());
         return id;

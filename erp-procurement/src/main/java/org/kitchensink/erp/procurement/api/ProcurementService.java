@@ -26,7 +26,12 @@ public interface ProcurementService {
     /** Changes a contract from DRAFT to ACTIVE/CLOSED or ACTIVE to CLOSED. */
     void changeSupplierContractStatus(Actor actor, long entityId, long contractId, String status);
 
-    /** Creates or replaces one supplier's catalog item price and lead-time snapshot. */
+    /**
+     * Creates or replaces one supplier's catalog item price and lead-time snapshot.
+     * Replacement retains the supplier/SKU record ID. A supplier item code already
+     * assigned to another SKU for that entity/supplier rejects with
+     * IllegalArgumentException without changing either snapshot or recording audit.
+     */
     long setSupplierCatalogItem(Actor actor, long entityId, long supplierId, long skuId,
                                 String supplierItemCode, String unitCode, BigDecimal unitPrice,
                                 String currency, int leadDays);

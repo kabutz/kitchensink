@@ -578,3 +578,24 @@ reservation ownership/date/partial consumption and Finance historical receipt-va
 snapshot contracts remain blockers for Integration's atomic orchestration. No
 other-owner source or demo-data edits, persistent DB reset, snapshot install, merge
 or push. Next ready work: Procurement/Fulfillment public boundary/state/read matrices.
+
+## Procurement rounding discrepancy — owner decision requested
+
+Read-only finding at 9d756c4: Procurement README operating policy describes a sum
+of individually rounded requisition estimate lines, while global business rule
+PC-005 and submitRequisition currently sum unrounded extensions and round only
+the final functional amount. At two 1 EA lines priced EUR 0.0050, these produce
+EUR 0.02 and EUR 0.01 respectively. Bids and POs currently sum rounded lines.
+No calculation change is made without resolving the inconsistency. Core/Finance/
+Integration owner review requested before changing PC-005 or historical approval
+semantics. Supplier catalog collision work is independent of this decision.
+
+## Supplier catalog collision review
+
+PROC-CAT-01 local implementation ready for review after Java 25 focused verify/
+Javadoc PASS 130/0/0/0 (Procurement 20) at 2026-12-13 00:05:22 Europe/Athens,
+log /tmp/logistics-procurement-catalog-verify.log. External proposal remains
+PROPOSED. New service/form tests cover duplicate update and insert, unchanged
+snapshot/audit, independent supplier scope and correction under the same ID.
+Baseline expected-red log /tmp/logistics-procurement-catalog-before.log (1/1/0/0).
+No migration, wiring, pricing policy, stock or financial posting changes.

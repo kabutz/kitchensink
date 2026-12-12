@@ -877,3 +877,22 @@ PASS at 2026-12-12 23:53:12 Europe/Athens: 143/0/0/0 total, including Fulfillmen
 independent rejection paths, minimum form recovery and unchanged stock/history are
 included. Existing Javadoc missing-tag warnings remain. No test/module/coverage/
 doclint check disabled. Combined immutable full-reactor proof follows the commit.
+
+## Supplier catalog collision continuation — 2026-12-13 00:05 Europe/Athens
+
+PROC-CAT-01 / PC-004: proposal supplier-catalog-collision-proposal.md precedes
+correction to unchanged setSupplierCatalogItem. Baseline real DB test reproduced
+1 test / 1 failure / 0 errors/skips: update leaked DuplicateKeyException instead
+of the business validation error already used for insert. Log
+/tmp/logistics-procurement-catalog-before.log. Both writes now share the same
+collision translation. Tests cover normalized code, different-supplier scope,
+insert/update collisions, no changed snapshots/audit/stock, same-ID correction and
+real POST error/correction. No schema/rounding/signature or journal changes.
+
+Java 25 `./mvnw -pl erp-procurement -am verify javadoc:javadoc` PASS at
+2026-12-13 00:05:22 Europe/Athens: 130/0/0/0 total, Procurement 20. Log
+/tmp/logistics-procurement-catalog-verify.log. Existing Javadoc warnings remain;
+no checks disabled. Public Javadoc/README clarify the tested existing uniqueness
+policy. No full combined-reactor proof of this latest slice yet. Financial E2E and
+coverage limits remain. Rounding inconsistency recorded for owner decision in
+handoff; existing requisition calculation is preserved.
