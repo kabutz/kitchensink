@@ -634,3 +634,16 @@ corrected 0.25-unit receipt and exact retry preserve genealogy. Disposable test
 DB now closes on context shutdown so committed fixtures cannot pollute later tests.
 No physical policy, schema, module edge or journal changes. Existing financial
 orchestration blockers remain.
+
+## Fulfillment operation matrix — 2026-12-13 00:26 Europe/Athens
+
+Four real public transaction matrices cover reservation selections/partial picks,
+split 0.4 + 0.6 parcel contents/correction/frozen packing, manual exception/delivery
+validation, and return payload/inspection/disposition genealogy. No production
+behavior changes in this test slice. README contains rule-to-test traceability.
+Java 25 `./mvnw -pl erp-fulfillment -am clean verify javadoc:javadoc` PASS at
+00:26:05: 149/0/0/0, Fulfillment 21. Log
+/tmp/logistics-fulfillment-boundaries-clean-verify.log. Module 962/1063 lines
+(90.50%), 295/380 branches (77.63%); service 808/837 lines (96.54%), 290/350
+branches (82.86%). Business branch floor still unmet. Next ready work: public
+Fulfillment paging/entity read bounds and final combined pin. Financial E2E pending.

@@ -112,3 +112,17 @@ service tests verify both malformed cases, unchanged stock/issue/authorization,
 zero residue and valid 0.25-unit quarantined receipt recovery. No financial posting.
 The disposable service-test database closes with its context, so committed rollback
 and retry tests cannot leave return records for later test methods.
+
+## Public warehouse operation boundary tests
+
+| Rules | Verified behavior | Test |
+| --- | --- | --- |
+| FF-WAVE-VALID-01 | Null/duplicate/oversized/missing reservation selections roll back; exact retries, short/over picks and partial-wave cancellation preserve active reservations | waveSelectionAndPickingBoundariesPreserveReservations |
+| FF-PACK-VALID-01 | 0.4 + 0.6 units split across parcels; remove/correct/repack, quote weight retries, overpack refusal and frozen packing preserve stock | parcelContentCorrectionAndRateWeightRetriesPreservePhysicalStock |
+| FF-TRACK-VALID-01 | Manual exception resolution, invalid/missing delivery proof, exact delivery retries preserve one physical issue | manualExceptionAndDeliveryValidationPreserveShipmentIssue |
+| FF-RETURN-VALID-02 | Malformed return payloads, immutable inspection and changed disposition retries preserve original issue genealogy; 0.25 restock restores EUR 5.00 | returnPayloadInspectionAndDispositionBoundariesPreserveGenealogy |
+
+These methods use committed service transactions and disposable contexts so rollback,
+retry and physical conservation are observable through public reads. Carrier rates
+are local simulation. Packing and tracking do not consume stock; confirmation does.
+Return disposition records physical effects; financial orchestration remains pending.
