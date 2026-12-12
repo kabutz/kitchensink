@@ -85,6 +85,7 @@ Projects time entries, when implemented, represent approved project/task allocat
 
 ## Dependencies and unresolved integrations
 
+- Core review requested for separate parent-POM commit `c3f6576`: Maven Enforcer requires a Java 25 runtime (`[25,26)`) so JaCoCo 0.8.14 runs against the project's supported Java level. The previous major-version-71 warnings came from Maven running on JDK 27 while application classes target Java 25 (major 69). Corretto 25.0.4.1 verification generated the Workforce coverage report and passed all 20 tests; a stale Accounting execution-data mismatch remains, and no coverage percentage was recorded.
 - CRM, Catalog, Pricing, Accounting, and shared UI fragment contracts are present. The merged Core-owned `docs/module-dependencies.md` now lists Projects, Workforce and Assets and their direct edges. It reports Projects migrations only through `V17003`, but this checkout contains `V17004` and `V17005` as well; Core should reconcile its migration-head list and handoff. The referenced `specs/agents/00-shared-contract.md` is absent from this checkout; the root architecture and role specification were used instead.
 - Integration/Reporting has no published consuming contract in this worktree. No external acceptance or merge is implied by this proposal.
 - Workflow prompt 23 is not registered. Project milestone billing, workforce payroll journals, and asset depreciation journals remain non-posting previews until their owner-approved source mappings and transactional orchestration are available.
@@ -93,6 +94,6 @@ Projects time entries, when implemented, represent approved project/task allocat
 
 ## Requested review order
 
-1. Core reconcile the Projects migration-head record through `V17005` and coordinate migration discovery/upgrade ordering; module registration and dependency edges are already present.
+1. Core review the Java 25 runtime guard in `c3f6576`, reconcile the Projects migration-head record through `V17005`, and coordinate migration discovery/upgrade ordering; module registration and dependency edges are already present.
 2. Integration and Reporting review the Projects API and the Projects/Workforce time-allocation boundary.
 3. Finance/Integration confirm payroll/fixed-asset posting mappings and Workflow source-key/transaction semantics before any final posting operation.
