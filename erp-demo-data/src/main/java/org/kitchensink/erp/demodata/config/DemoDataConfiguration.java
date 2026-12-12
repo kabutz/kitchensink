@@ -10,6 +10,7 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -27,8 +28,8 @@ public class DemoDataConfiguration {
     public DemoDataService demoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
             PlatformService platform, CrmService crm,
             CatalogService catalog, PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            QuotationService quotations, Clock clock) {
+            QuotationService quotations, SalesService sales, Clock clock) {
         return new JdbcDemoDataService(jdbc, transactionManager, platform, crm, catalog, pricing, inventory,
-                procurement, quotations, clock);
+                procurement, quotations, sales, clock);
     }
 }

@@ -89,7 +89,14 @@ public class AssetsController {
         model.addAttribute("page", page);
         model.addAttribute("catalogSkus", catalog.searchSkus(actor, entityId, "", null, null,
                 CatalogLifecycle.ACTIVE, null, 0, 100).entries());
-        model.addAttribute("costCenters", accounting.costCenters(actor, entityId));
+        var costCenters = accounting.costCenters(actor, entityId);
+        Map<Long, String> costCenterLabels = new HashMap<>();
+        for (var costCenter : costCenters) {
+            costCenterLabels.put(costCenter.id(), costCenter.code() + " — " + costCenter.name());
+        }
+        model.addAttribute("costCenters", costCenters);
+        model.addAttribute("costCenterLabels", costCenterLabels);
+        model.addAttribute("costCenterReport", assets.costCenterReport(actor, entityId));
         model.addAttribute("depreciation", depreciation);
         model.addAttribute("impairments", impairments);
         model.addAttribute("revisions", revisions);
