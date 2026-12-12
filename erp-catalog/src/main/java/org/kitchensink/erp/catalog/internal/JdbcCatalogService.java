@@ -660,22 +660,33 @@ public class JdbcCatalogService implements CatalogService {
     @Override
     public CatalogPage<CatalogSku> searchChannelSkus(Actor actor, long entityId, CatalogChannel channel,
                                                       String text, int page, int size) {
+        return searchChannelSkus(actor, entityId, channel, text, "", "", page, size);
+    }
+
+    @Override
+    public CatalogPage<CatalogSku> searchChannelSkus(Actor actor, long entityId, CatalogChannel channel,
+                                                      String text, String familyCode, String categoryCode,
+                                                      int page, int size) {
         authorizeRead(actor, entityId);
         validateSearchPage(text, page, size);
         if (channel == null) {
             throw new IllegalArgumentException("Catalog channel is required.");
         }
+        String family = optionalCode(familyCode, "family code");
+        String category = optionalCode(categoryCode, "category code");
         List<CatalogSku> rows = jdbc.query(SKU_SELECT + "JOIN catalog_publication_sku ps "
                         + "ON ps.entity_id = s.entity_id AND ps.sku_id = s.id "
                         + "JOIN catalog_publication pub ON pub.entity_id = ps.entity_id AND pub.id = ps.publication_id "
                         + "WHERE s.entity_id = ? AND pub.channel = ? AND pub.status = 'ACTIVE' "
                         + "AND s.lifecycle = 'ACTIVE' AND (LOCATE(LOWER(?), LOWER(s.sku)) > 0 OR "
                         + "LOCATE(LOWER(?), LOWER(CASE WHEN s.variant_name = '' THEN p.name ELSE s.variant_name END)) > 0) "
+                        + "AND (? = '' OR f.code = ?) AND (? = '' OR c.code = ?) "
                         + "GROUP BY s.id, s.entity_id, s.product_id, s.sku, s.variant_key, s.variant_name, "
                         + "s.unit_id, s.tracking_policy, s.lifecycle, s.length_mm, s.width_mm, s.height_mm, "
                         + "s.weight_grams, s.created_at, p.name, f.code, c.code, u.code "
                         + "ORDER BY s.sku LIMIT ? OFFSET ?",
-                SKU_ROW, entityId, channel.name(), text, text, size + 1, page * size);
+                SKU_ROW, entityId, channel.name(), text, text, family, family, category, category,
+                size + 1, page * size);
         return page(rows, page, size);
     }
 
@@ -1105,6 +1116,10 @@ public class JdbcCatalogService implements CatalogService {
             throw new IllegalArgumentException("Invalid " + label + ".");
         }
         return normalized;
+    }
+
+    private static String optionalCode(String value, String label) {
+        return value == null || value.isBlank() ? "" : normalizeCode(value, label);
     }
 
     private static String normalizeSku(String value) {

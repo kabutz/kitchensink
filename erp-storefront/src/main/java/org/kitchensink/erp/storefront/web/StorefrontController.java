@@ -2,6 +2,7 @@
 package org.kitchensink.erp.storefront.web;
 
 import jakarta.servlet.http.HttpSession;
+import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.LocalPersona;
@@ -33,6 +34,7 @@ import java.time.LocalDate;
 public class StorefrontController {
     private final StorefrontService storefront;
     private final PlatformService platform;
+    private final CatalogService catalog;
     private final PricingService pricing;
     private final Clock clock;
 
@@ -40,13 +42,16 @@ public class StorefrontController {
      * Creates the Storefront controller.
      * @param storefront cart and checkout use cases
      * @param platform local persona and entity context
+     * @param catalog family and category facets
      * @param pricing active B2C price-book choices
      * @param clock deterministic date source
      */
-    public StorefrontController(StorefrontService storefront, PlatformService platform, PricingService pricing,
+    public StorefrontController(StorefrontService storefront, PlatformService platform, CatalogService catalog,
+                                PricingService pricing,
                                 @Qualifier("storefrontClock") Clock clock) {
         this.storefront = storefront;
         this.platform = platform;
+        this.catalog = catalog;
         this.pricing = pricing;
         this.clock = clock;
     }
@@ -54,6 +59,8 @@ public class StorefrontController {
     /**
      * Displays a searchable catalog with current cart and wish list.
      * @param text literal catalog search
+     * @param familyCode optional exact family facet
+     * @param categoryCode optional exact category facet
      * @param page zero-based page index
      * @param session local demo session
      * @param model rendered page model
@@ -61,17 +68,23 @@ public class StorefrontController {
      */
     @GetMapping("/storefront")
     public String home(@RequestParam(defaultValue = "") String text,
+                       @RequestParam(defaultValue = "") String familyCode,
+                       @RequestParam(defaultValue = "") String categoryCode,
                        @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
         try {
             Actor actor = actor(session);
             long entityId = entityId(session);
             int size = platform.entityPageSize(actor, entityId);
-            var products = storefront.searchProducts(actor, entityId, text, page, size);
+            var products = storefront.searchProducts(actor, entityId, text, familyCode, categoryCode, page, size);
             addShellModel(actor, entityId, model);
             model.addAttribute("entityId", entityId);
             model.addAttribute("text", text);
+            model.addAttribute("familyCode", familyCode);
+            model.addAttribute("categoryCode", categoryCode);
             model.addAttribute("page", page);
             model.addAttribute("products", products);
+            model.addAttribute("families", catalog.searchFamilies(actor, entityId, "", 0, 100).entries());
+            model.addAttribute("categories", catalog.categories(actor, entityId));
             model.addAttribute("cart", storefront.cart(actor, entityId));
             model.addAttribute("wishlist", storefront.wishlist(actor, entityId));
             model.addAttribute("priceBooks", pricing.searchPriceBooks(actor, entityId, "",
