@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Production work orders | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Production work orders</h1>
+    <p>These are persisted planning drafts. Creating or cancelling a draft does not reserve stock, schedule capacity,
+      issue components, receive finished goods or post cost.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Manufacturing pages" class="mb-3">
+      <a th:href="@{/}">Home</a> · <a th:href="@{/manufacturing/work-orders}">Work orders</a>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="work-order-search-heading">
+      <h2 id="work-order-search-heading">Search drafts</h2>
+      <form method="get" th:action="@{/manufacturing/work-orders}" class="row g-2">
+        <label class="col-md-3" for="workOrderText">Reference, SKU or product</label>
+        <input class="form-control col" id="workOrderText" name="text" maxlength="100" th:value="${text}">
+        <label class="col-md-2" for="workOrderState">State</label>
+        <select class="form-select col" id="workOrderState" name="state">
+          <option value="" th:selected="${state == null or state.isBlank()}">All persisted states</option>
+          <option value="DRAFT" th:selected="${state == 'DRAFT'}">Draft</option>
+          <option value="CANCELLED" th:selected="${state == 'CANCELLED'}">Cancelled</option>
+        </select>
+        <button class="btn btn-primary" type="submit">Search work orders</button>
+      </form>
+      <p th:if="${#lists.isEmpty(orders.entries())}">No work orders match this search.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Entity-owned production drafts with output and required date</caption>
+          <thead><tr><th scope="col">Reference</th><th scope="col">Finished SKU</th>
+            <th scope="col">Planned output</th><th scope="col">Components required</th><th scope="col">State</th></tr></thead>
+          <tbody>
+          <tr th:each="order : ${orders.entries()}">
+            <td><a th:href="@{/manufacturing/work-orders/{id}(id=${order.id()})}"
+                   th:text="${order.reference()}"></a></td>
+            <td th:text="${order.skuCode() + ' — ' + order.skuName()}"></td>
+            <td th:text="${order.quantity() + ' ' + order.unitCode()}"></td>
+            <td th:text="${order.requiredOn()}"></td>
+            <td th:text="${order.state()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="Work-order pages">
+        <a th:if="${page > 0}" th:href="@{/manufacturing/work-orders(text=${text},state=${state},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${orders.hasNext()}" th:href="@{/manufacturing/work-orders(text=${text},state=${state},page=${page + 1})}">Next</a>
+      </nav>
+    </section>
+
+    <section class="mb-4" aria-labelledby="create-work-order-heading">
+      <h2 id="create-work-order-heading">Create a draft</h2>
+      <p>Select an active Catalog SKU with an effective BOM for the required date. Exact request-key retries return
+        the original draft; a changed retry is rejected.</p>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/manufacturing/work-orders}">
+        <label for="requestKey">Request key</label>
+        <input class="form-control" id="requestKey" name="requestKey" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._:-]*" required>
+        <label for="reference">Work-order reference</label>
+        <input class="form-control" id="reference" name="reference" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._:-]*" required>
+        <label for="skuId">Finished SKU</label>
+        <select class="form-select" id="skuId" name="skuId" required>
+          <option value="">Choose an active SKU</option>
+          <option th:each="sku : ${skus}" th:value="${sku.id()}"
+                  th:text="${sku.sku() + ' — ' + sku.name() + ' (' + sku.unitCode() + ')'}"></option>
+        </select>
+        <label for="quantity">Planned output quantity</label>
+        <input class="form-control" id="quantity" name="quantity" type="number" min="0" step="any" required>
+        <label for="requiredOn">Component-required date</label>
+        <input class="form-control" id="requiredOn" name="requiredOn" type="date" required>
+        <button class="btn btn-primary mt-2" type="submit">Save draft work order</button>
+      </form>
+      <p th:if="${actor.role().name() != 'ADMIN'}">Only an administrator can create or cancel work-order drafts.</p>
+    </section>
+  </main>
+</body>
+</html>
