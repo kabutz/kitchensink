@@ -69,6 +69,8 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-DISPATCH-02 half-open booking availability | `ServiceDispatchPlannerTest.allowsExactBookingBoundariesAndRejectsOverlappingAvailability` |
 | SRV-DISPATCH-03 unavailable and unqualified roster outcomes | `ServiceDispatchPlannerTest.classifiesMissingSkillsAndAcceptsAnUnskilledSnapshot` |
 | SRV-DISPATCH-CONTRACT-01–02 validation and immutable snapshots | `ServiceDispatchPlannerTest.rejectsInvalidDispatchInputsAndInconsistentResultSnapshots`, `sortsAndDefensivelyCopiesCallerSnapshots` |
+| SRV-PM-01 recurrence and inclusive schedule dates | `MaintenanceSchedulePlannerTest.calculatesAnchoredRecurrencesAndClassifiesInclusivePlanningDate`, `includesAnOccurrenceOnTheInclusiveHorizonAndExcludesTheNextOne` |
+| SRV-PM-02 entity, input and expansion bounds | `MaintenanceSchedulePlannerTest.rejectsMalformedScopeDatesAndPlanCollections`, `rejectsExpansionBeyondOccurrenceBoundBeforeBuildingResults`, `defensivelyCopiesSnapshotsAndValidatesPreviewValues` |
 | SRV-WARRANTY-01 inclusive expiry and start | `treatsCoverageStartAndExpiryAsInclusive` |
 | SRV-WARRANTY-02 exclusions and ownership | `excludedIssueRemainsChargeableDuringActiveWarrantyDates`, `rejectsDifferentEntityCustomerSkuOrSerial`, `rejectsInvalidAssetTermsAndTicketIdentity` |
 | SRV-SLA-01 business hours/holiday/zone arithmetic | `excludesClosedHoursWeekendsAndConfiguredHolidays`, `resolvesBusinessWindowsInTheCalendarZoneAcrossDaylightSavingChange`, `returnsZeroBusinessTimeOutsideTheWorkingCalendar` |
@@ -79,6 +81,13 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 - `ServiceDispatchPlanner.preview(ServiceDispatchRequest)` selects the lowest technician ID whose supplied skill snapshot contains every required skill and whose supplied bookings do not overlap the proposed interval. Both proposed and existing intervals are half-open `[start, end)`, so exact adjacency is available.
 - `NO_SKILLED_TECHNICIAN` means no supplied snapshot has all required skills; `NO_AVAILABLE_TECHNICIAN` means at least one skilled snapshot exists but each overlaps a booking; `ASSIGNABLE` carries the selected ID. Technicians with no skill codes are valid snapshots but cannot satisfy a non-empty requirement.
 - Roster/skill/booking snapshots are caller-provided, bounded, and defensively copied. The calculation does not verify the ticket, entity ownership, technician employment or skills, roster completeness, booking freshness, business hours, travel time or qualifications against Workforce. It has no controller or persistence, does not reserve a time slot, and is not an authoritative dispatch; availability can change immediately after preview.
+
+## Non-persisting preventive-maintenance schedule preview (`SRV-PM-01`–`SRV-PM-02`)
+
+- `MaintenanceSchedulePlanner.preview(MaintenanceScheduleRequest)` calculates every recurrence after the supplied last-completed date using calendar-day intervals: `dueOn(n) = lastCompletedOn + n × intervalDays`, for positive `n` and dates through the inclusive horizon.
+- Dates before `asOf` are `OVERDUE`, equal to `asOf` are `DUE`, and later dates are `UPCOMING`. Results sort by due date, plan reference and asset ID, independent of input order.
+- Requests contain up to 500 same-entity caller snapshots with unique plan references; the inclusive preview can return at most 10,000 occurrences. `lastCompletedOn` cannot be after `asOf`. A worked example with last completion 2026-04-01, interval 7 days, `asOf` 2026-04-15 and horizon 2026-04-29 returns 2026-04-08 overdue, 2026-04-15 due, and 2026-04-22/29 upcoming.
+- Plan and asset IDs are asserted by the caller, not resolved against Service persistence. Every future occurrence stays anchored to the supplied completion date; no later completion is assumed. The preview creates no plan, work order, ticket, dispatch, reminder or asset-history entry and has no controller, database migration or transaction.
 
 ## Blocked integrations
 
