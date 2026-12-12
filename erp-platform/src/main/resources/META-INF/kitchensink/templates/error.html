@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <title>Request error · KitchenSink ERP</title>
+  <link rel="icon" type="image/svg+xml" href="/kitchensink/img/kitchensink-icon.svg">
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-print.css" media="print">
+</head>
+<body>
+  <header th:replace="~{platform/fragments/module-header :: moduleHeader}"></header>
+  <main id="page-main" tabindex="-1" class="container ks-error-main">
+    <section class="card ks-error-panel" aria-labelledby="error-title">
+      <div class="card-body p-4 p-md-5">
+        <p class="ks-error-code" th:if="${status != null and status >= 400 and status < 600}"
+           th:text="|Error ${status}|">Request error</p>
+        <h1 id="error-title" class="h2 mb-3" th:switch="${status}">
+          <span th:case="403">Access denied</span>
+          <span th:case="404">Page not found</span>
+          <span th:case="409">This item has changed</span>
+          <span th:case="*">Something went wrong</span>
+        </h1>
+        <p class="mb-4" th:switch="${status}">
+          <span th:case="403">Your current persona cannot access this page.</span>
+          <span th:case="404">We could not find the page or record. It may have moved or may no longer be available.</span>
+          <span th:case="409">The record changed before this action completed. Reload the page and review the current values before trying again.</span>
+          <span th:case="*">The application could not complete this request. Try again later. If the problem persists, contact the project maintainer.</span>
+        </p>
+        <a class="btn btn-primary ks-error-action" th:href="@{/dashboard}">Return to dashboard</a>
+      </div>
+    </section>
+  </main>
+  <footer class="ks-error-footer">
+    AI-generated educational example for design patterns exercises. Not production software.
+  </footer>
+</body>
+</html>

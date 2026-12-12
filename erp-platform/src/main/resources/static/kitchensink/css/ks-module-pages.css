@@ -178,6 +178,43 @@ body > footer {
   text-align: center;
 }
 
+.ks-error-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(100vh - 8rem);
+  min-width: 0;
+  align-items: center;
+  padding-block: 2rem;
+}
+
+.ks-error-panel {
+  width: 100%;
+  max-width: 48rem;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.ks-error-code {
+  color: var(--ks-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ks-error-action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+.ks-error-footer {
+  padding: 0.85rem 1rem;
+  color: var(--ks-muted);
+  font-size: 0.77rem;
+  text-align: center;
+}
+
 @media (max-width: 640px) {
   .ks-module-header-inner {
     width: calc(100% - 1rem);

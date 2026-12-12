@@ -2,13 +2,24 @@
 
 AI-generated educational example. Not production software.
 
-## Checkpoint
+## Current checkpoint
 
-- Branch: `feature/ui`
-- Starting commit: `67c2f4bac8e044ed2c7b136c25f90cd9f7cadcf1`
+- Branch: `feature/ui`; worktree: `kitchensink-ui`
+- Base commit: `4f726b470bef8b8e3cd97695249e8efcf67a44b2`
+- Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
+- State: PARTIAL. The shared UI remains applied across published pages. This checkpoint adds a branded, safe Spring error view in `erp-platform`, verifies the actual packaged 400/403/404 responses, and fixes the error card's narrow-screen sizing. No route, domain behavior, platform Java, migration, or dependency changed.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" PATH="$(/usr/libexec/java_home -v 25)/bin:$PATH" ./mvnw -B clean verify` — BUILD SUCCESS; 338 Surefire and 13 Failsafe tests, 0 failures, 0 errors, 0 skipped. `UiWebTest`: 6 passed. The line/branch counters summed across 22 module JaCoCo reports are 84.61% / 75.31%; this was computed from per-module reports, not a dedicated aggregate report.
+- Packaged module-path smoke on `127.0.0.1:8081`: the branded safe view returned for 400 (`/?locationPage=-1`), 403 (`/personas/search`) and 404 (`/missing-ui-route`); no Whitelabel page or exception details. Platform CSS, local Bootstrap CSS and the supplied SVG icon returned HTTP 200.
+- Chrome 158.0.8127.108 at 390x844 CSS pixels, DPR 1: the packaged 404 page has no horizontal overflow; measured document width 375px and error card width 335px. Actual screenshot: `docs/screenshots/error-page-404-390.png`.
+- The 409-specific message and generic fallback for other statuses are present in the shared template, but no real 409/500 response path was triggered. Dashboard metrics remain blocked on published Reporting contracts; real invoice/quotation print and POST validation-retention checks remain pending suitable fixtures and flows.
+- `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, but that file is absent in this checkout; this work follows the shared contract supplied in the task and the contract included in `specs/agents/02-ui.md`.
+
+## Prior UI checkpoints
+
+- Earlier starting commit: `67c2f4bac8e044ed2c7b136c25f90cd9f7cadcf1`
 - Earlier UI shell fix: `acae8ceac8b921b4fc9e000bab4990b00a607634`
 - Shared standalone-page styling commit: `3a033f2`
-- Current branch integration point before this checkpoint: `01c8dd6`
+- Earlier branch integration point: `01c8dd6`
 - Navigation reconciliation commit: `570b44d4102544b93309c8e068c0d544b75e0c38`
 - State: PARTIAL; the shared look and feel is applied to standalone pages, and navigation/dashboard include integrated modules. The shared mobile-table fallback now contains the Accounting mapping table at 360px without editing its feature-owned template. Dashboard reporting contracts remain unavailable; printable invoice/quotation fixtures and form-error retention were unavailable for manual checks.
 
@@ -26,7 +37,7 @@ and ownership are in `docs/ui-navigation.md`. The compact standalone-page
 fragment is `platform/fragments/module-header :: moduleHeader`. No Java route,
 asset-serving, dependency, migration or domain API changes were needed.
 
-## Changes and verification
+## Earlier UI changes and verification
 
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-shell.css`: no longer hides the implemented notifications route at phone widths.
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css`: uses the documented system-font stack.

@@ -9,10 +9,12 @@ feature page (`/crm/accounts`) and the newly integrated full-shell routes
 (`/storefront`, `/assets`, `/workforce` and `/projects`) through the embedded
 HTTP server. It checks rendered content, dashboard availability states,
 educational fixture labeling, navigation entries, local CSS/SVG assets and
-current-page shell rendering. All 112 earlier standalone page templates are
-checked for the local theme resources and shared header/skip-target contract.
-Existing platform and feature MVC/acceptance tests continue to exercise their
-routes and server-side authorization.
+current-page shell rendering. It also checks the shared error view on denied
+and missing routes, including safe copy, provenance, and absence of exception
+details. All 112 earlier standalone page templates are checked for the local
+theme resources and shared header/skip-target contract. Existing platform and
+feature MVC/acceptance tests continue to exercise their routes and server-side
+authorization.
 
 The repository gate is:
 
@@ -20,10 +22,12 @@ The repository gate is:
 ./mvnw clean verify
 ```
 
-On the `feature/ui` worktree starting at `01c8dd6` with the pending shared-table
-change, Java 25 `./mvnw -B clean verify` passed with 324 Surefire and 13 Failsafe
-tests; failures, errors and skips were all zero. The aggregate JaCoCo report
-measured 95.68% line and 79.20% branch coverage.
+On `feature/ui` at UI commit `c7f6009`, Java 25
+`./mvnw -B clean verify` passed with 338 Surefire and 13 Failsafe tests;
+failures, errors and skips were all zero. `UiWebTest` passed all 6 tests.
+Summing the line and branch counters from 22 module JaCoCo reports gives
+84.61% line and 75.31% branch coverage; these are per-module report totals,
+not a dedicated aggregate report.
 
 This verifies the current Maven build, existing tests and named-module
 distribution checks. For a live local run after verification:
@@ -45,7 +49,7 @@ viewports, and CRM accounts at 1440. These were captured with headless Chrome
 fresh database inside the worktree. The Dashboard screenshot sweep found no
 horizontal overflow at 360, 768, 1024, 1440 or 1920 CSS pixels.
 
-A live route sweep at the current integration point returned HTTP 200 for the
+An earlier live route sweep returned HTTP 200 for the
 published sidebar destinations, including CRM, Catalog, Pricing, Quotations,
 Sales, Storefront, Subscriptions, Inventory, Procurement, Fulfillment,
 Receivables, Payables,
@@ -54,6 +58,23 @@ entity search, Attachments and About. The default Viewer receives HTTP 403 for
 the admin-only Persona search and Audit destinations, as expected. Local
 Bootstrap CSS/JS, shared CSS/JS, the SVG icon sprite and all four supplied SVG
 marks also returned HTTP 200 with the expected content types.
+
+The full published-route sweep checked 28 routes at 360, 768, 1024, 1440 and
+1920 CSS pixels and at 720 CSS pixels with DPR 2 (168 route/viewport checks).
+All routes returned their expected statuses; no page overflow, broken images,
+external page resources or heading-count issues were observed. This sweep
+preceded the new error view, which was checked separately in the packaged app.
+
+The shared error view was smoke-tested in the packaged module-path app with
+HTML requests: `/personas/search` returned a safe branded 403,
+`/missing-ui-route` a safe branded 404, and `/?locationPage=-1` the generic
+safe 400 view. None exposed the Whitelabel page or exception details. The
+platform page CSS, local Bootstrap CSS and supplied SVG icon returned HTTP
+200. Chrome 158.0.8127.108 rendered the packaged 404 at a 390x844 CSS-pixel
+viewport (DPR 1); the document and card fit without horizontal overflow. The
+actual screenshot is `docs/screenshots/error-page-404-390.png`. The template
+also defines 409-specific copy and a generic fallback for other statuses, but
+real 409/500 responses were not triggered in this check.
 
 The packaged `/accounting` page was checked in Chrome 158.0.8127.108 at a
 360x900 CSS-pixel viewport (DPR 1). The shared fallback keeps the document
