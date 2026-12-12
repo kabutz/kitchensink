@@ -64,10 +64,11 @@
       <div class="ks-panel-heading">
         <div>
           <h2 id="store-title">Online Store</h2>
-          <p>Customer storefront preview</p>
+          <p>Browse the active B2C catalog</p>
         </div>
       </div>
-      <div th:replace="~{platform/fragments/components :: emptyState('Storefront unavailable', 'There is no storefront module or customer-facing catalog in this application yet.', null, null)}"></div>
+      <p>Product availability and prices are provided by the storefront and pricing services.</p>
+      <a class="btn btn-outline-primary" th:href="@{/storefront}">Browse Online Store</a>
     </section>
 
     <section class="ks-panel ks-span-7" aria-labelledby="notifications-title">
@@ -106,7 +107,17 @@
         <li><a th:href="@{/sales}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#orders"></use></svg>Sales Orders</a></li>
         <li><a th:href="@{/inventory}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#inventory"></use></svg>Inventory</a></li>
         <li><a th:href="@{/procurement}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#procurement"></use></svg>Procurement</a></li>
+        <li><a th:href="@{/fulfillment}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#operations"></use></svg>Fulfillment</a></li>
+        <li><a th:href="@{/storefront}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#orders"></use></svg>Online Store</a></li>
+        <li><a th:href="@{/subscriptions}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg>Subscriptions</a></li>
         <li><a th:href="@{/accounting}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg>Accounting</a></li>
+        <li><a th:href="@{/receivables}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg>Receivables</a></li>
+        <li><a th:href="@{/payables}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg>Payables</a></li>
+        <li><a th:href="@{/treasury}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg>Treasury</a></li>
+        <li><a th:href="@{/assets}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#entity"></use></svg>Fixed Assets</a></li>
+        <li><a th:href="@{/workforce}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg>Workforce</a></li>
+        <li><a th:href="@{/projects}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg>Projects</a></li>
+        <li><a th:href="@{/risk}"><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg>Risk</a></li>
       </ul>
     </section>
   </div>

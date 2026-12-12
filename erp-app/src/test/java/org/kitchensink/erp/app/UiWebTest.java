@@ -29,9 +29,24 @@ class UiWebTest {
         assertTrue(response.body().contains("Not available"));
         assertTrue(response.body().contains("No reporting data is available"));
         assertFalse(response.body().contains("12,846,320"));
+        assertFalse(response.body().contains("Storefront unavailable"));
+        assertTrue(response.body().contains("href=\"/storefront\""));
+        assertTrue(response.body().contains("href=\"/workforce\""));
+        assertTrue(response.body().contains("href=\"/projects\""));
         assertTrue(response.body().contains("Skip to main content"));
         assertTrue(response.body().contains("aria-current=\"page\""));
         assertTrue(response.body().contains("href=\"/notifications\""));
+    }
+
+    @Test
+    void newlyIntegratedShellPagesRenderWithTheirNavigationEntry() throws Exception {
+        for (String path : new String[] {"/storefront", "/assets", "/workforce", "/projects"}) {
+            Response response = get(path);
+
+            assertEquals(200, response.statusCode(), path);
+            assertTrue(response.body().contains("aria-current=\"page\""), path);
+            assertTrue(response.body().contains("Skip to main content"), path);
+        }
     }
 
     @Test
