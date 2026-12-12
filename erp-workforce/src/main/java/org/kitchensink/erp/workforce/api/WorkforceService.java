@@ -170,6 +170,26 @@ public interface WorkforceService {
                                        String projectReference, String taskReference, String idempotencyKey);
 
     /**
+     * Corrects a submitted time entry before approval, retaining immutable before/after values and a reason.
+     * Approved or rejected entries and entries in a payroll-locked period cannot be corrected.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param timeEntryId submitted line to correct
+     * @param correctedWorkDate corrected date worked, not in the future
+     * @param correctedHours positive exact decimal hours at two places
+     * @param correctedProjectReference optional opaque project reference
+     * @param correctedTaskReference optional opaque task reference requiring a project reference
+     * @param reason fictional explanation recorded with the immutable correction snapshot
+     * @param idempotencyKey stable exact-payload replay key
+     * @return the immutable correction snapshot
+     */
+    WorkforceTimeEntryCorrection correctSubmittedTimeEntry(Actor actor, long entityId, long timeEntryId,
+                                                            LocalDate correctedWorkDate, BigDecimal correctedHours,
+                                                            String correctedProjectReference,
+                                                            String correctedTaskReference, String reason,
+                                                            String idempotencyKey);
+
+    /**
      * Approves or rejects a submitted line after leave, daily and weekly working-time checks.
      * @param actor administrator
      * @param entityId owning legal entity
@@ -188,6 +208,15 @@ public interface WorkforceService {
      * @return entity-scoped time entries
      */
     List<WorkforceTimeEntry> timeEntries(Actor actor, long entityId);
+
+    /**
+     * Lists immutable correction snapshots for one entity-owned time entry in stable creation order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param timeEntryId source line
+     * @return correction history for the selected source line
+     */
+    List<WorkforceTimeEntryCorrection> timeEntryCorrections(Actor actor, long entityId, long timeEntryId);
 
     /**
      * Creates a submitted single-line expense claim; illustrative limits and receipt reference apply.
@@ -248,6 +277,29 @@ public interface WorkforceService {
      * @return approved simulation
      */
     WorkforcePayrollRun approvePayrollPreview(Actor actor, long entityId, long payrollRunId);
+
+    /**
+     * Cancels an active draft or approved simulation and releases its period without deleting the snapshot.
+     * Exact retries by the same administrator and reason return the cancelled run; no financial reversal is needed.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param payrollRunId active preview to cancel
+     * @param reason fictional cancellation explanation retained for audit
+     * @return cancelled historical preview
+     */
+    WorkforcePayrollRun cancelPayrollPreview(Actor actor, long entityId, long payrollRunId, String reason);
+
+    /**
+     * Recalculates a fresh draft from currently approved time after cancelling the latest preview for the period.
+     * The prior run and lines remain unchanged; a new entity-scoped key is required for the replacement snapshot.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param cancelledRunId latest cancelled preview to replace
+     * @param idempotencyKey stable exact-period replacement replay key
+     * @return the new draft preview linked to the cancelled run
+     */
+    WorkforcePayrollRun reopenPayrollPreview(Actor actor, long entityId, long cancelledRunId,
+                                             String idempotencyKey);
 
     /**
      * Lists monthly simulated payroll snapshots in descending period order.

@@ -20,6 +20,8 @@ import org.kitchensink.erp.workforce.api.WorkforceLeaveBalance;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollLine;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollRun;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
+import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -74,7 +76,13 @@ public class WorkforceController {
         model.addAttribute("leaveBalances", balances);
         model.addAttribute("shifts", workforce.shifts(actor, entityId));
         model.addAttribute("leaveRequests", workforce.leaveRequests(actor, entityId));
-        model.addAttribute("timeEntries", workforce.timeEntries(actor, entityId));
+        List<WorkforceTimeEntry> timeEntries = workforce.timeEntries(actor, entityId);
+        Map<Long, List<WorkforceTimeEntryCorrection>> timeCorrections = new HashMap<>();
+        for (WorkforceTimeEntry entry : timeEntries) {
+            timeCorrections.put(entry.id(), workforce.timeEntryCorrections(actor, entityId, entry.id()));
+        }
+        model.addAttribute("timeEntries", timeEntries);
+        model.addAttribute("timeCorrections", timeCorrections);
         model.addAttribute("expenseClaims", workforce.expenseClaims(actor, entityId));
         List<WorkforcePayrollRun> payrollRuns = workforce.payrollRuns(actor, entityId);
         Map<Long, List<WorkforcePayrollLine>> payrollLines = new HashMap<>();
@@ -87,8 +95,10 @@ public class WorkforceController {
         String nonce = UUID.randomUUID().toString();
         model.addAttribute("leaveKey", "leave-" + nonce);
         model.addAttribute("timeKey", "time-" + nonce);
+        model.addAttribute("timeCorrectionNonce", nonce);
         model.addAttribute("expenseKey", "expense-" + nonce);
         model.addAttribute("payrollKey", "payroll-" + nonce);
+        model.addAttribute("payrollReopenNonce", nonce);
         LocalDate today = LocalDate.now(clock);
         model.addAttribute("today", today);
         model.addAttribute("payrollStart", today.withDayOfMonth(1));
@@ -183,6 +193,19 @@ public class WorkforceController {
                 projectReference, taskReference, idempotencyKey));
     }
 
+    /** Corrects a submitted timesheet line while retaining the previous values and explanation. */
+    @PostMapping("/workforce/time/{entryId}/correct")
+    public String correctTime(@PathVariable long entryId, @RequestParam LocalDate workDate,
+                              @RequestParam BigDecimal hours,
+                              @RequestParam(defaultValue = "") String projectReference,
+                              @RequestParam(defaultValue = "") String taskReference,
+                              @RequestParam String reason, @RequestParam String idempotencyKey,
+                              HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Submitted timesheet corrected; previous values are retained.",
+                () -> workforce.correctSubmittedTimeEntry(actor(session), selectedEntityId(session), entryId,
+                        workDate, hours, projectReference, taskReference, reason, idempotencyKey));
+    }
+
     /** Approves or rejects a submitted timesheet line. */
     @PostMapping("/workforce/time/{entryId}/decision")
     public String decideTime(@PathVariable long entryId, @RequestParam WorkforceApprovalStatus decision,
@@ -227,6 +250,23 @@ public class WorkforceController {
     public String approvePayroll(@PathVariable long runId, HttpSession session, RedirectAttributes redirect) {
         return action(session, redirect, "Simulated payroll preview approved; no journal or payment.",
                 () -> workforce.approvePayrollPreview(actor(session), selectedEntityId(session), runId));
+    }
+
+    /** Cancels an active simulated payroll preview while retaining its calculation snapshot. */
+    @PostMapping("/workforce/payroll/{runId}/cancel")
+    public String cancelPayroll(@PathVariable long runId, @RequestParam String reason,
+                                HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Payroll preview cancelled; snapshot retained and period released.",
+                () -> workforce.cancelPayrollPreview(actor(session), selectedEntityId(session), runId, reason));
+    }
+
+    /** Recalculates a fresh non-posting preview from the current approved time records. */
+    @PostMapping("/workforce/payroll/{runId}/reopen")
+    public String reopenPayroll(@PathVariable long runId, @RequestParam String idempotencyKey,
+                                HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Fresh simulated payroll preview created; earlier snapshots are retained.",
+                () -> workforce.reopenPayrollPreview(actor(session), selectedEntityId(session), runId,
+                        idempotencyKey));
     }
 
     private String action(HttpSession session, RedirectAttributes redirect, String success, Runnable operation) {
