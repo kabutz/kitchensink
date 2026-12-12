@@ -34,6 +34,7 @@ import org.kitchensink.erp.inventory.api.InventoryReservation;
 import org.kitchensink.erp.inventory.api.InventoryReservationAllocation;
 import org.kitchensink.erp.inventory.api.InventorySerial;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryTraceEntry;
 import org.kitchensink.erp.inventory.api.InventoryTransfer;
 import org.kitchensink.erp.inventory.api.InventoryTransferLine;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
@@ -1399,6 +1400,50 @@ public class JdbcInventoryService implements InventoryService {
                         rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
                         rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"), rs.getString("memo")),
                 entityId, movementId);
+    }
+
+    @Override
+    public InventoryPage<InventoryTraceEntry> traceBatch(Actor actor, long entityId, long skuId,
+                                                         String batchCode, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch("", page, size);
+        String code = batchCode == null ? "" : batchCode.strip();
+        if (code.isEmpty() || code.length() > 60) {
+            throw new IllegalArgumentException("A canonical batch code of 1–60 characters is required.");
+        }
+        long id = batchId(entityId, skuId, code);
+        BatchHeader batch = batch(entityId, skuId, id);
+        String currency = platform.legalEntity(actor, entityId).currency();
+        List<InventoryTraceEntry> rows = jdbc.query("SELECT m.id AS trace_movement_id, m.reference, m.source_type, "
+                        + "m.source_reference, m.movement_date, m.description, l.*, fb.code AS from_code, "
+                        + "tb.code AS to_code, r.restockable AS return_restockable "
+                        + "FROM inventory_movement_line l JOIN inventory_movement m "
+                        + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                        + "LEFT JOIN inventory_bin fb ON fb.entity_id = l.entity_id AND fb.id = l.from_bin_id "
+                        + "LEFT JOIN inventory_bin tb ON tb.entity_id = l.entity_id AND tb.id = l.to_bin_id "
+                        + "LEFT JOIN inventory_return r ON r.entity_id = m.entity_id AND m.source_type = 'RETURN' "
+                        + "AND CAST(r.id AS VARCHAR(80)) = m.source_reference "
+                        + "WHERE l.entity_id = ? AND l.sku_id = ? AND l.batch_id = ? "
+                        + "ORDER BY m.movement_date DESC, m.id DESC, l.line_number LIMIT ? OFFSET ?",
+                (rs, row) -> {
+                    Boolean restockable = rs.getObject("return_restockable", Boolean.class);
+                    if ("RETURN".equals(rs.getString("source_type")) && restockable == null) {
+                        throw new IllegalStateException("Return trace has no recorded disposition.");
+                    }
+                    InventoryMovementLine line = new InventoryMovementLine(rs.getInt("line_number"),
+                            rs.getLong("sku_id"), rs.getString("sku_code"), rs.getString("product_name"),
+                            rs.getString("unit_code"), rs.getObject("from_bin_id", Long.class),
+                            rs.getString("from_code"), rs.getObject("to_bin_id", Long.class), rs.getString("to_code"),
+                            rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                            rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"), rs.getString("memo"));
+                    return new InventoryTraceEntry(entityId, rs.getLong("trace_movement_id"), rs.getString("reference"),
+                            rs.getString("source_type"), rs.getString("source_reference"),
+                            rs.getDate("movement_date").toLocalDate(), rs.getString("description"),
+                            currency, batch.expiresOn(), restockable,
+                            rs.getObject("source_issue_movement_id", Long.class),
+                            rs.getObject("source_issue_line_number", Integer.class), line);
+                }, entityId, skuId, id, size + 1, (long) page * size);
+        return page(rows, page, size);
     }
 
     @Override

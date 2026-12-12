@@ -363,6 +363,27 @@ public class InventoryController {
                 "Reorder threshold saved.", redirect, "/inventory");
     }
 
+    /** Renders exact physical batch/serial genealogy without changing stock or financial state. */
+    @GetMapping("/inventory/trace")
+    public String trace(@RequestParam long skuId, @RequestParam String batchCode,
+                        @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
+        if (page < 0 || page > 1000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid trace page.");
+        }
+        try {
+            var trace = inventory.traceBatch(actor(session), entityId(session), skuId, batchCode, page, 20);
+            model.addAttribute("trace", trace);
+            model.addAttribute("skuId", skuId);
+            model.addAttribute("batchCode", batchCode.strip());
+            model.addAttribute("page", page);
+            return "inventory/trace";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Shows filtered immutable inventory movement history. */
     @GetMapping("/inventory/movements")
     public String movements(@RequestParam(defaultValue = "") String text,

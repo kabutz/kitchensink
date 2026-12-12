@@ -328,6 +328,88 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
     }
 
+    /** INV-TRACE-01: exact identity retains depleted lot genealogy without another SKU's same code. */
+    @Test
+    void batchTraceIsExactPagedAndRetainedAfterDepletionAndRetirement() {
+        receive(lotSku, "TRACE-RCV", "3", "2", "TRACE.LOT", DATE.plusDays(20), List.of());
+        receive(serialSku, "TRACE-SERIAL", "1", "7", null, null, List.of("TRACE.LOT"));
+        var issue = inventory.issue(ADMIN, entityId, "TRACE-ISS", bin, DATE, "Lot issue",
+                List.of(item(lotSku, "1", "EA", "0", "TRACE.LOT", null, List.of())));
+        long transfer = inventory.createTransfer(ADMIN, entityId, "TRACE-TR", bin, secondBin, DATE,
+                "Return dispatched lot", List.of(item(lotSku, "1", "EA", "0", "TRACE.LOT", null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE, "Returned to source");
+        inventory.receiveReturn(ADMIN, entityId, "TRACE-RET", issue.id(), 1, bin, BigDecimal.ONE,
+                DATE.plusDays(1), true, "Customer return");
+        inventory.issue(ADMIN, entityId, "TRACE-END", bin, DATE.plusDays(2), "Deplete lot",
+                List.of(item(lotSku, "3", "EA", "0", "TRACE.LOT", null, List.of())));
+        assertTrue(inventory.searchLots(VIEWER, entityId, "TRACE.LOT", 0, 10).entries().isEmpty());
+        var whole = inventory.traceBatch(VIEWER, entityId, lotSku, " TRACE.LOT ", 0, 100);
+        assertEquals(6, whole.entries().size());
+        assertFalse(whole.hasNext());
+        assertEquals("TRACE-END", whole.entries().getFirst().reference());
+        assertTrue(whole.entries().stream().allMatch(row -> row.line().skuId() == lotSku
+                && "TRACE.LOT".equals(row.line().batchCode()) && row.line().serialCode() == null
+                && "USD".equals(row.currency()) && DATE.plusDays(20).equals(row.expiresOn())));
+        var returned = whole.entries().stream().filter(row -> row.sourceType().equals("RETURN"))
+                .findFirst().orElseThrow();
+        assertEquals(Boolean.TRUE, returned.restockable());
+        assertEquals(issue.id(), returned.sourceIssueMovementId().longValue());
+        assertEquals(1, returned.sourceIssueMovementLineNumber().intValue());
+        assertEquals(new BigDecimal("2.00"), returned.line().extendedCost());
+        var first = inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", 0, 2);
+        var second = inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", 1, 2);
+        var last = inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", 2, 2);
+        assertTrue(first.hasNext());
+        assertTrue(second.hasNext());
+        assertFalse(last.hasNext());
+        var combined = new java.util.ArrayList<>(first.entries());
+        combined.addAll(second.entries());
+        combined.addAll(last.entries());
+        assertEquals(whole.entries(), combined);
+        assertTrue(inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", 3, 2).entries().isEmpty());
+        var serial = inventory.traceBatch(VIEWER, entityId, serialSku, "TRACE.LOT", 0, 10);
+        assertEquals(1, serial.entries().size());
+        assertEquals("TRACE.LOT", serial.entries().getFirst().line().serialCode());
+        assertTrue(serial.entries().getFirst().expiresOn() == null);
+        var serialIssue = inventory.issue(ADMIN, entityId, "TRACE-SER-ISS", bin, DATE.plusDays(3), "Serial issue",
+                List.of(item(serialSku, "1", "EA", "0", null, null, List.of("TRACE.LOT"))));
+        inventory.receiveReturn(ADMIN, entityId, "TRACE-SER-SCRAP", serialIssue.id(), 1, bin, BigDecimal.ONE,
+                DATE.plusDays(4), false, "Damaged serial");
+        var scrapped = inventory.traceBatch(VIEWER, entityId, serialSku, "TRACE.LOT", 0, 10).entries().getFirst();
+        assertEquals(Boolean.FALSE, scrapped.restockable());
+        assertEquals(serialIssue.id(), scrapped.sourceIssueMovementId().longValue());
+        assertEquals(new BigDecimal("0.00"), scrapped.line().extendedCost());
+        assertEquals(new BigDecimal("1.000000"), scrapped.line().quantity());
+        receive(bulkSku, "TRACE-BULK", "1", "0", null, null, List.of());
+        assertEquals(1, inventory.traceBatch(VIEWER, entityId, bulkSku, "@BULK", 0, 10).entries().size());
+        catalog.changeLifecycle(ADMIN, entityId, lotSku, CatalogLifecycle.DISCONTINUED);
+        assertEquals(whole, inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", 0, 100));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, lotSku, "MISSING", 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, bulkSku, "TRACE.LOT", 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", 0, 101));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, lotSku, null, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, lotSku, "X".repeat(61), 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, serialSku, "trace.lot", 0, 10));
+        platform.createLegalEntity(ADMIN, "TRACE-OTHER" + suffix, "Other trace books", "EUR");
+        long other = platform.legalEntities(ADMIN).stream().filter(row -> row.code().equals("TRACE-OTHER" + suffix))
+                .findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.traceBatch(ADMIN, other, lotSku, "TRACE.LOT", 0, 10));
+        platform.setViewerEntityAccess(ADMIN, entityId, false);
+        assertThrows(SecurityException.class,
+                () -> inventory.traceBatch(VIEWER, entityId, lotSku, "TRACE.LOT", 0, 10));
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(ADMIN, entityId, warehouse).totalValue());
+    }
+
     /** INV-SERIAL-02: adjustments and counts cannot create two or fractional units of one serial. */
     @Test
     void serializedAdjustmentsAndCountsCannotDuplicateOrFractionalizeSerials() {

@@ -151,6 +151,22 @@ public interface InventoryService {
     /** Searches immutable movement history by literal reference, SKU or description. */
     InventoryPage<InventoryMovement> searchMovements(Actor actor, long entityId, String text,
                                                        int page, int size);
+    /**
+     * Reads physical movement lines for an exact SKU/batch identity, including depleted stock.
+     * Serial batch codes preserve case; use canonical codes from the existing public snapshots.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param skuId Inventory SKU identity, scoped to this entity
+     * @param batchCode canonical batch/serial code, 1–60 characters; bulk uses @BULK
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 through 100
+     * @return matching immutable lines in descending date/event and ascending line order
+     * @throws IllegalArgumentException for missing identity or invalid code/paging
+     * @throws SecurityException for denied entity access
+     * @throws IllegalStateException for a return missing its recorded disposition
+     */
+    InventoryPage<InventoryTraceEntry> traceBatch(Actor actor, long entityId, long skuId,
+                                                  String batchCode, int page, int size);
     /** Searches current lot balances, excluding expired lots from the available quantity. */
     InventoryPage<InventoryLot> searchLots(Actor actor, long entityId, String text, int page, int size);
     /** Searches serial history including issued, scrapped and in-transit identities. */

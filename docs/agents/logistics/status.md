@@ -327,3 +327,41 @@ MISSING/found serial recovery assertions, a focused public-API regression run
 also passed (1 test, zero failures/errors/skips). Production source is unchanged
 between those checks. This passing slice is being committed before immutable
 full-reactor validation. Full-scope coverage and journal orchestration remain open.
+
+Exact batch trace proposal published before implementation. New traceBatch query
+and InventoryTraceEntry report selected immutable lines for entity/SKU/batch,
+including original expiry, explicit currency and return disposition. Physical
+history remains for depleted/retired lots and scrapped serials; mixed-SKU documents
+are filtered at line level. Real lot/serial/movement links lead to the new read-only
+trace page. Focused Java 25 verify/Javadoc PASS (Inventory 37, Catalog 13,
+Foundation 4); final scrap/bulk/canonical-code boundary additions are being tested
+before commit. No schema, wiring, edge or journal changes.
+
+## Pinned count/return verification
+
+Immutable commit `a3eb15ad2ed63ad361f653a9995821c26d958bf7` passed Java 25
+`./mvnw clean verify` at 2026-12-12 13:40:00 Europe/Athens: 329 tests,
+zero failures/errors/skips. Archive `/tmp/kitchensink-logistics-a3eb15a.gsd6E6`,
+log `/tmp/logistics-pinned-a3eb15a-verify.log`. Module line/branch coverage:
+Inventory 87.77%/73.11%, Procurement 83.57%/59.37%, Fulfillment 83.16%/62.09%.
+Coverage remains below business targets; no gate or test was disabled. Existing
+packaged module-path/restart checks pass; coupled journal E2E is still blocked on
+Workflow/Accounting orchestration. No persistent database reset or service remains.
+
+## Exact physical batch trace checkpoint
+
+INV-TRACE-01 implements `InventoryService.traceBatch` and `InventoryTraceEntry`:
+exact entity/SKU/canonical batch, immutable event/line identity and quantities/cost,
+expiry/currency, return disposition and original issue/line genealogy. No fuzzy
+matching or mixed-document leakage. Real lot, serial and movement links open
+`/inventory/trace`; role/entity checks and bounded stable paging apply. Depleted/
+retired lots, scrapped serials and @BULK retain history. Contract is PROPOSED for
+external acceptance; no schema, module edge, journal or shared UI resource change.
+
+Java 25 `./mvnw -pl erp-inventory -am verify javadoc:javadoc` PASS at 15:11:48:
+Inventory 37, Catalog 13, Foundation 4, zero failures/errors/skips; existing Javadoc
+warnings remain. Added return-genealogy rendering assertion then corrected a test
+compile error (issue returns InventoryMovement, not long); its focused MVC rerun
+PASS, 1/0/0/0 at 15:13:05. Full immutable-reactor validation follows commit.
+Scope remains PARTIAL: coverage targets and accepted partial-consumption/date
+contracts, migration upgrade coordination, Workflow journal E2E remain open.
