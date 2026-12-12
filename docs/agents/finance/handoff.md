@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified code revision: `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` on `feature/finance`; stable refund-reference idempotency is committed and packaged acceptance passes.
-- After the documentation checkpoint, this branch is 6 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting and receivables meet their JaCoCo floors; payables, treasury and risk remain below one or both thresholds, and the real cross-module numerical flow is absent. The focused finance reactor passed 158 tests across 33 reports; the app reactor passed 218 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 230 tests across 43 reports, including 12 `DistributionIT` tests after `V11005`. See `status.md` for current coverage.
+- Latest verified code revision: `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` on `feature/finance`; AP approval, proposal idempotency, and coverage work are committed.
+- After the documentation checkpoint, this branch is 8 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables and payables meet their JaCoCo floors; treasury and risk remain below one or both thresholds, and the real cross-module numerical flow is absent. The focused finance reactor passed 177 tests across 33 reports; the app reactor passed 237 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 249 tests across 43 reports, including 12 `DistributionIT` tests after `V12003`. See `status.md` for current coverage.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
@@ -57,15 +57,16 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-payables` / `org.kitchensink.erp.payables` |
 | Depends (module-info) | foundation, platform, crm, pricing, accounting, procurement |
-| Migration | `V12001` + `V12002__payables_dispute_proposal_expense.sql` (range V12001–V12999) |
-| SHA | `e21e53087a85d86e87acd01029681fd9d3c9b632` |
+| Migration | `V12001__payables_ap.sql` + `V12002__payables_dispute_proposal_expense.sql` + `V12003__payment_proposal_payload_hash.sql` (range V12001–V12999) |
+| SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (override and proposal retry fix) |
 | Wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
-| Tests | `./mvnw -pl erp-payables -am test -Dsurefire.failIfNoSpecifiedTests=false -B` → **13 passed** |
-| Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit |
+| Tests / coverage | Java 25 `./mvnw -pl erp-payables -am verify -B` → **32 passed**, 0 failures/errors/skips; module `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. |
+| Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit. An explicit exception override records its reason, marks accepted lines/header `MATCHED`, then still requires approval before posting. |
 | Posting | PO invoice: Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / variance EXPENSE / Cr AP. Expense invoice: Dr EXPENSE / Dr INPUT_VAT / Cr AP. Paired receipt accrual creation remains Workflow's job. |
 | Gap-fill | Disputes (block allocation), payment proposals (execute → payment+allocate), non-PO expenses, supplier statements |
 | Ownership | Procurement owns receipt quantities; Payables owns AP subledger and GL via Accounting |
 | States | DRAFT → MATCHED / EXCEPTION → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED; disputed flag independent |
+| Proposal retries | Payload hash includes reference, optional supplier, as-of date, and canonical invoice-ID set. Exact entity-scoped `sourceKey` retries return the saved proposal; changed payloads reject. `V12003` lazily reconstructs hashes for legacy proposal rows. |
 
 ### Treasury public contract — AVAILABLE
 
@@ -113,7 +114,7 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting and receivables coverage pass; Payables is the next coverage task. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting, receivables and payables coverage pass; Treasury is the next coverage task. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
 
 ### Global docs
 
@@ -142,7 +143,7 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all
 1. Accounting V05002 mappings (finance-owned) — **committed** `6d36376`.
 2. `erp-receivables` module (finance-owned) — **AVAILABLE** `8413ac5` (refund-reference idempotency; coverage floors pass).
 3. Root/app wiring for receivables (Core) — `ecb2fcc`.
-4. `erp-payables` module (finance-owned) — **AVAILABLE** `6ee17ee`.
+4. `erp-payables` module (finance-owned) — **AVAILABLE** `ebcf724` (coverage floors pass; proposal payload hashes verified).
 5. Root/app wiring for payables (Core) — `47258fc`.
 6. `erp-treasury` module (finance-owned) — **AVAILABLE** `199e5e3`.
 7. Root/app wiring for treasury (Core) — `9071e95`.
@@ -150,4 +151,4 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
-12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting and receivables coverage floors pass; continue with Payables, then Treasury and Risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables and payables coverage floors pass; continue with Treasury, then Risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
