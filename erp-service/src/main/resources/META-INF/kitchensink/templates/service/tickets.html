@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Service Desk | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Service Desk</h1>
+    <p>Tickets are opened for registered installed equipment and snapshot the cited warranty and SLA evidence.
+      This workflow does not assign technicians, reserve/consume parts, or bill.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/service/assets}">Installed equipment</a> · <a th:href="@{/service/tickets}">Service Desk</a>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="ticket-search-heading">
+      <h2 id="ticket-search-heading">Search tickets</h2>
+      <form method="get" th:action="@{/service/tickets}" class="row g-2">
+        <label for="ticketText">Ticket, serial, customer, SKU, issue, order or shipment reference</label>
+        <input class="form-control" id="ticketText" name="text" maxlength="100" th:value="${text}">
+        <label for="ticketState">State</label>
+        <select class="form-select" id="ticketState" name="state">
+          <option value="" th:selected="${state == ''}">All states</option>
+          <option th:each="ticketState : ${T(org.kitchensink.erp.service.api.ServiceTicketState).values()}"
+                  th:value="${ticketState.name()}" th:text="${ticketState.name()}"
+                  th:selected="${state == ticketState.name()}"></option>
+        </select>
+        <button class="btn btn-primary" type="submit">Search tickets</button>
+      </form>
+      <p th:if="${#lists.isEmpty(tickets.entries())}">No service tickets match this search.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Entity-owned diagnostic tickets and their recorded equipment/warranty state</caption>
+          <thead><tr><th scope="col">Ticket</th><th scope="col">Serial</th><th scope="col">Customer</th>
+            <th scope="col">Issue</th><th scope="col">State</th><th scope="col">Warranty at opening</th></tr></thead>
+          <tbody>
+          <tr th:each="ticket : ${tickets.entries()}">
+            <td><a th:href="@{/service/tickets/{id}(id=${ticket.id()})}" th:text="${ticket.reference()}"></a></td>
+            <td th:text="${ticket.serialCode()}"></td>
+            <td th:text="${ticket.customerReference() + ' — ' + ticket.customerName()}"></td>
+            <td th:text="${ticket.issueCode()}"></td>
+            <td th:text="${ticket.state().name()}"></td>
+            <td th:text="${ticket.warrantyCoverage().status().name()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="Service ticket pages">
+        <a th:if="${page > 0}" th:href="@{/service/tickets(text=${text},state=${state},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${tickets.hasNext()}" th:href="@{/service/tickets(text=${text},state=${state},page=${page + 1})}">Next</a>
+      </nav>
+    </section>
+
+    <section aria-labelledby="open-ticket-heading">
+      <h2 id="open-ticket-heading">Open a diagnostic ticket</h2>
+      <p>Enter the actual SLA target/calendar from the cited agreement. Service derives the customer, serial, SKU,
+        Sales order, shipment and warranty status from the selected installed asset.</p>
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/service/tickets}">
+        <input type="hidden" name="requestKey" th:value="${requestKey}">
+        <label for="assetId">Installed asset ID</label>
+        <input class="form-control" id="assetId" name="assetId" type="number" min="1" required>
+        <label for="issueCode">Issue code</label>
+        <input class="form-control" id="issueCode" name="issueCode" maxlength="40" required>
+        <label for="description">Reported problem</label>
+        <textarea class="form-control" id="description" name="description" maxlength="2000" required></textarea>
+        <label for="targetBusinessMinutes">SLA target (business minutes)</label>
+        <input class="form-control" id="targetBusinessMinutes" name="targetBusinessMinutes" type="number" min="1" required>
+        <label for="zoneId">SLA time zone</label>
+        <input class="form-control" id="zoneId" name="zoneId" maxlength="80" required>
+        <label for="workingDays">SLA working weekdays (comma-separated)</label>
+        <input class="form-control" id="workingDays" name="workingDays" maxlength="80" required>
+        <label for="opensAt">Local opening time</label>
+        <input class="form-control" id="opensAt" name="opensAt" type="time" required>
+        <label for="closesAt">Local closing time</label>
+        <input class="form-control" id="closesAt" name="closesAt" type="time" required>
+        <label for="holidays">SLA holidays (comma-separated ISO dates)</label>
+        <input class="form-control" id="holidays" name="holidays" maxlength="4000">
+        <label for="slaEvidenceReference">SLA agreement reference</label>
+        <input class="form-control" id="slaEvidenceReference" name="slaEvidenceReference" maxlength="160" required>
+        <button class="btn btn-primary mt-2" type="submit">Open diagnostic ticket</button>
+      </form>
+      <p th:if="${actor.role().name() != 'ADMIN'}">Only an administrator can open or change service tickets.</p>
+    </section>
+  </main>
+</body>
+</html>

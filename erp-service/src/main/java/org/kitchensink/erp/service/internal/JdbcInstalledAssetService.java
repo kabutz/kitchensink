@@ -38,7 +38,6 @@ import org.kitchensink.erp.service.api.InstalledAssetSnapshot;
 import org.kitchensink.erp.service.api.WarrantyCoverageCalculator;
 import org.kitchensink.erp.service.api.WarrantyCoverageResult;
 import org.kitchensink.erp.service.api.WarrantyEvaluationRequest;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -64,6 +63,7 @@ public class JdbcInstalledAssetService implements InstalledAssetService {
             rs.getString("warranty_evidence_reference"), Instant.parse(rs.getString("registered_at")));
 
     private final JdbcTemplate jdbc;
+    private final ServiceEntityWriteLock entityWriteLock;
     private final PlatformService platform;
     private final CatalogService catalog;
     private final CrmService crm;
@@ -74,10 +74,12 @@ public class JdbcInstalledAssetService implements InstalledAssetService {
     private final WarrantyCoverageCalculator warranty = new WarrantyCoverageCalculator();
 
     /** Creates the adapter using public source contracts and an injected clock. */
-    public JdbcInstalledAssetService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
+    public JdbcInstalledAssetService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
+                                     PlatformService platform, CatalogService catalog,
                                      CrmService crm, SalesService sales, FulfillmentService fulfillment,
                                      InventoryService inventory, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+        this.entityWriteLock = Objects.requireNonNull(entityWriteLock, "entityWriteLock");
         this.platform = Objects.requireNonNull(platform, "platform");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
         this.crm = Objects.requireNonNull(crm, "crm");
@@ -95,7 +97,7 @@ public class JdbcInstalledAssetService implements InstalledAssetService {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         Objects.requireNonNull(request, "request");
-        lockEntityForAssetWrite(entityId);
+        entityWriteLock.lock(entityId);
 
         AssetHeader existing = findByRequestKey(entityId, request.requestKey());
         if (existing != null) {
@@ -110,21 +112,7 @@ public class JdbcInstalledAssetService implements InstalledAssetService {
             throw new IllegalArgumentException("This serialized SKU is already registered as installed equipment");
         }
         Instant registeredAt = clock.instant();
-        long assetId;
-        try {
-            assetId = insertAsset(entityId, request, source, actor.id(), registeredAt);
-        } catch (DuplicateKeyException exception) {
-            AssetHeader concurrent = findByRequestKey(entityId, request.requestKey());
-            if (concurrent != null) {
-                InstalledAsset persisted = loadAsset(entityId, concurrent.id());
-                if (matches(persisted, request)) {
-                    return persisted;
-                }
-                throw new IllegalArgumentException("Installed asset request key was already used with different content",
-                        exception);
-            }
-            throw new IllegalArgumentException("This serialized SKU was registered concurrently", exception);
-        }
+        long assetId = insertAsset(entityId, request, source, actor.id(), registeredAt);
         insertExclusions(entityId, assetId, request.excludedIssueCodes());
         insertEvent(entityId, assetId, 1, "REGISTERED",
                 "Registered from delivered shipment " + source.shipment().reference(), actor.id(), registeredAt);
@@ -273,18 +261,6 @@ public class JdbcInstalledAssetService implements InstalledAssetService {
         return matches.isEmpty() ? null : matches.getFirst();
     }
 
-    private void lockEntityForAssetWrite(long entityId) {
-        try {
-            jdbc.update("INSERT INTO service_asset_entity_write_lock (entity_id) VALUES (?)", entityId);
-        } catch (DuplicateKeyException ignored) {
-            // The persistent entity row is the serialization point for all asset registrations in this entity.
-        }
-        Long lockedEntityId = jdbc.queryForObject("SELECT entity_id FROM service_asset_entity_write_lock"
-                + " WHERE entity_id = ? FOR UPDATE", Long.class, entityId);
-        if (lockedEntityId == null || lockedEntityId != entityId) {
-            throw new IllegalStateException("Could not acquire the Service asset write lock");
-        }
-    }
 
     private Long findBySerial(long entityId, long skuId, String serialCode) {
         List<Long> ids = jdbc.query("SELECT id FROM service_installed_asset"

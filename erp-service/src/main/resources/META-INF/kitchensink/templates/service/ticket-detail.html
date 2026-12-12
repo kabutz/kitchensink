@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Service ticket | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Service ticket <span th:text="${ticket.reference()}"></span></h1>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/service/tickets}">Service Desk</a> · <span th:text="${ticket.reference()}"></span>
+    </nav>
+
+    <section aria-labelledby="ticket-summary-heading" class="mb-4">
+      <h2 id="ticket-summary-heading">Ticket and ownership</h2>
+      <dl class="row">
+        <dt class="col-sm-4">State</dt><dd class="col-sm-8" th:text="${ticket.state().name()}"></dd>
+        <dt class="col-sm-4">Issue</dt><dd class="col-sm-8" th:text="${ticket.issueCode()}"></dd>
+        <dt class="col-sm-4">Reported problem</dt><dd class="col-sm-8" th:text="${ticket.description()}"></dd>
+        <dt class="col-sm-4">Customer</dt><dd class="col-sm-8" th:text="${ticket.customerReference() + ' — ' + ticket.customerName()}"></dd>
+        <dt class="col-sm-4">Equipment</dt><dd class="col-sm-8" th:text="${ticket.skuCode() + ' — ' + ticket.serialCode()}"></dd>
+        <dt class="col-sm-4">Sales order</dt><dd class="col-sm-8" th:text="${ticket.sourceSalesOrderReference()}"></dd>
+        <dt class="col-sm-4">Shipment</dt><dd class="col-sm-8" th:text="${ticket.sourceShipmentReference()}"></dd>
+        <dt class="col-sm-4">Opened</dt><dd class="col-sm-8" th:text="${ticket.openedAt() + ' (' + ticket.openedOn() + ')'}"></dd>
+        <dt class="col-sm-4">Warranty at opening</dt><dd class="col-sm-8" th:text="${ticket.warrantyCoverage().status().name()}"></dd>
+        <dt class="col-sm-4">Warranty evidence</dt><dd class="col-sm-8" th:text="${ticket.warrantyEvidenceReference()}"></dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="sla-status-heading" class="mb-4">
+      <h2 id="sla-status-heading">SLA status at <span th:text="${slaStatus.measuredAt()}"></span></h2>
+      <p>Elapsed business time: <span th:text="${slaStatus.evaluation().elapsedBusinessTime()}"></span>;
+        target: <span th:text="${slaStatus.evaluation().targetBusinessTime()}"></span>;
+        remaining: <span th:text="${slaStatus.evaluation().remainingBusinessTime()}"></span>;
+        breached: <span th:text="${slaStatus.evaluation().breached()}"></span>.</p>
+      <p>SLA agreement: <span th:text="${ticket.slaEvidenceReference()}"></span>;
+        calendar zone: <span th:text="${ticket.businessHoursCalendar().zoneId()}"></span>.</p>
+    </section>
+
+    <section th:if="${actor.role().name() == 'ADMIN'}" aria-labelledby="ticket-actions-heading" class="mb-4">
+      <h2 id="ticket-actions-heading">Diagnostic-only actions</h2>
+      <p>Completing this ticket confirms only work that used no parts. Waiting for parts does not reserve or promise stock.</p>
+      <form method="post" th:action="@{/service/tickets/{id}/transition(id=${ticket.id()})}">
+        <input type="hidden" name="requestKey" th:value="${transitionRequestKey}">
+        <label for="command">Allowed transition</label>
+        <select class="form-select" id="command" name="command" required>
+          <option th:if="${ticket.state().name() == 'OPEN'}" value="START_WORK">Start diagnostic work</option>
+          <option th:if="${ticket.state().name() == 'OPEN'}" value="CANCEL">Cancel before work starts</option>
+          <option th:if="${ticket.state().name() == 'IN_PROGRESS'}" value="WAIT_FOR_PARTS">Wait for parts (no reservation)</option>
+          <option th:if="${ticket.state().name() == 'IN_PROGRESS'}" value="COMPLETE_NO_PARTS">Complete work with no parts</option>
+          <option th:if="${ticket.state().name() == 'WAITING_FOR_PARTS'}" value="RESUME_WORK">Resume work</option>
+          <option th:if="${ticket.state().name() == 'COMPLETED_NO_PARTS'}" value="REOPEN">Reopen ticket</option>
+        </select>
+        <label for="transitionDetail">Reason or work summary</label>
+        <input class="form-control" id="transitionDetail" name="detail" maxlength="500" required>
+        <button class="btn btn-primary mt-2" type="submit">Apply transition</button>
+      </form>
+      <form th:if="${ticket.state().name() != 'CANCELLED'}" method="post"
+            th:action="@{/service/tickets/{id}/notes(id=${ticket.id()})}">
+        <input type="hidden" name="requestKey" th:value="${noteRequestKey}">
+        <label for="workNote">Append work note</label>
+        <textarea class="form-control" id="workNote" name="note" maxlength="2000" required></textarea>
+        <button class="btn btn-secondary mt-2" type="submit">Add work note</button>
+      </form>
+    </section>
+    <p th:if="${actor.role().name() != 'ADMIN'}">Ticket changes are administrator-only in this demo.</p>
+
+    <section aria-labelledby="ticket-history-heading">
+      <h2 id="ticket-history-heading">Append-only ticket history</h2>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Service ticket events in recorded order</caption>
+          <thead><tr><th scope="col">Event</th><th scope="col">Transition</th><th scope="col">Details</th>
+            <th scope="col">Actor</th><th scope="col">Occurred at (UTC)</th></tr></thead>
+          <tbody>
+          <tr th:each="event : ${ticket.history()}">
+            <td th:text="${event.eventType()}"></td>
+            <td th:text="${(event.fromState() == null ? '—' : event.fromState().name()) + ' → ' + event.toState().name()}"></td>
+            <td th:text="${event.detail()}"></td>
+            <td th:text="${event.actorId()}"></td>
+            <td th:text="${event.occurredAt()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -13,6 +13,14 @@ This module contains evidence-backed installed-asset persistence, pure warranty-
 - `/service/assets` provides entity-scoped literal search, bounded paging and an administrator registration form. `/service/assets/{id}` displays source/history snapshots and a non-posting warranty preview.
 - `InstalledAssetServiceTest` covers exact lineage, inclusive dates/exclusions, duplicate/changed sequential and concurrent retries, stale/missing/non-serial source rejection, entity access, literal search/paging, rollback on audit failure, and the rendered HTTP routes.
 
+## Diagnostic tickets (`SRV-TICKET-01`–`SRV-TICKET-05`)
+
+- `ServiceTicketService.openTicket` requires an existing installed-asset snapshot and operator-supplied SLA target, working calendar and agreement reference. It snapshots warranty eligibility on the opening date in the calendar time zone and derives customer/equipment/source lineage from the asset.
+- `V16003` persists entity-scoped tickets, SLA/calendar snapshots, holiday/weekday rows and append-only event/note history. Asset and ticket writes share the `V16002` per-entity lock; ticket creation and event retries are idempotent and audit-transactional.
+- State commands are limited to `OPEN`, `IN_PROGRESS`, `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS` and terminal `CANCELLED`; waiting does not reserve stock, and completion explicitly does not claim parts use. No Inventory, Fulfillment, Manufacturing or accounting effect is performed.
+- `/service/tickets` provides bounded search/open forms; `/service/tickets/{id}` displays warranty/SLA snapshots, current business-time status, history, notes and allowed administrator transitions.
+- Ticket contracts are proposed in `docs/agents/manufacturing/service-ticket-contract.md`; remain PROPOSED pending owner review and Core's canonical module registration.
+
 ## Warranty coverage (`SRV-WARRANTY-01`–`SRV-WARRANTY-02`)
 
 - The installed asset snapshot carries entity, CRM customer, Catalog SKU, serial, source Sales order and source Fulfillment shipment identifiers plus inclusive start/end dates and normalized excluded issue codes.
@@ -37,6 +45,14 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-ASSET-08 concurrent identical registration | `concurrentIdenticalRequestsProduceOneInstalledAsset` |
 | SRV-ASSET-CONTRACT-01 immutable DTO constraints | `rejectsInvalidAssetRequestsAndPublicValueObjects` |
 | SRV-ASSET-UI-01 real module pages and registration | `rendersAssetPagesAndRegistersThroughTheActualServiceRoute` |
+| SRV-TICKET-01 coverage/SLA snapshots and transitions | `opensTicketSnapshotsWarrantyAndSlaAndPreservesIdempotentHistory` |
+| SRV-TICKET-02 audit rollback | `rollsBackTicketAndCalendarWhenAuditFails` |
+| SRV-TICKET-03 concurrent open idempotency | `concurrentIdenticalTicketRequestsCreateOneTicket` |
+| SRV-TICKET-04 expired warranty eligibility | `snapshotsExpiredWarrantyWhenOpeningTicketWithoutBilling` |
+| SRV-TICKET-05 idempotency and search boundaries | `rejectsChangedTicketOpenSnapshotsAndInvalidTicketSearches` |
+| SRV-TICKET-STATE-01–02 allowed and forbidden transitions | `ServiceTicketLifecycleTest` |
+| SRV-TICKET-CONTRACT-01 bounded immutable values | `ServiceTicketContractTest.rejectsMalformedTicketRequestsAndSnapshots` |
+| SRV-TICKET-UI-01 Service Desk routes and detail | `rendersServiceDeskAndTicketDetailRoutes` |
 | SRV-WARRANTY-01 inclusive expiry and start | `treatsCoverageStartAndExpiryAsInclusive` |
 | SRV-WARRANTY-02 exclusions and ownership | `excludedIssueRemainsChargeableDuringActiveWarrantyDates`, `rejectsDifferentEntityCustomerSkuOrSerial`, `rejectsInvalidAssetTermsAndTicketIdentity` |
 | SRV-SLA-01 business hours/holiday/zone arithmetic | `excludesClosedHoursWeekendsAndConfiguredHolidays`, `resolvesBusinessWindowsInTheCalendarZoneAcrossDaylightSavingChange`, `returnsZeroBusinessTimeOutsideTheWorkingCalendar` |
@@ -44,4 +60,4 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 
 ## Blocked integrations
 
-Service-ticket lifecycle/history, technician dispatch and skills, SLA monitoring on persisted tickets, parts reservation/consumption rollback, repair/return outcomes and estimates remain unimplemented. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.
+Technician dispatch and skills, actual parts reservation/consumption rollback, repair/return outcomes and estimates remain unimplemented. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.

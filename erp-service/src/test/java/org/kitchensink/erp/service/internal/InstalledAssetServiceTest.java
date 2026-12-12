@@ -24,8 +24,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
@@ -34,6 +38,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -69,6 +74,16 @@ import org.kitchensink.erp.service.api.InstalledAssetPage;
 import org.kitchensink.erp.service.api.InstalledAssetRegistrationRequest;
 import org.kitchensink.erp.service.api.InstalledAssetSnapshot;
 import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.api.BusinessHoursCalendar;
+import org.kitchensink.erp.service.api.ServiceSlaPolicy;
+import org.kitchensink.erp.service.api.ServiceTicket;
+import org.kitchensink.erp.service.api.ServiceTicketCommand;
+import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
+import org.kitchensink.erp.service.api.ServiceTicketPage;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
+import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
 import org.kitchensink.erp.service.api.WarrantyCoverageStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -83,6 +98,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Verifies persisted Service assets against public source DTO contracts and transaction boundaries. */
 @SpringBootTest(classes = InstalledAssetServiceTest.TestApplication.class, properties = {
@@ -108,6 +124,7 @@ class InstalledAssetServiceTest {
     private static final AtomicInteger NEXT_FIXTURE = new AtomicInteger();
 
     @Autowired InstalledAssetService assets;
+    @Autowired ServiceTicketService tickets;
     @Autowired PlatformService platform;
     @Autowired CatalogService catalog;
     @Autowired CrmService crm;
@@ -119,6 +136,10 @@ class InstalledAssetServiceTest {
 
     @BeforeEach
     void resetFixtures() {
+        jdbc.update("DELETE FROM service_ticket_event");
+        jdbc.update("DELETE FROM service_ticket_holiday");
+        jdbc.update("DELETE FROM service_ticket_working_day");
+        jdbc.update("DELETE FROM service_ticket");
         jdbc.update("DELETE FROM service_installed_asset_event");
         jdbc.update("DELETE FROM service_installed_asset_exclusion");
         jdbc.update("DELETE FROM service_installed_asset");
@@ -165,6 +186,7 @@ class InstalledAssetServiceTest {
                 assets.evaluateWarranty(VIEWER, ENTITY_ID, created.id(), COVERAGE_END, "misuse").status());
         assertEquals(List.of(serial), assets.searchInstalledAssets(VIEWER, ENTITY_ID, serial, 0, 10)
                 .entries().stream().map(asset -> asset.snapshot().serialCode()).toList());
+        assertEquals(1, assets.searchInstalledAssets(VIEWER, ENTITY_ID, null, 0, 10).entries().size());
         assertTrue(assets.searchInstalledAssets(VIEWER, ENTITY_ID, "%", 0, 10).entries().isEmpty());
         verify(platform, times(1)).recordAuditEvent(eq(ADMIN), anyString());
         verify(fulfillment, times(1)).shipment(eq(ADMIN), eq(ENTITY_ID), eq(shipmentId));
@@ -189,6 +211,43 @@ class InstalledAssetServiceTest {
         assertEquals(created, assets.installedAsset(ADMIN, ENTITY_ID, created.id()));
         assertEquals(1, count("service_installed_asset"));
         assertEquals(1, count("service_installed_asset_event"));
+        verify(platform, times(1)).recordAuditEvent(eq(ADMIN), anyString());
+    }
+
+    /** SRV-ASSET-09: exact entity request-key retries compare every immutable asset-request field. */
+    @Test
+    void rejectsEveryChangedInstalledAssetRetryField() {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "ASSET-MATRIX-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAssetRegistrationRequest original = request("asset-matrix-" + fixture, shipmentId, serial);
+        InstalledAsset created = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID, original);
+
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                new InstalledAssetRegistrationRequest(original.requestKey(), shipmentId + 1, serial,
+                        COVERAGE_START, COVERAGE_END, original.excludedIssueCodes(),
+                        original.warrantyEvidenceReference())));
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                new InstalledAssetRegistrationRequest(original.requestKey(), shipmentId, "OTHER-SERIAL",
+                        COVERAGE_START, COVERAGE_END, original.excludedIssueCodes(),
+                        original.warrantyEvidenceReference())));
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                new InstalledAssetRegistrationRequest(original.requestKey(), shipmentId, serial,
+                        COVERAGE_START.plusDays(1), COVERAGE_END, original.excludedIssueCodes(),
+                        original.warrantyEvidenceReference())));
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                new InstalledAssetRegistrationRequest(original.requestKey(), shipmentId, serial,
+                        COVERAGE_START, COVERAGE_END.minusDays(1), original.excludedIssueCodes(),
+                        original.warrantyEvidenceReference())));
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                new InstalledAssetRegistrationRequest(original.requestKey(), shipmentId, serial,
+                        COVERAGE_START, COVERAGE_END, Set.of("OTHER"), original.warrantyEvidenceReference())));
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                new InstalledAssetRegistrationRequest(original.requestKey(), shipmentId, serial,
+                        COVERAGE_START, COVERAGE_END, original.excludedIssueCodes(), "CHANGED-EVIDENCE")));
+        assertEquals(created, assets.installedAsset(VIEWER, ENTITY_ID, created.id()));
+        assertEquals(1, count("service_installed_asset"));
         verify(platform, times(1)).recordAuditEvent(eq(ADMIN), anyString());
     }
 
@@ -261,6 +320,7 @@ class InstalledAssetServiceTest {
     @Test
     void rejectsSearchBoundsAndInvalidEntityIdentity() {
         assertThrows(IllegalArgumentException.class, () -> assets.searchInstalledAssets(VIEWER, 0, "", 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> new ServiceEntityWriteLock(jdbc).lock(0));
         when(platform.legalEntity(eq(VIEWER), eq(2L))).thenReturn(new LegalEntity(3, "OTHER", "Other", "EUR"));
         assertThrows(IllegalArgumentException.class, () -> assets.searchInstalledAssets(VIEWER, 2, "", 0, 10));
         assertThrows(IllegalArgumentException.class, () -> assets.searchInstalledAssets(VIEWER, ENTITY_ID, "", -1, 10));
@@ -382,6 +442,89 @@ class InstalledAssetServiceTest {
         verify(platform, times(0)).recordAuditEvent(any(Actor.class), anyString());
     }
 
+    /** SRV-ASSET-10: independently rejects malformed Sales, CRM, effect, Catalog and trace snapshots. */
+    @Test
+    void rejectsAdditionalSourceSnapshotMismatches() {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        rejectedSource(fixture, "ORDER-ENTITY-" + fixture, source -> stubOrder(source,
+                orderWith(source.order(), source.order().id(), source.order().reference(), ENTITY_ID + 1,
+                        source.order().lines())));
+        rejectedSource(fixture + 1, "ORDER-ID-" + fixture, source -> stubOrder(source,
+                orderWith(source.order(), source.order().id() + 1, source.order().reference(), ENTITY_ID,
+                        source.order().lines())));
+        rejectedSource(fixture + 2, "CRM-ID-" + fixture, source -> stubCustomer(source,
+                crmAccount(ENTITY_ID, ACCOUNT_ID + 1, source.customer().reference(), source.customer().name())));
+        rejectedSource(fixture + 3, "CRM-NULL-REF-" + fixture, source -> stubCustomer(source,
+                crmAccount(ENTITY_ID, ACCOUNT_ID, null, source.customer().name())));
+        rejectedSource(fixture + 4, "CRM-BLANK-REF-" + fixture, source -> stubCustomer(source,
+                crmAccount(ENTITY_ID, ACCOUNT_ID, " ", source.customer().name())));
+        rejectedSource(fixture + 5, "CRM-NULL-NAME-" + fixture, source -> stubCustomer(source,
+                crmAccount(ENTITY_ID, ACCOUNT_ID, source.customer().reference(), null)));
+        rejectedSource(fixture + 6, "CRM-BLANK-NAME-" + fixture, source -> stubCustomer(source,
+                crmAccount(ENTITY_ID, ACCOUNT_ID, source.customer().reference(), " ")));
+        rejectedSource(fixture + 7, "NON-ISSUE-" + fixture, source -> stubShipmentEffects(source, List.of(
+                effectWithFields(source.effect(), ENTITY_ID, source.shipment().id(), null, SALES_LINE_NUMBER,
+                        source.effect().sourceIssueMovementId(), source.effect().sourceIssueMovementLineNumber(), SKU_ID,
+                        source.sku().sku(), "EA", source.effect().serialCode(), BigDecimal.ONE,
+                        BigDecimal.ONE.negate(), StockEffectType.RETURN_RESTOCK))));
+        rejectedSource(fixture + 8, "EFFECT-ENTITY-" + fixture, source -> stubShipmentEffects(source, List.of(
+                effectWithFields(source.effect(), ENTITY_ID + 1, source.shipment().id(), null, SALES_LINE_NUMBER,
+                        source.effect().sourceIssueMovementId(), source.effect().sourceIssueMovementLineNumber(), SKU_ID,
+                        source.sku().sku(), "EA", source.effect().serialCode(), BigDecimal.ONE,
+                        BigDecimal.ONE.negate(), StockEffectType.SHIPMENT_ISSUE))));
+        rejectedSource(fixture + 9, "EFFECT-SHIPMENT-" + fixture, source -> stubShipmentEffects(source, List.of(
+                effectWithFields(source.effect(), ENTITY_ID, source.shipment().id() + 1, null, SALES_LINE_NUMBER,
+                        source.effect().sourceIssueMovementId(), source.effect().sourceIssueMovementLineNumber(), SKU_ID,
+                        source.sku().sku(), "EA", source.effect().serialCode(), BigDecimal.ONE,
+                        BigDecimal.ONE.negate(), StockEffectType.SHIPMENT_ISSUE))));
+        rejectedSource(fixture + 10, "NULL-QUANTITY-" + fixture, source -> stubShipmentEffects(source, List.of(
+                effectWithFields(source.effect(), ENTITY_ID, source.shipment().id(), null, SALES_LINE_NUMBER,
+                        source.effect().sourceIssueMovementId(), source.effect().sourceIssueMovementLineNumber(), SKU_ID,
+                        source.sku().sku(), "EA", source.effect().serialCode(), null, BigDecimal.ONE.negate(),
+                        StockEffectType.SHIPMENT_ISSUE))));
+        rejectedSource(fixture + 11, "NULL-STOCK-CHANGE-" + fixture, source -> stubShipmentEffects(source, List.of(
+                effectWithFields(source.effect(), ENTITY_ID, source.shipment().id(), null, SALES_LINE_NUMBER,
+                        source.effect().sourceIssueMovementId(), source.effect().sourceIssueMovementLineNumber(), SKU_ID,
+                        source.sku().sku(), "EA", source.effect().serialCode(), BigDecimal.ONE, null,
+                        StockEffectType.SHIPMENT_ISSUE))));
+        rejectedSource(fixture + 12, "SOURCE-LINE-" + fixture, source -> stubShipmentEffects(source, List.of(
+                effectWithFields(source.effect(), ENTITY_ID, source.shipment().id(), null, SALES_LINE_NUMBER,
+                        source.effect().sourceIssueMovementId(), source.effect().sourceIssueMovementLineNumber() + 1,
+                        SKU_ID, source.sku().sku(), "EA", source.effect().serialCode(), BigDecimal.ONE,
+                        BigDecimal.ONE.negate(), StockEffectType.SHIPMENT_ISSUE))));
+        rejectedSource(fixture + 13, "ORDER-LINE-SKU-" + fixture, source -> stubOrder(source,
+                orderWith(source.order(), source.order().id(), source.order().reference(), ENTITY_ID,
+                        List.of(salesOrderLine(SALES_LINE_NUMBER, SKU_ID + 1, source.sku().sku(), "EA")))));
+        rejectedSource(fixture + 14, "SKU-ENTITY-" + fixture, source -> stubSku(source,
+                catalogSku(ENTITY_ID + 1, SKU_ID, source.sku().sku(), "EA", TrackingPolicy.SERIAL)));
+        rejectedSource(fixture + 15, "SKU-ID-" + fixture, source -> stubSku(source,
+                catalogSku(ENTITY_ID, SKU_ID + 1, source.sku().sku(), "EA", TrackingPolicy.SERIAL)));
+        rejectedSource(fixture + 16, "SKU-CODE-" + fixture, source -> stubSku(source,
+                catalogSku(ENTITY_ID, SKU_ID, "OTHER-SKU", "EA", TrackingPolicy.SERIAL)));
+        rejectedSource(fixture + 17, "SKU-UNIT-" + fixture, source -> stubSku(source,
+                catalogSku(ENTITY_ID, SKU_ID, source.sku().sku(), "KG", TrackingPolicy.SERIAL)));
+        rejectedSource(fixture + 18, "ORDER-LINE-CODE-" + fixture, source -> stubOrder(source,
+                orderWith(source.order(), source.order().id(), source.order().reference(), ENTITY_ID,
+                        List.of(salesOrderLine(SALES_LINE_NUMBER, SKU_ID, "OTHER-SKU", "EA")))));
+        rejectedSource(fixture + 19, "ORDER-LINE-UNIT-" + fixture, source -> stubOrder(source,
+                orderWith(source.order(), source.order().id(), source.order().reference(), ENTITY_ID,
+                        List.of(salesOrderLine(SALES_LINE_NUMBER, SKU_ID, source.sku().sku(), "KG")))));
+        rejectedSource(fixture + 20, "TRACE-ENTITY-" + fixture, source -> stubTrace(source,
+                traceWithFields(source.trace(), ENTITY_ID + 1, source.trace().movementId(), MOVEMENT_LINE_NUMBER,
+                        SKU_ID, source.trace().line().serialCode(), BigDecimal.ONE)));
+        rejectedSource(fixture + 21, "TRACE-SKU-" + fixture, source -> stubTrace(source,
+                traceWithFields(source.trace(), ENTITY_ID, source.trace().movementId(), MOVEMENT_LINE_NUMBER,
+                        SKU_ID + 1, source.trace().line().serialCode(), BigDecimal.ONE)));
+        rejectedSource(fixture + 22, "TRACE-SERIAL-" + fixture, source -> stubTrace(source,
+                traceWithFields(source.trace(), ENTITY_ID, source.trace().movementId(), MOVEMENT_LINE_NUMBER,
+                        SKU_ID, "OTHER-SERIAL", BigDecimal.ONE)));
+        rejectedSource(fixture + 23, "TRACE-QUANTITY-" + fixture, source -> stubTrace(source,
+                traceWithFields(source.trace(), ENTITY_ID, source.trace().movementId(), MOVEMENT_LINE_NUMBER,
+                        SKU_ID, source.trace().line().serialCode(), new BigDecimal("2"))));
+        assertEquals(0, count("service_installed_asset"));
+        verify(platform, times(0)).recordAuditEvent(any(Actor.class), anyString());
+    }
+
     /** SRV-ASSET-08: concurrent exact request retries persist one asset and one audit event. */
     @Test
     void concurrentIdenticalRequestsProduceOneInstalledAsset() throws Exception {
@@ -484,6 +627,365 @@ class InstalledAssetServiceTest {
         assertEquals(0, count("service_installed_asset_event"));
     }
 
+    /** SRV-TICKET-01: snapshots asset warranty/SLA evidence and preserves transition/reopen history. */
+    @Test
+    void opensTicketSnapshotsWarrantyAndSlaAndPreservesIdempotentHistory() {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "TICKET-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("ticket-asset-" + fixture, shipmentId, serial));
+        ServiceTicketOpenRequest request = ticketRequest("ticket-open-" + fixture, asset.id(), fixture);
+
+        ServiceTicket opened = tickets.openTicket(ADMIN, ENTITY_ID, request);
+        ServiceTicket replay = tickets.openTicket(ADMIN, ENTITY_ID, request);
+
+        assertEquals(opened, replay);
+        assertEquals(ServiceTicketState.OPEN, opened.state());
+        assertEquals(asset.snapshot().customerAccountId(), opened.customerAccountId());
+        assertEquals(asset.snapshot().sourceShipmentId(), opened.sourceShipmentId());
+        assertEquals(serial, opened.serialCode());
+        assertEquals("LEAK", opened.issueCode());
+        assertEquals("WARRANTY-DOC-" + fixture, opened.warrantyEvidenceReference());
+        assertEquals("SLA-AGREEMENT-" + fixture, opened.slaEvidenceReference());
+        assertEquals(WarrantyCoverageStatus.COVERED, opened.warrantyCoverage().status());
+        assertEquals(Set.of(LocalDate.of(2026, 3, 17)), opened.businessHoursCalendar().holidays());
+        assertEquals(5, jdbc.queryForObject("SELECT COUNT(*) FROM service_ticket_working_day", Integer.class));
+
+        var exactBoundary = tickets.slaStatus(ADMIN, ENTITY_ID, opened.id(),
+                Instant.parse("2026-03-16T11:00:00Z"));
+        var breached = tickets.slaStatus(ADMIN, ENTITY_ID, opened.id(),
+                Instant.parse("2026-03-16T11:00:01Z"));
+        assertFalse(exactBoundary.evaluation().breached());
+        assertEquals(Duration.ZERO, exactBoundary.evaluation().remainingBusinessTime());
+        assertTrue(breached.evaluation().breached());
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.slaStatus(ADMIN, ENTITY_ID, opened.id(), opened.openedAt().minusSeconds(1)));
+
+        ServiceTicketTransitionRequest start = transitionRequest("ticket-start-" + fixture,
+                ServiceTicketCommand.START_WORK, "Begin diagnosis");
+        ServiceTicket started = tickets.transition(ADMIN, ENTITY_ID, opened.id(), start);
+        assertEquals(ServiceTicketState.IN_PROGRESS, started.state());
+        assertEquals(started, tickets.transition(ADMIN, ENTITY_ID, opened.id(), start));
+        assertThrows(IllegalArgumentException.class, () -> tickets.transition(ADMIN, ENTITY_ID, opened.id(),
+                transitionRequest(start.requestKey(), ServiceTicketCommand.START_WORK, "Changed retry")));
+        assertThrows(IllegalArgumentException.class, () -> tickets.transition(ADMIN, ENTITY_ID, opened.id(),
+                transitionRequest(start.requestKey(), ServiceTicketCommand.CANCEL, "Begin diagnosis")));
+        ServiceTicket waiting = tickets.transition(ADMIN, ENTITY_ID, opened.id(), transitionRequest(
+                "ticket-wait-" + fixture, ServiceTicketCommand.WAIT_FOR_PARTS, "Parts handled outside Service"));
+        assertEquals(ServiceTicketState.WAITING_FOR_PARTS, waiting.state());
+        ServiceTicketWorkNoteRequest note = new ServiceTicketWorkNoteRequest("ticket-note-" + fixture,
+                "No stock was reserved by this workflow.");
+        ServiceTicket noted = tickets.addWorkNote(ADMIN, ENTITY_ID, opened.id(), note);
+        assertEquals(noted, tickets.addWorkNote(ADMIN, ENTITY_ID, opened.id(), note));
+        assertThrows(IllegalArgumentException.class, () -> tickets.addWorkNote(ADMIN, ENTITY_ID, opened.id(),
+                new ServiceTicketWorkNoteRequest("ticket-wait-" + fixture, "Parts handled outside Service")));
+        assertThrows(IllegalArgumentException.class, () -> tickets.addWorkNote(ADMIN, ENTITY_ID, opened.id(),
+                new ServiceTicketWorkNoteRequest(note.requestKey(), "Changed note")));
+        ServiceTicket resumed = tickets.transition(ADMIN, ENTITY_ID, opened.id(), transitionRequest(
+                "ticket-resume-" + fixture, ServiceTicketCommand.RESUME_WORK, "Resume diagnosis"));
+        assertEquals(ServiceTicketState.IN_PROGRESS, resumed.state());
+        ServiceTicket completed = tickets.transition(ADMIN, ENTITY_ID, opened.id(), transitionRequest(
+                "ticket-complete-" + fixture, ServiceTicketCommand.COMPLETE_NO_PARTS, "Diagnostic complete; no parts used"));
+        assertEquals(ServiceTicketState.COMPLETED_NO_PARTS, completed.state());
+        assertEquals(completed, tickets.transition(ADMIN, ENTITY_ID, opened.id(), transitionRequest(
+                "ticket-complete-" + fixture, ServiceTicketCommand.COMPLETE_NO_PARTS,
+                "Diagnostic complete; no parts used")));
+        assertThrows(IllegalArgumentException.class, () -> tickets.transition(ADMIN, ENTITY_ID, opened.id(),
+                transitionRequest("duplicate-completion-" + fixture, ServiceTicketCommand.COMPLETE_NO_PARTS,
+                        "Do not complete twice")));
+        ServiceTicket reopened = tickets.transition(ADMIN, ENTITY_ID, opened.id(), transitionRequest(
+                "ticket-reopen-" + fixture, ServiceTicketCommand.REOPEN, "Additional diagnosis requested"));
+        assertEquals(ServiceTicketState.OPEN, reopened.state());
+        ServiceTicket cancelled = tickets.transition(ADMIN, ENTITY_ID, opened.id(), transitionRequest(
+                "ticket-cancel-" + fixture, ServiceTicketCommand.CANCEL, "Customer withdrew request"));
+        assertEquals(ServiceTicketState.CANCELLED, cancelled.state());
+        assertThrows(IllegalArgumentException.class, () -> tickets.addWorkNote(ADMIN, ENTITY_ID, opened.id(),
+                new ServiceTicketWorkNoteRequest("cancelled-note-" + fixture, "Should not be accepted")));
+        assertThrows(IllegalArgumentException.class, () -> tickets.ticket(VIEWER, 2, opened.id()));
+        assertEquals(8, cancelled.history().size());
+        assertEquals("WORK_NOTE", cancelled.history().get(3).eventType());
+        assertEquals(8, count("service_ticket_event"));
+        assertEquals(1, count("service_ticket"));
+        assertEquals(1, tickets.searchTickets(VIEWER, ENTITY_ID, serial, "CANCELLED", 0, 10).entries().size());
+        assertTrue(tickets.searchTickets(VIEWER, 2, "", "", 0, 10).entries().isEmpty());
+        verify(platform, times(9)).recordAuditEvent(eq(ADMIN), anyString());
+    }
+
+    /** SRV-TICKET-05: snapshots expired coverage as chargeable eligibility without creating any billing effect. */
+    @Test
+    void snapshotsExpiredWarrantyWhenOpeningTicketWithoutBilling() {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "TICKET-EXPIRED-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAssetRegistrationRequest assetRequest = new InstalledAssetRegistrationRequest(
+                "expired-asset-" + fixture, shipmentId, serial, COVERAGE_START, LocalDate.of(2026, 3, 14),
+                Set.of(), "WARRANTY-EXPIRED-" + fixture);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID, assetRequest);
+
+        ServiceTicket ticket = tickets.openTicket(ADMIN, ENTITY_ID, ticketRequest(
+                "expired-ticket-" + fixture, asset.id(), fixture));
+
+        assertEquals(WarrantyCoverageStatus.EXPIRED, ticket.warrantyCoverage().status());
+        assertEquals(LocalDate.of(2026, 3, 15), ticket.openedOn());
+        assertEquals("WARRANTY-EXPIRED-" + fixture, ticket.warrantyEvidenceReference());
+        assertEquals(1, count("service_ticket"));
+        assertEquals(1, count("service_ticket_event"));
+    }
+
+    /** SRV-TICKET-04: rejects every changed opening snapshot, invalid role/entity/search input and duplicate bounds. */
+    @Test
+    void rejectsChangedTicketOpenSnapshotsAndInvalidTicketSearches() {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "TICKET-BOUNDS-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("ticket-bounds-asset-" + fixture, shipmentId, serial));
+        List<ServiceTicketOpenRequest> alteredRequests = List.of(
+                ticketRequest("ignored", asset.id() + 1, "LEAK", "Customer reports a leak at the connection.",
+                        new ServiceSlaPolicy(Duration.ofHours(2)), ticketRequest("template", asset.id(), fixture)
+                                .businessHoursCalendar(), "SLA-AGREEMENT-" + fixture),
+                ticketRequest("ignored", asset.id(), "DAMAGE", "Customer reports a leak at the connection.",
+                        new ServiceSlaPolicy(Duration.ofHours(2)), ticketRequest("template", asset.id(), fixture)
+                                .businessHoursCalendar(), "SLA-AGREEMENT-" + fixture),
+                ticketRequest("ignored", asset.id(), "LEAK", "Changed description",
+                        new ServiceSlaPolicy(Duration.ofHours(2)), ticketRequest("template", asset.id(), fixture)
+                                .businessHoursCalendar(), "SLA-AGREEMENT-" + fixture),
+                ticketRequest("ignored", asset.id(), "LEAK", "Customer reports a leak at the connection.",
+                        new ServiceSlaPolicy(Duration.ofHours(3)), ticketRequest("template", asset.id(), fixture)
+                                .businessHoursCalendar(), "SLA-AGREEMENT-" + fixture),
+                ticketRequest("ignored", asset.id(), "LEAK", "Customer reports a leak at the connection.",
+                        new ServiceSlaPolicy(Duration.ofHours(2)),
+                        new BusinessHoursCalendar(ZoneId.of("UTC"), Set.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY,
+                                DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY), LocalTime.of(9, 0),
+                                LocalTime.of(17, 0), Set.of(LocalDate.of(2026, 3, 18))),
+                        "SLA-AGREEMENT-" + fixture),
+                ticketRequest("ignored", asset.id(), "LEAK", "Customer reports a leak at the connection.",
+                        new ServiceSlaPolicy(Duration.ofHours(2)), ticketRequest("template", asset.id(), fixture)
+                                .businessHoursCalendar(), "CHANGED-SLA-AGREEMENT"));
+        int variant = 0;
+        for (ServiceTicketOpenRequest altered : alteredRequests) {
+            String requestKey = "ticket-matrix-" + fixture + "-" + variant++;
+            ServiceTicketOpenRequest baseline = ticketRequest(requestKey, asset.id(), fixture);
+            tickets.openTicket(ADMIN, ENTITY_ID, baseline);
+            ServiceTicketOpenRequest changed = ticketRequest(requestKey, altered.assetId(), altered.issueCode(),
+                    altered.description(), altered.slaPolicy(), altered.businessHoursCalendar(),
+                    altered.slaEvidenceReference());
+            assertThrows(IllegalArgumentException.class, () -> tickets.openTicket(ADMIN, ENTITY_ID, changed));
+        }
+
+        ServiceTicket first = tickets.searchTickets(VIEWER, ENTITY_ID, null, null, 0, 5).entries().getFirst();
+        ServiceTicketPage firstPage = tickets.searchTickets(VIEWER, ENTITY_ID, "SRV-", "OPEN", 0, 5);
+        ServiceTicketPage lastPage = tickets.searchTickets(VIEWER, ENTITY_ID, "SRV-", "OPEN", 1, 5);
+        assertTrue(firstPage.hasNext());
+        assertEquals(1, lastPage.entries().size());
+        assertFalse(lastPage.hasNext());
+        assertTrue(tickets.searchTickets(VIEWER, ENTITY_ID, "%", null, 0, 10).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> tickets.ticket(VIEWER, ENTITY_ID, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.slaStatus(VIEWER, ENTITY_ID, 0, NOW));
+        assertThrows(IllegalArgumentException.class, () -> tickets.transition(ADMIN, ENTITY_ID, 0,
+                transitionRequest("ticket-zero-transition", ServiceTicketCommand.START_WORK, "detail")));
+        assertThrows(IllegalArgumentException.class, () -> tickets.addWorkNote(ADMIN, ENTITY_ID, 0,
+                new ServiceTicketWorkNoteRequest("ticket-zero-note", "note")));
+        assertThrows(IllegalArgumentException.class, () -> tickets.searchTickets(VIEWER, 0, "", "", 0, 10));
+        when(platform.legalEntity(eq(VIEWER), eq(2L))).thenReturn(new LegalEntity(3, "OTHER", "Other", "EUR"));
+        assertThrows(IllegalArgumentException.class, () -> tickets.searchTickets(VIEWER, 2, "", "", 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> tickets.searchTickets(VIEWER, ENTITY_ID, "", "", -1, 10));
+        assertThrows(IllegalArgumentException.class, () -> tickets.searchTickets(VIEWER, ENTITY_ID, "", "", 1001, 10));
+        assertThrows(IllegalArgumentException.class, () -> tickets.searchTickets(VIEWER, ENTITY_ID, "", "", 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> tickets.searchTickets(VIEWER, ENTITY_ID, "", "", 0, 101));
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.searchTickets(VIEWER, ENTITY_ID, "x".repeat(101), "", 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.searchTickets(VIEWER, ENTITY_ID, "", "not-a-state", 0, 10));
+        assertThrows(SecurityException.class,
+                () -> tickets.openTicket(VIEWER, ENTITY_ID, ticketRequest("viewer-ticket", asset.id(), fixture)));
+        assertThrows(SecurityException.class, () -> tickets.transition(VIEWER, ENTITY_ID, first.id(),
+                transitionRequest("viewer-transition", ServiceTicketCommand.START_WORK, "detail")));
+        assertThrows(SecurityException.class, () -> tickets.addWorkNote(VIEWER, ENTITY_ID, first.id(),
+                new ServiceTicketWorkNoteRequest("viewer-note", "note")));
+        assertEquals(6, count("service_ticket"));
+        assertEquals(6, count("service_ticket_event"));
+        verify(platform, times(7)).recordAuditEvent(eq(ADMIN), anyString());
+    }
+
+    /** SRV-TICKET-02: asset, calendar and ticket event rows roll back together when Platform audit fails. */
+    @Test
+    void rollsBackTicketAndCalendarWhenAuditFails() {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "TICKET-ROLLBACK-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("ticket-rollback-asset-" + fixture, shipmentId, serial));
+        doThrow(new IllegalStateException("audit unavailable"))
+                .when(platform).recordAuditEvent(eq(ADMIN), anyString());
+
+        assertThrows(IllegalStateException.class, () -> tickets.openTicket(ADMIN, ENTITY_ID,
+                ticketRequest("ticket-rollback-" + fixture, asset.id(), fixture)));
+
+        assertEquals(0, count("service_ticket"));
+        assertEquals(0, count("service_ticket_event"));
+        assertEquals(0, count("service_ticket_working_day"));
+        assertEquals(0, count("service_ticket_holiday"));
+        assertEquals(1, count("service_installed_asset"));
+    }
+
+    /** SRV-TICKET-03: concurrent ticket creation with the same key returns one persisted ticket and audit. */
+    @Test
+    void concurrentIdenticalTicketRequestsCreateOneTicket() throws Exception {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "TICKET-CONCURRENT-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("ticket-concurrent-asset-" + fixture, shipmentId, serial));
+        ServiceTicketOpenRequest request = ticketRequest("ticket-concurrent-open-" + fixture, asset.id(), fixture);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch startGate = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ServiceTicket> first = executor.submit(() -> openTicketAfterBarrier(ready, startGate, request));
+            Future<ServiceTicket> second = executor.submit(() -> openTicketAfterBarrier(ready, startGate, request));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            startGate.countDown();
+            ServiceTicket firstResult = first.get(10, TimeUnit.SECONDS);
+            ServiceTicket secondResult = second.get(10, TimeUnit.SECONDS);
+            assertEquals(firstResult, secondResult);
+            assertEquals(1, count("service_ticket"));
+            assertEquals(1, count("service_ticket_event"));
+            verify(platform, times(2)).recordAuditEvent(eq(ADMIN), anyString());
+        } finally {
+            startGate.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private ServiceTicket openTicketAfterBarrier(CountDownLatch ready, CountDownLatch startGate,
+                                                 ServiceTicketOpenRequest request) {
+        ready.countDown();
+        try {
+            if (!startGate.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Concurrent ticket registration start barrier timed out");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Concurrent ticket registration was interrupted", exception);
+        }
+        return tickets.openTicket(ADMIN, ENTITY_ID, request);
+    }
+
+    /** SRV-TICKET-UI-01: renders the Service Desk, opens from an installed asset and shows the live ticket snapshot. */
+    @Test
+    void rendersServiceDeskAndTicketDetailRoutes() throws Exception {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        String serial = "TICKET-WEB-" + fixture;
+        long shipmentId = 1000L + fixture;
+        source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("ticket-web-asset-" + fixture, shipmentId, serial));
+
+        mvc.perform(get("/service/tickets").sessionAttr("persona", "viewer"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("service/tickets"))
+                .andExpect(content().string(containsString("Service Desk")))
+                .andExpect(content().string(containsString("Only an administrator can open or change service tickets.")));
+        mvc.perform(post("/service/tickets")
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "ticket-web-open-" + fixture)
+                        .param("assetId", Long.toString(asset.id()))
+                        .param("issueCode", "leak")
+                        .param("description", "Customer reports a leak at the connection.")
+                        .param("targetBusinessMinutes", "120")
+                        .param("zoneId", "UTC")
+                        .param("workingDays", "MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY")
+                        .param("opensAt", "09:00")
+                        .param("closesAt", "17:00")
+                        .param("holidays", "")
+                        .param("slaEvidenceReference", "WEB-SLA-" + fixture))
+                .andExpect(status().is3xxRedirection());
+        ServiceTicket ticket = tickets.searchTickets(ADMIN, ENTITY_ID, serial, "OPEN", 0, 10)
+                .entries().getFirst();
+        mvc.perform(get("/service/tickets/{ticketId}", ticket.id())
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID))
+                .andExpect(status().isOk())
+                .andExpect(view().name("service/ticket-detail"))
+                .andExpect(content().string(containsString("SLA status")))
+                .andExpect(content().string(containsString("WARRANTY-DOC-" + fixture)))
+                .andExpect(content().string(containsString("WEB-SLA-" + fixture)))
+                .andExpect(content().string(containsString("Start diagnostic work")));
+        mvc.perform(post("/service/tickets/{ticketId}/transition", ticket.id())
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "ticket-web-start-" + fixture)
+                        .param("command", "START_WORK")
+                        .param("detail", "Begin diagnosis"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/service/tickets/" + ticket.id()));
+        assertEquals(ServiceTicketState.IN_PROGRESS, tickets.ticket(ADMIN, ENTITY_ID, ticket.id()).state());
+        mvc.perform(get("/service/tickets").param("page", "-1"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/service/tickets").param("state", "not-a-state"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/service/tickets/{ticketId}", 999999))
+                .andExpect(status().isNotFound());
+        mvc.perform(openTicketPost("invalid-zone-" + fixture, asset.id(), "admin", "120", "Bad/Zone"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/service/tickets"));
+        mvc.perform(openTicketPost("invalid-duration-" + fixture, asset.id(), "admin",
+                        Long.toString(Long.MAX_VALUE), "UTC"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/service/tickets"));
+        mvc.perform(openTicketPost("viewer-open-" + fixture, asset.id(), "viewer", "120", "UTC"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/service/tickets"));
+        mvc.perform(post("/service/tickets/{ticketId}/transition", ticket.id())
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "invalid-transition-" + fixture)
+                        .param("command", "START_WORK")
+                        .param("detail", "Start a second time"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post("/service/tickets/{ticketId}/transition", ticket.id())
+                        .sessionAttr("persona", "viewer")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "viewer-transition-" + fixture)
+                        .param("command", "COMPLETE_NO_PARTS")
+                        .param("detail", "Denied"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post("/service/tickets/{ticketId}/notes", ticket.id())
+                        .sessionAttr("persona", "viewer")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "viewer-note-" + fixture)
+                        .param("note", "Denied"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post("/service/tickets/{ticketId}/notes", ticket.id())
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", ENTITY_ID)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "invalid-note-" + fixture)
+                        .param("note", " "))
+                .andExpect(status().is3xxRedirection());
+        doThrow(new SecurityException("entity access denied"))
+                .when(platform).legalEntity(eq(VIEWER), eq(ENTITY_ID));
+        mvc.perform(get("/service/tickets").sessionAttr("persona", "viewer").sessionAttr("entityId", ENTITY_ID))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/service/tickets/{ticketId}", ticket.id())
+                        .sessionAttr("persona", "viewer").sessionAttr("entityId", ENTITY_ID))
+                .andExpect(status().isForbidden());
+    }
+
     /** SRV-ASSET-UI-01: renders the real asset workbench, persists the admin form, and previews warranty. */
     @Test
     void rendersAssetPagesAndRegistersThroughTheActualServiceRoute() throws Exception {
@@ -580,6 +1082,36 @@ class InstalledAssetServiceTest {
                 request("reject-request-" + fixture, shipmentId, serial)));
     }
 
+    private void rejectedSource(int fixture, String serial, Consumer<SourceFixture> mutation) {
+        long shipmentId = 1000L + fixture;
+        SourceFixture source = source(ENTITY_ID, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        mutation.accept(source);
+        assertThrows(IllegalArgumentException.class, () -> assets.registerFromDeliveredShipment(ADMIN, ENTITY_ID,
+                request("source-reject-" + fixture, shipmentId, serial)));
+    }
+
+    private void stubOrder(SourceFixture source, SalesOrder order) {
+        when(sales.order(eq(ADMIN), eq(ENTITY_ID), eq(source.order().id()))).thenReturn(order);
+    }
+
+    private void stubCustomer(SourceFixture source, CrmAccount customer) {
+        when(crm.account(eq(ADMIN), eq(ENTITY_ID), eq(source.order().accountId()))).thenReturn(customer);
+    }
+
+    private void stubShipmentEffects(SourceFixture source, List<FulfillmentStockEffect> effects) {
+        when(fulfillment.shipmentStockEffects(eq(ADMIN), eq(ENTITY_ID), eq(source.shipment().id()))).thenReturn(effects);
+    }
+
+    private void stubSku(SourceFixture source, CatalogSku sku) {
+        when(catalog.sku(eq(ADMIN), eq(ENTITY_ID), eq(source.effect().skuId()))).thenReturn(sku);
+    }
+
+    private void stubTrace(SourceFixture source, InventoryTraceEntry trace) {
+        when(inventory.traceBatch(eq(ADMIN), eq(ENTITY_ID), eq(source.sku().id()),
+                eq(source.trace().line().serialCode()), eq(0), eq(100)))
+                .thenReturn(new InventoryPage<>(List.of(trace), false));
+    }
+
     private SourceFixture source(long entityId, long shipmentId, String serial, TrackingPolicy policy,
                                  String shipmentStatus, Long latestMovementOverride, boolean includeEffect) {
         return source(entityId, shipmentId, serial, policy, shipmentStatus, latestMovementOverride, includeEffect,
@@ -597,18 +1129,13 @@ class InstalledAssetServiceTest {
                 "Town", "10000", "US", "LOCAL", "STANDARD", "EUR", null, "TRACK-" + shipmentId, NOW,
                 List.of(new Parcel(1, "BOX", "", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
                         BigDecimal.ONE, List.of())), List.of(), List.of(), List.of(), List.of());
-        SalesOrderLine orderLine = new SalesOrderLine(SALES_LINE_NUMBER, SKU_ID, skuCode, "Equipment", "EA",
-                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN,
-                BigDecimal.ZERO, BigDecimal.TEN, "STANDARD", BigDecimal.ZERO, false, "DIRECT", null, null);
+        SalesOrderLine orderLine = salesOrderLine(SALES_LINE_NUMBER, SKU_ID, skuCode, "EA");
         SalesOrder order = new SalesOrder(orderId, entityId, "SO-" + orderId, ACCOUNT_ID, "Customer " + ACCOUNT_ID,
                 SalesOrderStatus.FULFILLED, "EUR", MOVEMENT_DATE, 1, null, null, null, "APPROVED", null, "rep",
                 BigDecimal.ZERO,
                 BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN, NOW, List.of(orderLine));
-        CrmAccount customer = new CrmAccount(ACCOUNT_ID, entityId, "CUST-" + ACCOUNT_ID, "Customer " + ACCOUNT_ID,
-                AccountType.ORGANIZATION, null, "CUST-" + ACCOUNT_ID, null, CreditStatus.APPROVED, false, null);
-        CatalogSku sku = new CatalogSku(SKU_ID, entityId, 5, skuCode, "DEFAULT", "Serial Equipment", "EQUIPMENT",
-                "MACHINERY", "EA", policy, CatalogLifecycle.ACTIVE, null, null, null, null);
+        CrmAccount customer = crmAccount(entityId, ACCOUNT_ID, "CUST-" + ACCOUNT_ID, "Customer " + ACCOUNT_ID);
+        CatalogSku sku = catalogSku(entityId, SKU_ID, skuCode, "EA", policy);
         when(fulfillment.shipment(eq(ADMIN), eq(entityId), eq(shipmentId))).thenReturn(shipment);
         when(sales.order(eq(ADMIN), eq(entityId), eq(orderId))).thenReturn(order);
         when(crm.account(eq(ADMIN), eq(entityId), eq(ACCOUNT_ID))).thenReturn(customer);
@@ -637,7 +1164,12 @@ class InstalledAssetServiceTest {
     }
 
     private SalesOrder orderWith(SalesOrder original, String reference, long entityId, List<SalesOrderLine> lines) {
-        return new SalesOrder(original.id(), entityId, reference, original.accountId(), original.accountName(),
+        return orderWith(original, original.id(), reference, entityId, lines);
+    }
+
+    private SalesOrder orderWith(SalesOrder original, long id, String reference, long entityId,
+                                 List<SalesOrderLine> lines) {
+        return new SalesOrder(id, entityId, reference, original.accountId(), original.accountName(),
                 original.status(), original.currency(), original.orderDate(), original.priceBookId(),
                 original.quotationId(), original.quotationRevision(), original.quotationConversionId(),
                 original.creditStatus(), original.holdReason(), original.salesRepId(), original.commissionRate(),
@@ -647,30 +1179,63 @@ class InstalledAssetServiceTest {
 
     private FulfillmentStockEffect effectWith(FulfillmentStockEffect original, Long returnId,
                                               BigDecimal quantity, BigDecimal stockQuantityChange) {
-        return new FulfillmentStockEffect(original.entityId(), original.shipmentId(), returnId,
-                original.salesLineNumber(), original.inventoryMovementId(), original.inventoryMovementLineNumber(),
-                original.sourceIssueMovementId(), original.sourceIssueMovementLineNumber(), original.skuId(),
-                original.sku(), original.unitCode(), original.batchCode(), original.serialCode(), quantity,
-                stockQuantityChange, original.stockValueChange(), original.currency(), original.movementDate(),
-                original.binId(), original.type());
+        return effectWithFields(original, original.entityId(), original.shipmentId(), returnId,
+                original.salesLineNumber(), original.sourceIssueMovementId(),
+                original.sourceIssueMovementLineNumber(), original.skuId(), original.sku(), original.unitCode(),
+                original.serialCode(), quantity, stockQuantityChange, original.type());
     }
 
     private FulfillmentStockEffect effectWithSourceMovement(FulfillmentStockEffect original) {
-        return new FulfillmentStockEffect(original.entityId(), original.shipmentId(), original.returnId(),
-                original.salesLineNumber(), original.inventoryMovementId(), original.inventoryMovementLineNumber(),
-                original.sourceIssueMovementId() + 1, original.sourceIssueMovementLineNumber(), original.skuId(),
-                original.sku(), original.unitCode(), original.batchCode(), original.serialCode(), original.quantity(),
-                original.stockQuantityChange(), original.stockValueChange(), original.currency(),
-                original.movementDate(), original.binId(), original.type());
+        return effectWithFields(original, original.entityId(), original.shipmentId(), original.returnId(),
+                original.salesLineNumber(), original.sourceIssueMovementId() + 1,
+                original.sourceIssueMovementLineNumber(), original.skuId(), original.sku(), original.unitCode(),
+                original.serialCode(), original.quantity(), original.stockQuantityChange(), original.type());
+    }
+
+    private FulfillmentStockEffect effectWithFields(FulfillmentStockEffect original, long entityId, long shipmentId,
+                                                    Long returnId, int salesLineNumber, long sourceIssueMovementId,
+                                                    int sourceIssueLineNumber, long skuId, String skuCode,
+                                                    String unitCode, String serialCode, BigDecimal quantity,
+                                                    BigDecimal stockQuantityChange, StockEffectType type) {
+        return new FulfillmentStockEffect(entityId, shipmentId, returnId, salesLineNumber,
+                original.inventoryMovementId(), original.inventoryMovementLineNumber(), sourceIssueMovementId,
+                sourceIssueLineNumber, skuId, skuCode, unitCode, original.batchCode(), serialCode, quantity,
+                stockQuantityChange, original.stockValueChange(), original.currency(), original.movementDate(),
+                original.binId(), type);
+    }
+
+    private SalesOrderLine salesOrderLine(int lineNumber, long skuId, String skuCode, String unitCode) {
+        return new SalesOrderLine(lineNumber, skuId, skuCode, "Equipment", unitCode,
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN,
+                BigDecimal.ZERO, BigDecimal.TEN, "STANDARD", BigDecimal.ZERO, false, "DIRECT", null, null);
+    }
+
+    private CrmAccount crmAccount(long entityId, long accountId, String reference, String name) {
+        return new CrmAccount(accountId, entityId, reference, name, AccountType.ORGANIZATION, null,
+                reference, null, CreditStatus.APPROVED, false, null);
+    }
+
+    private CatalogSku catalogSku(long entityId, long skuId, String skuCode, String unitCode,
+                                  TrackingPolicy trackingPolicy) {
+        return new CatalogSku(skuId, entityId, 5, skuCode, "DEFAULT", "Serial Equipment", "EQUIPMENT",
+                "MACHINERY", unitCode, trackingPolicy, CatalogLifecycle.ACTIVE, null, null, null, null);
     }
 
     private InventoryTraceEntry traceWithLineNumber(InventoryTraceEntry original, int lineNumber) {
+        return traceWithFields(original, original.entityId(), original.movementId(), lineNumber,
+                original.line().skuId(), original.line().serialCode(), original.line().quantity());
+    }
+
+    private InventoryTraceEntry traceWithFields(InventoryTraceEntry original, long entityId, long movementId,
+                                                int lineNumber, long skuId, String serialCode,
+                                                BigDecimal quantity) {
         InventoryMovementLine line = original.line();
-        InventoryMovementLine changedLine = new InventoryMovementLine(lineNumber, line.skuId(), line.sku(),
+        InventoryMovementLine changedLine = new InventoryMovementLine(lineNumber, skuId, line.sku(),
                 line.productName(), line.unitCode(), line.fromBinId(), line.fromBinCode(), line.toBinId(),
-                line.toBinCode(), line.batchCode(), line.serialCode(), line.quantity(), line.unitCost(),
+                line.toBinCode(), line.batchCode(), serialCode, quantity, line.unitCost(),
                 line.extendedCost(), line.memo());
-        return new InventoryTraceEntry(original.entityId(), original.movementId(), original.reference(),
+        return new InventoryTraceEntry(entityId, movementId, original.reference(),
                 original.sourceType(), original.sourceReference(), original.movementDate(), original.description(),
                 original.currency(), original.expiresOn(), original.restockable(), original.sourceIssueMovementId(),
                 original.sourceIssueMovementLineNumber(), changedLine);
@@ -679,6 +1244,45 @@ class InstalledAssetServiceTest {
     private InstalledAssetRegistrationRequest request(String key, long shipmentId, String serial) {
         return new InstalledAssetRegistrationRequest(key, shipmentId, serial, COVERAGE_START, COVERAGE_END,
                 Set.of("MISUSE"), "WARRANTY-DOC-" + key.substring(key.lastIndexOf('-') + 1));
+    }
+
+    private ServiceTicketOpenRequest ticketRequest(String key, long assetId, int fixture) {
+        Set<DayOfWeek> weekdays = Set.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
+                DayOfWeek.THURSDAY, DayOfWeek.FRIDAY);
+        BusinessHoursCalendar calendar = new BusinessHoursCalendar(ZoneId.of("UTC"), weekdays,
+                LocalTime.of(9, 0), LocalTime.of(17, 0), Set.of(LocalDate.of(2026, 3, 17)));
+        return ticketRequest(key, assetId, "leak", "Customer reports a leak at the connection.",
+                new ServiceSlaPolicy(Duration.ofHours(2)), calendar, "SLA-AGREEMENT-" + fixture);
+    }
+
+    private ServiceTicketOpenRequest ticketRequest(String key, long assetId, String issueCode, String description,
+                                                   ServiceSlaPolicy policy, BusinessHoursCalendar calendar,
+                                                   String slaEvidenceReference) {
+        return new ServiceTicketOpenRequest(key, assetId, issueCode, description, policy, calendar,
+                slaEvidenceReference);
+    }
+
+    private ServiceTicketTransitionRequest transitionRequest(String key, ServiceTicketCommand command, String detail) {
+        return new ServiceTicketTransitionRequest(key, command, detail);
+    }
+
+    private MockHttpServletRequestBuilder openTicketPost(String requestKey, long assetId, String persona,
+                                                         String targetMinutes, String zoneId) {
+        return post("/service/tickets")
+                .sessionAttr("persona", persona)
+                .sessionAttr("entityId", ENTITY_ID)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("requestKey", requestKey)
+                .param("assetId", Long.toString(assetId))
+                .param("issueCode", "LEAK")
+                .param("description", "Customer reports a leak.")
+                .param("targetBusinessMinutes", targetMinutes)
+                .param("zoneId", zoneId)
+                .param("workingDays", "MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY")
+                .param("opensAt", "09:00")
+                .param("closesAt", "17:00")
+                .param("holidays", "")
+                .param("slaEvidenceReference", "SLA-EVIDENCE");
     }
 
     private InstalledAssetSnapshot validSnapshot(String serial) {
@@ -712,7 +1316,8 @@ class InstalledAssetServiceTest {
     @SpringBootConfiguration(proxyBeanMethods = false)
     @EnableAutoConfiguration
     @Import({org.kitchensink.erp.service.config.ServiceConfiguration.class,
-            org.kitchensink.erp.service.web.ServiceController.class, TestBeans.class})
+            org.kitchensink.erp.service.web.ServiceController.class,
+            org.kitchensink.erp.service.web.ServiceTicketController.class, TestBeans.class})
     static class TestApplication {}
 
     @TestConfiguration(proxyBeanMethods = false)
