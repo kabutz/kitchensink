@@ -58,6 +58,7 @@ public class UiController {
     @GetMapping("/ui-gallery")
     public String gallery(HttpSession session, Model model) {
         addShellModel(shellContext(session), model);
+        model.addAttribute("galleryFieldErrors", List.of("Example validation message"));
         return "app/ui-gallery";
     }
 

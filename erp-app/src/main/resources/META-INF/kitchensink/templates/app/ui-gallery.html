@@ -42,6 +42,7 @@
             <label class="form-label" for="gallery-reference">Reference</label>
             <input class="form-control" id="gallery-reference" value="EX-1042" readonly>
             <div class="form-text">A visible label and help text example.</div>
+            <div th:replace="~{platform/fragments/components :: fieldErrors('gallery-reference-error', ${galleryFieldErrors})}"></div>
           </div>
           <div>
             <label class="form-label" for="gallery-status">Status</label>
@@ -56,6 +57,13 @@
         </div>
         <button class="btn btn-primary mt-3" type="button" disabled>Save example</button>
       </form>
+    </section>
+
+    <section class="ks-panel ks-span-12" aria-labelledby="pagination-title">
+      <div class="ks-panel-heading">
+        <div><h2 id="pagination-title">Pagination example</h2><p>Example server-supplied links; not live query results.</p></div>
+      </div>
+      <div th:replace="~{platform/fragments/components :: pagination(2, 5, '/ui-gallery?page=1', '/ui-gallery?page=3', 'Showing example 11–15 of 50')}"></div>
     </section>
 
     <section class="ks-panel ks-span-6" aria-labelledby="table-title">

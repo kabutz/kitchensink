@@ -38,6 +38,32 @@
   border-radius: var(--ks-radius);
 }
 
+.ks-field-errors ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.ks-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.ks-pagination-range,
+.ks-pagination-current {
+  color: var(--ks-muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .ks-metric-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -566,5 +592,15 @@
 
   .ks-panel {
     padding: 0.8rem;
+  }
+
+  .ks-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ks-pagination-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 }

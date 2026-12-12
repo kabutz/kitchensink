@@ -72,3 +72,24 @@ real invoice/quotation fixtures and a suitable test flow are available; feature
 templates retain their own page models and authorization. No additional
 platform-owned UI change is indicated by the current tablet/mobile browser
 checks.
+
+## Latest checkpoint: shared field and pagination contracts
+
+- Branch/base: `feature/ui`, base commit `f2382269aadcb5656a9a85ef3f14d1228908b425`.
+- UI-owned files changed: the platform component fragment and responsive
+  component CSS, dashboard copy, component gallery, UI controller example model,
+  UI MVC test and design-system documentation.
+- Added shared `fieldErrors(fieldId, errors)` and
+  `pagination(currentPage, totalPages, previousUrl, nextUrl, rangeText)`
+  Thymeleaf fragments. Pagination hides for zero or one total page and uses
+  server-supplied links. Field errors use escaped Thymeleaf text.
+- Removed the dashboard's "real-time" claim and added a test proving that only
+  honest current-context copy is rendered.
+- Verification: targeted `UiWebTest` passed 7/7. Java 25
+  `./mvnw -B clean verify` passed with 384 Surefire tests and 13 Failsafe
+  tests, 0 failures, 0 errors and 0 skips; `BUILD SUCCESS`, total 13:00.
+- `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js`
+  passed. No browser tooling was used for this incremental slice; prior browser
+  evidence remains recorded above.
+- Remaining: real Reporting contracts, invoice/quotation fixtures and actual
+  document print and POST error-retention browser checks.
