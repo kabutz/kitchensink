@@ -43,6 +43,44 @@ class InventoryWebTest {
     @Autowired InventoryService inventory;
     @Autowired CatalogService catalog;
     @Autowired PlatformService platform;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** INV-SERIAL-04: posting an invalid saved receipt returns an actionable error without stock effects. */
+    @Test
+    void duplicateSerialReceiptPostingShowsErrorAndRetainsDraft() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "WEB-SER-LINES", "Serial receipt web entity", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("WEB-SER-LINES"))
+                .findFirst().orElseThrow().id();
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        catalog.createFamily(admin, entity, "WEB-SER-F", "Serial family");
+        catalog.createCategory(admin, entity, "WEB-SER-C", "Serial category", null);
+        long sku = catalog.createProduct(admin, entity, "WEB-SER-SKU", "Serialized product",
+                "WEB-SER-F", "WEB-SER-C", "EA", TrackingPolicy.SERIAL,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "WEB-SER-WH", "Serial warehouse", null);
+        long bin = inventory.createBin(admin, entity, warehouse, "WEB-SER-BIN", "Serial bin");
+        long receipt = inventory.createReceipt(admin, entity, "WEB-SER-RCV", bin, java.time.LocalDate.of(2030, 6, 15),
+                "Serial receipt", java.util.List.of(
+                        new org.kitchensink.erp.inventory.api.StockItemRequest(sku, BigDecimal.ONE, "EA",
+                                BigDecimal.TEN, null, null, java.util.List.of("WEB-SER-A"), "First serial"),
+                        new org.kitchensink.erp.inventory.api.StockItemRequest(sku, BigDecimal.ONE, "EA",
+                                BigDecimal.TEN, null, null, java.util.List.of("WEB-SER-B"), "Second serial")));
+        // Model a previously saved invalid draft; no stock or foreign table is changed.
+        jdbc.update("UPDATE inventory_receipt_serial SET serial_code = 'WEB-SER-A' "
+                + "WHERE entity_id = ? AND receipt_id = ? AND line_number = 2", entity, receipt);
+        MockHttpSession session = session("admin");
+        session.setAttribute("entityId", entity);
+        mvc.perform(post("/inventory/receipts/" + receipt + "/post").session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString("more than once")));
+        assertEquals("DRAFT", inventory.receipt(admin, entity, receipt).status());
+        assertTrue(inventory.searchMovements(admin, entity, "WEB-SER-RCV", 0, 10).entries().isEmpty());
+        mvc.perform(get("/inventory/receipts/" + receipt).session(session))
+                .andExpect(status().isOk()).andExpect(view().name("inventory/receipt"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("DRAFT")));
+    }
 
     /** Every operator screen renders using persisted entity data. */
     @Test

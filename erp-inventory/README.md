@@ -237,3 +237,19 @@ balance and valuation. Retrying the winner returns its event, and retrying the
 loser remains rejected. `competingSerialReceiptsHaveOneWinnerWithoutLosingEffects`
 checks these facts through public reads and the owned FIFO table; it accepts
 either scheduler winner and uses bounded synchronization without sleeps.
+
+INV-SERIAL-04: serial uniqueness spans the entire receipt, not just each line.
+`createReceipt` rejects repeated normalized SKU/serial identities before saving
+anything. `postReceipt` independently checks saved lines before stock effects,
+so an existing duplicate draft cannot create two units for one serial. A rejected
+saved receipt stays DRAFT and may be cancelled and recreated with corrected serials;
+the receipt page explains that recovery. No posted history is rewritten.
+
+Identity remains entity + SKU + serial: separate SKUs can use the same serial text.
+Repeated SKU lines with distinct serials retain each line's captured cost. Tests
+`receiptRejectsSerialRepeatedAcrossLinesBeforeCreatingDraft`,
+`postingLegacyDuplicateSerialDraftHasNoEffectsAndCanRecover`, and
+`receiptSerialIdentityIsSkuScopedAndRepeatedSkuLinesRetainCost` cover early rejection,
+legacy posting with no quantity/layer/event/audit effect, cancellation/recovery,
+11.00 + 17.00 + 23.00 = 51.00 valuation and stable retry identity. The real receipt
+POST/render regression verifies actionable feedback and an unchanged DRAFT.

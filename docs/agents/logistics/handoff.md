@@ -314,3 +314,25 @@ module fb0cfaa, separate registration 92f6095 and actual seeded database/runtime
 Logistics 1a65c58 full immutable verify PASS 335 tests; 4408a64 full immutable verify
 was blocked by externally merged AccountingQaReversalInactiveAccountTest. No
 Logistics merge or push issued. Cross-owner orchestration remains pending.
+
+## Receipt document-wide serial validation — base 4f726b4
+
+Proposal receipt-serial-lines-proposal.md published before implementation; unchanged
+InventoryService signatures. INV-SERIAL-04 binds serial uniqueness to entity/SKU
+across every receipt line. New draft creation validates before persistence; posting
+rechecks persisted drafts before physical effects. Different SKUs retain independent
+serial identity. No historical movement correction, migration, dependency, journal
+or root wiring required. Only owned Inventory API/service/template/tests/README
+and Logistics notes change. Integration demo-data files are not edited.
+
+Initial regression command ran existing concurrent serial receipt test plus two
+new failures: 3 tests, 2 expected-exception failures, zero errors/skips. Both new
+requests were accepted by baseline implementation. First compile attempt used an
+incorrect audit API name in the new test; corrected to PlatformService.audit before
+this reproduction. Log /tmp/logistics-serial-lines-sandbox-before.log. Correction
+and positive identity/real-form coverage are undergoing focused verification.
+
+Focused Java 25 Inventory verify/Javadoc PASS 2026-12-12 18:31:41 Europe/Athens:
+59/0/0/0 across prerequisites; Inventory 42 (35 service, 6 MVC, 1 separate QA).
+Log /tmp/logistics-serial-lines-verify.log. New proposal remains PROPOSED for
+external acceptance. No gate/threshold/schema/wiring change; whole scope PARTIAL.

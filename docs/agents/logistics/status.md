@@ -474,3 +474,30 @@ failed that pre-existing reversal test. No merge issued here. Later external
 78fdb8b changed Manufacturing contracts. No Logistics production source changed
 in those merges. User-requested demo module fb0cfaa and root wiring 92f6095 have
 focused clean verification and actual named-runtime/restart proof in the new notes.
+
+## Logistics resumption — base 4f726b4
+
+User resumed specs 06/07/10; demo data belongs to Integration and is not edited.
+Verified clean `/Users/heinz/git/kitchensink-logistics`, feature/logistics,
+4f726b470bef8b8e3cd97695249e8efcf67a44b2. Inventory/Procurement/Fulfillment PARTIAL;
+receipt-time matching snapshot and dated partial consumption contracts remain
+pending; coupled journal E2E BLOCKED on Workflow/Core/Finance. Existing complete
+operations and evidence preserved. No branch sync or merge issued.
+
+Ready slice: INV-SERIAL-04 document-wide duplicate serial validation. Published
+receipt-serial-lines-proposal.md before implementation. Existing postReceipt checks
+only persisted stock before writing all receipt lines, leaving same-document
+serial duplicates unchecked across lines. Regression and correction underway.
+No new migration/registration/dependency or shared presentation resource planned.
+
+INV-SERIAL-04 focused checkpoint: Java 25
+`./mvnw -pl erp-inventory -am verify javadoc:javadoc` PASS at 2026-12-12 18:31:41
+Europe/Athens. Foundation 4, Catalog 13, Inventory 42 (service 35, MVC 6, QA 1):
+59 tests total, zero failures/errors/skips. Log /tmp/logistics-serial-lines-verify.log.
+Existing missing-tag Javadoc warnings remain, no doclint suppression. Includes
+new-draft duplicate rejection, legacy persisted duplicate refusal with no effects,
+recovery/cancel, valid distinct serials/repeated SKU costs, same-text/different-SKU
+identity, stable posting retry, existing concurrent competing receipts and the
+real POST/error/detail-page regression. Physical-only semantics unchanged.
+Next: commit this owned correction, verify the immutable full reactor, then resume
+remaining ready Procurement/Fulfillment validation work. No demo-data edits.
