@@ -43,6 +43,6 @@ All write forms use CSRF protection; authorization is deliberately only a
 local role check. Exposing the server on a network is unsafe. The server
 logs a warning if `server.address` is changed from the loopback default.
 
-Spring Boot 4.0.9, Java 25, Maven Wrapper 3.9.11, H2 2.3.232,
-Flyway 11.14.1 and JaCoCo 0.8.14 are used. Build and tests may download
+Spring Boot 4.2.0, Java 25, Maven Wrapper 3.9.11, H2 2.5.252,
+Flyway 12.11.0 and JaCoCo 0.8.16 are used. Build and tests may download
 dependencies; the running application requires no external services.

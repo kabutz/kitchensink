@@ -407,10 +407,12 @@ testing and Windows distribution validation remain outstanding.
 
 The dependency and reflection choices, including the required
 `--add-modules ALL-MODULE-PATH` resolution and interface transaction proxies,
-are recorded in `docs/decisions/0001-modular-runtime.md`. H2 is pinned to
-2.3.232 for the version supported by the selected Flyway. The previous
-in-memory-only migration probe was moved into platform before any persistent
-demo database was created.
+are recorded in `docs/decisions/0001-modular-runtime.md`. The root POM now
+selects Spring Boot 4.2.0, H2 2.5.252 and JaCoCo 0.8.16; the resolved
+Boot-managed Flyway version is 12.11.0. JaCoCo's acceptance-test core library
+uses the same version as its Maven plugin. The previous in-memory-only
+migration probe was moved into platform before any persistent demo database
+was created.
 
 The skeleton does not satisfy the final course baseline: some platform
 capabilities and the remaining business modules remain, as do the financial reference
