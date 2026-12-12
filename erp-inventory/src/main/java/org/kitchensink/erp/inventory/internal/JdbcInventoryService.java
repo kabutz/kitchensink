@@ -34,6 +34,7 @@ import org.kitchensink.erp.inventory.api.InventoryReservation;
 import org.kitchensink.erp.inventory.api.InventoryReservationAllocation;
 import org.kitchensink.erp.inventory.api.InventorySerial;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryTraceEntry;
 import org.kitchensink.erp.inventory.api.InventoryTransfer;
 import org.kitchensink.erp.inventory.api.InventoryTransferLine;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
@@ -928,6 +929,11 @@ public class JdbcInventoryService implements InventoryService {
             throw new IllegalArgumentException("Only a draft count accepts quantities.");
         }
         BigDecimal counted = nonnegativeQuantity(countedQuantity, "counted quantity");
+        CatalogSku countedSku = catalog.sku(actor, entityId, skuId);
+        if (countedSku.trackingPolicy() == TrackingPolicy.SERIAL
+                && counted.compareTo(BigDecimal.ZERO) != 0 && counted.compareTo(BigDecimal.ONE) != 0) {
+            throw new IllegalArgumentException("A serial count must be exactly zero or one.");
+        }
         String batch = requiredBatchCode(batchCode);
         int changed = jdbc.update("UPDATE inventory_count_line SET counted_quantity = ? WHERE entity_id = ? "
                         + "AND count_id = ? AND sku_id = ? AND batch_id = (SELECT id FROM inventory_batch "
@@ -944,21 +950,45 @@ public class JdbcInventoryService implements InventoryService {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         InventoryCount count = count(actor, entityId, countId);
+        if ("POSTED".equals(count.status())) {
+            InventoryMovement prior = findMovement(entityId, "CYCLE_COUNT", Long.toString(countId));
+            if (prior == null) {
+                throw new IllegalStateException("Posted count has no variance movement.");
+            }
+            return prior.id();
+        }
         if (!"DRAFT".equals(count.status())) {
             throw new IllegalArgumentException("Only a draft count can be posted.");
         }
         if (count.lines().stream().anyMatch(line -> line.countedQuantity() == null)) {
             throw new IllegalArgumentException("Enter a counted quantity for every count-sheet line.");
         }
+        Integer changed = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_count_line l "
+                        + "LEFT JOIN inventory_balance b ON b.entity_id = l.entity_id AND b.bin_id = ? "
+                        + "AND b.sku_id = l.sku_id AND b.batch_id = l.batch_id "
+                        + "WHERE l.entity_id = ? AND l.count_id = ? AND COALESCE(b.on_hand, 0) <> l.expected_quantity",
+                Integer.class, count.binId(), entityId, countId);
+        Integer additional = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_balance b "
+                        + "WHERE b.entity_id = ? AND b.bin_id = ? AND b.on_hand > 0 AND NOT EXISTS "
+                        + "(SELECT 1 FROM inventory_count_line l WHERE l.entity_id = b.entity_id "
+                        + "AND l.count_id = ? AND l.sku_id = b.sku_id AND l.batch_id = b.batch_id)",
+                Integer.class, entityId, count.binId(), countId);
+        if (changed > 0 || additional > 0) {
+            throw new IllegalArgumentException("Stock changed since this count was opened; cancel and reopen the count.");
+        }
         long movementId = createMovement(actor, entityId, count.reference() + "-VAR", "CYCLE_COUNT",
                 Long.toString(countId), count.countDate(), "Cycle count variance " + count.reference());
         int movementLine = 0;
         for (InventoryCountLine line : count.lines()) {
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            if (sku.trackingPolicy() == TrackingPolicy.SERIAL && line.countedQuantity().compareTo(BigDecimal.ZERO) != 0
+                    && line.countedQuantity().compareTo(BigDecimal.ONE) != 0) {
+                throw new IllegalArgumentException("A serial count must be exactly zero or one.");
+            }
             BigDecimal variance = line.countedQuantity().subtract(line.expectedQuantity());
             if (variance.signum() == 0) {
                 continue;
             }
-            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
             if (sku.trackingPolicy() == TrackingPolicy.SERIAL
                     && variance.abs().compareTo(BigDecimal.ONE) > 0) {
                 throw new IllegalArgumentException("A serial count variance cannot exceed one item per serial.");
@@ -1047,6 +1077,22 @@ public class JdbcInventoryService implements InventoryService {
                     unitValue, movementDate, optionalLotCode(lotCode), expiresOn, serials, note);
             return prior.id();
         }
+        if (signedQuantity.signum() > 0 && sku.trackingPolicy() == TrackingPolicy.SERIAL) {
+            for (String serial : serials) {
+                List<SerialAdditionState> registered = jdbc.query("SELECT st.status, "
+                                + "COALESCE((SELECT SUM(b.on_hand) FROM inventory_balance b WHERE b.entity_id = bt.entity_id "
+                                + "AND b.sku_id = bt.sku_id AND b.batch_id = bt.id), 0) AS on_hand "
+                                + "FROM inventory_batch bt LEFT JOIN inventory_serial_state st ON st.entity_id = bt.entity_id "
+                                + "AND st.sku_id = bt.sku_id AND st.batch_id = bt.id "
+                                + "WHERE bt.entity_id = ? AND bt.sku_id = ? AND bt.serial_code = ?",
+                        (rs, row) -> new SerialAdditionState(rs.getString("status"), rs.getBigDecimal("on_hand")),
+                        entityId, sku.id(), serial);
+                if (!registered.isEmpty() && (!"MISSING".equals(registered.getFirst().status())
+                        || registered.getFirst().onHand().signum() != 0)) {
+                    throw new IllegalArgumentException("Serial already exists; use its bounded return or transfer workflow.");
+                }
+            }
+        }
         ensureSkuSnapshot(entityId, sku);
         long movementId = createMovement(actor, entityId, ref, "ADJUSTMENT", ref, movementDate, note);
         int lineNumber = 0;
@@ -1092,11 +1138,31 @@ public class JdbcInventoryService implements InventoryService {
                               LocalDate date, boolean restockable, String reason) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
-        bin(actor, entityId, destinationBinId, true);
         String ref = code(reference, "return reference");
         LocalDate returnDate = requiredDate(date, "return date");
         String note = required(reason, 240, "return reason");
         BigDecimal qty = positiveQuantity(quantity, "return quantity");
+        List<ReturnRetry> previous = jdbc.query("SELECT id, issue_movement_id, issue_line_number, quantity, restockable "
+                        + "FROM inventory_return WHERE entity_id = ? AND reference = ?",
+                (rs, row) -> new ReturnRetry(rs.getLong("id"), rs.getLong("issue_movement_id"),
+                        rs.getInt("issue_line_number"), rs.getBigDecimal("quantity"), rs.getBoolean("restockable")),
+                entityId, ref);
+        if (!previous.isEmpty()) {
+            ReturnRetry recorded = previous.getFirst();
+            InventoryMovement prior = findMovement(entityId, "RETURN", Long.toString(recorded.id()));
+            if (prior == null || prior.lines().size() != 1) {
+                throw new IllegalStateException("Recorded return has no complete physical movement.");
+            }
+            InventoryMovementLine line = prior.lines().getFirst();
+            if (recorded.issueMovementId() != issueMovementId || recorded.issueLineNumber() != issueLineNumber
+                    || recorded.quantity().compareTo(qty) != 0 || recorded.restockable() != restockable
+                    || !Objects.equals(line.toBinId(), destinationBinId) || !prior.movementDate().equals(returnDate)
+                    || !line.memo().equals(note)) {
+                throw new IllegalArgumentException("Return reference already belongs to a different request.");
+            }
+            return prior.id();
+        }
+        bin(actor, entityId, destinationBinId, true);
         ReturnSource source = jdbc.query("SELECT l.*, m.source_type, m.movement_date, s.tracking_policy, "
                         + "b.expires_on FROM inventory_movement_line l JOIN inventory_movement m "
                         + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
@@ -1116,6 +1182,9 @@ public class JdbcInventoryService implements InventoryService {
         if (!"ISSUE".equals(source.sourceType()) && !"RESERVATION".equals(source.sourceType())) {
             throw new IllegalArgumentException("Returns must reference an earlier issued movement.");
         }
+        if (returnDate.isBefore(source.issueDate())) {
+            throw new IllegalArgumentException("Return date cannot precede the original issue.");
+        }
         BigDecimal returnedBefore = jdbc.queryForObject("SELECT COALESCE(SUM(quantity), 0) FROM inventory_return "
                 + "WHERE entity_id = ? AND issue_movement_id = ? AND issue_line_number = ?",
                 BigDecimal.class, entityId, issueMovementId, issueLineNumber);
@@ -1133,8 +1202,12 @@ public class JdbcInventoryService implements InventoryService {
         } catch (DuplicateKeyException ex) {
             throw new IllegalArgumentException("Return reference already exists.", ex);
         }
-        long movementId = createMovement(actor, entityId, ref, "RETURN", Long.toString(returnId),
-                returnDate, "Return against " + issueMovementId + ": " + note);
+        long movementId;
+        try {
+            movementId = createMovement(actor, entityId, ref, "RETURN", Long.toString(returnId), returnDate, note);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Return movement reference already exists.", ex);
+        }
         CatalogSku sku = catalog.sku(actor, entityId, source.skuId());
         // Allocate cents cumulatively from the original extended value, including quantities
         // disposed as scrap. Independent unit-cost rounding could restore more than was issued.
@@ -1161,6 +1234,13 @@ public class JdbcInventoryService implements InventoryService {
         audit(actor, "Inventory return recorded: " + ref);
         return movementId;
     }
+
+    /** Historical physical return key; date/bin/reason are immutable movement snapshots. */
+    private record ReturnRetry(long id, long issueMovementId, int issueLineNumber, BigDecimal quantity,
+                               boolean restockable) {}
+
+    /** Registered serial state and total physical stock used to validate a found-serial adjustment. */
+    private record SerialAdditionState(String status, BigDecimal onHand) {}
 
     private record ReturnSource(long skuId, String skuCode, String productName, String unitCode, long batchId,
                                 String batchCode, String serialCode, BigDecimal quantity, BigDecimal unitCost,
@@ -1320,6 +1400,50 @@ public class JdbcInventoryService implements InventoryService {
                         rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
                         rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"), rs.getString("memo")),
                 entityId, movementId);
+    }
+
+    @Override
+    public InventoryPage<InventoryTraceEntry> traceBatch(Actor actor, long entityId, long skuId,
+                                                         String batchCode, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch("", page, size);
+        String code = batchCode == null ? "" : batchCode.strip();
+        if (code.isEmpty() || code.length() > 60) {
+            throw new IllegalArgumentException("A canonical batch code of 1–60 characters is required.");
+        }
+        long id = batchId(entityId, skuId, code);
+        BatchHeader batch = batch(entityId, skuId, id);
+        String currency = platform.legalEntity(actor, entityId).currency();
+        List<InventoryTraceEntry> rows = jdbc.query("SELECT m.id AS trace_movement_id, m.reference, m.source_type, "
+                        + "m.source_reference, m.movement_date, m.description, l.*, fb.code AS from_code, "
+                        + "tb.code AS to_code, r.restockable AS return_restockable "
+                        + "FROM inventory_movement_line l JOIN inventory_movement m "
+                        + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                        + "LEFT JOIN inventory_bin fb ON fb.entity_id = l.entity_id AND fb.id = l.from_bin_id "
+                        + "LEFT JOIN inventory_bin tb ON tb.entity_id = l.entity_id AND tb.id = l.to_bin_id "
+                        + "LEFT JOIN inventory_return r ON r.entity_id = m.entity_id AND m.source_type = 'RETURN' "
+                        + "AND CAST(r.id AS VARCHAR(80)) = m.source_reference "
+                        + "WHERE l.entity_id = ? AND l.sku_id = ? AND l.batch_id = ? "
+                        + "ORDER BY m.movement_date DESC, m.id DESC, l.line_number LIMIT ? OFFSET ?",
+                (rs, row) -> {
+                    Boolean restockable = rs.getObject("return_restockable", Boolean.class);
+                    if ("RETURN".equals(rs.getString("source_type")) && restockable == null) {
+                        throw new IllegalStateException("Return trace has no recorded disposition.");
+                    }
+                    InventoryMovementLine line = new InventoryMovementLine(rs.getInt("line_number"),
+                            rs.getLong("sku_id"), rs.getString("sku_code"), rs.getString("product_name"),
+                            rs.getString("unit_code"), rs.getObject("from_bin_id", Long.class),
+                            rs.getString("from_code"), rs.getObject("to_bin_id", Long.class), rs.getString("to_code"),
+                            rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                            rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"), rs.getString("memo"));
+                    return new InventoryTraceEntry(entityId, rs.getLong("trace_movement_id"), rs.getString("reference"),
+                            rs.getString("source_type"), rs.getString("source_reference"),
+                            rs.getDate("movement_date").toLocalDate(), rs.getString("description"),
+                            currency, batch.expiresOn(), restockable,
+                            rs.getObject("source_issue_movement_id", Long.class),
+                            rs.getObject("source_issue_line_number", Integer.class), line);
+                }, entityId, skuId, id, size + 1, (long) page * size);
+        return page(rows, page, size);
     }
 
     @Override
