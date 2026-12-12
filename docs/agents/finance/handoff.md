@@ -4,9 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified code revision: `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` on `feature/finance`; AP approval, proposal idempotency, and coverage work are committed.
-- After the documentation checkpoint, this branch is 8 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables and payables meet their JaCoCo floors; treasury and risk remain below one or both thresholds, and the real cross-module numerical flow is absent. The focused finance reactor passed 177 tests across 33 reports; the app reactor passed 237 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 249 tests across 43 reports, including 12 `DistributionIT` tests after `V12003`. See `status.md` for current coverage.
+- Latest verified code revision: `2085f117e484e3f25102609451f8622287045dcf` on `feature/finance`; Treasury matching, forecast fallback, and source-key retries are committed.
+- After the documentation checkpoint, this branch is 10 commits ahead and 4 behind `origin/master`; no fetch or merge was performed because owner authorization is required before syncing.
+- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables, payables and treasury meet their JaCoCo floors; risk remains below threshold, and the real cross-module numerical flow is absent. The focused finance reactor passed 185 tests across 33 reports; the app reactor passed 245 tests across 18 modules (57 in `erp-app`); packaged acceptance passed 257 tests across 42 reports, including 12 `DistributionIT` tests after `V13002`. See `status.md` for current coverage.
 - The named-module distribution tests passed. No standalone server was started on port `8083`; acceptance tests used temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those test or orchestration files.
 
@@ -74,16 +74,17 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-treasury` / `org.kitchensink.erp.treasury` |
 | Depends (module-info) | foundation, platform, accounting, receivables, payables |
-| Migration | `V13001__treasury.sql` (range V13001–V13999) |
-| SHA | `199e5e3e15910d708ec8c047ed0631d81b93dfc3` |
+| Migration | `V13001__treasury.sql` + `V13002__treasury_transaction_payload_hashes.sql` (range V13001–V13999) |
+| SHA | `2085f117e484e3f25102609451f8622287045dcf` (partial matching, retry hashes, forecast fallback) |
 | Wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
 | Operator UI polish | charges/batches screens + `searchBankCharges` / `searchPaymentBatches` (`cd206c3`) |
-| Tests | Java 25 focused reactor → **8 passed** for `erp-treasury` |
+| Tests / coverage | Java 25 `./mvnw -pl erp-treasury -am verify -B` → **16 passed**, 0 failures/errors/skips; module `84.4%` line / `82.0%` branch; internal `96.7%` / `86.3%`. |
 | Bank policy | Simulated accounts and CSV paste/upload only; **never** connects to a real bank |
+| Source-key idempotency | Bank charges, transfers and payment batches hash reference plus canonical payload; exact entity-scoped retries return the saved record, conflicting payloads reject. `V13002` backfills legacy hashes on exact retry. |
 | CSV preview | `StatementCsvPreview previewStatementCsv(Actor, long entityId, long bankAccountId, BigDecimal openingBalance, BigDecimal closingBalance, String csvContent)` validates header/rows, currency, duplicate `externalId` against existing entity lines and exact opening + line-sum = closing; VIEWER may call; no data is persisted. Result includes parsed line snapshots and validation problems. |
-| Matching | Exact amount+currency, ±3 day value date, reference contains; one-to-many and many-to-one; unmatch with audit |
+| Matching | Suggestions use exact amount+currency, ±3 day value date or reference; statement lines can be partially matched across targets, and many lines can match one target when remainders sum exactly. Unmatch reopens only linked amounts with reason/history. |
 | FX policy | Same-currency: book only, no GL. Unequal functional amounts: loss Dr EXPENSE/Cr CASH or gain Dr CASH/Cr REVENUE |
-| Forecast | Illustrative opening + open AR/AP due from public APIs |
+| Forecast | Illustrative opening uses latest active-bank statement closings, or signed mapped-CASH trial balance when no statement history exists; includes open AR/AP due from public APIs in the horizon. |
 | Payment batch | Settlement references to existing AP payment IDs; no GL re-post |
 | Screens | `/treasury`, `/treasury/charges`, `/treasury/batches`, transfers, forecast, reconcile |
 
@@ -114,7 +115,7 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 | treasury | `9071e95f7596574848e8262be9a93ead96698a23` |
 | risk | `7109676964b1296d041fefececa06f43a5346aa6` |
 
-Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting, receivables and payables coverage pass; Treasury is the next coverage task. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
+Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all module coverage gates pass and Integration verifies the real cross-module financial acceptance flow. Accounting, receivables, payables and treasury coverage pass; Risk is the next coverage task. Workflow still owns receipt accrual + stock + return coupling. Integration owns e2e orchestration acceptance.
 
 ### Global docs
 
@@ -145,10 +146,10 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until all
 3. Root/app wiring for receivables (Core) — `ecb2fcc`.
 4. `erp-payables` module (finance-owned) — **AVAILABLE** `ebcf724` (coverage floors pass; proposal payload hashes verified).
 5. Root/app wiring for payables (Core) — `47258fc`.
-6. `erp-treasury` module (finance-owned) — **AVAILABLE** `199e5e3`.
+6. `erp-treasury` module (finance-owned) — **AVAILABLE** `2085f11` (coverage floors pass; partial matching and retry hashes verified).
 7. Root/app wiring for treasury (Core) — `9071e95`.
 8. `erp-risk` module (finance-owned) — **AVAILABLE** `493cfc5`.
 9. Root/app wiring for risk (Core) — `7109676`.
 10. Operator UI polish (treasury charges/batches; risk FX/obsolete) — `cd206c3`.
 11. **QA-0001** treasury signed CASH book balance — fixed on this branch; QA please re-verify and close finding.
-12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables and payables coverage floors pass; continue with Treasury, then Risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
+12. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: accounting, receivables, payables and treasury coverage floors pass; continue with Risk; Integration/Workflow deliver the public-API reference-flow acceptance; QA re-verifies `QA-0001`; owner authorizes any branch sync. Workflow owns receipt accrual+stock coupling.
