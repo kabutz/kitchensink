@@ -283,3 +283,22 @@ failures/errors/skips (85 total). Log
 warnings remain; no suppression. This includes final active-SKU enforcement case.
 Fulfillment field-boundary proposal is published for the next independent slice;
 no Fulfillment behavior changes are part of this Procurement checkpoint.
+
+## Fulfillment retry field boundaries — continuation from 4458674
+
+Committed proposal fulfillment-retry-field-proposal.md remains PROPOSED pending
+owner acceptance. Unchanged FulfillmentService signatures; exact request retries
+must preserve text-field boundaries. Implementation retains old hashes, compares
+stored destination/evidence fields, and retains full accepted exception notes in
+history. New regression tests reproduce both old hash-boundary failures, then
+verify unchanged physical effects, exact retries and max-length resolution.
+No migration/root registration/module edge/UI contract change needed. Review this
+owned correction after 4458674; no automatic push or merge. Full-scope blockers
+remain: dated partial reservation consumption/ownership, immutable receipt-time
+monetary matching snapshots with coordinated migration upgrade, Workflow/Finance
+atomic posting and Integration numerical E2E, and business coverage targets.
+
+Java 25 focused verify/Javadoc PASS 2026-12-12 15:36:26 Europe/Athens:
+107 tests, zero failures/errors/skips, Fulfillment 9. Coverage line/branch
+83.87%/63.03%, below targets. See status for exact command/log. Full reactor
+proof will follow on an immutable archive; no journal E2E claim.

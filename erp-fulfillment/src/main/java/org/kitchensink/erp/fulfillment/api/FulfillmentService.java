@@ -65,6 +65,8 @@ public interface FulfillmentService {
     void cancelPickWave(Actor actor, long entityId, long waveId, String reason);
 
     /** Opens a shipment draft and snapshots the destination supplied by the operator.
+     * Exact normalized retries return the original identifier. Destination fields are
+     * compared independently; changing field boundaries rejects the reused reference.
      * @param actor current persona
      * @param entityId owning legal entity
      * @param reference entity-unique shipment reference
@@ -181,6 +183,8 @@ public interface FulfillmentService {
     void dispatchShipment(Actor actor, long entityId, long shipmentId);
 
     /** Records an idempotent simulated tracking milestone.
+     * Exact retries return the original event, including after a shipment state change.
+     * Each text field must match independently; changed payloads reject without effect.
      * @param actor current persona
      * @param entityId owning legal entity
      * @param shipmentId shipment identifier
@@ -211,7 +215,7 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param exceptionId exception identifier
      * @param resolution resolution action
-     * @param notes resolution notes
+     * @param notes resolution notes, up to 240 characters, retained verbatim in history
      */
     void resolveException(Actor actor, long entityId, long exceptionId,
                          ExceptionResolution resolution, String notes);
