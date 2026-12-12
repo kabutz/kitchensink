@@ -102,15 +102,20 @@ class UiWebTest {
     void localThemeAndBrandAssetsAreServed() throws Exception {
         Response css = get("/kitchensink/css/ks-theme.css");
         Response moduleCss = get("/kitchensink/css/ks-module-pages.css");
+        Response shellJs = get("/kitchensink/js/shell.js");
         Response logo = get("/kitchensink/img/kitchensink-mark.svg");
 
         assertEquals(200, css.statusCode());
         assertTrue(css.contentType().contains("text/css"));
         assertTrue(css.body().contains("--ks-bg: #0b1220"));
+        assertTrue(css.body().contains("@media (max-width: 991.98px)"));
         assertFalse(css.body().contains("https://"));
         assertEquals(200, moduleCss.statusCode());
         assertTrue(moduleCss.contentType().contains("text/css"));
         assertTrue(moduleCss.body().contains(".ks-module-header"));
+        assertEquals(200, shellJs.statusCode());
+        assertTrue(shellJs.contentType().contains("javascript"));
+        assertTrue(shellJs.body().contains("matchMedia(\"(max-width: 991.98px)\")"));
         assertEquals(200, logo.statusCode());
         assertTrue(logo.contentType().contains("image/svg+xml"));
         assertTrue(logo.body().contains("<svg"));

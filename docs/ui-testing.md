@@ -29,15 +29,20 @@ Summing the line and branch counters from 22 module JaCoCo reports gives
 84.61% line and 75.31% branch coverage; these are per-module report totals,
 not a dedicated aggregate report.
 
-At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, the targeted
-Java 25 UI command passed all 7 `UiWebTest` tests, including test-only HTTP
-requests for 409 and 500 responses. The latest Java 25 `./mvnw -B clean verify`
-did not pass: `erp-demo-data` errored in
-`DemoDataServiceTest.seedRollbackRecoveryConcurrentRetryAndRealPages` on an
-H2 lock timeout for `demo_seed_control`. Running that single test in isolation
-reproduced the timeout (1 test, 0 failures, 1 error). The app and acceptance
-checks were not reached in the full run; the earlier passing full-build counts
-above apply only to `c7f6009`.
+On the working tree based on integration revision
+`1c59f69c1725cea79a1b087092fb84b0a650f442`, Java 25 `./mvnw -B clean verify`
+passed after the responsive-table change with 363 Surefire tests and 13
+Failsafe tests; failures, errors and skips were all zero. The aggregate
+app/platform/foundation JaCoCo report measured 95.4% line and 79.1% branch
+coverage. This is not an all-business-module aggregate. The targeted
+`UiWebTest` passed all 7 tests, including test-only HTTP requests for 409 and
+500 responses; `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js`
+also passed.
+
+The shared responsive-table CSS/JS behavior now covers viewport widths up to
+991.98px instead of phone-only widths. The earlier full run at `1f73bc2`
+failed in Demo Data on an H2 row-lock timeout, also reproducible in isolation;
+that failure did not recur in the full run at `1c59f69`.
 
 The passing run at `c7f6009` verified that revision's Maven build, existing
 tests and named-module distribution checks. For a live local run after
@@ -108,6 +113,12 @@ overflow.
 
 The current packaged smoke check returned HTTP 200 for `/accounting` and the
 shared theme CSS, shell JavaScript and SVG icon asset.
+
+No browser visual check or screenshot was performed for this continuation.
+The installed Chrome DevTools CLI cannot start with the available Node 18.17
+runtime because it uses the newer `/v` regular-expression flag; earlier
+screenshots and browser checks remain evidence for their recorded revisions,
+not this responsive-breakpoint change.
 
 Keyboard smoke checks confirmed Tab reaches the skip link and then the mobile
 navigation control with visible focus. At 390x844, Enter opened the mobile

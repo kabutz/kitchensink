@@ -4,17 +4,31 @@ AI-generated educational example. Not production software.
 
 ## Latest checkpoint
 
+- Current integration base: `1c59f69c1725cea79a1b087092fb84b0a650f442`.
+- After the responsive-table change on that base, Java 25 `./mvnw -B clean
+  verify` passed: 363 Surefire tests and 13 Failsafe tests, 0 failures, errors
+  or skips. The earlier Demo Data lock timeout on `1f73bc2` no longer
+  reproduces in the integrated run. The app/platform/foundation aggregate
+  JaCoCo report is 95.4% line and 79.1% branch.
+- This continuation widens the shared table overflow/focus behavior to
+  991.98px, covering unwrapped feature tables at tablet widths. It changes only
+  UI-owned CSS/JS and app UI test/docs, not feature templates. Targeted
+  `UiWebTest` passes 7/7 and `node --check` passes for `shell.js`.
+- Browser CLI is installed but cannot run under the available Node 18.17:
+  its source uses the newer `/v` regular-expression flag. No visual check or
+  screenshot was performed for this continuation.
+- Review note for the Inventory owner: `inventory/receipt.html` remains a
+  feature-owned bare table without a caption or `scope` on its column headers.
+  The shared responsive fallback handles overflow; the owner should add the
+  missing table semantics when updating that template.
 - UI test/documentation commit: `ba9bbef60d61dc8bfb6c0e7e40359aefcca7d357`.
-- At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, the `UiWebTest`
-  addition exercises test-only 409 and 500 responses against the shared safe
-  error page. Java 25 targeted UI tests pass 7/7. The test controller is nested
-  test configuration only; it adds no production route.
-- The current Java 25 full `clean verify` is blocked by
-  `DemoDataServiceTest.seedRollbackRecoveryConcurrentRetryAndRealPages`
-  timing out on the `demo_seed_control` row lock. The same test failed when run
-  alone, so this is reproducible and is not reported as a transient race.
-  Integration/Demo Data ownership should resolve it; downstream app and
-  acceptance checks were not reached in the full run.
+- The `UiWebTest` addition exercises test-only 409 and 500 responses against
+  the shared safe error page. The test controller is nested test configuration
+  only; it adds no production route.
+- The earlier 409/500 testing checkpoint at `1f73bc2` had a reproducible
+  `demo_seed_control` H2 lock timeout in Demo Data, including when isolated.
+  Integration's subsequent changes resolved it for the full verification at
+  `1c59f69`; Demo Data source was not modified by UI.
 - Commit `c7f6009da312771a2d9edf17d30eedcf92506f9d` adds the platform-owned `META-INF/kitchensink/templates/error.html`, its shared responsive styles, HTTP assertions, and the actual Chrome 158 390x844 screenshot at `docs/screenshots/error-page-404-390.png`.
 - Packaged runtime checks verified safe branded HTML for 400, 403 and 404, plus local Bootstrap, shared CSS and SVG asset loading. The template supplies a dedicated 409 message and a generic message for other statuses; 409/500 are now exercised only through the test-only MVC controller noted above, not through production routes.
 - At commit `c7f6009`, Java 25 `./mvnw -B clean verify` passed: 338 Surefire and 13 Failsafe tests, with no failures, errors or skips; `UiWebTest` passed all 6 tests. Counters summed across 22 per-module JaCoCo reports measured 84.61% line and 75.31% branch coverage. This historical result predates the current integration HEAD.

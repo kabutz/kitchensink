@@ -5,13 +5,13 @@ AI-generated educational example. Not production software.
 ## Current checkpoint
 
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
-- Current integration HEAD: `1f73bc2fcc90573011e73e54708218ec50d102b2`
+- Current integration base: `1c59f69c1725cea79a1b087092fb84b0a650f442`
 - Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
 - Latest UI test/documentation commit: `ba9bbef60d61dc8bfb6c0e7e40359aefcca7d357`
-- State: PARTIAL. The shared UI remains applied across published pages. The branded, safe Spring error view is committed and packaged 400/403/404 responses are browser-verified. This continuation adds test-only MVC coverage for 409 and 500 responses; no production route, domain behavior, platform Java, migration, or dependency changed.
-- Java 25 targeted UI check: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" PATH="$(/usr/libexec/java_home -v 25)/bin:$PATH" ./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` — BUILD SUCCESS; 7 tests, 0 failures, 0 errors, 0 skipped.
-- At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, Java 25 `./mvnw -B clean verify` did not pass: `erp-demo-data` errored in `DemoDataServiceTest.seedRollbackRecoveryConcurrentRetryAndRealPages` after an H2 lock timeout on `SELECT id FROM demo_seed_control WHERE id = 1 FOR UPDATE`; downstream app and acceptance checks were not reached. Running that test alone reproduced the same lock timeout (1 test, 0 failures, 1 error). This is outside the UI-owned change and remains an integration/Demo Data blocker.
-- The prior clean verify at UI commit `c7f6009` passed 338 Surefire and 13 Failsafe tests with no failures, errors or skips; that result predates the current integration HEAD and is not evidence that the current full gate passes. Its per-module JaCoCo totals were 84.61% line and 75.31% branch.
+- State: PARTIAL. The shared UI remains applied across published pages. This checkpoint expands the platform-owned accessible table overflow fallback to tablet widths; feature-owned templates remain unchanged.
+- On the working tree based on integration revision `1c59f69`, Java 25 `./mvnw -B clean verify` passed after the responsive-table changes: 363 Surefire and 13 Failsafe tests, 0 failures, errors or skips. This resolves the prior Demo Data lock timeout seen at `1f73bc2`; the concurrent seed test passed. Aggregate app/platform/foundation coverage is 95.4% line and 79.1% branch, not an all-module total.
+- The Java 25 targeted UI command passed after the changes: 7 `UiWebTest` tests, 0 failures, errors or skips. `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js` also passed.
+- The prior 409/500 test-only MVC handlers are unchanged; these exercise shared safe error responses without adding production routes.
 - Packaged module-path smoke on `127.0.0.1:8081`: the branded safe view returned for 400 (`/?locationPage=-1`), 403 (`/personas/search`) and 404 (`/missing-ui-route`); no Whitelabel page or exception details. Platform CSS, local Bootstrap CSS and the supplied SVG icon returned HTTP 200.
 - Chrome 158.0.8127.108 at 390x844 CSS pixels, DPR 1: the packaged 404 page has no horizontal overflow; measured document width 375px and error card width 335px. Actual screenshot: `docs/screenshots/error-page-404-390.png`.
 - The 409-specific message and generic fallback are present in the shared template; 409/500 are covered by test-only HTTP handlers, not production paths. Dashboard metrics remain blocked on published Reporting contracts; real invoice/quotation print and POST validation-retention checks remain pending suitable fixtures and flows.
@@ -45,6 +45,7 @@ asset-serving, dependency, migration or domain API changes were needed.
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-shell.css`: no longer hides the implemented notifications route at phone widths.
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css`: uses the documented system-font stack.
 - `erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css`, `.../js/shell.js` and `.../fragments/module-header.html`: unwrapped tables scroll within the viewport on narrow screens; overflowing tables receive temporary keyboard focus and a useful accessible name. The standalone shared header loads the same local script.
+- Current follow-up widens the unwrapped-table overflow/focus fallback to 991.98px so tablet layouts such as the Inventory receipt can scroll without widening the page. It does not edit the Inventory-owned template. A local Chrome DevTools visual run was unavailable: the installed CLI fails to start under Node 18 because it uses the newer `/v` regular-expression flag; no new screenshot was captured.
 - `erp-platform/src/main/resources/META-INF/kitchensink/templates/platform/fragments/module-header.html` and `erp-platform/src/main/resources/static/kitchensink/css/ks-module-pages.css`: shared standalone-page chrome and styling.
 - `erp-app/src/test/java/org/kitchensink/erp/app/UiWebTest.java`: checks dashboard navigation and store availability copy, plus shell rendering and current-page navigation for `/storefront`, `/assets`, `/workforce` and `/projects`.
 - `./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` — 5 tests, 0 failures, 0 errors, 0 skipped.
@@ -62,6 +63,5 @@ asset-serving, dependency, migration or domain API changes were needed.
 Dashboard metrics remain unavailable until real reporting contracts are
 published. Repeat actual document-print and POST error-retention checks when
 real invoice/quotation fixtures and a suitable test flow are available; feature
-templates retain their own page models and authorization. Integration/Demo
-Data ownership needs to resolve the reproducible H2 lock timeout before the
-current full-reactor gate can pass.
+templates retain their own page models and authorization. Capture a browser
+check at 768px when a compatible Chrome DevTools runtime is available.
