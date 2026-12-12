@@ -33,6 +33,8 @@ Worked example: a requirement for 2 `EA` on 2026-04-05 needs 1.5 `EA` subassembl
 
 This remains a pure preview over caller-supplied BOM, inventory, supply and policy snapshots. The caller chooses the component-required date and must exclude reserved, quarantined, expired or otherwise unusable stock. It does not retrieve inventory, create work orders or purchase orders, reserve stock, schedule capacity or post cost.
 
+A live inventory/procurement adapter is intentionally blocked: Inventory's public balance snapshot has no quarantine disposition, and purchase-order snapshots do not include supplier-confirmed availability dates. Current supplier-catalog lead days are estimates, not dated confirmed receipts; do not infer `MrpSupply` records from those values or query upstream tables directly.
+
 ## Routing capacity preview (`MFG-ROUTE-01`–`MFG-ROUTE-04`)
 
 `CapacityScheduler` accepts already-selected route and daily work-center capacity snapshots. Work orders are prioritized by due date then stable reference; each route is allocated backward by operation sequence, using `setup minutes + run minutes per unit × quantity` and exact minute arithmetic. Operations may span daily windows, with same-day sequence precedence only at date granularity. Existing commitments reduce available capacity. If any operation cannot fit, that entire work order is returned unscheduled with a capacity shortage and none of its tentative allocations are retained, so later requests can use those minutes. `RoutingService.previewSchedule` resolves persisted routes and entity-owned work centers before delegating to this pure scheduler, while capacity/commitment windows remain caller inputs. Neither interface reserves capacity or persists a work order.
