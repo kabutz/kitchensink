@@ -45,6 +45,44 @@ class InventoryWebTest {
     @Autowired PlatformService platform;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    /** INV-VALID-01: serialized quantity mismatch is a form error, and the same reference can recover. */
+    @Test
+    void fractionalSerialReceiptShowsValidationErrorAndAcceptsCorrectedQuantity() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "WEB-SQTY", "Serialized quantity entity", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("WEB-SQTY"))
+                .findFirst().orElseThrow().id();
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        catalog.createFamily(admin, entity, "WEB-SQ-F", "Serial family");
+        catalog.createCategory(admin, entity, "WEB-SQ-C", "Serial category", null);
+        long sku = catalog.createProduct(admin, entity, "WEB-SQ-SKU", "Serialized product", "WEB-SQ-F",
+                "WEB-SQ-C", "EA", TrackingPolicy.SERIAL, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "WEB-SQ-WH", "Serial warehouse", null);
+        long bin = inventory.createBin(admin, entity, warehouse, "WEB-SQ-BIN", "Serial bin");
+        MockHttpSession session = session("admin");
+        session.setAttribute("entityId", entity);
+        for (String quantity : java.util.List.of("0.5", "2147483648")) {
+            mvc.perform(post("/inventory/receipts").session(session).param("reference", "WEB-SQ-RECEIPT")
+                            .param("binId", Long.toString(bin)).param("date", "2030-06-15")
+                            .param("description", "Serial form receipt").param("skuId", Long.toString(sku))
+                            .param("quantity", quantity).param("unitCode", "EA").param("unitCost", "11")
+                            .param("serialNumbers", "WEB-SQ-SERIAL"))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString("Serialized quantity")));
+        }
+        assertTrue(inventory.searchReceipts(admin, entity, "WEB-SQ-RECEIPT", null, 0, 10).entries().isEmpty());
+        mvc.perform(post("/inventory/receipts").session(session).param("reference", "WEB-SQ-RECEIPT")
+                        .param("binId", Long.toString(bin)).param("date", "2030-06-15")
+                        .param("description", "Serial form receipt").param("skuId", Long.toString(sku))
+                        .param("quantity", "1").param("unitCode", "EA").param("unitCost", "11")
+                        .param("serialNumbers", "WEB-SQ-SERIAL"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        long receipt = inventory.searchReceipts(admin, entity, "WEB-SQ-RECEIPT", "DRAFT", 0, 10).entries().getFirst().id();
+        inventory.postReceipt(admin, entity, receipt);
+        assertEquals(new BigDecimal("11.00"), inventory.valuation(admin, entity, warehouse).totalValue());
+    }
+
     /** INV-ELIG-01: an inactive receipt destination can recover without duplicate effects. */
     @Test
     void inactiveReceiptDestinationRejectsPostingAndRecoversWithoutDuplicateEffects() throws Exception {

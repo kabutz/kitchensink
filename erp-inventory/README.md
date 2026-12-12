@@ -283,3 +283,27 @@ history, transfer dispatch/receipt/reversal, count variance, captured 11.00 seri
 cost and 4.00 count variance, original retry IDs and no extra effects. Separate
 21-character caller inputs for receipt, reservation, transfer and count still
 reject before persistence. Existing collision and rollback regressions remain.
+
+## Public validation and read boundary matrix
+
+INV-VALID-01 compares exact converted base quantity with the supplied serial count.
+Fractional base units and quantities outside integer range reject with the normal
+business validation error, without leaking integer-conversion exceptions. This
+applies to receipt/issue/transfer, reservation and both adjustment directions.
+Fractional package inputs remain valid: 0.5 PAIR × 2 EA/PAIR = 1 serialized EA.
+The real receipt form rejects 0.5 EA and 2147483648 EA, then accepts corrected input
+under the same reference. Existing quantity precision, costs and retry IDs remain.
+
+| Rule | Public regression evidence |
+| --- | --- |
+| INV-VALID-01 | mismatched serial quantities reject without document/stock/layer/audit effects; exact package conversion survives receive/transfer/issue/adjustment |
+| INV-VALID-02 | missing/empty/oversized/null-line receipt payloads; invalid quantity/cost precision, unit dimensions, tracking fields and memo; valid 100-line recovery gives 100 EA / 400.00 and one stable event |
+| INV-VALID-03 | active same-entity Platform location links, foreign/inactive rejection, scoped code uniqueness, invalid metadata, activation no-op audit behavior |
+| INV-VALID-04 | invalid adjustment/count/reorder values preserve valued stock and count snapshots; threshold clearing and valid bulk recovery |
+| INV-STATE-01 | posted/cancelled receipt/count documents reject edits or cancellation without changing physical evidence |
+| INV-READ-04 | eight paged search families enforce text/page/size bounds and membership; valid extremes and statuses read without mutation |
+| INV-READ-05 | receipt/reservation/transfer/count/movement IDs cannot cross entities; denied reads retain original snapshots and valuation |
+
+These tests use real public services, disposable migrated databases and MVC, not
+alternate production implementations. Test counts refer to test methods; each
+matrix asserts multiple named business boundaries. No new schema or journal path.

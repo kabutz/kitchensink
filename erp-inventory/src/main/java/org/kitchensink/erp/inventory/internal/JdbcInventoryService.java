@@ -1075,7 +1075,7 @@ public class JdbcInventoryService implements InventoryService {
         List<String> serials = normalizeSerials(serialNumbers);
         validateTracking(sku, lotCode, expiresOn, serials, signedQuantity.signum() > 0);
         if (sku.trackingPolicy() == TrackingPolicy.SERIAL
-                && serials.size() != absolute.intValueExact()) {
+                && absolute.compareTo(BigDecimal.valueOf(serials.size())) != 0) {
             throw new IllegalArgumentException("Serialized adjustment quantity must match the supplied serial count.");
         }
         BigDecimal unitValue = signedQuantity.signum() > 0 ? nonnegativeCost(unitCost) : BigDecimal.ZERO;
@@ -1539,7 +1539,7 @@ public class JdbcInventoryService implements InventoryService {
             List<String> serials = normalizeSerials(request.serialNumbers());
             validateTracking(sku, request.lotCode(), request.expiresOn(), serials, positiveAddition);
             if (sku.trackingPolicy() == TrackingPolicy.SERIAL
-                    && serials.size() != baseQuantity.intValueExact()) {
+                    && baseQuantity.compareTo(BigDecimal.valueOf(serials.size())) != 0) {
                 throw new IllegalArgumentException("Serialized quantity must match the supplied serial count.");
             }
             BigDecimal unitCost = positiveAddition ? nonnegativeCost(request.unitCost()) : BigDecimal.ZERO;
@@ -1738,7 +1738,7 @@ public class JdbcInventoryService implements InventoryService {
         BigDecimal remaining = positiveQuantity(quantity, "allocation quantity");
         List<BatchAllocation> result = new ArrayList<>();
         if (sku.trackingPolicy() == TrackingPolicy.SERIAL) {
-            if (serials.size() != remaining.intValueExact()) {
+            if (remaining.compareTo(BigDecimal.valueOf(serials.size())) != 0) {
                 throw new IllegalArgumentException("Serialized quantity must match the supplied serial count.");
             }
             for (String serial : serials) {
