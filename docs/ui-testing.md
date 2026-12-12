@@ -20,7 +20,7 @@ The repository gate is:
 ./mvnw clean verify
 ```
 
-On the `feature/ui` worktree at `b67fc5afd48a5c7716f279f5642891f8e79f7339`,
+On the `feature/ui` worktree at `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`,
 the targeted `UiWebTest` run passed all 5 tests. With `JAVA_HOME` set to Amazon
 Corretto 25.0.4.1, `./mvnw -B clean verify` passed with 312 Surefire and 13
 Failsafe tests; failures, errors and skips were all zero. The generated
@@ -46,12 +46,15 @@ viewports, and CRM accounts at 1440. These were captured with headless Chrome
 fresh database inside the worktree. The Dashboard screenshot sweep found no
 horizontal overflow at 360, 768, 1024, 1440 or 1920 CSS pixels.
 
-A subsequent live route sweep returned HTTP 200 for the published sidebar
-destinations, including CRM, Catalog, Pricing, Quotations, Sales, Storefront,
-Subscriptions, Inventory, Procurement, Fulfillment, Receivables, Payables,
+A live route sweep at the current integration point returned HTTP 200 for the
+published sidebar destinations, including CRM, Catalog, Pricing, Quotations,
+Sales, Storefront, Subscriptions, Inventory, Procurement, Fulfillment,
+Receivables, Payables,
 Accounting, Accounting reports, Treasury, Assets, Workforce, Projects, Risk,
 entity search, Attachments and About. The default Viewer receives HTTP 403 for
-the admin-only Persona search and Audit destinations, as expected.
+the admin-only Persona search and Audit destinations, as expected. Local
+Bootstrap CSS/JS, shared CSS/JS, the SVG icon sprite and all four supplied SVG
+marks also returned HTTP 200 with the expected content types.
 
 At 360 CSS pixels, `/accounting` is the exception to the responsive sweep:
 document width was 426px against a 360px viewport. The overflowing content is
@@ -63,9 +66,10 @@ CRM accounts, Sales, Inventory, Accounting and Storefront had no horizontal
 overflow.
 
 Keyboard smoke checks confirmed Tab reaches the skip link and then the mobile
-navigation control with visible focus. Enter and Space activate the mobile
-navigation toggle; Escape closes it and restores focus. Desktop sidebar Space
-activation and keyboard opening of the entity/persona disclosures also worked.
+navigation control with visible focus. At 390x844, Enter opened the mobile
+navigation and Escape closed it and restored focus. Prior checks also confirmed
+Space activation, desktop sidebar operation and keyboard opening of the
+entity/persona disclosures.
 With JavaScript disabled, `/projects?q=retain-this&page=0` still rendered the
 page, preserved the search value and exposed its forms.
 
@@ -77,9 +81,11 @@ inspected Storefront page; an actual disconnected/offline run was not performed.
 POST validation/error-value retention and a complete no-JavaScript workflow
 remain unverified.
 
-All browser checks used the isolated database
-`data/ui-acceptance-20261212.mv.db`; the browser processes and their temporary
-profiles were stopped and removed afterward. The existing
+The latest browser sweep used the isolated database
+`data/ui-acceptance-20261212-current.mv.db`; earlier screenshots used
+`data/ui-acceptance-20261212.mv.db`. The current app and Chrome processes were
+stopped, and the latest isolated database and temporary browser profile were
+removed. The existing
 `data/kitchensink-ui.mv.db` was preserved. Its separate Flyway validation
 problem (`05002` is resolved but unapplied) remains a Core/Integration matter,
 not a UI workaround.
