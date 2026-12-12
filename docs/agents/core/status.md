@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/core` / `/Users/heinz/git/kitchensink-core`.
-- Current checkout revision: `ec6d06a4e8547845209d4153590f45d58c0d1314`.
+- Checkpoint base revision: `ec6d06a4e8547845209d4153590f45d58c0d1314`.
 - Last complete verification recorded for unchanged runtime code:
   `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`; subsequent `ec6d06a` changes are
   documentation-only.

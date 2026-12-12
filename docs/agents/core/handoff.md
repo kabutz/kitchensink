@@ -5,9 +5,9 @@ AI-generated educational example. Not production software.
 ## Current Core handoff — 2026-12-12
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
-  `feature/core`. The current checkout is `ec6d06a4e8547845209d4153590f45d58c0d1314`;
-  this is a documentation-only UI merge on top of runtime-code revision
-  `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`.
+  `feature/core`. This checkpoint began at
+  `ec6d06a4e8547845209d4153590f45d58c0d1314`, a documentation-only UI merge on
+  top of runtime-code revision `e2e61e2c767c3eff38a5ba16db882eb73a5b423c`.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
   public signatures and semantics are documented below and in
