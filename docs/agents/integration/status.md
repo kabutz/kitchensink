@@ -5,9 +5,9 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/integration` / `/Users/heinz/git/kitchensink-integration`.
-- Continuation base: `51dcadb6d0cb1dd111bf5f1bdeece21b58c01d46` (`51dcadb`) on `feature/integration`; the working tree was clean before this contract proposal.
+- External branch baseline: `16f19cff33410bf5751f07e2e93a4c69862e85a8` (`16f19cf`) on `feature/integration`; the working tree was clean before this status refresh. The Workflow proposal commit `d85bd0d` is preserved in the branch history.
 - Current scope state: **PARTIAL / NOT READY_FOR_REVIEW**. The acceptance evidence and a first Workflow contract proposal are documented; the contract is unaccepted, and workflow implementation, reporting, demo data, cross-module reconciliation, and release gates remain incomplete.
-- No fetch, merge, branch switch, push, or integration operation has been performed during this continuation.
+- External history update: master merge commits `6b8f9d8` and `16f19cf` appeared after `d85bd0d`; neither merge was initiated by Integration in this continuation. `16f19cf` changes only `docs/agents/operations/status.md`. No branch switch, push, or owner-module integration was performed by Integration.
 
 ## Owned-scope inventory
 
@@ -16,7 +16,7 @@ AI-generated educational example. Not production software.
 | Workflow (spec 23) | PROPOSED / BLOCKED | `docs/agents/integration/workflow-shipment-posting-contract.md` proposes a `ShipmentPostingWorkflowService` to atomically wrap shipment confirmation and post role-mapped COGS by Inventory movement line. Core, Logistics, and Finance review is required; the Workflow module is absent/unregistered, direct UI confirmation currently bypasses journal posting, and the proposed minimal edge set needs reconciliation with the broader Workflow graph in spec 00. No implementation or migration exists; reserve range `V23001`–`V23999`. |
 | Reporting (spec 24) | NOT STARTED | No `erp-reporting` module or reporting API is registered. Define KPI denominator, as-of/date/timezone, entity and currency semantics against available public reads; do not publish fabricated dashboard numbers. Reserve `V24001`–`V24999`. |
 | Demo data (spec 25) | NOT STARTED | No `erp-demo-data` module/profile seed exists in the reactor. Need stable seed/version/hash, fixed reference date, public-API/import boundary, rollback/restart and reconciliation before dataset volume work. Reserve `V25001`–`V25999`. |
-| Acceptance (spec 26) | PARTIAL | Created `docs/acceptance-matrix.md` and `docs/reconciliation-guide.md`; current run of 13 packaged `DistributionIT` tests passed. Ten spec-26 scenarios remain partial or not evidenced; exact crosswalk is in the matrix. |
+| Acceptance (spec 26) | PARTIAL | `docs/acceptance-matrix.md` and `docs/reconciliation-guide.md` track gaps. The latest packaged run passed all 13 `DistributionIT` tests plus 59 app tests; ten spec-26 scenarios remain partial or not evidenced. |
 | Documentation/release (spec 27) | PARTIAL | Acceptance/reconciliation guides, status/handoff, and the proposed Workflow contract are recorded. No release manifest, coverage inventory, clean root verify, aggregate Javadoc/doclint record, final distribution archive/restart, demo counts/performance, previous-revision migration upgrade, or Windows launcher verification has been produced. |
 
 ## Module and contract observations
@@ -30,8 +30,8 @@ AI-generated educational example. Not production software.
 ## Verification
 
 - Command: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify`
-- Result: PASS on inspected base `ec6d06a`; all 13 packaged `DistributionIT` tests passed, with 0 failures, 0 errors and 0 skips. The acceptance reactor built 23 projects. This verifies packaged HTTP/module-path flows, not completion of the ten spec-26 scenarios and not a clean full-reactor release run.
-- The run used fresh temporary H2 files in the packaged tests and includes restart checks for individual feature journeys. It did not test workflow atomicity, profile reseeding, prior-version migration upgrade, or the spec-00 reconciliation reference case.
+- Result: PASS on `6b8f9d8`; `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify` built 23 reactor projects, with 59 app tests and all 13 packaged `DistributionIT` tests passing (0 failures, errors, or skips). Flyway applied 55 migrations through `V22001`. The latest `16f19cf` merge changes only an Operations status document; the test was not rerun after that documentation-only change.
+- The run used fresh temporary H2 files in packaged tests and includes restart checks for individual feature journeys. It did not test workflow atomicity, profile reseeding, prior-version migration upgrade, the spec-00 reconciliation reference case, or the full root release gates.
 - Coverage was not measured for this Integration scope. No Javadoc/doclint, distribution archive, full `./mvnw clean verify`, or Windows launcher run was performed.
 
 ## Next action

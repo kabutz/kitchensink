@@ -5,9 +5,9 @@ AI-generated educational example. Not production software.
 ## Checkpoint and verification
 
 - Worktree/branch: `/Users/heinz/git/kitchensink-integration` / `feature/integration`.
-- Continuation base: `51dcadb6d0cb1dd111bf5f1bdeece21b58c01d46` (`51dcadb`) on `feature/integration`; the working tree was clean before this proposal.
+- External branch baseline: `16f19cff33410bf5751f07e2e93a4c69862e85a8` (`16f19cf`) on `feature/integration`; Workflow proposal commit `d85bd0d` is preserved in its history.
 - Integration-owned deliverables now include `docs/acceptance-matrix.md`, `docs/reconciliation-guide.md`, this status/handoff, and the proposed shipment-posting contract at `docs/agents/integration/workflow-shipment-posting-contract.md`.
-- Java 25 packaged verification passed: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify`; 13 `DistributionIT` tests, 0 failures/errors/skips. This is not root `clean verify` or cross-module financial acceptance.
+- Java 25 packaged verification passed on `6b8f9d8`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify`; 23 reactor projects, 59 app tests, and all 13 `DistributionIT` tests passed with 0 failures/errors/skips. Flyway applied 55 migrations through `V22001`. The subsequent `16f19cf` merge changed only `docs/agents/operations/status.md`; the build was not rerun after that documentation-only change. This is not root `clean verify`, prior-revision upgrade, or cross-module financial acceptance.
 
 ## Contracts and dependencies
 
@@ -36,5 +36,5 @@ AI-generated educational example. Not production software.
 ## Migration and release status
 
 - Reserved Integration migration ranges: Workflow `V23001`–`V23999`, Reporting `V24001`–`V24999`, Demo Data `V25001`–`V25999`, each namespaced under its own module path. No migration exists for these modules at this checkpoint; proposed Workflow `V23001` must wait for migration-order review.
-- No owner module commit was merged or cherry-picked during this task, and no external branch sync was attempted. The pre-existing local history includes the UI merge commit `ec6d06a`; it was preserved. No changes were made to root POM, app composition, global implementation status, QA files, or another owner's source.
+- External master merge commits `6b8f9d8` and `16f19cf` appeared after `d85bd0d`; Integration did not initiate them. The tested application source is on `6b8f9d8`, and `16f19cf` changes only Operations status documentation. Integration made no root POM, app composition, global implementation-status, QA, or other-owner source edits in this continuation. No push was performed.
 - Current scope is PARTIAL / NOT READY_FOR_REVIEW; see `status.md` for evidence, blockers and next action.
