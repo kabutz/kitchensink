@@ -463,3 +463,53 @@ schema, demo-data file, other-owner source, database reset, merge or push change
 No old physical history was rewritten. New proposals remain pending external owner
 acceptance despite actual implementation/verification. Continue with the remaining
 negative-path matrix and cross-owner contracts listed in current status.
+
+## Serialized quantity and public boundary continuation — base cdfbef6
+
+Proposal serialized-quantity-validation-proposal.md precedes correction to existing
+Inventory APIs. Fractional or oversized serialized base quantities now compare
+exactly against serial count and return IllegalArgumentException rather than an
+ArithmeticException/HTTP 500. Valid fractional package inputs remain valid when
+base quantity is whole. Existing unit/cost precision and idempotency are unchanged.
+Baseline targeted run: 2 tests, 1 unexpected-exception-type failure, zero errors/
+skips; valid converted whole-unit control passed. Log
+/tmp/logistics-serial-quantity-before.log. Correction covers all three former
+intValueExact sites, including direct reservation allocation.
+
+Public boundary matrices also cover receipt payload/100-line acceptance and zero
+rejection residue; warehouse active/entity location links, scoped uniqueness and
+activation no-ops; count/adjustment/reorder boundaries; closed lifecycle states;
+eight read families' bounds/membership; cross-entity document identity and immutable
+read snapshots. Actual receipt POST validation/recovery is tested. StockItemRequest
+Javadoc now correctly says non-lot tracking rejects lot fields (existing behavior).
+
+First corrected matrix run assumed surrounding whitespace support on reservation
+status; adjusted the test to supported case-insensitive input without changing
+unrelated filtering. Clean verify/Javadoc then passed at 21:39:45. Expanded final
+focused verify/Javadoc passed 2026-12-12 21:43:45 Europe/Athens, log
+/tmp/logistics-inventory-boundary-matrix-verify.log. Existing missing-tag warnings
+remain; no coverage/doclint/test/module check disabled. Combined clean full proof
+follows the owned commit; external API acceptance and journal E2E are not claimed.
+
+## Final verified review checkpoint — bbb83d6
+
+Review bbb83d6: three integer-narrowing comparisons replaced by exact serialized
+base quantity/count comparisons; unchanged API signatures and physical effects for
+valid requests. Includes public receipt/input/search/entity/state matrices and
+actual form validation recovery. Tests assert stock, layers, cost, audit, immutable
+snapshots and retry evidence; no private-helper or getter-only coverage inflation.
+
+Exact bbb83d6e3e15ec2a164bcd146517d14520f30d06 Java 25 clean verify PASS at
+2026-12-12 21:50:23 Europe/Athens: 386/0/0/0. Inventory 60, Procurement 18,
+Fulfillment 10, DistributionIT 13; all report XMLs identify JVM 25.0.4.1. Archive
+/tmp/kitchensink-logistics-bbb83d6-22i48mue; log
+/tmp/logistics-pinned-bbb83d6-verify.log. Final focused verify/Javadoc PASS
+77/0/0/0; earlier clean focused PASS 74/0/0/0. Existing missing-tag warnings remain.
+
+Clean-pin Inventory module coverage 91.77%/85.30% line/branch; business service
+95.41%/85.79%, meeting both floors. This does not certify full scope, Procurement/
+Fulfillment coverage compliance or coupled financial E2E. No schema, wiring, other-
+owner source, demo-data change, shared snapshot install, reset, merge or push.
+New contract clarification stays PROPOSED pending explicit external owner acceptance.
+Next: schema numeric-range review and remaining Procurement/Fulfillment public
+boundary/coverage matrices; cross-owner blockers remain as listed in current status.

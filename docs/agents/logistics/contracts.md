@@ -162,3 +162,19 @@ Focused Inventory verify/Javadoc passes at both commits: 64 and 68 tests, zero
 failures/errors/skips. The combined immutable full verification at a8f96ac passed 370 tests with zero
 failures/errors/skips, including 13 packaged DistributionIT tests. See status for
 exact source, archive, logs and remaining coverage/financial-integration limits.
+
+## Serialized base quantity validation
+
+External status: PROPOSED pending owner review; implementation bbb83d6 on
+feature/logistics. Inventory signatures, units and return DTOs are unchanged.
+Receipt/issue/transfer, reservation and adjustment validate exact converted base
+quantity against supplied serial count using BigDecimal comparison, without integer
+narrowing. Non-whole/mismatched quantities, including values outside int range,
+reject with IllegalArgumentException before persisted effects. A fractional package
+input remains valid when conversion yields whole base units (0.5 PAIR = 1 EA).
+No new rounding, input precision, source identity, schema or journal path.
+
+Real service/form tests verify failure/recovery, stock/cost/retry preservation and
+public boundary/isolation matrices. Combined exact bbb83d6 clean verify passed
+386 tests with zero failures/errors/skips, DistributionIT 13. Inventory service
+coverage 95.41% lines/85.79% branches; whole financial integration remains pending.

@@ -27,6 +27,7 @@ import org.kitchensink.erp.manufacturing.api.RoutingWorkOrderRequest;
 import org.kitchensink.erp.manufacturing.api.WorkCenter;
 import org.kitchensink.erp.manufacturing.api.WorkCenterCapacity;
 import org.kitchensink.erp.manufacturing.api.WorkCenterRequest;
+import org.kitchensink.erp.manufacturing.api.WorkOrderSchedule;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -207,6 +208,30 @@ class RoutingServiceTest {
                 () -> new RoutingScheduleRequest(asOf, List.of(
                         new RoutingWorkOrderRequest("WO-4", skuId, BigDecimal.ONE, asOf.minusDays(1), dueDate)),
                         List.of()));
+    }
+
+    /** MFG-SCHED-RELEASE-02: persisted-route scheduling excludes capacity before a supplied release date. */
+    @Test
+    void previewScheduleHonorsExplicitReleaseDate() {
+        Fixture fixture = fixture();
+        long skuId = product(fixture, "RELEASE-FG");
+        WorkCenter workCenter = center(fixture, "RELEASE-CELL", "Release-date cell");
+        LocalDate asOf = LocalDate.of(2026, 4, 1);
+        LocalDate releaseOn = asOf.plusDays(2);
+        routings.createRoutingRevision(ADMIN, 1, route("release-schedule-" + fixture.suffix(), skuId, "A", asOf,
+                null, new RoutingOperation(1, workCenter.id(), BigDecimal.ZERO, new BigDecimal("5"))));
+        RoutingScheduleRequest request = new RoutingScheduleRequest(asOf, List.of(
+                new RoutingWorkOrderRequest("WO-RELEASE-SERVICE", skuId, new BigDecimal("2"), asOf,
+                        releaseOn, releaseOn)), List.of(
+                new WorkCenterCapacity(workCenter.id(), asOf, new BigDecimal("5"), BigDecimal.ZERO),
+                new WorkCenterCapacity(workCenter.id(), releaseOn, new BigDecimal("5"), BigDecimal.ZERO)));
+
+        WorkOrderSchedule schedule = routings.previewSchedule(ADMIN, 1, request).workOrders().getFirst();
+
+        assertFalse(schedule.scheduled());
+        assertTrue(schedule.operations().isEmpty());
+        assertEquals(new BigDecimal("5"), schedule.conflicts().getFirst().availableMinutes());
+        assertEquals(new BigDecimal("5"), schedule.conflicts().getFirst().shortageMinutes());
     }
 
     /** MFG-ROUTE-ROLLBACK-01: a later operation failure removes the header, prior rows and audit event. */

@@ -272,6 +272,7 @@ class ManufacturingControllerTest {
                 .andExpect(content().string(containsString("MFG-WO-UI-" + suffix + "-SCHEDULED")))
                 .andExpect(content().string(containsString(Long.toString(center.id()))))
                 .andExpect(content().string(containsString("Create an effective-dated routing revision")))
+                .andExpect(content().string(containsString("Earliest production date (optional)")))
                 .andExpect(content().string(containsString("caller-supplied")));
 
         MvcResult scheduledResult = mvc.perform(post("/manufacturing/schedule/preview")
@@ -298,6 +299,26 @@ class ManufacturingControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("SCHEDULED IN SUPPLIED SNAPSHOTS")))
                 .andExpect(content().string(containsString("2026-04-01")));
+
+        MvcResult releaseResult = mvc.perform(post("/manufacturing/schedule/preview")
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", 1L)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("reference", reference + "-RELEASE")
+                        .param("skuId", Long.toString(skuId))
+                        .param("quantity", "2")
+                        .param("asOf", asOf.toString())
+                        .param("routingEffectiveOn", asOf.toString())
+                        .param("releaseOn", dueDate.toString())
+                        .param("dueDate", dueDate.toString())
+                        .param("capacities", center.id() + "," + asOf + ",30,0"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        CapacityPlan releasePlan = assertInstanceOf(CapacityPlan.class,
+                releaseResult.getFlashMap().get("schedulePlan"));
+        assertFalse(releasePlan.workOrders().getFirst().scheduled());
+        assertEquals(BigDecimal.ZERO, releasePlan.workOrders().getFirst().conflicts().getFirst().availableMinutes());
+        assertEquals(new BigDecimal("25"), releasePlan.workOrders().getFirst().conflicts().getFirst().shortageMinutes());
 
         MvcResult shortageResult = mvc.perform(post("/manufacturing/schedule/preview")
                         .sessionAttr("persona", "admin")
@@ -386,6 +407,23 @@ class ManufacturingControllerTest {
                 .andReturn();
         assertTrue(invalidDate.getFlashMap().containsKey("error"));
         assertFalse(invalidDate.getFlashMap().containsKey("schedulePlan"));
+
+        MvcResult invalidReleaseDate = mvc.perform(post("/manufacturing/schedule/preview")
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", 1L)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("reference", "WO-SCHEDULE-INVALID-RELEASE")
+                        .param("skuId", "1")
+                        .param("quantity", "1")
+                        .param("asOf", "2026-04-01")
+                        .param("routingEffectiveOn", "2026-04-01")
+                        .param("releaseOn", "2026-04-03")
+                        .param("dueDate", "2026-04-02")
+                        .param("capacities", ""))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        assertTrue(invalidReleaseDate.getFlashMap().containsKey("error"));
+        assertFalse(invalidReleaseDate.getFlashMap().containsKey("schedulePlan"));
 
         mvc.perform(get("/manufacturing/schedule").sessionAttr("persona", "admin").sessionAttr("entityId", 0L))
                 .andExpect(status().isBadRequest());

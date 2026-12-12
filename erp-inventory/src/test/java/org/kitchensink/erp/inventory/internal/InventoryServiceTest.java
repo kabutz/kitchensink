@@ -1115,6 +1115,314 @@ class InventoryServiceTest {
                 "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().available());
     }
 
+    /** INV-VALID-01: fractional and out-of-int-range serial quantities are business errors without effects. */
+    @Test
+    void serializedQuantityMismatchRejectsWithoutIntegerConversionErrorsOrEffects() {
+        receive(serialSku, "SBOUND-STOCK", "1", "11", null, null, List.of("SBOUND-EXISTING"));
+        var before = inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10);
+        int auditBefore = platform.audit(ADMIN).size();
+        for (String invalid : List.of("0.5", "2147483648")) {
+            var incoming = item(serialSku, invalid, "EA", "11", null, null, List.of("SBOUND-NEW"));
+            var outgoing = item(serialSku, invalid, "EA", "0", null, null, List.of("SBOUND-EXISTING"));
+            assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                    "SBOUND-RECEIPT", bin, DATE, "Invalid serial acquisition", List.of(incoming)), invalid);
+            assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId,
+                    "SBOUND-ISSUE", bin, DATE, "Invalid serial issue", List.of(outgoing)), invalid);
+            assertThrows(IllegalArgumentException.class, () -> inventory.createTransfer(ADMIN, entityId,
+                    "SBOUND-TRANSFER", bin, secondBin, DATE, "Invalid serial transfer", List.of(outgoing)), invalid);
+            assertThrows(IllegalArgumentException.class, () -> inventory.reserve(ADMIN, entityId,
+                    "SBOUND-RESERVE", serialSku, new BigDecimal(invalid), "EA", DATE, null, "SBOUND-EXISTING"), invalid);
+            assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId,
+                    "SBOUND-ADDITION", bin, serialSku, new BigDecimal(invalid), "EA", new BigDecimal("11"),
+                    DATE, null, null, List.of("SBOUND-NEW"), "Invalid serial addition"), invalid);
+            assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId,
+                    "SBOUND-REMOVAL", bin, serialSku, new BigDecimal(invalid).negate(), "EA", null,
+                    DATE, null, null, List.of("SBOUND-EXISTING"), "Invalid serial removal"), invalid);
+        }
+        assertEquals(before, inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(new BigDecimal("11.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertTrue(inventory.searchReceipts(VIEWER, entityId, "SBOUND-RECEIPT", null, 0, 10).entries().isEmpty());
+        assertTrue(inventory.searchTransfers(VIEWER, entityId, "SBOUND-TRANSFER", null, 0, 10).entries().isEmpty());
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "", 0, 10).entries().size());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?",
+                Integer.class, entityId));
+    }
+
+    /** INV-VALID-01: fractional package inputs remain valid when exact conversion yields whole serialized base units. */
+    @Test
+    void fractionalPackagesWithWholeSerialBaseUnitsRetainCapturedCost() {
+        catalog.createUnit(ADMIN, entityId, "PAIR", "Pair", "COUNT", new BigDecimal("2"));
+        long receipt = inventory.createReceipt(ADMIN, entityId, "PAIR-RECEIPT", bin, DATE,
+                "One serialized base unit", List.of(item(serialSku, "0.5", "PAIR", "11", null, null, List.of("PAIR-SERIAL"))));
+        long received = inventory.postReceipt(ADMIN, entityId, receipt);
+        assertEquals(new BigDecimal("1.000000"), inventory.movement(VIEWER, entityId, received).lines().getFirst().quantity());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "PAIR-TRANSFER", bin, secondBin, DATE,
+                "Relocate one base unit", List.of(item(serialSku, "0.5", "PAIR", "0", null, null, List.of("PAIR-SERIAL"))));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        var issue = inventory.issue(ADMIN, entityId, "PAIR-ISSUE", secondBin, DATE, "Issue one base unit",
+                List.of(item(serialSku, "0.5", "PAIR", "0", null, null, List.of("PAIR-SERIAL"))));
+        assertEquals(new BigDecimal("1.000000"), issue.lines().getFirst().quantity());
+        assertEquals(new BigDecimal("11.00"), issue.lines().getFirst().extendedCost());
+        long addition = inventory.adjust(ADMIN, entityId, "PAIR-ADD", bin, serialSku, new BigDecimal("0.5"),
+                "PAIR", new BigDecimal("13"), DATE, null, null, List.of("PAIR-ADJUSTED"), "Found serial");
+        assertEquals(addition, inventory.adjust(ADMIN, entityId, "PAIR-ADD", bin, serialSku, new BigDecimal("0.500000"),
+                "PAIR", new BigDecimal("13"), DATE, null, null, List.of("PAIR-ADJUSTED"), "Found serial"));
+        long removal = inventory.adjust(ADMIN, entityId, "PAIR-REMOVE", bin, serialSku, new BigDecimal("-0.5"),
+                "PAIR", null, DATE, null, null, List.of("PAIR-ADJUSTED"), "Remove serial");
+        assertEquals(new BigDecimal("13.00"), inventory.movement(VIEWER, entityId, removal).lines().getFirst().extendedCost());
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertTrue(inventory.searchSerials(VIEWER, entityId, "PAIR-", 0, 10).entries().stream()
+                .allMatch(serial -> serial.status().equals("ISSUED")));
+    }
+
+    /** INV-VALID-02: malformed receipt payloads leave no document, stock, layer or audit residue. */
+    @Test
+    void receiptInputBoundariesAreAtomicAndMaximumLineCountCanRecover() {
+        catalog.createUnit(ADMIN, entityId, "KG", "Kilogram", "WEIGHT", BigDecimal.ONE);
+        var valid = item(bulkSku, "1", "EA", "4", null, null, List.of());
+        int auditBefore = platform.audit(ADMIN).size();
+        List<List<StockItemRequest>> invalidLists = java.util.Arrays.asList(null, List.of(),
+                java.util.Collections.singletonList(null), java.util.Collections.nCopies(101, valid));
+        for (var lines : invalidLists) {
+            assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                    "BOUND-RECEIPT", bin, DATE, "Boundary receipt", lines));
+        }
+        for (BigDecimal quantity : java.util.Arrays.asList(null, BigDecimal.ZERO, new BigDecimal("-1"), new BigDecimal("0.0000001"))) {
+            var line = new StockItemRequest(bulkSku, quantity, "EA", new BigDecimal("4"), null, null, List.of(), "Boundary");
+            assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                    "BOUND-RECEIPT", bin, DATE, "Boundary receipt", List.of(line)));
+        }
+        for (BigDecimal cost : java.util.Arrays.asList(null, new BigDecimal("-1"), new BigDecimal("0.0000001"))) {
+            var line = new StockItemRequest(bulkSku, BigDecimal.ONE, "EA", cost, null, null, List.of(), "Boundary");
+            assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                    "BOUND-RECEIPT", bin, DATE, "Boundary receipt", List.of(line)));
+        }
+        for (String unit : java.util.Arrays.asList(null, "", "BAD UNIT", "MISSING", "KG")) {
+            var line = new StockItemRequest(bulkSku, BigDecimal.ONE, unit, new BigDecimal("4"), null, null, List.of(), "Boundary");
+            assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                    "BOUND-RECEIPT", bin, DATE, "Boundary receipt", List.of(line)));
+        }
+        var invalidTracking = List.of(
+                item(bulkSku, "1", "EA", "4", "LOT", null, List.of()),
+                item(bulkSku, "1", "EA", "4", null, DATE, List.of()),
+                item(bulkSku, "1", "EA", "4", null, null, List.of("BULK-SERIAL")),
+                item(lotSku, "1", "EA", "4", null, null, List.of()),
+                item(lotSku, "1", "EA", "4", "BAD LOT", null, List.of()),
+                item(lotSku, "1", "EA", "4", "L".repeat(61), null, List.of()),
+                item(lotSku, "1", "EA", "4", "LOT", null, List.of("LOT-SERIAL")),
+                item(serialSku, "1", "EA", "4", null, null, List.of()),
+                item(serialSku, "1", "EA", "4", null, null, List.of("BAD SERIAL")),
+                item(serialSku, "2", "EA", "4", null, null, List.of("DUP", "DUP")),
+                item(serialSku, "1", "EA", "4", "LOT", null, List.of("SERIAL")),
+                item(serialSku, "1", "EA", "4", null, DATE, List.of("SERIAL")),
+                new StockItemRequest(bulkSku, BigDecimal.ONE, "EA", new BigDecimal("4"), null, null, List.of(), "M".repeat(241)));
+        for (var line : invalidTracking) {
+            assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                    "BOUND-RECEIPT", bin, DATE, "Boundary receipt", List.of(line)));
+        }
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertTrue(inventory.searchReceipts(VIEWER, entityId, "BOUND-RECEIPT", null, 0, 10).entries().isEmpty());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10).entries().isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_receipt_line WHERE entity_id = ?", Integer.class, entityId));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?", Integer.class, entityId));
+        long receipt = inventory.createReceipt(ADMIN, entityId, "BOUND-RECEIPT", bin, DATE,
+                "Boundary receipt", java.util.Collections.nCopies(100, valid));
+        long event = inventory.postReceipt(ADMIN, entityId, receipt);
+        assertEquals(100, inventory.receipt(VIEWER, entityId, receipt).lines().size());
+        assertEquals(100, inventory.movement(VIEWER, entityId, event).lines().size());
+        assertEquals(new BigDecimal("100.000000"), inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10).entries().getFirst().onHand());
+        assertEquals(new BigDecimal("400.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(event, inventory.postReceipt(ADMIN, entityId, receipt));
+        assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?", Integer.class, entityId));
+    }
+
+    /** INV-READ-04: all paged read families enforce the same public bounds without mutations. */
+    @Test
+    void inventoryReadFamiliesRejectInvalidFiltersAndAcceptDocumentedBounds() {
+        record Filters(String text, int page, int size) {}
+        record Query(String name, java.util.function.Function<Filters, org.kitchensink.erp.inventory.api.InventoryPage<?>> read) {}
+        List<Query> queries = List.of(
+                new Query("stock", f -> inventory.searchStock(VIEWER, entityId, f.text(), null, null, f.page(), f.size())),
+                new Query("receipts", f -> inventory.searchReceipts(VIEWER, entityId, f.text(), null, f.page(), f.size())),
+                new Query("reservations", f -> inventory.searchReservations(VIEWER, entityId, f.text(), null, f.page(), f.size())),
+                new Query("transfers", f -> inventory.searchTransfers(VIEWER, entityId, f.text(), null, f.page(), f.size())),
+                new Query("counts", f -> inventory.searchCounts(VIEWER, entityId, f.text(), null, f.page(), f.size())),
+                new Query("movements", f -> inventory.searchMovements(VIEWER, entityId, f.text(), f.page(), f.size())),
+                new Query("lots", f -> inventory.searchLots(VIEWER, entityId, f.text(), f.page(), f.size())),
+                new Query("serials", f -> inventory.searchSerials(VIEWER, entityId, f.text(), f.page(), f.size())));
+        List<Filters> invalid = List.of(new Filters(null, 0, 1), new Filters("X".repeat(101), 0, 1),
+                new Filters("", -1, 1), new Filters("", 1001, 1), new Filters("", 0, 0), new Filters("", 0, 101));
+        int auditBefore = platform.audit(ADMIN).size();
+        for (var query : queries) {
+            for (var filters : invalid) {
+                assertThrows(IllegalArgumentException.class, () -> query.read().apply(filters), query.name() + " " + filters);
+            }
+            for (var filters : List.of(new Filters("", 0, 1), new Filters("X".repeat(100), 1000, 100))) {
+                var result = query.read().apply(filters);
+                assertTrue(result.entries().isEmpty(), query.name());
+                assertFalse(result.hasNext(), query.name());
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> inventory.searchReceipts(VIEWER, entityId, "", "UNKNOWN", 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> inventory.searchReservations(VIEWER, entityId, "", "UNKNOWN", 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> inventory.searchTransfers(VIEWER, entityId, "", "UNKNOWN", 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> inventory.searchCounts(VIEWER, entityId, "", "UNKNOWN", 0, 1));
+        assertTrue(inventory.searchReceipts(VIEWER, entityId, "", " draft ", 0, 1).entries().isEmpty());
+        assertTrue(inventory.searchReservations(VIEWER, entityId, "", "active", 0, 1).entries().isEmpty());
+        assertTrue(inventory.searchTransfers(VIEWER, entityId, "", " ", 0, 1).entries().isEmpty());
+        assertTrue(inventory.searchCounts(VIEWER, entityId, "", " draft ", 0, 1).entries().isEmpty());
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        platform.setViewerEntityAccess(ADMIN, entityId, false);
+        int deniedAuditBefore = platform.audit(ADMIN).size();
+        for (var query : queries) {
+            assertThrows(SecurityException.class, () -> query.read().apply(new Filters("", 0, 1)), query.name());
+        }
+        assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, entityId));
+        assertThrows(SecurityException.class, () -> inventory.bins(VIEWER, entityId));
+        assertThrows(SecurityException.class, () -> inventory.valuation(VIEWER, entityId, null));
+        assertEquals(deniedAuditBefore, platform.audit(ADMIN).size());
+        platform.setViewerEntityAccess(ADMIN, entityId, true);
+        for (var query : queries) assertTrue(query.read().apply(new Filters("", 0, 1)).entries().isEmpty(), query.name());
+    }
+
+    /** INV-READ-05: document IDs cannot cross entity boundaries and denied reads leave persisted snapshots unchanged. */
+    @Test
+    void inventoryDocumentReadsRequireOwningEntityAndMembership() {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "READ-RECEIPT", bin, DATE,
+                "Read boundary fixture", List.of(item(bulkSku, "2", "EA", "4", null, null, List.of())));
+        long event = inventory.postReceipt(ADMIN, entityId, receipt);
+        long reservation = inventory.reserve(ADMIN, entityId, "READ-RESERVE", bulkSku, BigDecimal.ONE, "EA", DATE, null, null);
+        long transfer = inventory.createTransfer(ADMIN, entityId, "READ-TRANSFER", bin, secondBin, DATE,
+                "Read boundary transfer", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        long count = inventory.createCount(ADMIN, entityId, "READ-COUNT", bin, DATE);
+        var originalReceipt = inventory.receipt(VIEWER, entityId, receipt);
+        var originalReservation = inventory.reservation(VIEWER, entityId, reservation);
+        var originalTransfer = inventory.transfer(VIEWER, entityId, transfer);
+        var originalCount = inventory.count(VIEWER, entityId, count);
+        var originalMovement = inventory.movement(VIEWER, entityId, event);
+        assertThrows(IllegalArgumentException.class, () -> inventory.receipt(VIEWER, 1, receipt));
+        assertThrows(IllegalArgumentException.class, () -> inventory.reservation(VIEWER, 1, reservation));
+        assertThrows(IllegalArgumentException.class, () -> inventory.transfer(VIEWER, 1, transfer));
+        assertThrows(IllegalArgumentException.class, () -> inventory.count(VIEWER, 1, count));
+        assertThrows(IllegalArgumentException.class, () -> inventory.movement(VIEWER, 1, event));
+        platform.setViewerEntityAccess(ADMIN, entityId, false);
+        assertThrows(SecurityException.class, () -> inventory.receipt(VIEWER, entityId, receipt));
+        assertThrows(SecurityException.class, () -> inventory.reservation(VIEWER, entityId, reservation));
+        assertThrows(SecurityException.class, () -> inventory.transfer(VIEWER, entityId, transfer));
+        assertThrows(SecurityException.class, () -> inventory.count(VIEWER, entityId, count));
+        assertThrows(SecurityException.class, () -> inventory.movement(VIEWER, entityId, event));
+        assertEquals(originalReceipt, inventory.receipt(ADMIN, entityId, receipt));
+        assertEquals(originalReservation, inventory.reservation(ADMIN, entityId, reservation));
+        assertEquals(originalTransfer, inventory.transfer(ADMIN, entityId, transfer));
+        assertEquals(originalCount, inventory.count(ADMIN, entityId, count));
+        assertEquals(originalMovement, inventory.movement(ADMIN, entityId, event));
+        assertEquals(new BigDecimal("8.00"), inventory.valuation(ADMIN, entityId, warehouse).totalValue());
+    }
+
+    /** INV-VALID-03: warehouse links are entity-owned/active, codes are scoped, and unchanged activation is a no-op. */
+    @Test
+    void warehouseLocationAndActivationBoundariesPreserveStorageAndAudit() {
+        platform.createLocation(ADMIN, entityId, "LINK-A", "Other dock");
+        platform.createLocation(ADMIN, entityId, "LINK-B", "Receiving dock");
+        long location = platform.locations(ADMIN, entityId).stream().filter(l -> l.code().equals("LINK-B")).findFirst().orElseThrow().id();
+        platform.createLocation(ADMIN, 1, "FOREIGN-" + suffix, "Other entity dock");
+        long foreign = platform.locations(ADMIN, 1).stream().filter(l -> l.code().equals("FOREIGN-" + suffix)).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> inventory.createWarehouse(ADMIN, entityId, "LINKED-WH", "Linked warehouse", foreign));
+        platform.setLocationActive(ADMIN, entityId, location, false);
+        assertThrows(IllegalArgumentException.class, () -> inventory.createWarehouse(ADMIN, entityId, "LINKED-WH", "Linked warehouse", location));
+        platform.setLocationActive(ADMIN, entityId, location, true);
+        long linked = inventory.createWarehouse(ADMIN, entityId, "LINKED-WH", "Linked warehouse", location);
+        assertEquals(Long.valueOf(location), inventory.warehouses(VIEWER, entityId).stream().filter(w -> w.id() == linked).findFirst().orElseThrow().platformLocationId());
+        long linkedBin = inventory.createBin(ADMIN, entityId, linked, "LINKED-BIN", "Linked bin");
+        int auditBefore = platform.audit(ADMIN).size();
+        inventory.setWarehouseActive(ADMIN, entityId, linked, true);
+        inventory.setBinActive(ADMIN, entityId, linkedBin, true);
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertThrows(IllegalArgumentException.class, () -> inventory.createWarehouse(ADMIN, entityId, "LINKED-WH", "Duplicate", null));
+        assertThrows(IllegalArgumentException.class, () -> inventory.createBin(ADMIN, entityId, linked, "LINKED-BIN", "Duplicate"));
+        assertThrows(SecurityException.class, () -> inventory.createWarehouse(null, entityId, "DENIED", "Denied", null));
+        assertThrows(IllegalArgumentException.class, () -> inventory.createWarehouse(ADMIN, entityId, null, "Missing code", null));
+        for (String name : java.util.Arrays.asList(null, " ", "W".repeat(121))) {
+            assertThrows(IllegalArgumentException.class, () -> inventory.createWarehouse(ADMIN, entityId, "INVALID-WH", name, null));
+        }
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        inventory.setWarehouseActive(ADMIN, entityId, linked, false);
+        inventory.setBinActive(ADMIN, entityId, linkedBin, false);
+        auditBefore = platform.audit(ADMIN).size();
+        inventory.setWarehouseActive(ADMIN, entityId, linked, false);
+        inventory.setBinActive(ADMIN, entityId, linkedBin, false);
+        assertThrows(IllegalArgumentException.class, () -> inventory.createBin(ADMIN, entityId, linked, "NEW-BIN", "Inactive warehouse"));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(2, inventory.warehouses(VIEWER, entityId).size());
+        assertEquals(3, inventory.bins(VIEWER, entityId).size());
+    }
+
+    /** INV-VALID-04: malformed adjustments/counts/reorder input cannot change valued stock or count snapshots. */
+    @Test
+    void countAdjustmentAndReorderBoundsPreserveExistingValuation() {
+        receive(bulkSku, "CONTROL-STOCK", "3", "4", null, null, List.of());
+        long count = inventory.createCount(ADMIN, entityId, "CONTROL-COUNT", bin, DATE);
+        var originalCount = inventory.count(VIEWER, entityId, count);
+        var originalStock = inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10);
+        int auditBefore = platform.audit(ADMIN).size();
+        for (BigDecimal quantity : java.util.Arrays.asList(null, BigDecimal.ZERO)) {
+            assertThrows(IllegalArgumentException.class, () -> inventory.adjust(ADMIN, entityId, "CONTROL-ADJ", bin,
+                    bulkSku, quantity, "EA", null, DATE, null, null, null, "Invalid adjustment"));
+        }
+        for (BigDecimal quantity : java.util.Arrays.asList(null, new BigDecimal("-1"), new BigDecimal("0.0000001"))) {
+            assertThrows(IllegalArgumentException.class, () -> inventory.recordCount(ADMIN, entityId, count, bulkSku, "@BULK", quantity));
+        }
+        for (String batch : java.util.Arrays.asList(null, " ", "MISSING")) {
+            assertThrows(IllegalArgumentException.class, () -> inventory.recordCount(ADMIN, entityId, count, bulkSku, batch, BigDecimal.ZERO));
+        }
+        assertThrows(IllegalArgumentException.class, () -> inventory.createCount(ADMIN, entityId, "NULL-DATE", bin, null));
+        assertThrows(IllegalArgumentException.class, () -> inventory.setReorderPoint(ADMIN, entityId, bin, bulkSku, new BigDecimal("0.0000001")));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(originalCount, inventory.count(VIEWER, entityId, count));
+        assertEquals(originalStock, inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10));
+        inventory.setReorderPoint(ADMIN, entityId, bin, bulkSku, BigDecimal.TEN);
+        assertEquals(new BigDecimal("10.000000"), inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10).entries().getFirst().reorderPoint());
+        inventory.setReorderPoint(ADMIN, entityId, bin, bulkSku, null);
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10).entries().getFirst().reorderPoint() == null);
+        long addition = inventory.adjust(ADMIN, entityId, "CONTROL-ADD", bin, bulkSku, BigDecimal.ONE,
+                "EA", new BigDecimal("4"), DATE, " ", null, null, "Found bulk stock");
+        assertEquals(new BigDecimal("4.00"), inventory.movement(VIEWER, entityId, addition).lines().getFirst().extendedCost());
+        assertEquals(new BigDecimal("16.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-STATE-01: closed receipt/count documents reject edits or cancellation without changing physical evidence. */
+    @Test
+    void closedReceiptAndCountOperationsPreserveStateAndPhysicalEvidence() {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "STATE-RECEIPT", bin, DATE, "State fixture",
+                List.of(new StockItemRequest(bulkSku, BigDecimal.ONE, "EA", new BigDecimal("4"), null, null, null, null)));
+        var draft = inventory.receipt(VIEWER, entityId, receipt);
+        for (String reason : java.util.Arrays.asList(null, " ", "R".repeat(241))) {
+            assertThrows(IllegalArgumentException.class, () -> inventory.cancelReceipt(ADMIN, entityId, receipt, reason));
+        }
+        assertEquals(draft, inventory.receipt(VIEWER, entityId, receipt));
+        long event = inventory.postReceipt(ADMIN, entityId, receipt);
+        long count = inventory.createCount(ADMIN, entityId, "STATE-COUNT", bin, DATE);
+        inventory.recordCount(ADMIN, entityId, count, bulkSku, "@BULK", BigDecimal.ONE);
+        long countEvent = inventory.postCount(ADMIN, entityId, count);
+        long cancelled = inventory.createCount(ADMIN, entityId, "STATE-CANCELLED", bin, DATE);
+        inventory.cancelCount(ADMIN, entityId, cancelled, "Not required");
+        int auditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> inventory.cancelReceipt(ADMIN, entityId, receipt, "Too late"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.recordCount(ADMIN, entityId, count, bulkSku, "@BULK", BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> inventory.cancelCount(ADMIN, entityId, count, "Too late"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.recordCount(ADMIN, entityId, cancelled, bulkSku, "@BULK", BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> inventory.postCount(ADMIN, entityId, cancelled));
+        assertThrows(IllegalArgumentException.class, () -> inventory.cancelCount(ADMIN, entityId, cancelled, "Already cancelled"));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(event, inventory.postReceipt(ADMIN, entityId, receipt));
+        assertEquals(countEvent, inventory.postCount(ADMIN, entityId, count));
+        assertEquals("POSTED", inventory.count(VIEWER, entityId, count).status());
+        assertEquals("CANCELLED", inventory.count(VIEWER, entityId, cancelled).status());
+        assertEquals(new BigDecimal("4.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
     /** INV-REF-01: accepted maximum-length reservation references remain consumable and serial-traceable. */
     @Test
     void maximumReservationReferenceCanBeFulfilledWithoutBroadeningCallerLimits() {

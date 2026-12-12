@@ -10,7 +10,7 @@ import java.util.Set;
 /** Non-persisting scheduling request with explicit route dates and capacity snapshots.
  *
  * @param asOf inclusive first date that may be scheduled
- * @param workOrders draft output requirements and route-selection dates
+ * @param workOrders draft output requirements, route-selection dates and optional release dates
  * @param capacities caller-supplied daily work-center capacity and commitment snapshots
  */
 public record RoutingScheduleRequest(LocalDate asOf, List<RoutingWorkOrderRequest> workOrders,
@@ -26,6 +26,8 @@ public record RoutingScheduleRequest(LocalDate asOf, List<RoutingWorkOrderReques
         for (RoutingWorkOrderRequest workOrder : workOrders) {
             Objects.requireNonNull(workOrder, "workOrder");
             if (workOrder.dueDate().isBefore(asOf) || workOrder.routingEffectiveOn().isBefore(asOf)
+                    || workOrder.releaseOn().filter(date -> date.isBefore(asOf)
+                    || date.isAfter(workOrder.dueDate())).isPresent()
                     || !references.add(workOrder.workOrderReference())) {
                 throw new IllegalArgumentException("Schedule work-order dates or references are invalid");
             }

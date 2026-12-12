@@ -10,7 +10,8 @@
   <main id="page-main" tabindex="-1" class="container py-4">
   <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting/reports}">Financial statements</a> ·
     <a th:href="@{/accounting/accruals}">Recurring accruals</a> ·
-    <a th:href="@{/accounting/consolidation}">Consolidation worksheet</a></nav>
+    <a th:href="@{/accounting/consolidation}">Consolidation worksheet</a> ·
+    <a href="#posting-batches">Posting batches</a></nav>
   <h1>General ledger</h1>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
@@ -108,6 +109,46 @@
       <div class="col-md-4"><label class="form-label" for="journalDescription">Description</label><input id="journalDescription" class="form-control" name="description" required maxlength="240"></div>
       <div class="col-12"><label class="form-label" for="journalLines">Lines</label><textarea id="journalLines" class="form-control" name="lines" rows="2" required placeholder="1000:100.00:0:Cash;4000:0:100.00:Revenue"></textarea></div>
       <div class="col-12"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Create draft</button></div>
+    </form>
+  </section>
+  <section id="posting-batches" class="mt-4"><h2>Posting batches</h2>
+    <p>A batch posts all balanced journals on one date in one transaction. Any invalid journal leaves the entire batch unposted.</p>
+    <form class="row g-2 mb-3" method="get" th:action="@{/accounting}">
+      <div class="col-md-8"><label class="form-label" for="batchText">Search batch reference, source or description</label>
+        <input id="batchText" class="form-control" name="batchText" maxlength="100" th:value="${batchText}"></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search batches</button></div>
+    </form>
+    <div class="table-responsive"><table class="table table-sm table-striped">
+      <thead><tr><th>Date</th><th>Reference</th><th>Source</th><th>Description</th><th>Journals</th><th></th></tr></thead>
+      <tbody><tr th:each="batch : ${postingBatches.entries()}">
+        <td th:text="${batch.journalDate()}"></td><td th:text="${batch.reference()}"></td>
+        <td th:text="${batch.sourceType() + '/' + batch.sourceReference()}"></td>
+        <td th:text="${batch.description()}"></td><td th:text="${batch.journalIds().size()}"></td>
+        <td><a th:href="@{/accounting/batch/{id}(id=${batch.id()})}">Details</a></td>
+      </tr><tr th:if="${#lists.isEmpty(postingBatches.entries())}"><td colspan="6">No posted batches found.</td></tr></tbody>
+    </table></div>
+    <nav><a th:if="${batchPage > 0}" th:href="@{/accounting(batchText=${batchText},batchPage=${batchPage - 1})}">Previous batches</a>
+      <span th:text="${'Batch page ' + (batchPage + 1)}"></span>
+      <a th:if="${postingBatches.hasNext()}" th:href="@{/accounting(batchText=${batchText},batchPage=${batchPage + 1})}">Next batches</a></nav>
+    <h3>Post a batch</h3>
+    <p>One journal per line: <code>reference|source-type|source-reference|description|account-id:debit:credit:memo;...</code>.
+      Every journal uses the batch date. Use the same stable batch source key to retry an identical request.</p>
+    <form class="row g-2" method="post" th:action="@{/accounting/batches}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-2"><label class="form-label" for="batchReference">Batch reference</label>
+        <input id="batchReference" class="form-control" name="reference" maxlength="20" required></div>
+      <div class="col-md-2"><label class="form-label" for="batchSourceType">Source type</label>
+        <input id="batchSourceType" class="form-control" name="sourceType" maxlength="20" value="MANUAL-BATCH" required></div>
+      <div class="col-md-2"><label class="form-label" for="batchSourceReference">Source reference</label>
+        <input id="batchSourceReference" class="form-control" name="sourceReference" maxlength="80" required></div>
+      <div class="col-md-2"><label class="form-label" for="batchDate">Date</label>
+        <input id="batchDate" class="form-control" name="date" type="date" required></div>
+      <div class="col-md-4"><label class="form-label" for="batchDescription">Description</label>
+        <input id="batchDescription" class="form-control" name="description" maxlength="240" required></div>
+      <div class="col-12"><label class="form-label" for="batchJournals">Journals</label>
+        <textarea id="batchJournals" class="form-control" name="journals" rows="3" required
+          placeholder="BATCH-1|MANUAL|SOURCE-1|Cash receipt|1000:10.00:0:Cash;4000:0:10.00:Revenue"></textarea></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Post batch</button></div>
     </form>
   </section>
   <section class="mt-4"><h2>Fiscal period close overlay</h2><table class="table table-sm"><thead><tr><th>Period</th><th>Range</th><th>Platform</th><th>Accounting</th><th>Action</th></tr></thead><tbody>

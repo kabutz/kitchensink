@@ -8,6 +8,7 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -124,17 +125,26 @@ public class SchedulingController {
     public String preview(@RequestParam String reference, @RequestParam String skuId,
                           @RequestParam String quantity, @RequestParam String routingEffectiveOn,
                           @RequestParam String dueDate, @RequestParam String asOf,
+                          @RequestParam(defaultValue = "") String releaseOn,
                           @RequestParam(defaultValue = "") String capacities,
                           HttpSession session, RedirectAttributes redirect) {
         try {
             if (reference.length() > 100 || skuId.length() > 20 || quantity.length() > 40
+                    || releaseOn.length() > 10
                     || capacities.length() > MAX_CAPACITY_TEXT_LENGTH) {
                 throw new IllegalArgumentException("Schedule preview input exceeds its supported form limit");
             }
             Actor actor = actor(session);
             long entityId = entityId(session);
-            RoutingWorkOrderRequest workOrder = new RoutingWorkOrderRequest(reference, Long.parseLong(skuId),
-                    new BigDecimal(quantity), LocalDate.parse(routingEffectiveOn), LocalDate.parse(dueDate));
+            LocalDate routingDate = LocalDate.parse(routingEffectiveOn);
+            LocalDate requiredBy = LocalDate.parse(dueDate);
+            Optional<LocalDate> releaseDate = releaseOn.isBlank()
+                    ? Optional.empty() : Optional.of(LocalDate.parse(releaseOn));
+            RoutingWorkOrderRequest workOrder = releaseDate
+                    .map(date -> new RoutingWorkOrderRequest(reference, Long.parseLong(skuId),
+                            new BigDecimal(quantity), routingDate, requiredBy, date))
+                    .orElseGet(() -> new RoutingWorkOrderRequest(reference, Long.parseLong(skuId),
+                            new BigDecimal(quantity), routingDate, requiredBy));
             RoutingScheduleRequest request = new RoutingScheduleRequest(LocalDate.parse(asOf), List.of(workOrder),
                     parseCapacities(capacities));
             CapacityPlan plan = routings.previewSchedule(actor, entityId, request);

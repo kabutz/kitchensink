@@ -5,16 +5,19 @@ import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.HashMap;
-import java.util.HashSet;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalPostingRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
+import org.kitchensink.erp.accounting.api.PostingBatch;
+import org.kitchensink.erp.accounting.api.PostingBatchRequest;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.http.HttpStatus;
@@ -48,6 +51,8 @@ public class AccountingController {
                        @RequestParam(required = false) AccountType accountType,
                        @RequestParam(defaultValue = "false") boolean activeAccountsOnly,
                        @RequestParam(defaultValue = "0") int accountPage,
+                       @RequestParam(defaultValue = "") String batchText,
+                       @RequestParam(defaultValue = "0") int batchPage,
                        HttpSession session, Model model) {
         Actor actor = actor(session);
         long entityId = entityId(session);
@@ -63,6 +68,10 @@ public class AccountingController {
             model.addAttribute("accountType", accountType);
             model.addAttribute("activeAccountsOnly", activeAccountsOnly);
             model.addAttribute("accountPage", accountPage);
+            model.addAttribute("batchText", batchText);
+            model.addAttribute("batchPage", batchPage);
+            model.addAttribute("postingBatches",
+                    accounting.searchPostingBatches(actor, entityId, batchText, batchPage, 20));
             model.addAttribute("accounts", accounting.accounts(actor, entityId, false));
             model.addAttribute("accountResults", accounting.searchAccounts(actor, entityId, accountText,
                     accountType, activeAccountsOnly, accountPage, 20));
@@ -98,6 +107,24 @@ public class AccountingController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         }
 
+    }
+
+    /** Shows a posted batch and links to its immutable journal entries. */
+    @GetMapping("/accounting/batch/{id}")
+    public String postingBatch(@PathVariable long id, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            PostingBatch batch = accounting.postingBatch(actor, entityId, id);
+            model.addAttribute("batch", batch);
+            model.addAttribute("journals", batch.journalIds().stream()
+                    .map(journalId -> accounting.journal(actor, entityId, journalId)).toList());
+            return "accounting/batch";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
     }
 
     /** Creates a chart-of-accounts entry. */
@@ -162,6 +189,24 @@ public class AccountingController {
                     date, description, parseLines(lines));
             redirect.addFlashAttribute("message", "Journal draft created.");
             return "redirect:/accounting/journal/" + id;
+        } catch (IllegalArgumentException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+            return "redirect:/accounting";
+        }
+    }
+
+    /** Atomically posts an operator-submitted batch of balanced journals. */
+    @PostMapping("/accounting/batches")
+    public String createPostingBatch(@RequestParam String reference, @RequestParam String sourceType,
+                                     @RequestParam String sourceReference, @RequestParam LocalDate date,
+                                     @RequestParam String description, @RequestParam String journals,
+                                     HttpSession session, RedirectAttributes redirect) {
+        try {
+            PostingBatch batch = accounting.postBalancedBatch(actor(session), entityId(session),
+                    new PostingBatchRequest(reference, sourceType, sourceReference, date, description,
+                            parsePostingJournals(journals)));
+            redirect.addFlashAttribute("message", "Posting batch committed atomically.");
+            return "redirect:/accounting/batch/" + batch.id();
         } catch (IllegalArgumentException | SecurityException ex) {
             redirect.addFlashAttribute("error", ex.getMessage());
             return "redirect:/accounting";
@@ -364,6 +409,23 @@ public class AccountingController {
             } catch (NumberFormatException ex) {
                 throw new IllegalArgumentException("Journal account and amounts must be numeric.", ex);
             }
+        }
+        return result;
+    }
+
+    private static List<JournalPostingRequest> parsePostingJournals(String encoded) {
+        List<JournalPostingRequest> result = new ArrayList<>();
+        for (String journalText : encoded.split("\\R")) {
+            if (journalText.isBlank()) {
+                continue;
+            }
+            String[] fields = journalText.strip().split("\\|", 5);
+            if (fields.length != 5) {
+                throw new IllegalArgumentException("Batch journals use reference|source type|source reference|"
+                        + "description|lines, one journal per line.");
+            }
+            result.add(new JournalPostingRequest(fields[0].strip(), fields[1].strip(), fields[2].strip(),
+                    fields[3].strip(), parseLines(fields[4].strip())));
         }
         return result;
     }

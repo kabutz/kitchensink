@@ -15,6 +15,8 @@ import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.NotificationReadStatus;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workforce.api.WorkforceApprovalStatus;
+import org.kitchensink.erp.workforce.api.WorkforceExpenseReimbursementLine;
+import org.kitchensink.erp.workforce.api.WorkforceExpenseReimbursementRun;
 import org.kitchensink.erp.workforce.api.WorkforceEmployee;
 import org.kitchensink.erp.workforce.api.WorkforceLeaveBalance;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollLine;
@@ -64,6 +66,8 @@ public class WorkforceController {
             model.addAttribute("leaveRequests", List.of());
             model.addAttribute("timeEntries", List.of());
             model.addAttribute("expenseClaims", List.of());
+            model.addAttribute("expenseReimbursementRuns", List.of());
+            model.addAttribute("expenseReimbursementLines", Map.of());
             model.addAttribute("payrollRuns", List.of());
             return "workforce/index";
         }
@@ -88,6 +92,13 @@ public class WorkforceController {
         model.addAttribute("timeCorrections", timeCorrections);
         model.addAttribute("timeReversals", timeReversals);
         model.addAttribute("expenseClaims", workforce.expenseClaims(actor, entityId));
+        List<WorkforceExpenseReimbursementRun> reimbursementRuns = workforce.expenseReimbursementRuns(actor, entityId);
+        Map<Long, List<WorkforceExpenseReimbursementLine>> reimbursementLines = new HashMap<>();
+        for (WorkforceExpenseReimbursementRun run : reimbursementRuns) {
+            reimbursementLines.put(run.id(), workforce.expenseReimbursementLines(actor, entityId, run.id()));
+        }
+        model.addAttribute("expenseReimbursementRuns", reimbursementRuns);
+        model.addAttribute("expenseReimbursementLines", reimbursementLines);
         List<WorkforcePayrollRun> payrollRuns = workforce.payrollRuns(actor, entityId);
         Map<Long, List<WorkforcePayrollLine>> payrollLines = new HashMap<>();
         for (WorkforcePayrollRun run : payrollRuns) {
@@ -102,12 +113,15 @@ public class WorkforceController {
         model.addAttribute("timeCorrectionNonce", nonce);
         model.addAttribute("timeReversalNonce", nonce);
         model.addAttribute("expenseKey", "expense-" + nonce);
+        model.addAttribute("expenseReimbursementKey", "expense-reimbursement-" + nonce);
         model.addAttribute("payrollKey", "payroll-" + nonce);
         model.addAttribute("payrollReopenNonce", nonce);
         LocalDate today = LocalDate.now(clock);
         model.addAttribute("today", today);
         model.addAttribute("payrollStart", today.withDayOfMonth(1));
         model.addAttribute("payrollEnd", today.with(java.time.temporal.TemporalAdjusters.lastDayOfMonth()));
+        model.addAttribute("expenseReimbursementStart", today.withDayOfMonth(1));
+        model.addAttribute("expenseReimbursementEnd", today.with(java.time.temporal.TemporalAdjusters.lastDayOfMonth()));
         return "workforce/index";
     }
 
@@ -248,6 +262,34 @@ public class WorkforceController {
         return action(session, redirect, "Expense claim decision recorded; no reimbursement has been made.",
                 () -> workforce.decideExpenseClaim(actor(session), selectedEntityId(session), claimId,
                         decision, note));
+    }
+
+    /** Generates a non-posting monthly reimbursement snapshot from approved claims. */
+    @PostMapping("/workforce/expense-reimbursements")
+    public String generateExpenseReimbursement(@RequestParam LocalDate periodStartsOn,
+                                               @RequestParam LocalDate periodEndsOn,
+                                               @RequestParam String idempotencyKey,
+                                               HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Expense reimbursement preview created; no payment or posting occurred.",
+                () -> workforce.generateExpenseReimbursementPreview(actor(session), selectedEntityId(session),
+                        periodStartsOn, periodEndsOn, idempotencyKey));
+    }
+
+    /** Simulates approval of a reimbursement register without initiating payment. */
+    @PostMapping("/workforce/expense-reimbursements/{runId}/approve")
+    public String approveExpenseReimbursement(@PathVariable long runId, HttpSession session,
+                                              RedirectAttributes redirect) {
+        return action(session, redirect, "Expense reimbursement preview approved; no payment or posting occurred.",
+                () -> workforce.approveExpenseReimbursementPreview(actor(session), selectedEntityId(session), runId));
+    }
+
+    /** Cancels an active reimbursement register while retaining its immutable snapshot. */
+    @PostMapping("/workforce/expense-reimbursements/{runId}/cancel")
+    public String cancelExpenseReimbursement(@PathVariable long runId, @RequestParam String reason,
+                                             HttpSession session, RedirectAttributes redirect) {
+        return action(session, redirect, "Expense reimbursement preview cancelled; snapshot retained and period released.",
+                () -> workforce.cancelExpenseReimbursementPreview(actor(session), selectedEntityId(session),
+                        runId, reason));
     }
 
     /** Generates one non-posting monthly payroll calculation. */
