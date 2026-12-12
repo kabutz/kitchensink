@@ -14,10 +14,20 @@ an access-control mechanism.
 | Customers & Sales | Pricing | `/pricing` | Pricing |
 | Customers & Sales | Quotations | `/quotations` | Quotations |
 | Customers & Sales | Sales Orders | `/sales` | Sales |
+| Customers & Sales | Online Store | `/storefront` | Storefront |
+| Customers & Sales | Subscriptions | `/subscriptions` | Subscriptions |
 | Operations | Inventory | `/inventory` | Inventory |
 | Operations | Procurement | `/procurement` | Procurement |
+| Operations | Fulfillment | `/fulfillment` | Fulfillment |
 | Finance | General Ledger | `/accounting` | Accounting |
 | Finance | Financial Statements | `/accounting/reports` | Accounting |
+| Finance | Accounts Receivable | `/receivables` | Receivables |
+| Finance | Accounts Payable | `/payables` | Payables |
+| Finance | Treasury | `/treasury` | Treasury |
+| Finance | Fixed Assets | `/assets` | Assets |
+| People & Projects | Workforce | `/workforce` | Workforce |
+| People & Projects | Projects | `/projects` | Projects |
+| Management | Risk | `/risk` | Risk |
 | Administration | Platform Workspace | `/` | App + Platform |
 | Administration | Legal Entities | `/entities/search` | App + Platform |
 | Administration | Personas | `/personas/search` | App + Platform |
@@ -34,11 +44,13 @@ implemented `/dashboard`, `/` and `/about` routes. Their page-specific
 navigation remains owned by each feature module; these shared links do not
 replace authorization checks or claim access to unimplemented capabilities.
 
-Global search, tasks, workflow approvals, online storefront, fulfillment,
-accounts receivable/payable, treasury, manufacturing, service, projects,
-workforce, assets, subscriptions, risk and reporting dashboards do not yet have
-the required route or reporting contract; no dead navigation links are shown.
-The component gallery is an explicitly educational route at `/ui-gallery`.
+The storefront, fulfillment, receivables, payables, treasury, projects,
+workforce, assets, subscriptions and risk entries now point to implemented
+module routes. The dashboard links to the storefront but does not embed product
+or sales figures without an approved reporting contract. Manufacturing, quality,
+service, workflow tasks and a consolidated reporting dashboard remain
+unavailable; no dead navigation links are shown. The component gallery is an
+explicitly educational route at `/ui-gallery`.
 
 The `ui` Spring profile is intended for the parallel UI worktree: it listens on
 HTTP port 8081 and uses `./data/kitchensink-ui`, separate from the default
