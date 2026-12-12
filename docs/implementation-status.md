@@ -48,18 +48,20 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
-### Current pinned verification — e2cf95d
+### Current pinned verification — 4f726b4
 
 `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B clean verify` was run from
-an archive of exact commit
-`e2cf95d91ee3bdbd7160b81f3cb3d3c559be3abc`, including the Finance fix for
-reversing journals after a referenced account is deactivated. The build passed:
-337 Surefire tests and 13 packaged Failsafe tests, 0 failures, 0 errors and
-0 skips. The packaged distribution applied 58 migrations through V25001 in its
-fresh-database scenario. This does not verify upgrading an existing database
-that has already applied V22001 with lower-numbered Operations migrations.
-Demo Data module coverage is reported separately above; aggregate coverage was
-not measured in this run.
+exact commit `4f726b470bef8b8e3cd97695249e8efcf67a44b2` on `feature/core`.
+The build passed: 337 Surefire tests and 13 packaged Failsafe tests, with
+0 failures, 0 errors and 0 skips. The packaged named-module distribution
+applied 58 migrations through V25001 on its fresh-database scenario. This
+includes the Finance fix for reversing journals after a referenced account is
+deactivated. The run does not verify upgrading an existing database that has
+already applied V22001 with lower-numbered Operations migrations. Demo Data
+module coverage is reported separately above. The aggregate JaCoCo report for
+app, platform and foundation is 1643/1723 lines (95.4%) and 797/1007 branches
+(79.1%); platform is 875/876 lines (99.9%) and 570/603 branches (94.5%).
+The aggregate exceeds spec 00's 80% line / 70% branch targets.
 
 ### Earlier successful verification — e2e61e2
 
