@@ -5,19 +5,30 @@ AI-generated educational example. Not production software.
 ## Latest checkpoint
 
 - UI implementation commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`.
-- Current integration base: `1c59f69c1725cea79a1b087092fb84b0a650f442`.
-- After the responsive-table change on that base, Java 25 `./mvnw -B clean
-  verify` passed: 363 Surefire tests and 13 Failsafe tests, 0 failures, errors
-  or skips. The earlier Demo Data lock timeout on `1f73bc2` no longer
-  reproduces in the integrated run. The app/platform/foundation aggregate
-  JaCoCo report is 95.4% line and 79.1% branch.
-- This continuation widens the shared table overflow/focus behavior to
+- Current integrated HEAD: `6103a86f6edfef7fd644a348447f4799b7d84a4b`.
+- At the earlier integration checkpoint `1c59f69`, Java 25
+  `./mvnw -B clean verify` passed: 363 Surefire tests and 13 Failsafe tests, 0
+  failures, errors or skips. At current integrated HEAD `6103a86`, a fresh
+  Java 25 `./mvnw -B clean verify` also passed; the current targeted
+  `UiWebTest` run passed 7/7. The earlier Demo Data lock timeout on `1f73bc2`
+  no longer reproduces. The 95.4% line / 79.1% branch coverage figure is the
+  app/platform/foundation aggregate from the earlier checkpoint, not a
+  current all-module total.
+- The shared table overflow/focus implementation widens behavior to
   991.98px, covering unwrapped feature tables at tablet widths. It changes only
   UI-owned CSS/JS and app UI test/docs, not feature templates. Targeted
   `UiWebTest` passes 7/7 and `node --check` passes for `shell.js`.
-- Browser CLI is installed but cannot run under the available Node 18.17:
-  its source uses the newer `/v` regular-expression flag. No visual check or
-  screenshot was performed for this continuation.
+- The browser CLI was made usable with Node 22.24.0 and Chrome
+  158.0.8127.108. At 768x900 CSS pixels, the integrated dashboard has no
+  horizontal overflow; keyboard Tab/Enter/Escape opens and closes responsive
+  navigation with focus restored. Screenshot:
+  `docs/screenshots/ui-dashboard-768-6103a86.png`.
+- At an emulated 360x900 CSS-pixel viewport, `/accounting` has no page overflow;
+  its Account mappings table scrolls internally (611px content in a 320px
+  viewport), receives `tabindex="0"` and an accessible name, and shows a 3px
+  solid focus outline when focused. At
+  768px, table attributes are removed when scrolling is unnecessary.
+  Screenshot: `docs/screenshots/accounting-responsive-360-6103a86.png`.
 - Review note for the Inventory owner: `inventory/receipt.html` remains a
   feature-owned bare table without a caption or `scope` on its column headers.
   The shared responsive fallback handles overflow; the owner should add the
@@ -35,7 +46,7 @@ AI-generated educational example. Not production software.
 - At commit `c7f6009`, Java 25 `./mvnw -B clean verify` passed: 338 Surefire and 13 Failsafe tests, with no failures, errors or skips; `UiWebTest` passed all 6 tests. Counters summed across 22 per-module JaCoCo reports measured 84.61% line and 75.31% branch coverage. This historical result predates the current integration HEAD.
 - No new fragment/API contract, Java route, asset-serving change, dependency, migration, or root/app registration is required. The change is ready for UI review on `feature/ui`; do not cherry-pick or merge it into `master`.
 - Repository note: `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, which is absent in this checkout. The supplied task contract and `specs/agents/02-ui.md` were used; owner may restore the referenced shared file.
-- Remaining dependencies: Reporting contracts for real dashboard values; suitable invoice/quotation fixtures and validation flows for print and POST-retention checks. The 28-route responsive sweep and earlier interaction checks are recorded in `docs/ui-testing.md`.
+- Remaining dependencies: Reporting contracts for real dashboard values; suitable invoice/quotation fixtures and validation flows for print and POST-retention checks. The 28-route responsive sweep, current screenshots and keyboard checks are recorded in `docs/ui-testing.md`.
 
 ## Shared presentation contract
 
