@@ -5,19 +5,19 @@ AI-generated educational example. Not production software.
 ## Checkpoint
 
 - Assigned branch/worktree: `feature/integration` / `/Users/heinz/git/kitchensink-integration`.
-- Inspected base: `ec6d06a4e8547845209d4153590f45d58c0d1314` (`ec6d06a`). Working tree was clean before this documentation checkpoint.
-- Current scope state: **PARTIAL / NOT READY_FOR_REVIEW**. The first ready spec-26 deliverable is now documented; full workflow, reporting, demo-data, reconciliation acceptance, and release gates remain incomplete or blocked on integration contracts.
-- At inspection, `feature/integration` was two commits ahead of `origin/feature/integration` (remote ref `e2e61e2`). Its existing history includes `348a4d9` and merge commit `ec6d06a` (`feature/ui`); both predate this task and were preserved. No fetch, merge, branch switch, push, or integration operation was performed during this task.
+- Continuation base: `51dcadb6d0cb1dd111bf5f1bdeece21b58c01d46` (`51dcadb`) on `feature/integration`; the working tree was clean before this contract proposal.
+- Current scope state: **PARTIAL / NOT READY_FOR_REVIEW**. The acceptance evidence and a first Workflow contract proposal are documented; the contract is unaccepted, and workflow implementation, reporting, demo data, cross-module reconciliation, and release gates remain incomplete.
+- No fetch, merge, branch switch, push, or integration operation has been performed during this continuation.
 
 ## Owned-scope inventory
 
 | Slice | State | Evidence / next action |
 | --- | --- | --- |
-| Workflow (spec 23) | NOT STARTED | No `erp-workflow` project, registered module, or public workflow contract exists at this base. Existing module APIs are split across owners; stock/ledger and invoice/posting orchestration needs accepted source, date, transaction, retry and reversal semantics. Propose a narrow quote-to-cash/reference-case API before dependent implementation; reserve migration range `V23001`–`V23999`. |
+| Workflow (spec 23) | PROPOSED / BLOCKED | `docs/agents/integration/workflow-shipment-posting-contract.md` proposes a `ShipmentPostingWorkflowService` to atomically wrap shipment confirmation and post role-mapped COGS by Inventory movement line. Core, Logistics, and Finance review is required; the Workflow module is absent/unregistered, direct UI confirmation currently bypasses journal posting, and the proposed minimal edge set needs reconciliation with the broader Workflow graph in spec 00. No implementation or migration exists; reserve range `V23001`–`V23999`. |
 | Reporting (spec 24) | NOT STARTED | No `erp-reporting` module or reporting API is registered. Define KPI denominator, as-of/date/timezone, entity and currency semantics against available public reads; do not publish fabricated dashboard numbers. Reserve `V24001`–`V24999`. |
 | Demo data (spec 25) | NOT STARTED | No `erp-demo-data` module/profile seed exists in the reactor. Need stable seed/version/hash, fixed reference date, public-API/import boundary, rollback/restart and reconciliation before dataset volume work. Reserve `V25001`–`V25999`. |
 | Acceptance (spec 26) | PARTIAL | Created `docs/acceptance-matrix.md` and `docs/reconciliation-guide.md`; current run of 13 packaged `DistributionIT` tests passed. Ten spec-26 scenarios remain partial or not evidenced; exact crosswalk is in the matrix. |
-| Documentation/release (spec 27) | PARTIAL | This status and handoff plus the acceptance/reconciliation guides are new. No release manifest, coverage inventory, clean root verify, aggregate Javadoc/doclint record, final distribution archive/restart, demo counts/performance, previous-revision migration upgrade, or Windows launcher verification has been produced. |
+| Documentation/release (spec 27) | PARTIAL | Acceptance/reconciliation guides, status/handoff, and the proposed Workflow contract are recorded. No release manifest, coverage inventory, clean root verify, aggregate Javadoc/doclint record, final distribution archive/restart, demo counts/performance, previous-revision migration upgrade, or Windows launcher verification has been produced. |
 
 ## Module and contract observations
 
@@ -36,4 +36,4 @@ AI-generated educational example. Not production software.
 
 ## Next action
 
-Review and publish an explicit quote-to-cash/reference-case Workflow contract for owner approval; request Core reconcile the registered dependency graph and confirm migration ordering. Then add the first narrow real acceptance slice only after its calls, transaction ownership and test setup are verified. Continue the integration queue dependency-first; do not mark any spec-26 scenario complete based on this documentation or the passing compile/package run.
+Request Core, Logistics, and Finance to accept or revise the proposed shipment-posting contract and confirm root registration, the direct UI route replacement, source-key granularity, and migration ordering. After acceptance and registration, implement the Workflow vertical slice and failure-injection acceptance test; do not expose shipment confirmation as financially complete before COGS posting is wired. Continue the integration queue dependency-first; do not mark any spec-26 scenario complete based on documentation or the prior packaged compile/run.
