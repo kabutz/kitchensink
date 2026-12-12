@@ -6,7 +6,10 @@ import java.time.LocalDate;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Entity-scoped inventory operations; all quantities are persisted in the SKU's base unit. */
+/** Entity-scoped inventory operations; all quantities are persisted in the SKU's base unit.
+ * Caller document/reservation references are normalized business codes of up to 20 characters.
+ * Generated movement references may include source prefixes or event suffixes, up to 40 characters.
+ */
 public interface InventoryService {
     /** Creates a warehouse, optionally linked to an active Platform location. */
     long createWarehouse(Actor actor, long entityId, String code, String name, Long platformLocationId);

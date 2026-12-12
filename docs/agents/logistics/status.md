@@ -615,3 +615,22 @@ next run's race assertion assumed SQL zero had scale six. Corrected that asserti
 to numeric equality; no production quantity or scale policy changed. The reference
 issue is explicitly proposed in generated-movement-reference-proposal.md for the
 next slice. Existing Javadoc missing-tag warnings remain; no checks disabled.
+
+Eligibility committed as 1aa65aa: focused verify/Javadoc PASS 64/0/0/0 total
+(Inventory 47: service 39, MVC 7, QA 1). No schema, journal or wiring change.
+
+INV-REF-01: generated-movement-reference-proposal.md published before code.
+Four new maximum-reference regressions reproduced 4 tests / zero assertion
+failures / 4 errors / zero skips: generated movement references incorrectly reused
+the 20-character business code validator. Log /tmp/logistics-reference-before.log.
+Correction uses the existing 40-character movement-column bound for derived keys
+only; external receipt/reservation/transfer/count refs remain 20. No schema,
+truncation, business key regeneration or alternate source ID. Focused Inventory
+verify/Javadoc is running; final evidence below supersedes this pending statement.
+
+INV-REF-01 Java 25 `./mvnw -pl erp-inventory -am verify javadoc:javadoc` PASS at
+2026-12-12 19:59:38 Europe/Athens. Log /tmp/logistics-reference-verify.log. Valid
+maximum caller refs now produce exact derived event text and serial history;
+reservation, transfer receipt/reversal and count retries preserve original IDs,
+quantities and captured costs. Existing missing-tag Javadoc warnings remain.
+No test, module, doclint or coverage gate disabled. No cross-owner source changed.

@@ -56,6 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class JdbcInventoryService implements InventoryService {
     private static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,19}");
+    /** Derived event references include prefixes/suffixes and use the existing movement column bound. */
+    private static final Pattern MOVEMENT_REFERENCE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,39}");
     private static final Pattern LOT = Pattern.compile("[A-Z0-9][A-Z0-9._-]{0,59}");
     private static final Pattern SERIAL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,59}");
     private static final String BULK_BATCH = "@BULK";
@@ -1692,7 +1694,7 @@ public class JdbcInventoryService implements InventoryService {
                                 String sourceReference, LocalDate date, String description) {
         return insertId("INSERT INTO inventory_movement (entity_id, reference, source_type, source_reference, "
                         + "movement_date, description, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                entityId, code(reference, "movement reference"), required(sourceType, 24, "movement type"),
+                entityId, movementReference(reference), required(sourceType, 24, "movement type"),
                 required(sourceReference, 80, "movement source reference"), requiredDate(date, "movement date"),
                 required(description, 240, "movement description"), actor.id());
     }
@@ -2025,6 +2027,20 @@ public class JdbcInventoryService implements InventoryService {
 
     private static BigDecimal money(BigDecimal value) {
         return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Validates generated physical event keys without narrowing accepted business reference lengths.
+     * @param value derived reference, including its source prefix or event suffix
+     * @return canonical event reference fitting the existing 40-character column
+     * @throws IllegalArgumentException if the generated value is malformed or too long
+     */
+    private static String movementReference(String value) {
+        String normalized = value == null ? "" : value.strip().toUpperCase(Locale.ROOT);
+        if (!MOVEMENT_REFERENCE.matcher(normalized).matches()) {
+            throw new IllegalArgumentException("Movement reference must contain 1–40 uppercase letters, digits, '_' or '-'.");
+        }
+        return normalized;
     }
 
     private static String code(String value, String field) {

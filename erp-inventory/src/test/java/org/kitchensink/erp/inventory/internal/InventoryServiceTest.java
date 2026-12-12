@@ -1115,6 +1115,89 @@ class InventoryServiceTest {
                 "INV-BULK", warehouse, bin, 0, 10).entries().getFirst().available());
     }
 
+    /** INV-REF-01: accepted maximum-length reservation references remain consumable and serial-traceable. */
+    @Test
+    void maximumReservationReferenceCanBeFulfilledWithoutBroadeningCallerLimits() {
+        receive(serialSku, "REF-RSV-STOCK", "1", "11", null, null, List.of("REF-RESERVED"));
+        String ref = "R".repeat(20);
+        assertThrows(IllegalArgumentException.class, () -> inventory.reserve(ADMIN, entityId, ref + "R",
+                serialSku, BigDecimal.ONE, "EA", DATE, null, "REF-RESERVED"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId, ref + "R",
+                bin, DATE, "Too long", List.of(item(bulkSku, "1", "EA", "4", null, null, List.of()))));
+        assertThrows(IllegalArgumentException.class, () -> inventory.createTransfer(ADMIN, entityId, ref + "R",
+                bin, secondBin, DATE, "Too long", List.of(item(serialSku, "1", "EA", "0", null, null, List.of("REF-RESERVED")))));
+        assertThrows(IllegalArgumentException.class, () -> inventory.createCount(ADMIN, entityId, ref + "R", bin, DATE));
+        assertTrue(inventory.searchReservations(VIEWER, entityId, "", null, 0, 10).entries().isEmpty());
+        long reservation = inventory.reserve(ADMIN, entityId, ref, serialSku, BigDecimal.ONE, "EA", DATE, null, "REF-RESERVED");
+        long event = inventory.fulfillReservation(ADMIN, entityId, reservation);
+        assertEquals("RSV-" + ref, inventory.movement(VIEWER, entityId, event).reference());
+        assertEquals(new BigDecimal("11.00"), inventory.movement(VIEWER, entityId, event).lines().getFirst().extendedCost());
+        assertEquals("FULFILLED", inventory.reservation(VIEWER, entityId, reservation).status());
+        var serial = inventory.searchSerials(VIEWER, entityId, "REF-RESERVED", 0, 10).entries().getFirst();
+        assertEquals("ISSUED", serial.status());
+        assertEquals("RSV-" + ref, serial.reference());
+        assertEquals(event, inventory.fulfillReservation(ADMIN, entityId, reservation));
+        assertEquals(2, inventory.searchMovements(VIEWER, entityId, "", 0, 10).entries().size());
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-REF-01: transfer suffixes fit generated event references for a normalized 20-character document key. */
+    @Test
+    void maximumTransferReferenceCanDispatchReceiveAndRetry() {
+        receive(serialSku, "REF-XFR-STOCK", "1", "11", null, null, List.of("REF-MOVING"));
+        String ref = "T".repeat(20);
+        long transfer = inventory.createTransfer(ADMIN, entityId, " " + ref.toLowerCase(java.util.Locale.ROOT) + " ",
+                bin, secondBin, DATE, "Maximum transfer", List.of(item(serialSku, "1", "EA", "0", null, null, List.of("REF-MOVING"))));
+        long out = inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        assertEquals(ref + "-OUT", inventory.movement(VIEWER, entityId, out).reference());
+        long in = inventory.receiveTransfer(ADMIN, entityId, transfer);
+        assertEquals(ref + "-IN", inventory.movement(VIEWER, entityId, in).reference());
+        assertEquals(out, inventory.dispatchTransfer(ADMIN, entityId, transfer));
+        assertEquals(in, inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertEquals("RECEIVED", inventory.transfer(VIEWER, entityId, transfer).status());
+        assertEquals(new BigDecimal("11.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        var serial = inventory.searchSerials(VIEWER, entityId, "REF-MOVING", 0, 10).entries().getFirst();
+        assertEquals("AVAILABLE", serial.status());
+        assertEquals(ref, serial.reference());
+        assertEquals(2, inventory.searchMovements(VIEWER, entityId, ref, 0, 10).entries().size());
+    }
+
+    /** INV-REF-01: dispatched maximum-reference goods can be reversed with their captured cost and serial identity. */
+    @Test
+    void maximumTransferReferenceCanReverseDispatchAndRetry() {
+        receive(serialSku, "REF-REV-STOCK", "1", "11", null, null, List.of("REF-REVERSING"));
+        String ref = "V".repeat(20);
+        long transfer = inventory.createTransfer(ADMIN, entityId, ref, bin, secondBin, DATE,
+                "Maximum reversal", List.of(item(serialSku, "1", "EA", "0", null, null, List.of("REF-REVERSING"))));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        long reversal = inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE.plusDays(1), "Goods returned");
+        var movement = inventory.movement(VIEWER, entityId, reversal);
+        assertEquals(ref + "-REV", movement.reference());
+        assertEquals(new BigDecimal("1.000000"), movement.lines().getFirst().quantity());
+        assertEquals(new BigDecimal("11.00"), movement.lines().getFirst().extendedCost());
+        assertEquals(reversal, inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE.plusDays(1), "Goods returned"));
+        assertEquals("CANCELLED", inventory.transfer(VIEWER, entityId, transfer).status());
+        assertEquals(new BigDecimal("11.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals("AVAILABLE", inventory.searchSerials(VIEWER, entityId, "REF-REVERSING", 0, 10).entries().getFirst().status());
+        assertEquals(2, inventory.searchMovements(VIEWER, entityId, ref, 0, 10).entries().size());
+    }
+
+    /** INV-REF-01: the cycle-count variance suffix cannot make an accepted count reference unpostable. */
+    @Test
+    void maximumCountReferenceCanPostVarianceAndRetry() {
+        receive(bulkSku, "REF-COUNT-STOCK", "3", "4", null, null, List.of());
+        String ref = "C".repeat(20);
+        long count = inventory.createCount(ADMIN, entityId, ref, bin, DATE);
+        inventory.recordCount(ADMIN, entityId, count, bulkSku, "@BULK", new BigDecimal("2"));
+        long event = inventory.postCount(ADMIN, entityId, count);
+        assertEquals(ref + "-VAR", inventory.movement(VIEWER, entityId, event).reference());
+        assertEquals(new BigDecimal("4.00"), inventory.movement(VIEWER, entityId, event).lines().getFirst().extendedCost());
+        assertEquals(event, inventory.postCount(ADMIN, entityId, count));
+        assertEquals("POSTED", inventory.count(VIEWER, entityId, count).status());
+        assertEquals(new BigDecimal("8.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, ref, 0, 10).entries().size());
+    }
+
     /** INV-ELIG-01: draft-time eligibility cannot authorize later posting into inactive storage or SKUs. */
     @Test
     void receiptPostingRechecksStorageAndSkuBeforeAnyPhysicalEffect() {

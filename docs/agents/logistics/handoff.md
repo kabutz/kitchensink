@@ -422,3 +422,19 @@ error/retry behavior. Race zero uses numeric comparison (SQL returns scale-zero
 COALESCE), without imposing a new public decimal-scale contract. Existing Javadoc
 warnings and overall coverage backlog remain. Generated movement-reference fix is
 separately proposed next; do not broaden public 20-character business codes.
+
+## Generated movement reference bounds — next slice
+
+INV-REF-01 proposal generated-movement-reference-proposal.md precedes correction.
+Four maximum-length operations failed baseline on movement-reference validation:
+reservation consumption, transfer dispatch/receipt, dispatch reversal and count.
+Retain public business-code bound 20, validate internal generated movement refs
+against existing VARCHAR(40); no new schema, suffix scheme, source identity or
+consumer API. Tests cover exact derived text, captured costs, serial history,
+retry identity and rejected 21-character external input. Focused verify pending.
+
+Generated-reference focused verify/Javadoc PASS 2026-12-12 19:59:38 Europe/Athens,
+log /tmp/logistics-reference-verify.log. All current Inventory/MVC/concurrency tests
+included, alongside four new max-reference regressions and external-bound rejection.
+No migration, wiring or new journal path. Immutable combined full-reactor proof
+will follow this commit; no acceptance claim until actual results are recorded.
