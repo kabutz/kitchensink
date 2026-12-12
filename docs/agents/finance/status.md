@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Verified source SHA | `efcab894f217bad39ddce577cf30a2545729f506` (Accounting inactive-reference reversal fix; Accounting and packaged acceptance verification passed) |
+| Verified source SHA | `4f726b470bef8b8e3cd97695249e8efcf67a44b2` (QA-0002 regression and Accounting reactor verification passed) |
 | Receivables module SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (approval override, proposal payload idempotency, coverage) |
@@ -19,7 +19,7 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | `feature/finance` contains `origin/master` `a588ae1` with 0 commits behind; Finance fix `efcab89` is on the feature branch. |
+| Branch sync | `feature/finance`, `origin/feature/finance`, and `origin/master` are aligned at `4f726b470bef8b8e3cd97695249e8efcf67a44b2`; Finance fix `efcab89` is included. |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass; Integration/Workflow’s public-API financial acceptance and owner review of the fiscal-period documentation discrepancy remain open. Accounting reversal of journals with subsequently inactive references is fixed in `efcab89`. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
@@ -29,7 +29,7 @@ AI-generated educational example. Not production software.
 
 | Module | State | Evidence / notes |
 | --- | --- | --- |
-| accounting (05) | **PARTIAL** | Chart, journals, mappings, reports, periods, reversals, recurring accruals and consolidation are implemented. 15 module tests pass; module coverage `85.1%` line / `86.3%` branch; internal package `96.8%` / `90.4%`. Coverage floors pass; overall finance acceptance remains blocked on other modules and cross-module verification. |
+| accounting (05) | **PARTIAL** | Chart, journals, mappings, reports, periods, reversals, recurring accruals and consolidation are implemented. 20 module tests pass; module coverage `85.1%` line / `86.3%` branch; internal package `96.8%` / `90.4%`. Coverage floors pass; overall finance acceptance remains blocked on other modules and cross-module verification. |
 | receivables (11) | **PARTIAL** | Invoice/credit/debit/write-off, payment/allocation/refund, aging, collections, statements, dunning, pro forma, posting preview and print are implemented. 21 tests pass; module coverage `83.8%` line / `79.9%` branch; internal `95.0%` / `85.5%`. Coverage floors pass; migrations through `V11005`. |
 | payables (12) | **PARTIAL** | Supplier invoices, three-way match, tolerances, approvals, credits, payments/allocation, schedules, aging, disputes, proposals, expenses and statements are implemented. 32 tests pass; module coverage `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. Coverage floors pass; migrations through `V12003`. |
 | treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 16 tests pass; module coverage `84.4%` line / `82.0%` branch; internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`; Finance's targeted Treasury run also passed 16 tests with 0 failures/errors/skips. Migrations through `V13002`. |
@@ -96,8 +96,8 @@ AI-generated educational example. Not production software.
 
 - Runtime: Amazon Corretto `25.0.4.1`; Maven `3.9.11`; Spring Boot `4.0.9`.
 - Earlier full Finance reactor checkpoint (2026-12-12, before the Accounting correction): `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify` on `fdaa0c0d85cd4de0ab23f7683d78e962a53cf9fe` → **BUILD SUCCESS** across all 16 reactor modules; the output did not provide an aggregate test count.
-- Current Accounting reactor (source content committed as `efcab894f217bad39ddce577cf30a2545729f506`): `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am verify` → **BUILD SUCCESS**, 24 tests (4 Foundation, 20 Accounting), 0 failures/errors/skips.
-- Focused Accounting QA regression: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaReversalInactiveAccountTest -Dsurefire.failIfNoSpecifiedTests=false test` → **1 passed**.
+- Current Accounting reactor at `4f726b470bef8b8e3cd97695249e8efcf67a44b2`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am verify` → **BUILD SUCCESS**, 24 tests (4 Foundation, 20 Accounting), 0 failures/errors/skips.
+- Focused Accounting QA regression at `4f726b470bef8b8e3cd97695249e8efcf67a44b2`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaReversalInactiveAccountTest -Dsurefire.failIfNoSpecifiedTests=false test` → **1 passed**.
 - Packaged acceptance at the same source: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify` → **BUILD SUCCESS** across 23 reactor projects; all 59 `erp-app` tests and 13 `DistributionIT` tests passed. No aggregate reactor test count is claimed.
 - IDE build check for `JdbcAccountingService.java` succeeded with no reported problems.
 - Accounting JaCoCo `0.8.14`: module `85.1%` line / `86.3%` branch; `internal` package `96.8%` / `90.3%`.
@@ -127,6 +127,13 @@ AI-generated educational example. Not production software.
 - Command: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-treasury -am -Dtest=TreasuryQaCashBookBalanceTest,TreasuryServiceTest,TreasuryWebTest -Dsurefire.failIfNoSpecifiedTests=false test`
 - Result (2026-12-12): **16 passed** (14 Treasury service, 1 web, 1 QA reproducer), 0 failures/errors/skips across 15 reactor modules.
 - Independent QA result: `docs/qa-findings.md` records `QA-0001` as **VERIFIED**, with the regression passing at source `2d5349b` and Treasury reactor verification passing (16 Treasury tests, 0 failures/errors/skips).
+
+## QA-0002 Finance-side verification
+
+- Defect: a posted journal could not be reversed after a referenced account was deactivated because normal new-journal validation rejected the historical account reference.
+- Fix: `JdbcAccountingService` allows inactive account/cost-center references only while creating a linked reversal; new journals retain active-reference validation. Finance fix commit: `efcab89`.
+- Focused QA regression at current source `4f726b470bef8b8e3cd97695249e8efcf67a44b2`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaReversalInactiveAccountTest -Dsurefire.failIfNoSpecifiedTests=false test` → **1 passed**, 0 failures/errors/skips.
+- Accounting reactor at the same source passed **24 tests** (4 Foundation, 20 Accounting), 0 failures/errors/skips. QA owns independent verification and the official status change in `docs/qa-findings.md`; finding remains open there pending that review.
 
 ## Next action
 
