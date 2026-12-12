@@ -35,6 +35,11 @@ public record CapacityPlanRequest(LocalDate asOf, List<CapacityWorkOrder> workOr
             if (workOrder.dueDate().isBefore(asOf)) {
                 throw new IllegalArgumentException("Work-order due date must be on or after the planning date");
             }
+            if (workOrder.releaseOn().isPresent()
+                    && (workOrder.releaseOn().orElseThrow().isBefore(asOf)
+                    || workOrder.releaseOn().orElseThrow().isAfter(workOrder.dueDate()))) {
+                throw new IllegalArgumentException("Work-order release date must be within its planning interval");
+            }
             if (!workOrderReferences.add(workOrder.workOrderReference())) {
                 throw new IllegalArgumentException("Work-order references must be unique");
             }
