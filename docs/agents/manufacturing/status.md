@@ -4,11 +4,11 @@ AI-generated educational example. Not production software.
 
 ## Current continuation
 
-- Service contract proposal is published in `d17efae`; initial installed-asset implementation is `91f34b3`, and the tested concurrency fix is `6596606` on `feature/manufacturing`.
-- `JdbcInstalledAssetService` validates delivered shipment status, exact serialized issue, Sales line, CRM buyer, serial Catalog policy and the latest Inventory trace before persisting entity-scoped immutable source/warranty snapshots, initial history and Platform audit.
-- `/service/assets` and `/service/assets/{id}` render registration/search and non-posting warranty preview pages. No inventory, accounting or ticket side effects are implemented.
-- Corretto 25 verification passed 19 tests with 97.3% line and 85.3% branch coverage. Migrations `V16001` and `V16002` applied in order. Contract remains PROPOSED; canonical registration, migration ordering and live upstream integration remain outstanding.
-- Catalog does not publish warranty terms. Coverage dates/exclusions are operator-entered with a required evidence reference; no term is fabricated.
+- Service installed-asset contract proposal: `d17efae`; initial asset implementation: `91f34b3`; asset concurrency fix: `6596606`; diagnostic-ticket contract proposal: `e8cb76f`; diagnostic-ticket implementation: `f3e887d`.
+- `JdbcInstalledAssetService` validates delivered shipment status, exact serialized issue, Sales line, CRM buyer, serial Catalog policy and latest Inventory trace before persisting immutable source/warranty snapshots, history and Platform audit.
+- `JdbcServiceTicketService` persists evidenced SLA/calendar snapshots, warranty-at-opening classification, append-only ticket state/work-note history and exact SLA status. `V16003` uses the shared `V16002` entity lock; no parts, stock or financial effects are made.
+- `/service/assets`, `/service/tickets`, and their detail routes render registration/search and non-posting coverage/SLA views. Corretto 25 clean verification passed 30 tests with 99.0% line and 96.6% branch coverage; `V16001`–`V16003` applied in order.
+- Asset and ticket contracts remain PROPOSED for cross-module consumption; canonical app registration, Flyway ordering and live upstream integration remain outstanding. Catalog still publishes no warranty term; coverage dates/evidence are operator-provided.
 
 ## Checkpoint
 
@@ -31,7 +31,7 @@ AI-generated educational example. Not production software.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
 - Master contains Manufacturing source from the owner merge `141217c` plus Core demo-data, Finance, Operations, UI, Workforce and QA updates. Root/app POMs, app JPMS and Flyway properties still omit Manufacturing, Quality and Service.
-- The persisted draft-work-order commit is `ae37fc8`; page commit `a8347ac`; Service contract proposal `d17efae`; installed-asset implementation `91f34b3`; concurrency fix `6596606`. Publish only to `origin/feature/manufacturing`.
+- The persisted draft-work-order commit is `ae37fc8`; page commit `a8347ac`; Service proposals `d17efae` and `e8cb76f`; asset implementation `91f34b3`; asset concurrency fix `6596606`; ticket implementation `f3e887d`. Publish only to `origin/feature/manufacturing`.
 - Manufacturing, Quality and Service remain unregistered in the root Maven reactor and canonical application.
 
 ## Module inventory
@@ -40,7 +40,7 @@ AI-generated educational example. Not production software.
 | --- | --- | --- |
 | Manufacturing | PARTIAL | Provides pure BOM explosion, combined BOM-to-MRP planning, MRP netting, capacity scheduling, work-order transition and cost-preview rules; entity-scoped BOM revisions (`V14001`), routings/work centers (`V14002`) and draft work orders (`V14003`) use Catalog and Platform APIs. Drafts snapshot active finished SKUs and immutable multilevel BOM paths; create/cancel audit, idempotency, entity/role access, bounded search, rollback and validation are tested. Module-owned list/detail pages are tested but await Core root/app registration and navigation; release/start/completion, Inventory/Accounting effects and production genealogy remain unimplemented. |
 | Quality | PARTIAL | Standalone `erp-quality` implements deterministic sample-size and cumulative finding rules. Inventory receipt/stock APIs have no general quarantine dimension; Fulfillment inspection/quarantine is specific to returned goods, and Manufacturing has no released production batch/serial lineage. Persistent inspection, release, recall and UI remain blocked on source and stock-boundary contracts. |
-| Service | PARTIAL | `erp-service` implements inclusive warranty/SLA rules plus a verified standalone installed-asset slice (`V16001`–`V16002`): delivered-shipment serial validation through public Fulfillment, Sales, CRM, Catalog and Inventory reads; immutable entity-owned snapshots/history; idempotent concurrent writes, audit, literal bounded search and module-owned pages. Operator-supplied warranty evidence is required because Catalog has no warranty term. Canonical registration, ticket lifecycle, parts rollback and billing remain incomplete. |
+| Service | PARTIAL | `erp-service` implements inclusive warranty/SLA rules, delivered-shipment installed-asset persistence (`V16001`), and diagnostic ticket/SLA persistence (`V16003`) with shared entity write serialization (`V16002`). Service validates exact Fulfillment/Sales/CRM/Catalog/Inventory lineage, persists entity-owned warranty/SLA snapshots and append-only history, and provides concurrent idempotency, audit rollback, bounded search and module-owned pages. Contracts remain PROPOSED; canonical app registration, dispatch, parts rollback, repair/return outcomes and billing remain incomplete. |
 
 ## Changed files
 
@@ -60,7 +60,7 @@ AI-generated educational example. Not production software.
 - `ManufacturingController`, `work-orders.html`, `work-order-detail.html` and explicit MVC/JPMS dependencies: module-owned list/detail views and admin-only draft create/cancel handlers; Core registration and canonical navigation are still needed.
 - `ManufacturingControllerTest`: real Thymeleaf rendering, viewer/admin controls, route errors, persisted draft submission, cancellation and blank-reason rejection.
 - `erp-quality`: isolated named module, `InspectionSamplingCalculator`, tests and rule/blocker guide.
-- `erp-service`: installed-asset API, `JdbcInstalledAssetService`, `V16001`, module-owned controller/templates, isolated H2/MockMvc tests, existing warranty/SLA calculations and updated guide.
+- `erp-service`: installed-asset/ticket APIs, `JdbcInstalledAssetService`, `JdbcServiceTicketService`, shared entity lock, `V16001`–`V16003`, module-owned controllers/templates, isolated H2/MockMvc tests, warranty/SLA calculations and updated guide.
 - `erp-manufacturing/README.md`: current scope, formulas, rule/test matrix and limitations.
 - `docs/agents/manufacturing/contracts.md`: pure BOM/MRP and persisted BOM/routing/work-order API semantics; cross-module acceptance remains PROPOSED.
 - `docs/agents/manufacturing/handoff.md`: Core registration request, Logistics/Workflow stock-contract blocker and downstream Quality/Service dependencies.
@@ -75,10 +75,10 @@ AI-generated educational example. Not production software.
 - IntelliJ builds for `JdbcRoutingService.java`, `RoutingServiceTest.java`, `RoutingContractsTest.java` and `RoutingRevision.java`: PASS; no problems reported.
 - `./mvnw -f erp-quality/pom.xml clean verify javadoc:javadoc`: PASS; 6 tests, 0 failures/errors/skips; 100% line coverage (39/39), 100% branch coverage (50/50), no Javadoc warnings.
 - `./mvnw -f erp-service/pom.xml clean verify javadoc:javadoc`: PASS; 9 tests, 0 failures/errors/skips; 100% line coverage (114/114), 98.1% branch coverage (102/104), no Javadoc warnings.
-- Latest Service Corretto `25.0.4.1` command: `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-service/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/service-m2repo` — PASS, 19 tests, 0 failures/errors/skips; 426/438 lines (97.3%) and 266/312 branches (85.3%); JAR/Javadocs generated; fresh H2 test applied `V16001` and `V16002`.
-- IntelliJ inspections reported these files outside project content roots, so they were not analyzed there.
+- Latest Service Corretto `25.0.4.1` command: `export JAVA_HOME=$(/usr/libexec/java_home -v 25); export PATH="$JAVA_HOME/bin:$PATH"; ./mvnw -B -f erp-service/pom.xml clean verify javadoc:javadoc -Dmaven.repo.local=target/service-m2repo` — PASS, 30 tests, 0 failures/errors/skips; 860/869 lines (99.0%) and 483/500 branches (96.6%); JAR/Javadocs generated without Javadoc warnings; fresh H2 applied `V16001`–`V16003`.
+- IDE build and lint tools timed out without diagnostics; the standalone Java 25 Maven compile, tests, Javadocs and JaCoCo gate passed.
 - Root reactor, canonical-app launch/navigation, canonical security/CSRF behavior and end-to-end production/Inventory/Quality/Service checks remain unverified because Core has not registered these modules; isolated tests used public API doubles for upstream reads and rendered module-owned pages.
-- Current `erp-app` Flyway locations omit Manufacturing and Service; architecture lists registered migrations through `V22001`, above Manufacturing `V14001`–`V14999` and Service `V16001`–`V16999`. Existing-database upgrade handling is unresolved; do not enable out-of-order discovery, rewrite migrations, baseline or repair as a workaround.
+- Current `erp-app` Flyway locations omit Manufacturing and Service; architecture lists registered migrations through `V22001`, above Manufacturing `V14001`–`V14999` and Service `V16001`–`V16999`. Core/Integration must coordinate discovery/order for Service `V16001`–`V16003` and verify fresh and prior-revision upgrades; do not enable out-of-order discovery, rewrite migrations, baseline or repair as a workaround.
 - Live MRP integration is also blocked: `InventoryBalance` has no quarantine disposition, and `PurchaseOrder`/`PurchaseOrderLine` expose no supplier-confirmed availability date. `SupplierCatalogItem.leadDays` is an estimate, not dated confirmed supply; Manufacturing only supports pure caller-supplied snapshots.
 - After local master sync `2b436ee` (including `origin/master` `141217c` and the existing owner merge of Manufacturing), standalone verification passed on the updated feature branch; the app registration gap remains.
 
@@ -89,4 +89,4 @@ AI-generated educational example. Not production software.
 3. Inventory/Quality/Logistics and Procurement: publish accepted usable-stock snapshots that prove quarantine/expiry exclusion and entity-scoped outstanding PO lines with supplier-confirmed availability dates. Define reservation/issue/rollback ownership before production effects; `docs/agents/manufacturing/contracts.md` records exact MRP data gaps and required tests.
 4. Continue Manufacturing: draft work orders persist with immutable BOM lineage, and module-owned list/detail pages support draft creation/cancellation. Canonical app registration/navigation and release/start/completion remain unfinished. BOM-to-MRP, cost variance and schedule previews still use caller-supplied supply, policy, actual-cost and capacity snapshots. Logistics/Workflow acceptance is needed before component reservation/issue, WIP and finished receipt; Inventory/Accounting own physical and ledger posting.
 5. Quality: pure sample-finding rules are implemented; owners must provide receipt/production/shipment genealogy and a general entity-scoped quarantine/release boundary that atomically excludes held stock. Keep Fulfillment's existing returned-goods inspection separate; do not claim general incoming/in-process/final inspection, CAPA or recall without the contracts.
-6. Service: the delivered-shipment installed-asset slice is implemented and standalone-verified in `91f34b3`; its contract remains PROPOSED pending owner review. Core must register the module and coordinate `V16001` discovery before integrated use. Persisted tickets, technician dispatch, parts reserve/consume/rollback and estimates remain incomplete; chargeable billing remains Finance/Workflow-owned.
+6. Service: installed-asset and diagnostic-ticket workflows are implemented in `f3e887d` and standalone-verified; asset contract proposal is `d17efae` and ticket proposal is `e8cb76f`. Core must register the module and coordinate `V16001`–`V16003` discovery before integrated use. Technician dispatch, parts reserve/consume/rollback, repair returns and estimates remain incomplete; chargeable billing remains Finance/Workflow-owned.
