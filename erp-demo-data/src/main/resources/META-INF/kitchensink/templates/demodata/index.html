@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fictional demo data | KitchenSink ERP</title>
+<link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+<link rel="stylesheet" href="/kitchensink/css/ks-theme.css"></head>
+<body><div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+<main id="page-main" class="container py-4" tabindex="-1"><h1>Everything But the Kitchen Sink Ltd</h1>
+<p>Fictional educational demo data. No real people, payments or communications.</p>
+<p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+<p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+<p class="alert alert-warning">This profile includes real catalog, CRM, prices, warehouses, physical stock and purchasing examples.
+Stock fixtures and supplier receipts are pending accounting integration. No journals, invoices, manufacturing orders or service tickets are seeded.</p>
+<section th:if="${run == null}"><h2>Load a dataset</h2>
+<p>Creates three new DEMO entities, six warehouses and four showroom locations. Existing records are preserved.
+Small: 1,200 SKUs, 800 customers, 60 suppliers. Standard: ten times those master records. Both include 20 guided examples.
+Loading is atomic and may take a little time. An identical retry is safe.</p>
+<form method="post" th:action="@{/demo-data}"><label for="profile">Profile</label>
+<select class="form-select mb-3" id="profile" name="profile"><option value="SMALL">Small interactive</option><option value="STANDARD">Standard master data</option></select>
+<label for="referenceDate">Fixed scenario reference date</label><input class="form-control mb-3" id="referenceDate" name="referenceDate" type="date" value="2026-01-01" required>
+<button class="btn btn-primary" type="submit">Load fictional demo data</button></form></section>
+<section th:if="${run != null}"><h2>Completed load</h2>
+<dl><dt>Profile / reference date</dt><dd><span th:text="${run.profile()}"></span> / <span th:text="${run.referenceDate()}"></span></dd>
+<dt>Records created</dt><dd><span th:text="${run.skus()}"></span> SKUs, <span th:text="${run.customers()}"></span> customers,
+<span th:text="${run.suppliers()}"></span> suppliers, <span th:text="${run.movements()}"></span> physical movements,
+<span th:text="${run.purchaseOrders()}"></span> partially received purchase orders.</dd>
+<dt>Recipe version</dt><dd th:text="${run.version()}"></dd><dt>Recipe fingerprint</dt><dd class="text-break" th:text="${run.fingerprint()}"></dd></dl>
+<p>Choose the scenario's entity in the entity switcher before following its link. These are initial states; normal operations can change them.</p>
+<div class="table-responsive"><table class="table"><caption>Guided fictional scenarios</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Entity ID</th><th scope="col">Expected initial state</th></tr></thead>
+<tbody><tr th:each="scenario : ${run.scenarios()}"><th scope="row"><a th:href="${scenario.path()}" th:text="${scenario.title()}"></a></th><td th:text="${scenario.entityId()}"></td><td th:text="${scenario.expected()}"></td></tr></tbody></table></div>
+</section><h2>Repeat or start over</h2><p>The same profile/date returns its original manifest without recreating stock.
+For another dataset, use a separate database. Existing reset scripts require explicit confirmation; this page never deletes records.</p>
+<a href="/">Back to home</a></main></body></html>
