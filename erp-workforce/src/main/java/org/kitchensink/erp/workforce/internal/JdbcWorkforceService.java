@@ -1,0 +1,882 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.workforce.internal;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.TemporalAdjusters;
+import java.time.DayOfWeek;
+import java.util.ArrayList;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.LegalEntity;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.workforce.api.WorkforceApprovalStatus;
+import org.kitchensink.erp.workforce.api.WorkforceEmployee;
+import org.kitchensink.erp.workforce.api.WorkforceExpenseClaim;
+import org.kitchensink.erp.workforce.api.WorkforceLeaveBalance;
+import org.kitchensink.erp.workforce.api.WorkforceLeaveRequest;
+import org.kitchensink.erp.workforce.api.WorkforcePayrollLine;
+import org.kitchensink.erp.workforce.api.WorkforcePayrollRun;
+import org.kitchensink.erp.workforce.api.WorkforcePayrollStatus;
+import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workforce.api.WorkforceShift;
+import org.kitchensink.erp.workforce.api.WorkforceShiftStatus;
+import org.kitchensink.erp.workforce.api.WorkforceTeam;
+import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+/** JDBC implementation for fictional workforce workflows and non-posting payroll simulations. */
+public class JdbcWorkforceService implements WorkforceService {
+    private static final BigDecimal MAX_EXPENSE = new BigDecimal("500.00");
+    private static final BigDecimal ILLUSTRATIVE_WITHHOLDING_RATE = new BigDecimal("0.10");
+    private static final RowMapper<WorkforceEmployee> EMPLOYEE_ROW = (rs, row) -> new WorkforceEmployee(
+            rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("team_id"), rs.getString("reference"),
+            rs.getString("display_name"), rs.getBigDecimal("hourly_rate"), rs.getInt("annual_leave_days"),
+            rs.getString("currency"), rs.getBoolean("active"));
+    private static final RowMapper<WorkforceTeam> TEAM_ROW = (rs, row) -> new WorkforceTeam(
+            rs.getLong("id"), rs.getLong("entity_id"), rs.getString("reference"), rs.getString("name"));
+    private static final RowMapper<WorkforceShift> SHIFT_ROW = (rs, row) -> new WorkforceShift(
+            rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
+            rs.getObject("starts_at", LocalDateTime.class), rs.getObject("ends_at", LocalDateTime.class),
+            WorkforceShiftStatus.valueOf(rs.getString("status")),
+            rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforceLeaveRequest> LEAVE_ROW = (rs, row) ->
+            new WorkforceLeaveRequest(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
+                    rs.getString("reference"), rs.getDate("starts_on").toLocalDate(),
+                    rs.getDate("ends_on").toLocalDate(), rs.getInt("leave_days"), rs.getString("reason"),
+                    WorkforceApprovalStatus.valueOf(rs.getString("status")), rs.getString("decided_by"),
+                    rs.getString("decision_note"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforceTimeEntry> TIME_ROW = (rs, row) ->
+            new WorkforceTimeEntry(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
+                    rs.getString("reference"), rs.getDate("work_date").toLocalDate(),
+                    rs.getBigDecimal("hours"), rs.getString("project_reference"), rs.getString("task_reference"),
+                    WorkforceApprovalStatus.valueOf(rs.getString("status")), rs.getString("decided_by"),
+                    rs.getString("decision_note"),
+                    rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforceExpenseClaim> EXPENSE_ROW = (rs, row) ->
+            new WorkforceExpenseClaim(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
+                    rs.getString("reference"), rs.getDate("incurred_on").toLocalDate(), rs.getString("category"),
+                    rs.getString("description"), rs.getString("receipt_reference"), rs.getBigDecimal("amount"),
+                    rs.getString("currency"), WorkforceApprovalStatus.valueOf(rs.getString("status")),
+                    rs.getString("decided_by"), rs.getString("decision_note"),
+                    rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforcePayrollRun> PAYROLL_ROW = (rs, row) ->
+            new WorkforcePayrollRun(rs.getLong("id"), rs.getLong("entity_id"),
+                    rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
+                    rs.getBigDecimal("gross_amount"), rs.getBigDecimal("illustrative_withholding"),
+                    rs.getBigDecimal("net_amount"), rs.getString("currency"), rs.getInt("employee_count"),
+                    WorkforcePayrollStatus.valueOf(rs.getString("status")), rs.getString("idempotency_key"),
+                    rs.getString("approved_by"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<WorkforcePayrollLine> PAYROLL_LINE_ROW = (rs, row) ->
+            new WorkforcePayrollLine(rs.getLong("payroll_run_id"), rs.getLong("employee_id"),
+                    rs.getString("employee_reference"), rs.getBigDecimal("hours"),
+                    rs.getBigDecimal("hourly_rate"), rs.getBigDecimal("gross_amount"),
+                    rs.getBigDecimal("illustrative_withholding"), rs.getBigDecimal("net_amount"),
+                    rs.getString("currency"));
+
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final Clock clock;
+
+    /** Creates the Workforce service with a shared JDBC transaction boundary. */
+    public JdbcWorkforceService(JdbcTemplate jdbc, PlatformService platform, Clock clock) {
+        this.jdbc = jdbc;
+        this.platform = platform;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional
+    public long createTeam(Actor actor, long entityId, String reference, String name) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String teamReference = reference(reference);
+        String teamName = text(name, 120, "Team name");
+        if (exists("SELECT id FROM workforce_team WHERE entity_id = ? AND reference = ?", entityId, teamReference)) {
+            throw new IllegalArgumentException("Team reference already exists in this legal entity.");
+        }
+        Instant now = clock.instant();
+        long teamId = insert("""
+                INSERT INTO workforce_team (entity_id, reference, name, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """, entityId, teamReference, teamName, actor.id(), offset(now));
+        event(actor, entityId, "TEAM", teamId, "TEAM_CREATED", "Fictional team " + teamReference + " created.", now);
+        return teamId;
+    }
+
+    @Override
+    @Transactional
+    public long createEmployee(Actor actor, long entityId, long teamId, String reference, String displayName,
+                               BigDecimal hourlyRate, int annualLeaveDays) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        WorkforceTeam team = requireTeam(entityId, teamId);
+        String employeeReference = reference(reference);
+        String name = text(displayName, 120, "Fictional employee display name");
+        BigDecimal rate = exact(hourlyRate, 4, 12, "Illustrative hourly rate", true);
+        if (annualLeaveDays < 0 || annualLeaveDays > 60) {
+            throw new IllegalArgumentException("Annual leave allowance must be between 0 and 60 weekdays.");
+        }
+        if (exists("SELECT id FROM workforce_employee WHERE entity_id = ? AND reference = ?",
+                entityId, employeeReference)) {
+            throw new IllegalArgumentException("Employee reference already exists in this legal entity.");
+        }
+        Instant now = clock.instant();
+        long employeeId = insert("""
+                INSERT INTO workforce_employee (entity_id, team_id, reference, display_name, hourly_rate,
+                    annual_leave_days, currency, active, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)
+                """, entityId, team.id(), employeeReference, name, rate, annualLeaveDays,
+                entity.currency(), actor.id(), offset(now));
+        event(actor, entityId, "EMPLOYEE", employeeId, "EMPLOYEE_CREATED",
+                "Fictional employee " + employeeReference + " added to " + team.reference() + ".", now);
+        return employeeId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceEmployee> employees(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("SELECT * FROM workforce_employee WHERE entity_id = ? ORDER BY id",
+                EMPLOYEE_ROW, entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceTeam> teams(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("SELECT * FROM workforce_team WHERE entity_id = ? ORDER BY id", TEAM_ROW, entityId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceShift scheduleShift(Actor actor, long entityId, long employeeId,
+                                        LocalDateTime startsAt, LocalDateTime endsAt) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceEmployee employee = lockEmployee(entityId, employeeId);
+        if (startsAt == null || endsAt == null || !endsAt.isAfter(startsAt)) {
+            throw new IllegalArgumentException("Shift end must be after its start.");
+        }
+        Duration shiftLength = Duration.between(startsAt, endsAt);
+        if (shiftLength.compareTo(Duration.ofHours(12)) > 0) {
+            throw new IllegalArgumentException("A scheduled shift cannot exceed 12 hours.");
+        }
+        List<WorkforceShift> shifts = jdbc.query("""
+                SELECT * FROM workforce_shift WHERE entity_id = ? AND employee_id = ? AND status = 'SCHEDULED'
+                ORDER BY starts_at FOR UPDATE
+                """, SHIFT_ROW, entityId, employeeId);
+        for (WorkforceShift shift : shifts) {
+            if (startsAt.isBefore(shift.endsAt()) && endsAt.isAfter(shift.startsAt())) {
+                throw new IllegalStateException("Employee already has an overlapping scheduled shift.");
+            }
+            if (!shift.endsAt().isAfter(startsAt)
+                    && Duration.between(shift.endsAt(), startsAt).compareTo(Duration.ofHours(11)) < 0) {
+                throw new IllegalStateException("At least 11 hours of rest are required between shifts.");
+            }
+            if (!endsAt.isAfter(shift.startsAt())
+                    && Duration.between(endsAt, shift.startsAt()).compareTo(Duration.ofHours(11)) < 0) {
+                throw new IllegalStateException("At least 11 hours of rest are required between shifts.");
+            }
+        }
+        Instant now = clock.instant();
+        long shiftId = insert("""
+                INSERT INTO workforce_shift (entity_id, employee_id, starts_at, ends_at, status, created_by, created_at)
+                VALUES (?, ?, ?, ?, 'SCHEDULED', ?, ?)
+                """, entityId, employee.id(), startsAt, endsAt, actor.id(), offset(now));
+        event(actor, entityId, "SHIFT", shiftId, "SHIFT_SCHEDULED", "Shift scheduled for "
+                + employee.reference() + " from " + startsAt + " to " + endsAt + ".", now);
+        return requireShift(entityId, shiftId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceShift cancelShift(Actor actor, long entityId, long shiftId, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceShift shift = requireShift(entityId, shiftId);
+        String note = text(reason, 300, "Shift cancellation reason");
+        if (shift.status() == WorkforceShiftStatus.CANCELLED) {
+            return shift;
+        }
+        if (!shift.startsAt().isAfter(LocalDateTime.ofInstant(clock.instant(), clock.getZone()))) {
+            throw new IllegalStateException("A started shift cannot be cancelled.");
+        }
+        Instant now = clock.instant();
+        jdbc.update("UPDATE workforce_shift SET status = 'CANCELLED' WHERE entity_id = ? AND id = ?",
+                entityId, shiftId);
+        event(actor, entityId, "SHIFT", shiftId, "SHIFT_CANCELLED", note, now);
+        return requireShift(entityId, shiftId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceShift> shifts(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("SELECT * FROM workforce_shift WHERE entity_id = ? ORDER BY starts_at, id",
+                SHIFT_ROW, entityId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceLeaveRequest requestLeave(Actor actor, long entityId, long employeeId, String reference,
+                                               LocalDate startsOn, LocalDate endsOn, String reason,
+                                               String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceEmployee employee = lockEmployee(entityId, employeeId);
+        String leaveReference = reference(reference);
+        String note = text(reason, 240, "Leave reason");
+        String key = idempotencyKey(idempotencyKey);
+        if (startsOn == null || endsOn == null || endsOn.isBefore(startsOn)
+                || startsOn.getYear() != endsOn.getYear()) {
+            throw new IllegalArgumentException("Leave dates must be ordered and within one calendar year.");
+        }
+        int leaveDays = weekdays(startsOn, endsOn);
+        if (leaveDays == 0) {
+            throw new IllegalArgumentException("Leave request must include at least one weekday.");
+        }
+        List<WorkforceLeaveRequest> replay = jdbc.query("""
+                SELECT * FROM workforce_leave_request WHERE entity_id = ? AND idempotency_key = ?
+                """, LEAVE_ROW, entityId, key);
+        if (!replay.isEmpty()) {
+            WorkforceLeaveRequest existing = replay.getFirst();
+            if (existing.employeeId() == employeeId && existing.reference().equals(leaveReference)
+                    && existing.startsOn().equals(startsOn) && existing.endsOn().equals(endsOn)
+                    && existing.reason().equals(note)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Leave request idempotency key was reused with a different payload.");
+        }
+        if (exists("""
+                SELECT id FROM workforce_leave_request WHERE entity_id = ? AND employee_id = ?
+                    AND status <> 'REJECTED' AND starts_on <= ? AND ends_on >= ?
+                """, entityId, employeeId, endsOn, startsOn)) {
+            throw new IllegalStateException("Leave dates overlap another submitted or approved request.");
+        }
+        WorkforceLeaveBalance balance = leaveBalanceFor(entityId, employee, startsOn);
+        if (leaveDays > balance.remainingDays()) {
+            throw new IllegalStateException("Requested weekdays exceed the employee's available leave balance.");
+        }
+        Instant now = clock.instant();
+        long leaveId = insert("""
+                INSERT INTO workforce_leave_request (entity_id, employee_id, reference, starts_on, ends_on,
+                    leave_days, reason, status, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)
+                """, entityId, employee.id(), leaveReference, startsOn, endsOn, leaveDays, note, key,
+                actor.id(), offset(now));
+        event(actor, entityId, "LEAVE", leaveId, "LEAVE_SUBMITTED",
+                leaveReference + " submitted for " + leaveDays + " weekdays.", now);
+        return requireLeave(entityId, leaveId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceLeaveRequest decideLeave(Actor actor, long entityId, long leaveRequestId,
+                                             WorkforceApprovalStatus decision, String note) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceLeaveRequest request = requireLeave(entityId, leaveRequestId);
+        if (decision != WorkforceApprovalStatus.APPROVED && decision != WorkforceApprovalStatus.REJECTED) {
+            throw new IllegalArgumentException("Leave decision must be APPROVED or REJECTED.");
+        }
+        String decisionNote = text(note, 300, "Leave decision note");
+        if (request.status() != WorkforceApprovalStatus.SUBMITTED) {
+            if (request.status() == decision && actor.id().equals(request.decidedBy())
+                    && decisionNote.equals(request.decisionNote())) {
+                return request;
+            }
+            throw new IllegalStateException("Only submitted leave requests can receive a new decision.");
+        }
+        lockEmployee(entityId, request.employeeId());
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE workforce_leave_request SET status = ?, decided_by = ?, decision_note = ?
+                WHERE entity_id = ? AND id = ? AND status = 'SUBMITTED'
+                """, decision.name(), actor.id(), decisionNote, entityId, leaveRequestId);
+        event(actor, entityId, "LEAVE", leaveRequestId, "LEAVE_" + decision,
+                request.reference() + " " + decisionNote, now);
+        return requireLeave(entityId, leaveRequestId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceLeaveRequest> leaveRequests(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("SELECT * FROM workforce_leave_request WHERE entity_id = ? ORDER BY starts_on, id",
+                LEAVE_ROW, entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public WorkforceLeaveBalance leaveBalance(Actor actor, long entityId, long employeeId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return leaveBalanceFor(entityId, requireEmployee(entityId, employeeId), LocalDate.now(clock));
+    }
+
+    @Override
+    @Transactional
+    public WorkforceTimeEntry recordTimeEntry(Actor actor, long entityId, long employeeId, String reference,
+                                              LocalDate workDate, BigDecimal hours,
+                                              String projectReference, String taskReference, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceEmployee employee = lockEmployee(entityId, employeeId);
+        String timeReference = reference(reference);
+        BigDecimal exactHours = exact(hours, 2, 5, "Timesheet hours", false);
+        if (exactHours.compareTo(new BigDecimal("12.00")) > 0) {
+            throw new IllegalArgumentException("A timesheet line cannot exceed 12 hours per day.");
+        }
+        if (workDate == null || workDate.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Timesheet work date is required and cannot be in the future.");
+        }
+        String project = projectReference == null || projectReference.isBlank() ? null : reference(projectReference);
+        String task = taskReference == null || taskReference.isBlank() ? null : reference(taskReference);
+        if (task != null && project == null) {
+            throw new IllegalArgumentException("A task reference requires its project reference.");
+        }
+        String key = idempotencyKey(idempotencyKey);
+        List<WorkforceTimeEntry> replay = jdbc.query("""
+                SELECT * FROM workforce_time_entry WHERE entity_id = ? AND idempotency_key = ?
+                """, TIME_ROW, entityId, key);
+        if (!replay.isEmpty()) {
+            WorkforceTimeEntry existing = replay.getFirst();
+            if (existing.employeeId() == employeeId && existing.reference().equals(timeReference)
+                    && existing.workDate().equals(workDate) && existing.hours().compareTo(exactHours) == 0
+                    && java.util.Objects.equals(existing.projectReference(), project)
+                    && java.util.Objects.equals(existing.taskReference(), task)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Timesheet idempotency key was reused with a different payload.");
+        }
+        if (hasPayrollRun(entityId, workDate)) {
+            throw new IllegalStateException("The employee's pay period is locked by a payroll preview.");
+        }
+        ensureNoApprovedLeave(entityId, employeeId, workDate);
+        if (exists("SELECT id FROM workforce_time_entry WHERE entity_id = ? AND reference = ?",
+                entityId, timeReference)) {
+            throw new IllegalArgumentException("Timesheet reference already exists in this legal entity.");
+        }
+        Instant now = clock.instant();
+        long entryId = insert("""
+                INSERT INTO workforce_time_entry (entity_id, employee_id, reference, work_date, hours,
+                    project_reference, task_reference, status, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)
+                """, entityId, employee.id(), timeReference, workDate, exactHours, project, task,
+                key, actor.id(), offset(now));
+        event(actor, entityId, "TIME", entryId, "TIME_SUBMITTED", timeReference + " submitted.", now);
+        return requireTimeEntry(entityId, entryId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceTimeEntry decideTimeEntry(Actor actor, long entityId, long timeEntryId,
+                                              WorkforceApprovalStatus decision, String note) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceTimeEntry entry = requireTimeEntry(entityId, timeEntryId);
+        if (decision != WorkforceApprovalStatus.APPROVED && decision != WorkforceApprovalStatus.REJECTED) {
+            throw new IllegalArgumentException("Timesheet decision must be APPROVED or REJECTED.");
+        }
+        String decisionNote = text(note, 300, "Timesheet decision note");
+        if (entry.status() != WorkforceApprovalStatus.SUBMITTED) {
+            if (entry.status() == decision && actor.id().equals(entry.decidedBy())
+                    && decisionNote.equals(entry.decisionNote())) {
+                return entry;
+            }
+            throw new IllegalStateException("Only submitted timesheet lines can receive a new decision.");
+        }
+        lockEmployee(entityId, entry.employeeId());
+        if (hasPayrollRun(entityId, entry.workDate())) {
+            throw new IllegalStateException("Timesheet approval is blocked by a locked payroll period.");
+        }
+        if (decision == WorkforceApprovalStatus.APPROVED) {
+            ensureNoApprovedLeave(entityId, entry.employeeId(), entry.workDate());
+            LocalDate monday = entry.workDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            LocalDate sunday = monday.plusDays(6);
+            BigDecimal dailyHours = sumHours(entityId, entry.employeeId(), entry.workDate(), entry.workDate());
+            BigDecimal weeklyHours = sumHours(entityId, entry.employeeId(), monday, sunday);
+            if (dailyHours.compareTo(new BigDecimal("12.00")) > 0) {
+                throw new IllegalStateException("Approved timesheets cannot exceed 12 hours per employee per day.");
+            }
+            if (weeklyHours.compareTo(new BigDecimal("48.00")) > 0) {
+                throw new IllegalStateException("Approved timesheets cannot exceed 48 hours per employee per week.");
+            }
+        }
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE workforce_time_entry SET status = ?, decided_by = ?, decision_note = ?
+                WHERE entity_id = ? AND id = ? AND status = 'SUBMITTED'
+                """, decision.name(), actor.id(), decisionNote, entityId, timeEntryId);
+        event(actor, entityId, "TIME", timeEntryId, "TIME_" + decision,
+                entry.reference() + " " + decisionNote, now);
+        return requireTimeEntry(entityId, timeEntryId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceTimeEntry> timeEntries(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("SELECT * FROM workforce_time_entry WHERE entity_id = ? ORDER BY work_date, id",
+                TIME_ROW, entityId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceExpenseClaim submitExpenseClaim(Actor actor, long entityId, long employeeId,
+                                                    String reference, LocalDate incurredOn, String category,
+                                                    String description, String receiptReference, BigDecimal amount,
+                                                    String idempotencyKey) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        WorkforceEmployee employee = lockEmployee(entityId, employeeId);
+        String expenseReference = reference(reference);
+        String expenseCategory = text(category, 60, "Expense category");
+        String expenseDescription = text(description, 240, "Expense description");
+        String receipt = text(receiptReference, 80, "Receipt reference");
+        BigDecimal exactAmount = exact(amount, 2, 19, "Expense amount", false);
+        if (exactAmount.signum() <= 0 || exactAmount.compareTo(MAX_EXPENSE) > 0) {
+            throw new IllegalArgumentException("Illustrative expense limit is 500.00 in entity functional currency per claim line.");
+        }
+        if (incurredOn == null || incurredOn.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Expense date is required and cannot be in the future.");
+        }
+        String key = idempotencyKey(idempotencyKey);
+        List<WorkforceExpenseClaim> replay = jdbc.query("""
+                SELECT * FROM workforce_expense_claim WHERE entity_id = ? AND idempotency_key = ?
+                """, EXPENSE_ROW, entityId, key);
+        if (!replay.isEmpty()) {
+            WorkforceExpenseClaim existing = replay.getFirst();
+            if (existing.employeeId() == employeeId && existing.reference().equals(expenseReference)
+                    && existing.incurredOn().equals(incurredOn) && existing.category().equals(expenseCategory)
+                    && existing.description().equals(expenseDescription) && existing.receiptReference().equals(receipt)
+                    && existing.amount().compareTo(exactAmount) == 0 && existing.currency().equals(entity.currency())) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Expense idempotency key was reused with a different payload.");
+        }
+        if (exists("SELECT id FROM workforce_expense_claim WHERE entity_id = ? AND reference = ?",
+                entityId, expenseReference)) {
+            throw new IllegalArgumentException("Expense reference already exists in this legal entity.");
+        }
+        Instant now = clock.instant();
+        long claimId = insert("""
+                INSERT INTO workforce_expense_claim (entity_id, employee_id, reference, incurred_on, category,
+                    description, receipt_reference, amount, currency, status, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)
+                """, entityId, employee.id(), expenseReference, incurredOn, expenseCategory,
+                expenseDescription, receipt, exactAmount, entity.currency(), key, actor.id(), offset(now));
+        event(actor, entityId, "EXPENSE", claimId, "EXPENSE_SUBMITTED", expenseReference + " submitted.", now);
+        return requireExpense(entityId, claimId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceExpenseClaim decideExpenseClaim(Actor actor, long entityId, long claimId,
+                                                    WorkforceApprovalStatus decision, String note) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceExpenseClaim claim = requireExpense(entityId, claimId);
+        if (decision != WorkforceApprovalStatus.APPROVED && decision != WorkforceApprovalStatus.REJECTED) {
+            throw new IllegalArgumentException("Expense decision must be APPROVED or REJECTED.");
+        }
+        String decisionNote = text(note, 300, "Expense decision note");
+        if (claim.status() != WorkforceApprovalStatus.SUBMITTED) {
+            if (claim.status() == decision && actor.id().equals(claim.decidedBy())
+                    && decisionNote.equals(claim.decisionNote())) {
+                return claim;
+            }
+            throw new IllegalStateException("Only submitted expense claims can receive a new decision.");
+        }
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE workforce_expense_claim SET status = ?, decided_by = ?, decision_note = ?
+                WHERE entity_id = ? AND id = ? AND status = 'SUBMITTED'
+                """, decision.name(), actor.id(), decisionNote, entityId, claimId);
+        event(actor, entityId, "EXPENSE", claimId, "EXPENSE_" + decision,
+                claim.reference() + " " + decisionNote, now);
+        return requireExpense(entityId, claimId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceExpenseClaim> expenseClaims(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("SELECT * FROM workforce_expense_claim WHERE entity_id = ? ORDER BY incurred_on, id",
+                EXPENSE_ROW, entityId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforcePayrollRun generatePayrollPreview(Actor actor, long entityId, LocalDate periodStartsOn,
+                                                      LocalDate periodEndsOn, String idempotencyKey) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        validateMonthlyPeriod(periodStartsOn, periodEndsOn);
+        String key = idempotencyKey(idempotencyKey);
+        List<WorkforcePayrollRun> byKey = jdbc.query("""
+                SELECT * FROM workforce_payroll_run WHERE entity_id = ? AND idempotency_key = ?
+                """, PAYROLL_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            WorkforcePayrollRun existing = byKey.getFirst();
+            if (existing.periodStartsOn().equals(periodStartsOn) && existing.periodEndsOn().equals(periodEndsOn)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Payroll idempotency key was reused for another period.");
+        }
+        if (exists("""
+                SELECT id FROM workforce_payroll_run
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ?
+                """, entityId, periodStartsOn, periodEndsOn)) {
+            throw new IllegalStateException("A payroll preview already locks this entity pay period.");
+        }
+        if (exists("""
+                SELECT id FROM workforce_time_entry WHERE entity_id = ? AND status = 'SUBMITTED'
+                    AND work_date BETWEEN ? AND ?
+                """, entityId, periodStartsOn, periodEndsOn)) {
+            throw new IllegalStateException("Resolve submitted timesheet lines before generating payroll.");
+        }
+        List<PayrollInput> inputs = jdbc.query("""
+                SELECT e.id, e.reference, e.hourly_rate, SUM(t.hours) AS hours
+                FROM workforce_time_entry t JOIN workforce_employee e
+                    ON e.entity_id = t.entity_id AND e.id = t.employee_id
+                WHERE t.entity_id = ? AND t.status = 'APPROVED' AND t.work_date BETWEEN ? AND ?
+                GROUP BY e.id, e.reference, e.hourly_rate ORDER BY e.id
+                """, (rs, row) -> new PayrollInput(rs.getLong("id"), rs.getString("reference"),
+                rs.getBigDecimal("hourly_rate"), rs.getBigDecimal("hours")),
+                entityId, periodStartsOn, periodEndsOn);
+        if (inputs.isEmpty()) {
+            throw new IllegalStateException("No approved timesheet hours are available for this payroll period.");
+        }
+        List<PayrollCalculation> calculations = new ArrayList<>();
+        BigDecimal grossTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal withholdingTotal = BigDecimal.ZERO.setScale(2);
+        for (PayrollInput input : inputs) {
+            BigDecimal gross = input.hours().multiply(input.hourlyRate()).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal withholding = gross.multiply(ILLUSTRATIVE_WITHHOLDING_RATE)
+                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal net = gross.subtract(withholding);
+            calculations.add(new PayrollCalculation(input, gross, withholding, net));
+            grossTotal = grossTotal.add(gross);
+            withholdingTotal = withholdingTotal.add(withholding);
+        }
+        BigDecimal netTotal = grossTotal.subtract(withholdingTotal);
+        Instant now = clock.instant();
+        long runId = insert("""
+                INSERT INTO workforce_payroll_run (entity_id, period_starts_on, period_ends_on, gross_amount,
+                    illustrative_withholding, net_amount, currency, employee_count, status, idempotency_key,
+                    created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)
+                """, entityId, periodStartsOn, periodEndsOn, grossTotal, withholdingTotal, netTotal,
+                entity.currency(), calculations.size(), key, actor.id(), offset(now));
+        for (PayrollCalculation calculation : calculations) {
+            PayrollInput input = calculation.input();
+            jdbc.update("""
+                    INSERT INTO workforce_payroll_line (entity_id, payroll_run_id, employee_id,
+                        employee_reference, hours, hourly_rate, gross_amount, illustrative_withholding,
+                        net_amount, currency)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, entityId, runId, input.employeeId(), input.employeeReference(), input.hours(),
+                    input.hourlyRate(), calculation.gross(), calculation.withholding(), calculation.net(),
+                    entity.currency());
+        }
+        event(actor, entityId, "PAYROLL", runId, "PAYROLL_PREVIEW_CREATED",
+                "Non-posting payroll preview for " + periodStartsOn + " through " + periodEndsOn + ".", now);
+        platform.recordAuditEvent(actor, "Illustrative payroll preview " + runId + " created for entity "
+                + entityId + "; no tax filing, journal or payment");
+        return requirePayrollRun(entityId, runId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforcePayrollRun approvePayrollPreview(Actor actor, long entityId, long payrollRunId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforcePayrollRun run = requirePayrollRun(entityId, payrollRunId);
+        if (run.status() == WorkforcePayrollStatus.APPROVED) {
+            return run;
+        }
+        Instant now = clock.instant();
+        jdbc.update("""
+                UPDATE workforce_payroll_run SET status = 'APPROVED', approved_by = ?
+                WHERE entity_id = ? AND id = ? AND status = 'DRAFT'
+                """, actor.id(), entityId, payrollRunId);
+        event(actor, entityId, "PAYROLL", payrollRunId, "PAYROLL_PREVIEW_APPROVED",
+                "Simulated payroll preview approved; no posting or payment.", now);
+        platform.recordAuditEvent(actor, "Illustrative payroll preview " + payrollRunId
+                + " approved for entity " + entityId + "; no journal or payment");
+        return requirePayrollRun(entityId, payrollRunId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforcePayrollRun> payrollRuns(Actor actor, long entityId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return jdbc.query("""
+                SELECT * FROM workforce_payroll_run WHERE entity_id = ?
+                ORDER BY period_starts_on DESC, id DESC
+                """, PAYROLL_ROW, entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public WorkforcePayrollRun payrollRun(Actor actor, long entityId, long payrollRunId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        return requirePayrollRun(entityId, payrollRunId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforcePayrollLine> payrollLines(Actor actor, long entityId, long payrollRunId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requirePayrollRun(entityId, payrollRunId);
+        return jdbc.query("""
+                SELECT * FROM workforce_payroll_line WHERE entity_id = ? AND payroll_run_id = ?
+                ORDER BY employee_id
+                """, PAYROLL_LINE_ROW, entityId, payrollRunId);
+    }
+
+    private WorkforceLeaveBalance leaveBalanceFor(long entityId, WorkforceEmployee employee, LocalDate yearReference) {
+        LocalDate yearStartsOn = LocalDate.of(yearReference.getYear(), 1, 1);
+        LocalDate yearEndsOn = LocalDate.of(yearReference.getYear(), 12, 31);
+        Integer reserved = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(leave_days), 0) FROM workforce_leave_request
+                WHERE entity_id = ? AND employee_id = ? AND status = 'SUBMITTED'
+                    AND starts_on BETWEEN ? AND ?
+                """, Integer.class, entityId, employee.id(), yearStartsOn, yearEndsOn);
+        Integer used = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(leave_days), 0) FROM workforce_leave_request
+                WHERE entity_id = ? AND employee_id = ? AND status = 'APPROVED'
+                    AND starts_on BETWEEN ? AND ?
+                """, Integer.class, entityId, employee.id(), yearStartsOn, yearEndsOn);
+        return new WorkforceLeaveBalance(employee.id(), employee.annualLeaveDays(), reserved, used,
+                employee.annualLeaveDays() - reserved - used);
+    }
+
+    private void ensureNoApprovedLeave(long entityId, long employeeId, LocalDate workDate) {
+        if (exists("""
+                SELECT id FROM workforce_leave_request WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'APPROVED' AND ? BETWEEN starts_on AND ends_on
+                """, entityId, employeeId, workDate)) {
+            throw new IllegalStateException("Approved leave prevents time entry on this date.");
+        }
+    }
+
+    private BigDecimal sumHours(long entityId, long employeeId, LocalDate startsOn, LocalDate endsOn) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(hours), CAST(0 AS DECIMAL(9, 2))) FROM workforce_time_entry
+                WHERE entity_id = ? AND employee_id = ? AND work_date BETWEEN ? AND ?
+                    AND status IN ('SUBMITTED', 'APPROVED')
+                """, BigDecimal.class, entityId, employeeId, startsOn, endsOn);
+    }
+
+    private boolean hasPayrollRun(long entityId, LocalDate date) {
+        return exists("""
+                SELECT id FROM workforce_payroll_run WHERE entity_id = ? AND ? BETWEEN period_starts_on AND period_ends_on
+                """, entityId, date);
+    }
+
+    private int weekdays(LocalDate startsOn, LocalDate endsOn) {
+        int days = 0;
+        for (LocalDate day = startsOn; !day.isAfter(endsOn); day = day.plusDays(1)) {
+            if (day.getDayOfWeek() != DayOfWeek.SATURDAY && day.getDayOfWeek() != DayOfWeek.SUNDAY) {
+                days++;
+            }
+        }
+        return days;
+    }
+
+    private void validateMonthlyPeriod(LocalDate startsOn, LocalDate endsOn) {
+        if (startsOn == null || endsOn == null) {
+            throw new IllegalArgumentException("Payroll period must be the first through last day of one month.");
+        }
+        if (!startsOn.equals(startsOn.withDayOfMonth(1))
+                || !endsOn.equals(startsOn.with(TemporalAdjusters.lastDayOfMonth()))) {
+            throw new IllegalArgumentException("Payroll period must be the first through last day of one month.");
+        }
+    }
+
+    private boolean exists(String sql, Object... parameters) {
+        return !jdbc.queryForList(sql, Long.class, parameters).isEmpty();
+    }
+
+    private long insert(String sql, Object... parameters) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int index = 0; index < parameters.length; index++) {
+                statement.setObject(index + 1, parameters[index]);
+            }
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("Database did not return a Workforce identifier.");
+        }
+        return key.longValue();
+    }
+
+    private void event(Actor actor, long entityId, String recordType, long recordId,
+                       String eventType, String description, Instant occurredAt) {
+        jdbc.update("""
+                INSERT INTO workforce_history (entity_id, record_type, record_id, event_type, description, actor_id, occurred_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, entityId, recordType, recordId, eventType, text(description, 300, "History description"),
+                actor.id(), offset(occurredAt));
+        platform.recordAuditEvent(actor, "Workforce " + eventType + " " + recordType + " " + recordId
+                + " in entity " + entityId);
+    }
+
+    private WorkforceTeam requireTeam(long entityId, long teamId) {
+        List<WorkforceTeam> rows = jdbc.query("SELECT * FROM workforce_team WHERE entity_id = ? AND id = ?",
+                TEAM_ROW, entityId, teamId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Team does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceEmployee requireEmployee(long entityId, long employeeId) {
+        List<WorkforceEmployee> rows = jdbc.query("SELECT * FROM workforce_employee WHERE entity_id = ? AND id = ?",
+                EMPLOYEE_ROW, entityId, employeeId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Employee does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceEmployee lockEmployee(long entityId, long employeeId) {
+        List<WorkforceEmployee> rows = jdbc.query("""
+                SELECT * FROM workforce_employee WHERE entity_id = ? AND id = ? FOR UPDATE
+                """, EMPLOYEE_ROW, entityId, employeeId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Employee does not exist in the selected entity.");
+        }
+        WorkforceEmployee employee = rows.getFirst();
+        if (!employee.active()) {
+            throw new IllegalStateException("Inactive employees cannot receive new Workforce records.");
+        }
+        return employee;
+    }
+
+    private WorkforceShift requireShift(long entityId, long shiftId) {
+        List<WorkforceShift> rows = jdbc.query("SELECT * FROM workforce_shift WHERE entity_id = ? AND id = ?",
+                SHIFT_ROW, entityId, shiftId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Shift does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceLeaveRequest requireLeave(long entityId, long leaveId) {
+        List<WorkforceLeaveRequest> rows = jdbc.query("""
+                SELECT * FROM workforce_leave_request WHERE entity_id = ? AND id = ?
+                """, LEAVE_ROW, entityId, leaveId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Leave request does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceTimeEntry requireTimeEntry(long entityId, long entryId) {
+        List<WorkforceTimeEntry> rows = jdbc.query("""
+                SELECT * FROM workforce_time_entry WHERE entity_id = ? AND id = ?
+                """, TIME_ROW, entityId, entryId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Timesheet line does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceExpenseClaim requireExpense(long entityId, long claimId) {
+        List<WorkforceExpenseClaim> rows = jdbc.query("""
+                SELECT * FROM workforce_expense_claim WHERE entity_id = ? AND id = ?
+                """, EXPENSE_ROW, entityId, claimId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Expense claim does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforcePayrollRun requirePayrollRun(long entityId, long runId) {
+        List<WorkforcePayrollRun> rows = jdbc.query("""
+                SELECT * FROM workforce_payroll_run WHERE entity_id = ? AND id = ?
+                """, PAYROLL_ROW, entityId, runId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Payroll run does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private void requireAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Workforce mutations and sensitive payroll data require an administrator.");
+        }
+    }
+
+    private String reference(String input) {
+        if (input == null || !input.trim().matches("[A-Z0-9][A-Z0-9_-]{0,39}")) {
+            throw new IllegalArgumentException("Reference must use 1–40 uppercase letters, digits, _ or -.");
+        }
+        return input.trim();
+    }
+
+    private String text(String input, int maxLength, String label) {
+        if (input == null || input.trim().isEmpty() || input.trim().length() > maxLength) {
+            throw new IllegalArgumentException(label + " is required and must be at most " + maxLength + " characters.");
+        }
+        return input.trim();
+    }
+
+    private String idempotencyKey(String input) {
+        if (input == null || !input.matches("[A-Za-z0-9][A-Za-z0-9:_.-]{0,99}")) {
+            throw new IllegalArgumentException("Idempotency key must be 1–100 safe letters, digits or :_.- characters.");
+        }
+        return input;
+    }
+
+    private BigDecimal exact(BigDecimal value, int scale, int precision, String label, boolean allowZero) {
+        if (value == null || value.signum() < 0 || (!allowZero && value.signum() == 0)) {
+            throw new IllegalArgumentException(label + " must be " + (allowZero ? "nonnegative" : "positive") + ".");
+        }
+        try {
+            BigDecimal normalized = value.setScale(scale, RoundingMode.UNNECESSARY);
+            if (normalized.precision() > precision) {
+                throw new IllegalArgumentException(label + " exceeds supported precision.");
+            }
+            return normalized;
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(label + " must be exactly representable to " + scale + " decimals.", ex);
+        }
+    }
+
+    private OffsetDateTime offset(Instant instant) {
+        return instant.atOffset(ZoneOffset.UTC);
+    }
+
+    private record PayrollInput(long employeeId, String employeeReference, BigDecimal hourlyRate, BigDecimal hours) {}
+
+    private record PayrollCalculation(PayrollInput input, BigDecimal gross, BigDecimal withholding, BigDecimal net) {}
+}

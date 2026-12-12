@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
 Pricing, Accounting, Inventory, Procurement, Quotations, Sales, Fulfillment,
-Subscriptions, Receivables, Payables, Treasury, Risk, app and acceptance-tests.
+Subscriptions, Storefront, Receivables, Payables, Treasury, Risk, app and acceptance-tests.
 Its direct first-party JPMS edges are:
 
 | Module | Direct first-party dependencies |
@@ -23,11 +23,12 @@ Its direct first-party JPMS edges are:
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
 | subscriptions | foundation, platform, crm |
+| storefront | foundation, platform, crm, catalog, pricing, inventory |
 | receivables | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| app | foundation, platform, crm, catalog, pricing, accounting, inventory, procurement, quotations, sales, fulfillment, subscriptions, receivables, payables, treasury, risk |
+| app | foundation, platform, crm, catalog, pricing, accounting, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk |
 | acceptance-tests | app, catalog |
 
 These are direct dependencies declared in module descriptors, not transitive
@@ -49,6 +50,10 @@ registered. Subscriptions owns immutable entity-scoped service plans,
 CRM-linked contracts, effective-dated rate snapshots, usage, lifecycle history
 and non-posting renewal previews. These previews do not create receivables or
 journals; Workflow and Receivables own any future invoice/posting integration.
+Storefront reads Catalog, CRM and Inventory through their public APIs and uses
+Pricing for authoritative quote calculations. It currently has no Sales edge:
+approved simulations remain pending and create neither Sales orders nor
+Inventory reservations until Workflow owns checkout orchestration.
 Third-party JPMS edges are omitted from this first-party graph.
 
 ## Shared public contracts
@@ -107,6 +112,20 @@ The shared APIs available in this checkout include:
   currencies, usage quantities are exact, and previews are `PREVIEW` only:
   they never post invoices or journals. Receivables/Workflow own future billing
   and posting integration.
+* `StorefrontService`: `searchProducts(Actor, long, String, int, int)`,
+  `product(Actor, long, long)`, `cart(Actor, long)`,
+  `setCartQuantity(Actor, long, long, BigDecimal)`,
+  `removeCartLine(Actor, long, long)`, `wishlist(Actor, long)`,
+  `addToWishlist(Actor, long, long)`, `removeFromWishlist(Actor, long, long)`,
+  `previewCart(Actor, long, Long, long, String, String, String, LocalDate)` returning
+  `PricingQuoteResult`,
+  `simulateCheckout(Actor, long, String, Long, long, String, String, String,
+  LocalDate, StorefrontPaymentOutcome)` returning `StorefrontCheckout`,
+  `searchCheckouts(Actor, long, int, int)` and
+  `rebuildCartFromCheckout(Actor, long, long)`. Storefront owns its
+  persona/entity cart, wish-list and immutable checkout snapshots. A declined
+  simulation creates no order; an approved one is `APPROVED_PENDING_WORKFLOW`
+  and does not post payment or reserve inventory.
 
 These signatures are the public API declarations in the current revision; the
 named module descriptors export only each module's `api` package. Contract
@@ -129,6 +148,7 @@ are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001, Subscriptions V20001 and Risk V22001. Applied migrations are
-immutable; add a new version for corrections. Coordinate deterministic global discovery and fresh
+immutable; add a new version for corrections. Storefront owns V21001–V21999
+and currently ends at V21002. Coordinate deterministic global discovery and fresh
 database plus upgrade verification. Do not enable out-of-order discovery,
 repair, baseline or migration rewrites to conceal an ordering problem.

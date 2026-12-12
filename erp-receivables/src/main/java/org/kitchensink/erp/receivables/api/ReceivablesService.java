@@ -152,9 +152,11 @@ public interface ReceivablesService {
     void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId, BigDecimal amount);
 
     /**
-     * Refunds unallocated payment remaining by posting Dr AR / Cr CASH and reducing remaining.
+     * Refunds unallocated payment remaining by posting Dr AR / Cr CASH. The entity-scoped
+     * {@code refundReference} is idempotent for an identical amount and reason; conflicting retries reject.
      */
-    void refundUnallocated(Actor actor, long entityId, long paymentId, BigDecimal amount, String reason);
+    void refundUnallocated(Actor actor, long entityId, long paymentId, String refundReference,
+                           BigDecimal amount, String reason);
 
     /** Reads append-only payment lifecycle events. */
     List<ReceivableHistory> paymentHistory(Actor actor, long entityId, long paymentId);

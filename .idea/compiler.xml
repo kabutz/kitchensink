@@ -17,13 +17,15 @@
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
         <module name="erp-foundation" />
-        <module name="erp-subscriptions" />
         <module name="erp-receivables" />
+        <module name="erp-subscriptions" />
         <module name="erp-inventory" />
         <module name="erp-treasury" />
+        <module name="erp-storefront" />
         <module name="erp-app" />
         <module name="erp-platform" />
         <module name="erp-crm" />
+        <module name="erp-projects" />
         <module name="erp-acceptance-tests" />
         <module name="erp-payables" />
         <module name="erp-procurement" />
@@ -31,6 +33,8 @@
         <module name="erp-pricing" />
         <module name="erp-fulfillment" />
         <module name="erp-risk" />
+        <module name="erp-assets" />
+        <module name="erp-workforce" />
         <module name="erp-quotations" />
         <module name="erp-catalog" />
         <module name="erp-accounting" />
@@ -42,6 +46,7 @@
       <module name="erp-acceptance-tests" options="-parameters" />
       <module name="erp-accounting" options="-parameters" />
       <module name="erp-app" options="-parameters" />
+      <module name="erp-assets" options="-parameters" />
       <module name="erp-catalog" options="-parameters" />
       <module name="erp-crm" options="-parameters" />
       <module name="erp-foundation" options="-parameters" />
@@ -51,12 +56,15 @@
       <module name="erp-platform" options="-parameters" />
       <module name="erp-pricing" options="-parameters" />
       <module name="erp-procurement" options="-parameters" />
+      <module name="erp-projects" options="-parameters" />
       <module name="erp-quotations" options="-parameters" />
       <module name="erp-receivables" options="-parameters" />
       <module name="erp-risk" options="-parameters" />
       <module name="erp-sales" options="-parameters" />
+      <module name="erp-storefront" options="-parameters" />
       <module name="erp-subscriptions" options="-parameters" />
       <module name="erp-treasury" options="-parameters" />
+      <module name="erp-workforce" options="-parameters" />
     </option>
   </component>
 </project>

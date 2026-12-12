@@ -387,3 +387,41 @@ conflicting decisions are rejected. Order and return history are append-only.
 
 Commission is an educational estimate, not a payroll promise. Return
 authorization is not proof of receipt or refund.
+
+## Storefront rules
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| SF-001 | Catalog search and product detail expose only active SKUs included in an active B2C publication. Inventory values are informational availability snapshots. | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer`, `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
+| SF-002 | Cart and wish-list state is isolated by entity and local persona. Cart quantity is positive, at most 999.999 and limited to three decimal places. Only the local Administrator may change this state; Viewer reads are read-only. | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
+| SF-003 | Checkout review and simulation use Pricing's current server-side B2C quote, including coupon, tax, shipping and optional FX. A current same-entity CRM customer and active compatible price book are validated through their public APIs. | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
+| SF-004 | Checkout refuses a cart quantity above the current Inventory availability before persisting a simulation. This check creates no reservation and does not guarantee availability against later concurrent sales. | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
+| SF-005 | A retry key is unique per entity/persona and bound to the exact cart lines, customer, price book, coupon, target currency, destination, quote date and simulated outcome. Exact retries return one immutable record; changed retries fail. | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
+| SF-006 | A decline is terminal and creates no successful order. Approval is terminal `APPROVED_PENDING_WORKFLOW`; it does not post payment, create a Sales order or reserve inventory. | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
+| SF-007 | B2B basket rebuild is permitted only from an approved checkout with a CRM account, in the same entity and persona. It revalidates that each SKU remains active and published, and changes only that persona's cart; it does not reserve stock. | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
+| SF-008 | Checkout history retains the Pricing book ID, quote date, account, coupon, destination, source and target currencies, line quantity/amounts and target totals. Line discounts remain denominated in the source price-book currency. | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
+| SF-009 | Product search and checkout history use zero-based pages 0–1000 and sizes 1–100; checkout history is newest-first and persona-scoped. | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
+| SF-010 | Cart, wish-list and checkout writes join the caller's transaction with Platform audit events. Concurrent exact checkout requests serialize on the persona/entity cart and commit one checkout and audit event. | `StorefrontServiceTest.cartAndAuditRollBackTogether`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
+
+### Storefront feature-to-rule-to-test matrix
+
+| Feature | Rules | Test evidence |
+| --- | --- | --- |
+| B2C search, product visibility, detail and availability | SF-001, SF-009 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
+| Cart/wish-list ownership, mutations and numeric boundaries | SF-002, SF-010 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.cartAndAuditRollBackTogether` |
+| Current quote, coupon allocation, tax, shipping and FX | SF-003 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
+| Stale stock, simulated outcomes, checkout retry and immutable history | SF-004–SF-006, SF-008 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
+| B2B basket rebuild and history paging | SF-007, SF-009 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
+| Named-module HTTP, Viewer denial and restart persistence | SF-001–SF-010 | `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
+
+For the deterministic quote example, 2 × EUR 25.00 less a EUR 5.00 coupon
+gives EUR 45.00 net merchandise. At 20% illustrative VAT, tax is EUR 9.00.
+EUR 2.00 net shipping is EUR 2.40 gross with the same tax, for EUR 56.40
+total. With EUR/USD 1.10, Pricing returns USD 49.50 net, USD 9.90 tax, USD
+2.64 shipping and USD 62.04 total; the line discount remains EUR 5.00.
+
+Checkout records do not transition after creation: the only outcomes are
+`DECLINED` and `APPROVED_PENDING_WORKFLOW`. Cart and wish-list changes replace
+or remove local contents rather than creating financial documents. The
+approved status is a safe intermediate state until Workflow creates the Sales
+order and stock reservation atomically.

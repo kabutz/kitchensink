@@ -6,11 +6,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-/** Posted customer payment receipt with allocation state. */
+/** Posted customer payment receipt retaining its original amount and refund state. */
 public record ReceivablePayment(long id, long entityId, String reference, String sourceKey,
                                 long accountId, String accountReference, String accountName,
                                 ReceivablePaymentStatus status, String currency, LocalDate paymentDate,
-                                BigDecimal amount, BigDecimal allocatedAmount, BigDecimal remainingAmount,
+                                BigDecimal amount, BigDecimal refundedAmount, BigDecimal allocatedAmount,
+                                BigDecimal remainingAmount,
                                 Long journalId, Instant createdAt,
                                 List<ReceivablePaymentAllocation> allocations) {
     /** Defensively copies allocation snapshots. */

@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 This describes the schema after platform migrations V01001–V01025, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
 Accounting migration V05001, Inventory migration V06001 and Procurement
-migration V07001. Each module owns and writes its listed tables;
+migration V07001, and Storefront migrations V21001–V21002. Each module owns and writes its listed tables;
 other modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
@@ -244,3 +244,25 @@ quotation snapshots are obtained through public module APIs. Inventory owns
 reservations and stock movements; Sales persists the cross-reference and
 reconciles order quantities in the same local transaction. No Sales table
 posts to Accounting or replaces a Receivables invoice.
+
+Storefront tables are created by V21001 and extended by V21002; `erp-storefront`
+owns every listed table. V21002 adds the source price-book currency to prior
+checkout rows using the corresponding Pricing book when available, falling
+back to the recorded target currency for legacy rows without a book match.
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `storefront_cart` | `entity_id BIGINT`, `actor_id VARCHAR(40)`, `touched_at` | Composite primary key `(entity_id, actor_id)`; entity FK. The actor is a Platform local-persona identifier checked by the service, not an authentication credential. |
+| `storefront_cart_line` | `entity_id BIGINT`, `actor_id VARCHAR(40)`, `sku_id BIGINT`, `quantity DECIMAL(12,3)`, `changed_at` | Composite primary key `(entity_id, actor_id, sku_id)` and owner FK to the cart. Quantity is constrained to `(0, 999.999]`; SKU ownership and B2C publication are checked through Catalog. |
+| `storefront_wishlist_item` | `entity_id BIGINT`, `actor_id VARCHAR(40)`, `sku_id BIGINT`, `created_at` | Composite primary key `(entity_id, actor_id, sku_id)` and entity FK. The service validates the actor and active B2C SKU; wish-list state is local and non-posting. |
+| `storefront_checkout` | `id`, `entity_id BIGINT`, `actor_id VARCHAR(40)`, `request_key VARCHAR(80)`, SHA-256 `request_hash CHAR(64)`, nullable `account_id`, `price_book_id`, `status`, `payment_message VARCHAR(240)`, target `currency CHAR(3)`, `coupon_code VARCHAR(40)`, `country_code CHAR(2)`, `as_of DATE`, `source_currency CHAR(3)`, target merchandise net/tax, shipping gross and total `DECIMAL(19,2)`, `created_at` | Unique `(entity_id, actor_id, request_key)` and `(entity_id, id)`; entity FK. Status is `DECLINED` or `APPROVED_PENDING_WORKFLOW`. Account and price-book references are validated through CRM/Pricing APIs rather than cross-module foreign keys. V21002 backfills source currency from Pricing's book for prior rows. |
+| `storefront_checkout_line` | entity/checkout/line key, `sku_id BIGINT`, `sku VARCHAR(40)`, `item_name VARCHAR(160)`, `quantity DECIMAL(12,3)`, target `net_amount`, `tax_amount`, `gross_amount` and source-currency `discount` (`DECIMAL(19,2)`), `tax_category VARCHAR(40)` | Composite primary key `(entity_id, checkout_id, line_number)`; FK to the same-entity checkout. SKU code/name, quantity and calculated amounts are immutable checkout-time snapshots. |
+
+Storefront writes only these tables and calls public Platform, CRM, Catalog,
+Pricing and Inventory APIs. Cart and wish-list mutations and checkout records
+share a transaction with Platform audit events. Inventory availability is
+read-only and informational; no Storefront table represents a reservation or
+Sales order. Approved simulations remain pending Workflow, and declines have
+no payment effect. Checkout target-currency amounts are stored as returned by
+Pricing; line discounts remain in the source price-book currency, recorded in
+`source_currency`.

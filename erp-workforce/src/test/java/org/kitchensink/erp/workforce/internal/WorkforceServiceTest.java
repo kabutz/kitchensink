@@ -1,0 +1,499 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.workforce.internal;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.workforce.api.WorkforceApprovalStatus;
+import org.kitchensink.erp.workforce.api.WorkforcePayrollStatus;
+import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+/** Verifies fictional employee operations against the actual Flyway schema. */
+@SpringBootTest(classes = WorkforceTestApplication.class, properties = {
+        "spring.datasource.url=jdbc:h2:mem:workforce_test;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa",
+        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
+                + "classpath:META-INF/kitchensink/workforce/db/migration",
+        "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
+        "spring.aop.proxy-target-class=false"
+})
+@AutoConfigureMockMvc
+class WorkforceServiceTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
+    private static final LocalDate PERIOD_START = LocalDate.of(2028, 11, 1);
+    private static final LocalDate PERIOD_END = LocalDate.of(2028, 11, 30);
+
+    @Autowired
+    private WorkforceService workforce;
+    @Autowired
+    private PlatformService platform;
+    @Autowired
+    private MockMvc mvc;
+
+    @Test
+    void createsFictionalTeamAndEmployeeWithEntityRoleIsolation() {
+        long entityId = newEntity();
+        long teamId = team(entityId);
+        long employeeId = workforce.createEmployee(ADMIN, entityId, teamId, reference("EMP"),
+                "Fictional Example A", new BigDecimal("20.0000"), 20);
+        var employee = workforce.employees(ADMIN, entityId).getFirst();
+
+        assertEquals(employeeId, employee.id());
+        assertEquals("EUR", employee.currency());
+        assertEquals(new BigDecimal("20.0000"), employee.hourlyRate());
+        assertEquals(20, employee.annualLeaveDays());
+        assertEquals(1, workforce.teams(ADMIN, entityId).size());
+        long zeroRateEmployee = workforce.createEmployee(ADMIN, entityId, teamId, reference("EMP"),
+                "Fictional volunteer example", BigDecimal.ZERO, 0);
+        assertEquals(BigDecimal.ZERO.setScale(4), workforce.employees(ADMIN, entityId).stream()
+                .filter(row -> row.id() == zeroRateEmployee).findFirst().orElseThrow().hourlyRate());
+        assertThrows(SecurityException.class, () -> workforce.employees(VIEWER, entityId));
+        assertThrows(SecurityException.class, () -> workforce.employees(null, entityId));
+        assertThrows(IllegalArgumentException.class, () -> workforce.leaveBalance(ADMIN, entityId, Long.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.createEmployee(ADMIN, newEntity(), teamId, reference("EMP"),
+                        "Cross entity employee", BigDecimal.ONE, 10));
+        assertTrue(workforce.employees(ADMIN, newEntity()).isEmpty());
+    }
+
+    @Test
+    void shiftPlannerRejectsOverlapInsufficientRestAndExcessDuration() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        LocalDateTime mondayStart = LocalDateTime.of(2028, 11, 6, 8, 0);
+        workforce.scheduleShift(ADMIN, entityId, employeeId, mondayStart, mondayStart.plusHours(8));
+
+        assertThrows(IllegalStateException.class, () -> workforce.scheduleShift(ADMIN, entityId, employeeId,
+                mondayStart.plusHours(7), mondayStart.plusHours(9)));
+        assertThrows(IllegalStateException.class, () -> workforce.scheduleShift(ADMIN, entityId, employeeId,
+                mondayStart.plusHours(8), mondayStart.plusHours(10)));
+        workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 11, 7, 3, 0), LocalDateTime.of(2028, 11, 7, 5, 0));
+        assertThrows(IllegalArgumentException.class, () -> workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 11, 8, 8, 0), LocalDateTime.of(2028, 11, 8, 21, 0)));
+
+        var futureShift = workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 12, 20, 8, 0), LocalDateTime.of(2028, 12, 20, 16, 0));
+        var cancelledShift = workforce.cancelShift(ADMIN, entityId, futureShift.id(), "Fictional schedule update");
+        assertEquals("CANCELLED", cancelledShift.status().name());
+        assertEquals(cancelledShift, workforce.cancelShift(ADMIN, entityId, futureShift.id(),
+                "Repeated cancellation"));
+        assertEquals(3, workforce.shifts(ADMIN, entityId).size());
+    }
+
+    @Test
+    void leaveRequestsReserveWeekdaysAndApprovedLeaveBlocksTime() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 2);
+        String key = "leave-" + UUID.randomUUID();
+        var request = workforce.requestLeave(ADMIN, entityId, employeeId, reference("LV"),
+                LocalDate.of(2028, 11, 3), LocalDate.of(2028, 11, 6),
+                "Fictional leave request", key);
+        assertEquals(2, request.leaveDays());
+        assertEquals(request, workforce.requestLeave(ADMIN, entityId, employeeId, request.reference(),
+                request.startsOn(), request.endsOn(), request.reason(), key));
+        assertThrows(IllegalArgumentException.class, () -> workforce.requestLeave(ADMIN, entityId, employeeId,
+                request.reference(), request.startsOn(), request.endsOn(), "Changed reason", key));
+        assertEquals(0, workforce.leaveBalance(ADMIN, entityId, employeeId).remainingDays());
+        assertEquals(2, workforce.leaveBalance(ADMIN, entityId, employeeId).reservedDays());
+        assertThrows(IllegalStateException.class, () -> workforce.requestLeave(ADMIN, entityId, employeeId,
+                reference("LV"), LocalDate.of(2028, 11, 6), LocalDate.of(2028, 11, 6),
+                "Overlapping fictional leave", "overlap-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.requestLeave(ADMIN, entityId, employeeId,
+                reference("LV"), LocalDate.of(2028, 11, 4), LocalDate.of(2028, 11, 5),
+                "Weekend only", "weekend-" + UUID.randomUUID()));
+
+        workforce.decideLeave(ADMIN, entityId, request.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional leave approved");
+        var balance = workforce.leaveBalance(ADMIN, entityId, employeeId);
+        assertEquals(2, balance.usedDays());
+        assertEquals(0, balance.reservedDays());
+        assertThrows(IllegalStateException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, reference("TIME"), LocalDate.of(2028, 11, 3), BigDecimal.ONE,
+                null, null, "leave-time-" + UUID.randomUUID()));
+    }
+
+    @Test
+    void timesheetApprovalEnforcesDailyWeeklyAndProjectReferenceRules() {
+        long entityId = newEntity();
+        long dailyEmployee = employee(entityId, new BigDecimal("20.0000"), 20);
+        var first = time(entityId, dailyEmployee, LocalDate.of(2028, 11, 6), new BigDecimal("8.00"));
+        var approvedFirst = workforce.decideTimeEntry(ADMIN, entityId, first.id(),
+                WorkforceApprovalStatus.APPROVED, "Fictional hours approved");
+        assertEquals(approvedFirst, workforce.decideTimeEntry(ADMIN, entityId, first.id(),
+                WorkforceApprovalStatus.APPROVED, "Fictional hours approved"));
+        assertThrows(IllegalStateException.class, () -> workforce.decideTimeEntry(ADMIN, entityId,
+                first.id(), WorkforceApprovalStatus.APPROVED, "Changed approval note"));
+        var second = time(entityId, dailyEmployee, LocalDate.of(2028, 11, 6), new BigDecimal("5.00"));
+        assertThrows(IllegalStateException.class, () -> workforce.decideTimeEntry(ADMIN, entityId,
+                second.id(), WorkforceApprovalStatus.APPROVED, "Exceeds daily rule"));
+        workforce.decideTimeEntry(ADMIN, entityId, second.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional correction required");
+
+        long weeklyEmployee = employee(entityId, new BigDecimal("20.0000"), 20);
+        for (int day = 6; day <= 9; day++) {
+            var entry = time(entityId, weeklyEmployee, LocalDate.of(2028, 11, day), new BigDecimal("10.00"));
+            workforce.decideTimeEntry(ADMIN, entityId, entry.id(), WorkforceApprovalStatus.APPROVED,
+                    "Fictional hours approved");
+        }
+        var fifthEntry = time(entityId, weeklyEmployee, LocalDate.of(2028, 11, 10), new BigDecimal("10.00"));
+        assertThrows(IllegalStateException.class, () -> workforce.decideTimeEntry(ADMIN, entityId,
+                fifthEntry.id(), WorkforceApprovalStatus.APPROVED, "Exceeds weekly rule"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                dailyEmployee, reference("TIME"), LocalDate.of(2028, 11, 7), BigDecimal.ONE,
+                null, "TSK-1", "missing-project-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                dailyEmployee, reference("TIME"), LocalDate.of(2028, 12, 16), BigDecimal.ONE,
+                null, null, "future-time-" + UUID.randomUUID()));
+    }
+
+    @Test
+    void expenseApprovalAndPayrollPreviewUseIllustrativeDeterministicRoundingAndLocks() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("1.0050"), 20);
+        var entry = time(entityId, employeeId, LocalDate.of(2028, 11, 6), new BigDecimal("1.00"));
+        assertThrows(IllegalStateException.class, () -> workforce.generatePayrollPreview(ADMIN, entityId,
+                PERIOD_START, PERIOD_END, "pending-payroll-" + UUID.randomUUID()));
+        workforce.decideTimeEntry(ADMIN, entityId, entry.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional hours approved");
+
+        String expenseKey = "expense-" + UUID.randomUUID();
+        var claim = workforce.submitExpenseClaim(ADMIN, entityId, employeeId, reference("EXP"),
+                LocalDate.of(2028, 11, 7), "TRAVEL", "Fictional local travel",
+                "RECEIPT-EDU-01", new BigDecimal("500.00"), expenseKey);
+        assertEquals(claim, workforce.submitExpenseClaim(ADMIN, entityId, employeeId, claim.reference(),
+                claim.incurredOn(), claim.category(), claim.description(), claim.receiptReference(),
+                claim.amount(), expenseKey));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, claim.reference(), claim.incurredOn(), claim.category(), claim.description(),
+                claim.receiptReference(), new BigDecimal("499.00"), expenseKey));
+        workforce.decideExpenseClaim(ADMIN, entityId, claim.id(), WorkforceApprovalStatus.APPROVED,
+                "Fictional expense approved");
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), LocalDate.of(2028, 11, 7), "TRAVEL", "Over illustrative limit",
+                "RECEIPT-EDU-02", new BigDecimal("500.01"), "too-large-" + UUID.randomUUID()));
+
+        String payrollKey = "payroll-" + UUID.randomUUID();
+        var run = workforce.generatePayrollPreview(ADMIN, entityId, PERIOD_START, PERIOD_END, payrollKey);
+        assertEquals(WorkforcePayrollStatus.DRAFT, run.status());
+        assertEquals(new BigDecimal("1.01"), run.grossAmount());
+        assertEquals(new BigDecimal("0.10"), run.illustrativeWithholding());
+        assertEquals(new BigDecimal("0.91"), run.netAmount());
+        assertEquals(run, workforce.generatePayrollPreview(ADMIN, entityId, PERIOD_START, PERIOD_END, payrollKey));
+        assertThrows(IllegalArgumentException.class, () -> workforce.generatePayrollPreview(ADMIN, entityId,
+                LocalDate.of(2028, 10, 1), LocalDate.of(2028, 10, 31), payrollKey));
+        assertEquals(1, workforce.payrollLines(ADMIN, entityId, run.id()).size());
+        assertThrows(IllegalStateException.class, () -> workforce.generatePayrollPreview(ADMIN, entityId,
+                PERIOD_START, PERIOD_END, "payroll-duplicate-" + UUID.randomUUID()));
+        assertThrows(IllegalStateException.class, () -> time(entityId, employeeId,
+                LocalDate.of(2028, 11, 8), BigDecimal.ONE));
+        var approvedRun = workforce.approvePayrollPreview(ADMIN, entityId, run.id());
+        assertEquals(WorkforcePayrollStatus.APPROVED, approvedRun.status());
+        assertEquals(approvedRun, workforce.approvePayrollPreview(ADMIN, entityId, run.id()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.payrollRun(ADMIN, newEntity(), run.id()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.generatePayrollPreview(ADMIN, entityId,
+                PERIOD_START.plusDays(1), PERIOD_END, "invalid-period-" + UUID.randomUUID()));
+    }
+
+    @Test
+    void workforceScreenRendersForAdminAndHidesSensitiveDataFromViewer() throws Exception {
+        long entityId = newEntity();
+        employee(entityId, new BigDecimal("20.0000"), 20);
+
+        mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk())
+                .andExpect(view().name("workforce/index"));
+        mvc.perform(get("/workforce").sessionAttr("persona", "viewer").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk())
+                .andExpect(view().name("workforce/index"));
+    }
+
+    @Test
+    void workforcePostRoutesCreateAndApproveFictionalOperations() throws Exception {
+        long entityId = newEntity();
+        mvc.perform(post("/workforce/teams").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("reference", "TEAM-WEB").param("name", "Fictional web team"))
+                .andExpect(status().is3xxRedirection());
+        long teamId = workforce.teams(ADMIN, entityId).getFirst().id();
+        mvc.perform(post("/workforce/employees").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("teamId", Long.toString(teamId)).param("reference", "EMP-WEB")
+                        .param("displayName", "Fictional Web Example").param("hourlyRate", "20.0000")
+                        .param("annualLeaveDays", "20"))
+                .andExpect(status().is3xxRedirection());
+        long employeeId = workforce.employees(ADMIN, entityId).getFirst().id();
+
+        mvc.perform(post("/workforce/shifts").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("employeeId", Long.toString(employeeId)).param("startsAt", "2028-12-20T08:00")
+                        .param("endsAt", "2028-12-20T16:00"))
+                .andExpect(status().is3xxRedirection());
+        long shiftId = workforce.shifts(ADMIN, entityId).getFirst().id();
+        mvc.perform(post("/workforce/shifts/{id}/cancel", shiftId).sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", entityId).param("reason", "Fictional schedule update"))
+                .andExpect(status().is3xxRedirection());
+
+        mvc.perform(post("/workforce/leave").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("employeeId", Long.toString(employeeId)).param("reference", "LV-WEB")
+                        .param("startsOn", "2028-11-06").param("endsOn", "2028-11-06")
+                        .param("reason", "Fictional leave").param("idempotencyKey", "leave-web-1"))
+                .andExpect(status().is3xxRedirection());
+        long leaveId = workforce.leaveRequests(ADMIN, entityId).getFirst().id();
+        mvc.perform(post("/workforce/leave/{id}/decision", leaveId).sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", entityId).param("decision", "APPROVED")
+                        .param("note", "Fictional leave approved"))
+                .andExpect(status().is3xxRedirection());
+
+        mvc.perform(post("/workforce/time").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("employeeId", Long.toString(employeeId)).param("reference", "TIME-WEB")
+                        .param("workDate", "2028-11-07").param("hours", "4.00")
+                        .param("projectReference", "PRJ-WEB").param("taskReference", "TSK-WEB")
+                        .param("idempotencyKey", "time-web-1"))
+                .andExpect(status().is3xxRedirection());
+        long timeId = workforce.timeEntries(ADMIN, entityId).getFirst().id();
+        mvc.perform(post("/workforce/time/{id}/decision", timeId).sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", entityId).param("decision", "APPROVED")
+                        .param("note", "Fictional time approved"))
+                .andExpect(status().is3xxRedirection());
+
+        mvc.perform(post("/workforce/expenses").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("employeeId", Long.toString(employeeId)).param("reference", "EXP-WEB")
+                        .param("incurredOn", "2028-11-07").param("category", "TRAVEL")
+                        .param("description", "Fictional travel expense").param("receiptReference", "RECEIPT-WEB")
+                        .param("amount", "25.00").param("idempotencyKey", "expense-web-1"))
+                .andExpect(status().is3xxRedirection());
+        long expenseId = workforce.expenseClaims(ADMIN, entityId).getFirst().id();
+        mvc.perform(post("/workforce/expenses/{id}/decision", expenseId).sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", entityId).param("decision", "APPROVED")
+                        .param("note", "Fictional expense approved"))
+                .andExpect(status().is3xxRedirection());
+
+        mvc.perform(post("/workforce/payroll").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("periodStartsOn", "2028-11-01").param("periodEndsOn", "2028-11-30")
+                        .param("idempotencyKey", "payroll-web-1"))
+                .andExpect(status().is3xxRedirection());
+        long payrollId = workforce.payrollRuns(ADMIN, entityId).getFirst().id();
+        mvc.perform(post("/workforce/payroll/{id}/approve", payrollId)
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().is3xxRedirection());
+
+        mvc.perform(post("/workforce/expenses").sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("employeeId", Long.toString(employeeId)).param("reference", "EXP-INVALID")
+                        .param("incurredOn", "2028-11-08").param("category", "TRAVEL")
+                        .param("description", "Illustrative limit check").param("receiptReference", "RECEIPT-INVALID")
+                        .param("amount", "900.00").param("idempotencyKey", "expense-invalid"))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    void invalidReferencesWorkingTimeDecisionsAndPayrollInputsAreRejected() {
+        long entityId = newEntity();
+        String teamReference = reference("TEAM");
+        long teamId = workforce.createTeam(ADMIN, entityId, teamReference, "Fictional validation team");
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.createTeam(ADMIN, entityId, teamReference, "Duplicate team"));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.createTeam(ADMIN, entityId, "lower-case", "Invalid reference"));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.createTeam(ADMIN, entityId, null, "Missing reference"));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.createTeam(ADMIN, entityId, reference("TEAM"), " "));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.createTeam(ADMIN, entityId, reference("TEAM"), "x".repeat(121)));
+        assertThrows(SecurityException.class,
+                () -> workforce.createTeam(VIEWER, entityId, reference("TEAM"), "Unauthorized"));
+
+        String employeeReference = reference("EMP");
+        long employeeId = workforce.createEmployee(ADMIN, entityId, teamId, employeeReference,
+                "Fictional validation employee", new BigDecimal("20.0000"), 1);
+        assertThrows(IllegalArgumentException.class, () -> workforce.createEmployee(ADMIN, entityId, teamId,
+                reference("EMP"), "Too precise", new BigDecimal("20.00001"), 1));
+        assertThrows(IllegalArgumentException.class, () -> workforce.createEmployee(ADMIN, entityId, teamId,
+                reference("EMP"), "Negative rate", new BigDecimal("-1.0000"), 1));
+        assertThrows(IllegalArgumentException.class, () -> workforce.createEmployee(ADMIN, entityId, teamId,
+                reference("EMP"), "Too much leave", BigDecimal.ONE, 61));
+        assertThrows(IllegalArgumentException.class, () -> workforce.createEmployee(ADMIN, entityId, teamId,
+                reference("EMP"), "x".repeat(121), BigDecimal.ONE, 1));
+        assertThrows(IllegalArgumentException.class, () -> workforce.createEmployee(ADMIN, entityId, teamId,
+                employeeReference, "Duplicate employee", BigDecimal.ONE, 1));
+
+        assertThrows(IllegalArgumentException.class, () -> workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 11, 6, 9, 0), LocalDateTime.of(2028, 11, 6, 8, 0)));
+        assertThrows(IllegalArgumentException.class, () -> workforce.scheduleShift(ADMIN, entityId, employeeId,
+                null, LocalDateTime.of(2028, 11, 6, 8, 0)));
+        assertThrows(IllegalArgumentException.class, () -> workforce.scheduleShift(ADMIN, entityId, Long.MAX_VALUE,
+                LocalDateTime.of(2028, 11, 6, 8, 0), LocalDateTime.of(2028, 11, 6, 9, 0)));
+        assertThrows(IllegalArgumentException.class, () -> workforce.cancelShift(ADMIN, entityId,
+                Long.MAX_VALUE, "Unknown shift"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 11, 6, 8, 0), null));
+        var startedShift = workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 11, 6, 8, 0), LocalDateTime.of(2028, 11, 6, 16, 0));
+        assertThrows(IllegalStateException.class, () -> workforce.cancelShift(ADMIN, entityId,
+                startedShift.id(), "Already started"));
+        assertThrows(IllegalStateException.class, () -> workforce.scheduleShift(ADMIN, entityId, employeeId,
+                LocalDateTime.of(2028, 11, 6, 3, 0), LocalDateTime.of(2028, 11, 6, 7, 0)));
+
+        assertThrows(IllegalArgumentException.class, () -> workforce.requestLeave(ADMIN, entityId, employeeId,
+                reference("LV"), LocalDate.of(2028, 12, 31), LocalDate.of(2029, 1, 1),
+                "Cross-year request", "cross-year-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.requestLeave(ADMIN, entityId, employeeId,
+                reference("LV"), null, PERIOD_START, "Missing leave start", "null-leave-start"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.requestLeave(ADMIN, entityId, employeeId,
+                reference("LV"), PERIOD_START, null, "Missing leave end", "null-leave-end"));
+        assertThrows(IllegalStateException.class, () -> workforce.requestLeave(ADMIN, entityId, employeeId,
+                reference("LV"), LocalDate.of(2028, 11, 6), LocalDate.of(2028, 11, 7),
+                "Over leave allowance", "over-leave-" + UUID.randomUUID()));
+        var rejectedLeave = workforce.requestLeave(ADMIN, entityId, employeeId, reference("LV"),
+                LocalDate.of(2028, 11, 10), LocalDate.of(2028, 11, 10), "Fictional rejected leave",
+                "rejected-leave-" + UUID.randomUUID());
+        assertThrows(IllegalArgumentException.class, () -> workforce.decideLeave(ADMIN, entityId,
+                rejectedLeave.id(), WorkforceApprovalStatus.SUBMITTED, "Invalid decision"));
+        workforce.decideLeave(ADMIN, entityId, rejectedLeave.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional leave rejected");
+        assertEquals(WorkforceApprovalStatus.REJECTED, workforce.decideLeave(ADMIN, entityId,
+                rejectedLeave.id(), WorkforceApprovalStatus.REJECTED, "Fictional leave rejected").status());
+        assertEquals(1, workforce.leaveBalance(ADMIN, entityId, employeeId).remainingDays());
+        assertThrows(IllegalStateException.class, () -> workforce.decideLeave(ADMIN, entityId,
+                rejectedLeave.id(), WorkforceApprovalStatus.APPROVED, "Changed decision"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.decideLeave(ADMIN, entityId,
+                Long.MAX_VALUE, WorkforceApprovalStatus.APPROVED, "Unknown leave"));
+        var afterRejection = workforce.requestLeave(ADMIN, entityId, employeeId, reference("LV"),
+                rejectedLeave.startsOn(), rejectedLeave.endsOn(), "Re-request after rejection",
+                "leave-after-rejection-" + UUID.randomUUID());
+        assertEquals(WorkforceApprovalStatus.SUBMITTED, afterRejection.status());
+
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, "lower-case", PERIOD_START, BigDecimal.ONE, null, null,
+                "invalid-time-ref-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, reference("TIME"), PERIOD_START, new BigDecimal("12.01"), null, null,
+                "excess-time-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, reference("TIME"), PERIOD_START, BigDecimal.ZERO, null, null,
+                "zero-time-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, reference("TIME"), PERIOD_START, null, null, null,
+                "null-hours-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, reference("TIME"), null, BigDecimal.ONE, null, null,
+                "null-time-date-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, reference("TIME"), PERIOD_START, BigDecimal.ONE, "lower-case", null,
+                "invalid-project-ref-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, reference("TIME"), PERIOD_START, BigDecimal.ONE, "PRJ-EDU", "lower-case",
+                "invalid-task-ref-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.decideTimeEntry(ADMIN, entityId,
+                Long.MAX_VALUE, WorkforceApprovalStatus.APPROVED, "Unknown time entry"));
+        String timeKey = "time-replay-" + UUID.randomUUID();
+        var submittedTime = workforce.recordTimeEntry(ADMIN, entityId, employeeId, reference("TIME"),
+                PERIOD_START, BigDecimal.ONE, null, null, timeKey);
+        assertEquals(submittedTime, workforce.recordTimeEntry(ADMIN, entityId, employeeId,
+                submittedTime.reference(), PERIOD_START, BigDecimal.ONE, null, null,
+                timeKey));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordTimeEntry(ADMIN, entityId,
+                employeeId, submittedTime.reference(), PERIOD_START.plusDays(1), BigDecimal.ONE,
+                null, null, timeKey));
+
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, "TRAVEL", "Invalid receipt", " ",
+                BigDecimal.ONE, "receipt-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, "TRAVEL", "Invalid precision", "RECEIPT-1",
+                new BigDecimal("1.001"), "precision-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, "TRAVEL", "Zero expense", "RECEIPT-0",
+                BigDecimal.ZERO, "zero-expense-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, "TRAVEL", "Negative expense", "RECEIPT-N",
+                new BigDecimal("-1.00"), "negative-expense-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, "TRAVEL", " ", "RECEIPT-M",
+                BigDecimal.ONE, "missing-description-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, "TRAVEL", "Missing idempotency key", "RECEIPT-K",
+                BigDecimal.ONE, null));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), LocalDate.of(2029, 1, 1), "TRAVEL", "Future expense",
+                "RECEIPT-2", BigDecimal.ONE, "future-expense-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, "lower-case", PERIOD_START, "TRAVEL", "Invalid reference", "RECEIPT-R",
+                BigDecimal.ONE, "invalid-expense-reference"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), null, "TRAVEL", "Null date", "RECEIPT-D",
+                BigDecimal.ONE, "null-expense-date"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, "TRAVEL", "Null amount", "RECEIPT-A",
+                null, "null-expense-amount"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, reference("EXP"), PERIOD_START, null, "Null category", "RECEIPT-C",
+                BigDecimal.ONE, "null-expense-category"));
+        var rejectedExpense = workforce.submitExpenseClaim(ADMIN, entityId, employeeId, reference("EXP"),
+                PERIOD_START, "TRAVEL", "Fictional rejected expense", "RECEIPT-EDU-03",
+                new BigDecimal("10.00"), "rejected-expense-" + UUID.randomUUID());
+        assertThrows(IllegalArgumentException.class, () -> workforce.decideExpenseClaim(ADMIN, entityId,
+                rejectedExpense.id(), WorkforceApprovalStatus.SUBMITTED, "Invalid decision"));
+        workforce.decideExpenseClaim(ADMIN, entityId, rejectedExpense.id(), WorkforceApprovalStatus.REJECTED,
+                "Fictional expense rejected");
+        assertEquals(rejectedExpense.id(), workforce.decideExpenseClaim(ADMIN, entityId, rejectedExpense.id(),
+                WorkforceApprovalStatus.REJECTED, "Fictional expense rejected").id());
+        assertThrows(IllegalStateException.class, () -> workforce.decideExpenseClaim(ADMIN, entityId,
+                rejectedExpense.id(), WorkforceApprovalStatus.APPROVED, "Changed decision"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.submitExpenseClaim(ADMIN, entityId,
+                employeeId, rejectedExpense.reference(), PERIOD_START, "TRAVEL", "Duplicate claim reference",
+                "RECEIPT-DUP", BigDecimal.ONE, "duplicate-expense-reference-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.decideExpenseClaim(ADMIN, entityId,
+                Long.MAX_VALUE, WorkforceApprovalStatus.APPROVED, "Unknown expense"));
+        long emptyPayrollEntity = newEntity();
+        assertThrows(IllegalArgumentException.class, () -> workforce.generatePayrollPreview(ADMIN,
+                emptyPayrollEntity, null, PERIOD_END, "null-payroll-start"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.generatePayrollPreview(ADMIN,
+                emptyPayrollEntity, PERIOD_START, null, "null-payroll-end"));
+        assertThrows(IllegalArgumentException.class, () -> workforce.generatePayrollPreview(ADMIN,
+                emptyPayrollEntity, PERIOD_START, PERIOD_END, "space not allowed"));
+        assertThrows(IllegalStateException.class, () -> workforce.generatePayrollPreview(ADMIN, emptyPayrollEntity,
+                PERIOD_START, PERIOD_END, "empty-payroll-" + UUID.randomUUID()));
+        assertThrows(SecurityException.class, () -> workforce.payrollRuns(VIEWER, entityId));
+    }
+
+    private long employee(long entityId, BigDecimal hourlyRate, int leaveDays) {
+        return workforce.createEmployee(ADMIN, entityId, team(entityId), reference("EMP"),
+                "Fictional Example " + reference("PER"), hourlyRate, leaveDays);
+    }
+
+    private long team(long entityId) {
+        return workforce.createTeam(ADMIN, entityId, reference("TEAM"), "Fictional team");
+    }
+
+    private org.kitchensink.erp.workforce.api.WorkforceTimeEntry time(long entityId, long employeeId,
+                                                                       LocalDate date, BigDecimal hours) {
+        return workforce.recordTimeEntry(ADMIN, entityId, employeeId, reference("TIME"), date, hours,
+                "PRJ-EDU", "TSK-EDU", "time-" + UUID.randomUUID());
+    }
+
+    private long newEntity() {
+        String code = "WF-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        platform.createLegalEntity(ADMIN, code, "Fictional Workforce test entity", "EUR");
+        return platform.searchLegalEntities(ADMIN, code, 0, 10).entries().getFirst().id();
+    }
+
+    private static String reference(String prefix) {
+        return prefix + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+}

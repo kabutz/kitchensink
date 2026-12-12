@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Product', 'storefront', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><meta charset="utf-8"><title>Product</title></head>
+<body>
+<main id="page-content" class="container py-4">
+  <p><a th:href="@{/storefront}">Back to Online Store</a></p>
+  <h1 th:text="${item.name()}"></h1>
+  <dl class="row">
+    <dt class="col-sm-3">SKU</dt><dd class="col-sm-9" th:text="${item.sku()}"></dd>
+    <dt class="col-sm-3">Category</dt><dd class="col-sm-9" th:text="${item.categoryCode()}"></dd>
+    <dt class="col-sm-3">Unit</dt><dd class="col-sm-9" th:text="${item.unitCode()}"></dd>
+    <dt class="col-sm-3">Available snapshot</dt><dd class="col-sm-9" th:text="${item.available() + ' ' + item.unitCode()}"></dd>
+  </dl>
+  <p class="alert alert-info">Price and tax are available after selecting an active price book. Stock is informational and is not reserved.</p>
+  <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart}" class="d-flex gap-2">
+    <input type="hidden" name="skuId" th:value="${item.skuId()}">
+    <label class="visually-hidden" for="quantity">Quantity</label>
+    <input class="form-control" style="max-width: 12rem" id="quantity" name="quantity" type="number"
+           min="0.001" max="999.999" step="0.001" value="1.000" required>
+    <button class="btn btn-primary" type="submit">Set cart quantity</button>
+  </form>
+</main>
+</body>
+</html>

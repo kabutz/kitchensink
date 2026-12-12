@@ -24,7 +24,16 @@
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-pricing</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-projects</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-accounting</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-workforce</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-assets</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-inventory</artifactId><version>${project.version}</version>
@@ -52,6 +61,9 @@
     </dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-risk</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-storefront</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-subscriptions</artifactId><version>${project.version}</version>

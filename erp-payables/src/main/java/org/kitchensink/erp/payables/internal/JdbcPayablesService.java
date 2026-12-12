@@ -262,12 +262,6 @@ public final class JdbcPayablesService implements PayablesService {
                 && invoice.status() != PayableInvoiceStatus.MATCHED) {
             throw new IllegalArgumentException("Only draft, matched or exception invoices can be re-matched.");
         }
-        if (invoice.matchStatus() != PayableMatchStatus.UNMATCHED
-                && invoice.status() != PayableInvoiceStatus.EXCEPTION
-                && invoice.status() != PayableInvoiceStatus.MATCHED
-                && invoice.status() != PayableInvoiceStatus.DRAFT) {
-            throw new IllegalArgumentException("Invoice cannot be matched in its current state.");
-        }
         PayablesSettings settings = loadSettings(entityId);
         PurchaseOrder order = procurement.purchaseOrder(actor, entityId, invoice.purchaseOrderId());
         boolean anyException = false;
@@ -354,8 +348,12 @@ public final class JdbcPayablesService implements PayablesService {
         PayableInvoice invoice = loadInvoice(entityId, invoiceId);
         if (invoice.status() == PayableInvoiceStatus.EXCEPTION) {
             String override = required(exceptionOverrideReason, 240, "exception override reason");
-            jdbc.update("UPDATE payables_invoice SET status = 'PENDING_APPROVAL', version = version + 1 "
+            jdbc.update("UPDATE payables_invoice SET status = 'PENDING_APPROVAL', match_status = 'MATCHED', "
+                            + "version = version + 1 "
                             + "WHERE entity_id = ? AND id = ?",
+                    entityId, invoiceId);
+            jdbc.update("UPDATE payables_invoice_line SET match_status = 'MATCHED', match_reason = NULL, "
+                            + "matched_quantity = quantity WHERE entity_id = ? AND invoice_id = ?",
                     entityId, invoiceId);
             appendInvoiceHistory(actor, entityId, invoiceId, PayableInvoiceStatus.EXCEPTION.name(),
                     PayableInvoiceStatus.PENDING_APPROVAL.name(), "Override: " + override);
@@ -1173,30 +1171,46 @@ public final class JdbcPayablesService implements PayablesService {
         if (invoiceIds == null || invoiceIds.isEmpty() || invoiceIds.size() > 100) {
             throw new IllegalArgumentException("A payment proposal must contain 1–100 invoices.");
         }
+        Set<Long> requestedIds = new HashSet<>();
+        for (Long invoiceId : invoiceIds) {
+            if (invoiceId == null || !requestedIds.add(invoiceId)) {
+                throw new IllegalArgumentException("Duplicate or null invoice id in payment proposal.");
+            }
+        }
+        String hash = paymentProposalPayload(ref, supplierIdOrNull, asOfDate, invoiceIds);
         Long existing = jdbc.query("SELECT id FROM payables_payment_proposal WHERE entity_id = ? "
                         + "AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
         if (existing != null) {
-            String existingRef = jdbc.queryForObject(
-                    "SELECT reference FROM payables_payment_proposal WHERE entity_id = ? AND id = ?",
+            PaymentProposal existingProposal = loadProposal(entityId, existing);
+            String existingHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM payables_payment_proposal WHERE entity_id = ? AND id = ?",
                     String.class, entityId, existing);
-            if (ref.equals(existingRef)) {
+            if (existingHash == null) {
+                existingHash = paymentProposalPayload(existingProposal.reference(),
+                        existingProposal.supplierId(), existingProposal.asOf(),
+                        existingProposal.lines().stream().map(PaymentProposalLine::invoiceId).toList());
+                if (!hash.equals(existingHash)) {
+                    throw new IllegalArgumentException(
+                            "Payment proposal source key already used with a different payload.");
+                }
+                jdbc.update("UPDATE payables_payment_proposal SET payload_hash = ? "
+                        + "WHERE entity_id = ? AND id = ?", existingHash, entityId, existing);
+                return existing;
+            }
+            if (hash.equals(existingHash)) {
                 return existing;
             }
             throw new IllegalArgumentException(
-                    "Payment proposal source key already used with a different reference.");
+                    "Payment proposal source key already used with a different payload.");
         }
         if (supplierIdOrNull != null) {
             supplierAccount(actor, entityId, supplierIdOrNull);
         }
-        Set<Long> seen = new HashSet<>();
         String currency = null;
         BigDecimal total = ZERO;
         List<BigDecimal> amounts = new ArrayList<>();
         for (Long invoiceId : invoiceIds) {
-            if (invoiceId == null || !seen.add(invoiceId)) {
-                throw new IllegalArgumentException("Duplicate or null invoice id in payment proposal.");
-            }
             lockInvoice(entityId, invoiceId);
             PayableInvoice invoice = loadInvoice(entityId, invoiceId);
             if (invoice.status() != PayableInvoiceStatus.POSTED) {
@@ -1220,9 +1234,9 @@ public final class JdbcPayablesService implements PayablesService {
             total = money(total.add(invoice.openBalance()));
         }
         long proposalId = insertId("INSERT INTO payables_payment_proposal (entity_id, reference, "
-                        + "source_key, supplier_id, status, currency, as_of, total_amount, created_by) "
-                        + "VALUES (?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)",
-                entityId, ref, key, supplierIdOrNull, currency, asOfDate, total, actor.id());
+                        + "source_key, payload_hash, supplier_id, status, currency, as_of, total_amount, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)",
+                entityId, ref, key, hash, supplierIdOrNull, currency, asOfDate, total, actor.id());
         for (int i = 0; i < invoiceIds.size(); i++) {
             jdbc.update("INSERT INTO payables_payment_proposal_line (entity_id, proposal_id, invoice_id, "
                             + "amount) VALUES (?, ?, ?, ?)",
@@ -1929,14 +1943,7 @@ public final class JdbcPayablesService implements PayablesService {
     }
 
     private String literal(String text) {
-        if (text == null) {
-            return "";
-        }
-        String trimmed = text.trim();
-        if (trimmed.contains("%") || trimmed.contains("_")) {
-            return trimmed;
-        }
-        return trimmed;
+        return text == null ? "" : text.trim();
     }
 
     private int pageSize(int size) {
@@ -1969,6 +1976,12 @@ public final class JdbcPayablesService implements PayablesService {
         String hex = payloadHash(String.valueOf(seed));
         String code = prefix + hex.substring(0, Math.max(0, 20 - prefix.length()));
         return code.toUpperCase(Locale.ROOT);
+    }
+
+    private String paymentProposalPayload(String reference, Long supplierId, LocalDate asOf,
+                                          List<Long> invoiceIds) {
+        return payloadHash(reference + "|" + nullSafe(supplierId) + "|" + asOf + "|"
+                + invoiceIds.stream().sorted().toList());
     }
 
     private String payloadHash(String value) {

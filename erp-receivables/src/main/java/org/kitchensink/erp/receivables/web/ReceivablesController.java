@@ -393,11 +393,12 @@ public class ReceivablesController {
 
     /** Refunds unallocated payment remaining. */
     @PostMapping("/receivables/payments/{id}/refund")
-    public String refund(@PathVariable long id, @RequestParam BigDecimal amount,
+    public String refund(@PathVariable long id, @RequestParam String refundReference,
+                         @RequestParam BigDecimal amount,
                          @RequestParam String reason, HttpSession session, RedirectAttributes redirect) {
         return mutate(session, redirect, actor -> {
-            receivables.refundUnallocated(actor, entityId(session), id, amount, reason);
-            redirect.addFlashAttribute("message", "Unallocated amount refunded.");
+            receivables.refundUnallocated(actor, entityId(session), id, refundReference, amount, reason);
+            redirect.addFlashAttribute("message", "Refund recorded.");
             return "redirect:/receivables/payments/" + id;
         });
     }

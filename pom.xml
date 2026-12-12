@@ -26,7 +26,10 @@
     <module>erp-crm</module>
     <module>erp-catalog</module>
     <module>erp-pricing</module>
+    <module>erp-projects</module>
     <module>erp-accounting</module>
+    <module>erp-workforce</module>
+    <module>erp-assets</module>
     <module>erp-inventory</module>
     <module>erp-procurement</module>
     <module>erp-quotations</module>
@@ -37,6 +40,7 @@
     <module>erp-payables</module>
     <module>erp-treasury</module>
     <module>erp-risk</module>
+    <module>erp-storefront</module>
     <module>erp-app</module>
     <module>erp-acceptance-tests</module>
   </modules>

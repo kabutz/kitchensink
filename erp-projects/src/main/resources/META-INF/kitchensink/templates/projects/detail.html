@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Project detail', 'projects', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><title>Project detail · KitchenSink ERP</title></head>
+<body>
+<div id="page-content">
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+  <a class="btn btn-link px-0" th:href="@{/projects}">← Project portfolio</a>
+  <div th:replace="~{platform/fragments/components :: pageHeader(${project.reference() + ' — ' + project.name()}, 'Work breakdown and task dependencies', 'Project')}"></div>
+
+  <section class="ks-panel mb-4" aria-labelledby="project-summary-title">
+    <h2 id="project-summary-title">Project summary</h2>
+    <dl class="row mb-0">
+      <dt class="col-sm-3">Customer</dt><dd class="col-sm-9" th:text="${project.customerReference() + ' — ' + project.customerName()}">Customer</dd>
+      <dt class="col-sm-3">Schedule</dt><dd class="col-sm-9" th:text="${project.startsOn() + ' – ' + project.endsOn()}">Dates</dd>
+      <dt class="col-sm-3">Budget ceiling</dt><dd class="col-sm-9" th:text="${project.currency() + ' ' + #numbers.formatDecimal(project.budgetAmount(), 1, 2)}">Budget</dd>
+      <dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${project.status()}">ACTIVE</dd>
+    </dl>
+    <p class="mt-3 mb-0">Workforce retains timesheets and expense claims; cost roll-ups use only imported approved snapshots. Milestone acceptance and eligibility snapshots are informational and non-posting.</p>
+  </section>
+
+  <section class="ks-panel mb-4" aria-labelledby="cost-summary-title" th:if="${actor.role().name() == 'ADMIN'}">
+    <div class="ks-panel-heading"><div><h2 id="cost-summary-title">Budget and approved cost roll-up</h2>
+      <p>Only immutable approved snapshots from Workforce are included; Projects does not create timesheets or expense claims.</p></div></div>
+    <dl class="row mb-3">
+      <dt class="col-sm-3">Approved cost</dt><dd class="col-sm-3" th:text="${costSummary.currency() + ' ' + #numbers.formatDecimal(costSummary.approvedCostAmount(), 1, 2)}">Cost</dd>
+      <dt class="col-sm-3">Budget variance</dt><dd class="col-sm-3" th:text="${costSummary.currency() + ' ' + #numbers.formatDecimal(costSummary.budgetVariance(), 1, 2)}">Variance</dd>
+      <dt class="col-sm-3">Remaining budget</dt><dd class="col-sm-3" th:text="${costSummary.currency() + ' ' + #numbers.formatDecimal(costSummary.remainingBudget(), 1, 2)}">Remaining</dd>
+      <dt class="col-sm-3">Accepted milestone amount</dt><dd class="col-sm-3" th:text="${costSummary.currency() + ' ' + #numbers.formatDecimal(costSummary.acceptedMilestoneAmount(), 1, 2)}">Accepted</dd>
+      <dt class="col-sm-3">Estimated margin</dt><dd class="col-sm-3" th:text="${costSummary.currency() + ' ' + #numbers.formatDecimal(costSummary.estimatedMargin(), 1, 2)}">Margin</dd>
+    </dl>
+    <p class="small text-secondary">Variance = approved cost − budget. Remaining budget = budget − approved cost. Estimated margin = accepted milestone amount − approved cost; this is not accounting profit.</p>
+    <div th:if="${#lists.isEmpty(costSnapshotsPage.entries())}" th:replace="~{platform/fragments/components :: emptyState('No approved cost snapshots', 'Workforce remains authoritative for timesheets and expense claims.', null, null)}"></div>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(costSnapshotsPage.entries())}">
+      <table class="table table-hover align-middle"><thead><tr><th>Type</th><th>Source</th><th>Service date</th><th>Task / resource</th><th class="text-end">Quantity</th><th class="text-end">Cost</th></tr></thead>
+        <tbody><tr th:each="snapshot : ${costSnapshotsPage.entries()}">
+          <td th:text="${snapshot.type()}">TIME</td><td th:text="${snapshot.sourceReference() + ' / line ' + snapshot.sourceLineId()}">Source</td>
+          <td th:text="${snapshot.serviceDate()}">Date</td>
+          <td th:text="${(snapshot.taskId() == null ? '—' : 'Task ' + snapshot.taskId()) + ' / ' + (snapshot.resourceReference() == null ? snapshot.description() : snapshot.resourceReference())}">Resource</td>
+          <td class="text-end" th:text="${snapshot.quantity() == null ? '—' : #numbers.formatDecimal(snapshot.quantity(), 1, 2)}">Quantity</td>
+          <td class="text-end" th:text="${snapshot.currency() + ' ' + #numbers.formatDecimal(snapshot.amount(), 1, 2)}">Cost</td>
+        </tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="ks-panel mb-4" aria-labelledby="task-list-title">
+    <div class="ks-panel-heading"><div><h2 id="task-list-title">Work breakdown</h2><p>Planned hours are project estimates, not workforce attendance.</p></div></div>
+    <form method="get" th:action="@{/projects/{id}(id=${project.id()})}" class="row g-2 mb-3">
+      <div class="col-md-9"><label class="form-label" for="task-query">Search tasks</label><input id="task-query" class="form-control" name="q" maxlength="100" th:value="${query}"></div>
+      <div class="col-md-3 align-self-end"><button class="btn btn-outline-primary w-100" type="submit">Search</button></div>
+    </form>
+    <div th:if="${#lists.isEmpty(tasksPage.entries())}" th:replace="~{platform/fragments/components :: emptyState('No tasks yet', 'Add a planned task to build the work breakdown.', null, null)}"></div>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(tasksPage.entries())}">
+      <table class="table table-hover align-middle"><thead><tr><th>Task</th><th>Parent ID</th><th>Dates</th><th class="text-end">Planned hours</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody><tr th:each="task : ${tasksPage.entries()}">
+          <td th:text="${task.reference() + ' — ' + task.name()}">Task</td><td th:text="${task.parentTaskId() == null ? '—' : task.parentTaskId()}">Parent</td>
+          <td th:text="${task.startsOn() + ' – ' + task.endsOn()}">Dates</td><td class="text-end" th:text="${#numbers.formatDecimal(task.plannedHours(), 1, 2)}">0.00</td>
+          <td th:text="${task.status()}">PLANNED</td><td>
+            <form method="post" th:if="${actor.role().name() == 'ADMIN' and task.status().name() == 'PLANNED'}"
+                  th:action="@{/projects/{projectId}/tasks/{taskId}/status(projectId=${project.id()},taskId=${task.id()})}">
+              <input type="hidden" name="status" value="IN_PROGRESS"><button class="btn btn-sm btn-outline-primary" type="submit">Start</button>
+            </form>
+            <form method="post" th:if="${actor.role().name() == 'ADMIN' and task.status().name() == 'IN_PROGRESS'}"
+                  th:action="@{/projects/{projectId}/tasks/{taskId}/status(projectId=${project.id()},taskId=${task.id()})}">
+              <input type="hidden" name="status" value="COMPLETE"><button class="btn btn-sm btn-outline-primary" type="submit">Complete</button>
+            </form>
+          </td>
+        </tr></tbody>
+      </table>
+    </div>
+    <p class="text-secondary" th:if="${tasksPage.hasNext()}">More tasks match this search; refine the search text to find them.</p>
+  </section>
+
+  <section class="ks-panel mb-4" aria-labelledby="dependency-title">
+    <div class="ks-panel-heading"><div><h2 id="dependency-title">Task dependencies</h2><p>Predecessor end date must be strictly before the successor start date.</p></div></div>
+    <div th:if="${#lists.isEmpty(dependencies)}" th:replace="~{platform/fragments/components :: emptyState('No dependencies recorded', 'Dependencies reject self-links and cycles.', null, null)}"></div>
+    <ul class="list-group mb-3" th:if="${!#lists.isEmpty(dependencies)}">
+      <li class="list-group-item" th:each="dependency : ${dependencies}" th:text="${'Task ' + dependency.predecessorTaskId() + ' → task ' + dependency.successorTaskId()}">Dependency</li>
+    </ul>
+    <form method="post" th:action="@{/projects/{id}/dependencies(id=${project.id()})}" class="row g-3" th:if="${actor.role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries())}">
+      <div class="col-md-5"><label class="form-label" for="predecessor">Predecessor</label><select class="form-select" id="predecessor" name="predecessorTaskId" required>
+        <option th:each="task : ${tasksPage.entries()}" th:value="${task.id()}" th:text="${task.reference() + ' — ' + task.name()}"></option></select></div>
+      <div class="col-md-5"><label class="form-label" for="successor">Successor</label><select class="form-select" id="successor" name="successorTaskId" required>
+        <option th:each="task : ${tasksPage.entries()}" th:value="${task.id()}" th:text="${task.reference() + ' — ' + task.name()}"></option></select></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-outline-primary w-100" type="submit">Add link</button></div>
+    </form>
+  </section>
+
+  <section class="ks-panel mb-4" aria-labelledby="milestone-title">
+    <div class="ks-panel-heading"><div><h2 id="milestone-title">Milestones and acceptance</h2>
+      <p>Milestone amounts are fixed contract snapshots in the entity currency; acceptance requires every linked task to be complete.</p></div></div>
+    <div th:if="${#lists.isEmpty(milestonesPage)}" th:replace="~{platform/fragments/components :: emptyState('No milestones yet', 'Add a contractual delivery milestone.', null, null)}"></div>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(milestonesPage)}">
+      <table class="table table-hover align-middle"><thead><tr><th>Milestone</th><th>Due</th><th class="text-end">Contract amount</th><th>Status</th><th>Linked work</th><th>Action</th></tr></thead>
+        <tbody><tr th:each="milestone : ${milestonesPage}">
+          <td th:text="${milestone.reference() + ' — ' + milestone.name()}">Milestone</td>
+          <td th:text="${milestone.dueOn()}">Due</td>
+          <td class="text-end" th:text="${milestone.currency() + ' ' + #numbers.formatDecimal(milestone.billingAmount(), 1, 2)}">0.00</td>
+          <td th:text="${milestone.status()}">PLANNED</td>
+          <td><ul class="mb-0" th:if="${!#lists.isEmpty(milestoneTasks.get(milestone.id()))}">
+            <li th:each="task : ${milestoneTasks.get(milestone.id())}" th:text="${task.reference() + ' — ' + task.status()}">Task</li>
+          </ul><span th:if="${#lists.isEmpty(milestoneTasks.get(milestone.id()))}">No tasks linked</span></td>
+          <td><form method="post" th:if="${actor.role().name() == 'ADMIN' and milestone.status().name() == 'PLANNED'}"
+                    th:action="@{/projects/{projectId}/milestones/{milestoneId}/accept(projectId=${project.id()},milestoneId=${milestone.id()})}" class="d-grid gap-2">
+            <input class="form-control form-control-sm" type="date" name="acceptedOn" aria-label="Acceptance date" required>
+            <input class="form-control form-control-sm" name="acceptanceNote" maxlength="500" placeholder="Acceptance note" required>
+            <input type="hidden" name="idempotencyKey" th:value="${'accept-' + milestone.id()}">
+            <button class="btn btn-sm btn-outline-primary" type="submit">Accept</button>
+          </form>
+          <form method="post" th:if="${actor.role().name() == 'ADMIN' and milestone.status().name() == 'ACCEPTED' and milestone.billingAmount().signum() > 0}"
+                th:action="@{/projects/{projectId}/milestones/{milestoneId}/billing-preview(projectId=${project.id()},milestoneId=${milestone.id()})}">
+            <input type="hidden" name="idempotencyKey" th:value="${'preview-' + milestone.id()}">
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Capture preview</button>
+          </form></td>
+        </tr></tbody>
+      </table>
+    </div>
+    <form method="post" th:action="@{/projects/{id}/milestones(id=${project.id()})}" class="row g-2 mt-3" th:if="${actor.role().name() == 'ADMIN'}">
+      <div class="col-md-2"><label class="form-label" for="milestone-reference">Reference</label><input id="milestone-reference" class="form-control" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
+      <div class="col-md-4"><label class="form-label" for="milestone-name">Name</label><input id="milestone-name" class="form-control" name="name" maxlength="160" required></div>
+      <div class="col-md-2"><label class="form-label" for="milestone-due">Due</label><input id="milestone-due" class="form-control" name="dueOn" type="date" required></div>
+      <div class="col-md-2"><label class="form-label" for="milestone-amount">Contract amount</label><input id="milestone-amount" class="form-control" name="billingAmount" type="number" min="0" step="0.01" required></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-primary w-100" type="submit">Add milestone</button></div>
+    </form>
+    <form method="post" th:action="@{/projects/{id}/milestone-tasks(id=${project.id()})}" class="row g-2 mt-3"
+          th:if="${actor.role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries()) and !#lists.isEmpty(plannedMilestones)}">
+      <div class="col-md-5"><label class="form-label" for="milestone-link">Milestone</label><select class="form-select" id="milestone-link" name="milestoneId" required>
+        <option th:each="milestone : ${plannedMilestones}" th:value="${milestone.id()}" th:text="${milestone.reference() + ' — ' + milestone.name()}"></option>
+      </select></div>
+      <div class="col-md-5"><label class="form-label" for="milestone-task">Task</label><select class="form-select" id="milestone-task" name="taskId" required>
+        <option th:each="task : ${tasksPage.entries()}" th:value="${task.id()}" th:text="${task.reference() + ' — ' + task.name()}"></option>
+      </select></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-outline-primary w-100" type="submit">Link task</button></div>
+    </form>
+  </section>
+
+  <section class="ks-panel mb-4" aria-labelledby="billing-preview-title">
+    <div class="ks-panel-heading"><div><h2 id="billing-preview-title">Billing eligibility snapshots</h2>
+      <p>PREVIEW ONLY — these snapshots do not create invoices, receivables, journals, or payments.</p></div></div>
+    <div th:if="${#lists.isEmpty(billingPreviewsPage.entries())}" th:replace="~{platform/fragments/components :: emptyState('No billing previews', 'Capture a preview after milestone acceptance.', null, null)}"></div>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(billingPreviewsPage.entries())}">
+      <table class="table table-hover align-middle"><thead><tr><th>Milestone</th><th>Customer</th><th>Accepted</th><th class="text-end">Eligible amount</th><th>State</th></tr></thead>
+        <tbody><tr th:each="preview : ${billingPreviewsPage.entries()}">
+          <td th:text="${preview.milestoneReference() + ' — ' + preview.milestoneName()}">Milestone</td>
+          <td th:text="${preview.customerReference()}">Customer</td><td th:text="${preview.acceptedOn()}">Date</td>
+          <td class="text-end" th:text="${preview.currency() + ' ' + #numbers.formatDecimal(preview.amount(), 1, 2)}">0.00</td>
+          <td th:text="${preview.status()}">PREVIEW</td>
+        </tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="ks-panel" aria-labelledby="new-task-title" th:if="${actor.role().name() == 'ADMIN'}">
+    <div class="ks-panel-heading"><div><h2 id="new-task-title">Add planned task</h2><p>Task dates must remain within the project and optional parent dates.</p></div></div>
+    <form method="post" th:action="@{/projects/{id}/tasks(id=${project.id()})}" class="row g-3">
+      <div class="col-md-3"><label class="form-label" for="task-reference">Reference</label><input id="task-reference" class="form-control" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
+      <div class="col-md-5"><label class="form-label" for="task-name">Name</label><input id="task-name" class="form-control" name="name" maxlength="160" required></div>
+      <div class="col-md-4"><label class="form-label" for="parent-task">Parent task (optional)</label><select id="parent-task" class="form-select" name="parentTaskId"><option value="">No parent</option>
+        <option th:each="task : ${tasksPage.entries()}" th:value="${task.id()}" th:text="${task.reference() + ' — ' + task.name()}"></option></select></div>
+      <div class="col-md-3"><label class="form-label" for="task-start">Starts on</label><input id="task-start" class="form-control" name="startsOn" type="date" required></div>
+      <div class="col-md-3"><label class="form-label" for="task-end">Ends on</label><input id="task-end" class="form-control" name="endsOn" type="date" required></div>
+      <div class="col-md-3"><label class="form-label" for="planned-hours">Planned hours</label><input id="planned-hours" class="form-control" name="plannedHours" type="number" min="0.01" step="0.01" required></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Add task</button></div>
+    </form>
+  </section>
+</div>
+</body>
+</html>
