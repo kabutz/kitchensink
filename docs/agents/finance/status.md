@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Verified source SHA | `9bfc0dc` (Accounting posting batches; full clean verification passed) |
+| Verified source SHA | `f2382269aadcb5656a9a85ef3f14d1228908b425` (shared integrated baseline; clean full verification passed) |
 | Receivables module SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (approval override, proposal payload idempotency, coverage) |
@@ -19,10 +19,10 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | `feature/finance` is based on merged baseline `cdfbef6` and contains unpushed Finance commits; no push made. |
+| Branch sync | `feature/finance` is clean at `f238226`, equal to `origin/feature/finance` and `origin/master`; Finance commits `9bfc0dc` and `2b93791` are integrated. |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | QA-0002 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at tested source `e61a34d`, included in the current integrated revision |
-| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass. `./mvnw clean verify -B` passed at the Accounting batch checkpoint with 381 tests and 13 distribution acceptance tests. The public-API financial reference flow is still absent; Workflow registration/graph review and the Logistics UI handoff remain outstanding. Finance conditionally reviewed the Reporting dashboard proposal with a cumulative-result labeling caveat. |
+| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass. On `f238226`, `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed across 23 reactor projects: 397 tests, 0 failures/errors/skips, including all 13 packaged `DistributionIT` tests. The public-API financial reference flow is still absent; Workflow registration/graph review and the Logistics UI handoff remain outstanding. Finance conditionally reviewed the Reporting dashboard proposal with a cumulative-result labeling caveat. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
 
@@ -33,7 +33,7 @@ AI-generated educational example. Not production software.
 | accounting (05) | **PARTIAL** | Chart, journals, mappings, reports, periods, reversals, recurring accruals, consolidation and persistent atomic posting batches are implemented. 24 module tests pass; module coverage `86.2%` line / `84.3%` branch; internal package `95.6%` / `87.2%`. Migration `V05003`; coverage floors pass; cross-module financial acceptance remains open. |
 | receivables (11) | **PARTIAL** | Invoice/credit/debit/write-off, payment/allocation/refund, aging, collections, statements, dunning, pro forma, posting preview and print are implemented. 21 tests pass; module coverage `83.8%` line / `79.9%` branch; internal `95.0%` / `85.5%`. Coverage floors pass; migrations through `V11005`. |
 | payables (12) | **PARTIAL** | Supplier invoices, three-way match, tolerances, approvals, credits, payments/allocation, schedules, aging, disputes, proposals, expenses and statements are implemented. 32 tests pass; module coverage `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. Coverage floors pass; migrations through `V12003`. |
-| treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 16 tests pass; module coverage `84.4%` line / `82.0%` branch; internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`; Finance's targeted Treasury run also passed 16 tests with 0 failures/errors/skips. Migrations through `V13002`. |
+| treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 17 tests pass in the current full-reactor verification; previously measured module coverage is `84.4%` line / `82.0%` branch, internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`. Migrations through `V13002`. |
 | risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. 16 tests pass; module coverage `81.8%` line / `83.1%` branch; internal `93.9%` / `85.2%`. Coverage floors pass; migration `V22001`. |
 
 ## Receivables gap-fill evidence
@@ -96,7 +96,8 @@ AI-generated educational example. Not production software.
 
 ## Latest verification and coverage
 
-- At the `9bfc0dc` code checkpoint, `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` — **BUILD SUCCESS** across all 24 reactor projects; 381 tests across 58 reports, 0 failures, 0 errors, 0 skipped; all 13 `DistributionIT` tests passed. The run applied the new Accounting `V05003` migration in the packaged named-module acceptance suite.
+- Current integrated source `f2382269aadcb5656a9a85ef3f14d1228908b425`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` — **BUILD SUCCESS** across 23 reactor projects; 397 tests, 0 failures, 0 errors, 0 skipped; all 13 packaged `DistributionIT` tests passed. The named-module suite applied Accounting migration `V05003`.
+- At the earlier `9bfc0dc` implementation checkpoint, the clean reactor passed 381 tests across 58 reports; this is superseded by the current integrated-baseline run above.
 - Focused Accounting verification after the batch UI/test changes: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am verify` — **BUILD SUCCESS**, 24 Accounting tests, 0 failures/errors/skips.
 - Accounting JaCoCo `0.8.14` after the batch addition: module `86.2%` line / `84.3%` branch; internal package `95.6%` / `87.2%`.
 - Previous integrated revision `cdfbef63b319c4534b5c09179186686308833931`: focused Finance reactor verification passed across all 16 reactor projects.
@@ -160,7 +161,7 @@ AI-generated educational example. Not production software.
 
 ## Next action
 
-1. No unblocked assigned-module implementation slice remains; Finance stays **PARTIAL** until Workflow and Integration deliver and verify the real public-API financial flow.
+1. No unblocked assigned-module implementation slice remains; Finance stays **PARTIAL** until Workflow and Integration deliver and verify the real public-API financial flow. Current Integration status still marks Workflow/Reporting proposals unaccepted and unregistered.
 2. Core to review Workflow graph/registration; Logistics to route shipment confirmation through Workflow; Integration to implement and verify shipment COGS plus the remaining receipt-to-cash/return acceptance cases.
 3. Keep the current contract marked proposed until Core/Logistics reviews, implementation, and atomic rollback tests complete. Finance's conditional approval is recorded above.
-4. QA-0001 and QA-0002 are independently verified in `docs/qa-findings.md`. Packaged acceptance last passed at `1c59f69`; the latest Finance reactor passed at `cdfbef6`. No Finance-side fiscal-period documentation issue remains.
+4. QA-0001 and QA-0002 are independently verified in `docs/qa-findings.md`. Packaged acceptance and the full reactor passed at `f238226`. No Finance-side fiscal-period documentation issue remains.

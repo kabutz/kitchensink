@@ -4,8 +4,8 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest finance code commit: `9bfc0dc` (`feat(accounting): add atomic posting batches`) on `feature/finance`; the updated local status/handoff checkpoint is also unpushed.
-- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed at the batch implementation checkpoint across all 24 reactor projects: **381 tests across 58 reports, 0 failures, 0 errors, 0 skipped**, including all 13 `DistributionIT` tests. The packaged acceptance run applied `V05003` on the named-module path.
+- Finance implementation commit `9bfc0dc` (`feat(accounting): add atomic posting batches`) and checkpoint commit `2b93791` are integrated in current source `f238226`; `feature/finance` is clean and equal to `origin/feature/finance` and `origin/master`.
+- On `f238226`, `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed across all 23 reactor projects: **397 tests, 0 failures, 0 errors, 0 skipped**, including all 13 packaged `DistributionIT` tests. The named-module acceptance suite applied Accounting migration `V05003`.
 - The final focused Accounting reactor passed **24 tests, 0 failures/errors/skips**. Accounting coverage after the batch addition is `86.2%` line / `84.3%` branch overall and `95.6%` / `87.2%` in `internal`.
 - Finance status remains **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their coverage gates, but Integration/Workflow’s public-API financial flow remains absent. QA-0001 and QA-0002 are independently verified; the Accounting fix is `efcab89`.
 - No standalone server was started on port `8083`; verification used acceptance-managed temporary databases and ephemeral ports.
