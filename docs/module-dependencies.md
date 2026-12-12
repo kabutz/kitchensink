@@ -186,7 +186,7 @@ are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Projects V17001–V17005,
-Workforce V18001–V18003, Assets V19001,
+Workforce V18001–V18004, Assets V19001,
 Subscriptions V20001, Risk V22001 and Demo Data V25001. Applied migrations are
 immutable; add a new version for corrections. Storefront owns V21001–V21999 and
 currently ends at V21002. Coordinate deterministic global discovery and fresh
@@ -195,12 +195,11 @@ repair, baseline or migration rewrites to conceal an ordering problem.
 
 The prior integrated revision already included Projects V17001–V17005,
 Workforce V18001 and Assets V19001, as well as Demo Data V25001. Workforce
-V18002–V18003 arrived after that higher version. The current Java 25 clean
-verify at `1f73bc2` applied 60 registered migrations on a fresh packaged
-database, through V25001. Fresh-database startup does not prove that an
-existing database whose history already includes V25001 will receive the
-later-arriving Workforce migrations; previous-revision upgrade behavior remains
-unverified.
+V18002–V18004 arrived after that higher version. The Java 25 clean verify at
+`4ab4f81` applied 61 registered migrations on a fresh packaged database,
+through V25001. Fresh-database startup does not prove that an existing database
+whose history already includes V25001 will receive the later-arriving Workforce
+migrations; previous-revision upgrade behavior remains unverified.
 Manufacturing V14001–V14003 and Service V16001–V16003 are not registered and
 are lower still; their standalone module directories and migrations exist in
 this checkout.

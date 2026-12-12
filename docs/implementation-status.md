@@ -38,27 +38,27 @@ is not a production security boundary or an ERP feature baseline.
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
-| workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes and a cancellable/reopenable non-posting payroll preview through V18003. Approved-time reversal integration, migration-upgrade and packaged acceptance remain open; V18002–V18003 arrived after the prior integrated V25001. |
+| workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview and approved-time reversal through V18004. Downstream reversal integration, migration-upgrade and packaged acceptance remain open; V18002–V18004 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references and register close are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
 | manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings and draft work orders, with V14001–V14003 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16003, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
-| subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Three service/database tests plus packaged module-path/restart acceptance pass. `JdbcSubscriptionService` coverage is 387/389 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
+| subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
 
-### Latest integrated clean verification — 1f73bc2
+### Latest integrated clean verification — 4ab4f81
 
 `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` was run
-from exact source revision `1f73bc2fcc90573011e73e54708218ec50d102b2` on
+from exact source revision `4ab4f81508dd9f3a53c63cc968e1aa986322ee30` on
 `feature/core`. The root reactor and packaged named-module acceptance run
-passed: **348 Surefire tests and 13 Failsafe tests**, 0 failures, errors or
+passed: **366 Surefire tests and 13 Failsafe tests**, 0 failures, errors or
 skips. All 13 packaged distribution tests passed, including the fresh database
-scenario, which applied 60 registered migrations through V25001; Workforce
-V18002 and V18003 were included. This does not verify upgrades from an
-integrated database that already applied V25001 before Workforce V18002–V18003
-arrived. Manufacturing, Quality and Service remain outside the
+scenario, which applied 61 registered migrations through V25001; Workforce
+V18002–V18004 were included. This does not verify upgrades from an integrated
+database that already applied V25001 before those Workforce migrations arrived.
+Manufacturing, Quality and Service remain outside the
 root reactor and were not part of this verification. The aggregate
 app/platform/foundation JaCoCo report is 1643/1723 lines (95.4%) and 797/1007
 branches (79.1%); Platform is 875/876 lines (99.9%) and 570/603 branches
@@ -450,23 +450,29 @@ contract slice are implemented in `erp-subscriptions`. The module directly
 depends on foundation, platform and CRM; plan terms and contract rate snapshots
 are immutable, usage is keyed for exact retries, rate changes and cancellation
 are effective-dated, lifecycle events and local notices are recorded, and
-renewal previews catch up missed periods chronologically. SUB-001 through
+renewal previews catch up missed periods chronologically. Concurrent plan and
+contract create retries now return the original persisted IDs when payloads are
+exact; conflicting terms under the same entity-scoped key fail without creating
+duplicate records. SUB-001 through
 SUB-009 and the documented state/proration rules are in `erp-subscriptions/README.md`.
 
-The full Java 25 verification passed with 143 Surefire tests and 12 packaged
-Failsafe tests, with no failures, errors or skips. The module report measures
-`JdbcSubscriptionService` at 387/389 lines (99.5%) and 157/176 branches
+The latest full Java 25 verification passed with 366 Surefire tests and 13
+packaged Failsafe tests, with no failures, errors or skips. The module report
+measures `JdbcSubscriptionService` at 399/401 lines (99.5%) and 157/176 branches
 (89.2%); the named-module acceptance suite also enforces combined service
 coverage of at least 90% line and 85% branch. The packaged scenario exercises
 public CRM and Subscription screens, exact retries, overage pricing, preview
 idempotency, lifecycle boundaries, proration, leap-year catch-up, Viewer
-authorization and persistence after a JVM restart.
+authorization and persistence after a JVM restart. `SubscriptionConcurrencyTest`
+separately verifies simultaneous exact retries and conflict rejection against
+real H2 transactions.
 
 Renewals are deliberately `PREVIEW` only: no invoice, receivable or journal is
 created. Customer billing and accounting effects remain pending the owning
-Receivables and Workflow integrations. Concurrent duplicate-request acceptance
-coverage and multi-currency conversion are not claimed by the current
-Subscriptions scenario. Platform prompt 01 remains partial; the Storefront
+Receivables and Workflow integrations. Concurrent exact-create retries and
+conflicting plan terms are covered by `SubscriptionConcurrencyTest`, but are not
+part of the packaged Subscriptions acceptance scenario. Multi-currency
+conversion is not claimed. Platform prompt 01 remains partial; the Storefront
 checkpoint below documents its current scope and pending Workflow integration.
 This does not complete the full Core assignment.
 Do not mark platform complete until its

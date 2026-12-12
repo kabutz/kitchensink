@@ -12,7 +12,7 @@ the focused module test suite; the packaged application route is
 
 | Rule | Policy |
 | --- | --- |
-| SUB-001 | Plan codes and contract references are unique within a legal entity. Plans are immutable; an exact create retry returns the original identifier, while changed terms under the same key fail. |
+| SUB-001 | Plan codes and contract references are unique within a legal entity. Plans are immutable; sequential or concurrent exact create retries return the original identifier, while changed terms under the same key fail. |
 | SUB-002 | Contract terms snapshot the selected plan at the first service date. A historical start date is allowed for audited data entry and deterministic renewal catch-up. |
 | SUB-003 | Billing dates retain the original day-of-month anchor, clamped to the last calendar day of short months. The original anchor resumes in later months; e.g., January 31 → February 28/29 → March 31. |
 | SUB-004 | Usage is non-negative, limited to the current unbilled period, and idempotent by entity, contract and source key. Reusing the key with a different period, date or quantity fails. Usage is immutable after a billing preview exists. |
@@ -69,6 +69,7 @@ seeding business data into production migrations.
 | --- | --- | --- |
 | Named-module wiring, migration discovery and rendered workbench | SUB-001, SUB-008, SUB-009 | `DistributionIT.subscriptionRenewalsCatchUpAndPersistWithoutPostingInvoices` |
 | Customer contract, initial snapshot and exact creation retry | SUB-001, SUB-002, SUB-009 | Same packaged HTTP scenario; CRM account is created through its public API. |
+| Concurrent exact plan and contract retries | SUB-001 | `SubscriptionConcurrencyTest.concurrentExactRetriesCreateOnePlanAndContract`; concurrent unique-key collisions resolve to the original persisted IDs and create one initial rate snapshot. |
 | Meter reading, stable-key retry and exact overage amount | SUB-004, SUB-007 | Same scenario checks 12 units, 10 included, EUR 2.50 overage and EUR 36.00 preview. |
 | Catch-up retry, preview-only behavior and restart persistence | SUB-008 | Same scenario checks zero new previews on rerun and reloads the file database in a new JVM. |
 | Effective-dated upgrade and cancellation/proration retry | SUB-005, SUB-006, SUB-007 | Same scenario checks a too-early rate change, accepted boundary change, exact cancellation retry and calculated partial amount. |
