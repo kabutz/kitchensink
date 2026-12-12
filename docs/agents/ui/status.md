@@ -5,13 +5,15 @@ AI-generated educational example. Not production software.
 ## Current checkpoint
 
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
-- Base commit: `4f726b470bef8b8e3cd97695249e8efcf67a44b2`
+- Current integration HEAD: `1f73bc2fcc90573011e73e54708218ec50d102b2`
 - Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
-- State: PARTIAL. The shared UI remains applied across published pages. This checkpoint adds a branded, safe Spring error view in `erp-platform`, verifies the actual packaged 400/403/404 responses, and fixes the error card's narrow-screen sizing. No route, domain behavior, platform Java, migration, or dependency changed.
-- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" PATH="$(/usr/libexec/java_home -v 25)/bin:$PATH" ./mvnw -B clean verify` — BUILD SUCCESS; 338 Surefire and 13 Failsafe tests, 0 failures, 0 errors, 0 skipped. `UiWebTest`: 6 passed. The line/branch counters summed across 22 module JaCoCo reports are 84.61% / 75.31%; this was computed from per-module reports, not a dedicated aggregate report.
+- State: PARTIAL. The shared UI remains applied across published pages. The branded, safe Spring error view is committed and packaged 400/403/404 responses are browser-verified. This continuation adds test-only MVC coverage for 409 and 500 responses; no production route, domain behavior, platform Java, migration, or dependency changed.
+- Java 25 targeted UI check: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" PATH="$(/usr/libexec/java_home -v 25)/bin:$PATH" ./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` — BUILD SUCCESS; 7 tests, 0 failures, 0 errors, 0 skipped.
+- At integration HEAD `1f73bc2fcc90573011e73e54708218ec50d102b2`, Java 25 `./mvnw -B clean verify` did not pass: `erp-demo-data` errored in `DemoDataServiceTest.seedRollbackRecoveryConcurrentRetryAndRealPages` after an H2 lock timeout on `SELECT id FROM demo_seed_control WHERE id = 1 FOR UPDATE`; downstream app and acceptance checks were not reached. Running that test alone reproduced the same lock timeout (1 test, 0 failures, 1 error). This is outside the UI-owned change and remains an integration/Demo Data blocker.
+- The prior clean verify at UI commit `c7f6009` passed 338 Surefire and 13 Failsafe tests with no failures, errors or skips; that result predates the current integration HEAD and is not evidence that the current full gate passes. Its per-module JaCoCo totals were 84.61% line and 75.31% branch.
 - Packaged module-path smoke on `127.0.0.1:8081`: the branded safe view returned for 400 (`/?locationPage=-1`), 403 (`/personas/search`) and 404 (`/missing-ui-route`); no Whitelabel page or exception details. Platform CSS, local Bootstrap CSS and the supplied SVG icon returned HTTP 200.
 - Chrome 158.0.8127.108 at 390x844 CSS pixels, DPR 1: the packaged 404 page has no horizontal overflow; measured document width 375px and error card width 335px. Actual screenshot: `docs/screenshots/error-page-404-390.png`.
-- The 409-specific message and generic fallback for other statuses are present in the shared template, but no real 409/500 response path was triggered. Dashboard metrics remain blocked on published Reporting contracts; real invoice/quotation print and POST validation-retention checks remain pending suitable fixtures and flows.
+- The 409-specific message and generic fallback are present in the shared template; 409/500 are covered by test-only HTTP handlers, not production paths. Dashboard metrics remain blocked on published Reporting contracts; real invoice/quotation print and POST validation-retention checks remain pending suitable fixtures and flows.
 - `.github/copilot-instructions.md` references `specs/agents/00-shared-contract.md`, but that file is absent in this checkout; this work follows the shared contract supplied in the task and the contract included in `specs/agents/02-ui.md`.
 
 ## Prior UI checkpoints
@@ -59,4 +61,6 @@ asset-serving, dependency, migration or domain API changes were needed.
 Dashboard metrics remain unavailable until real reporting contracts are
 published. Repeat actual document-print and POST error-retention checks when
 real invoice/quotation fixtures and a suitable test flow are available; feature
-templates retain their own page models and authorization.
+templates retain their own page models and authorization. Integration/Demo
+Data ownership needs to resolve the reproducible H2 lock timeout before the
+current full-reactor gate can pass.
