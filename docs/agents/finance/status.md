@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `feature/finance` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Verified source SHA | `1c59f69c1725cea79a1b087092fb84b0a650f442` (Java 25 packaged acceptance reactor passed) |
+| Verified source SHA | `cdfbef63b319c4534b5c09179186686308833931` (Java 25 Finance reactor passed) |
 | Receivables module SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (approval override, proposal payload idempotency, coverage) |
@@ -19,10 +19,10 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | The tested worktree revision `1c59f69` matched `origin/master`; `origin/feature/finance` was at `e61a34d` (25 commits behind at inspection). |
+| Branch sync | Local and remote `feature/finance` matched at `cdfbef6`; the branch was 5 commits ahead and 0 behind `origin/master` (`71b5a90`). |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | QA-0002 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at tested source `e61a34d`, included in the current integrated revision |
-| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass, and the current packaged acceptance reactor passes. Integration/Workflow’s public-API financial reference flow is still absent; Workflow registration/graph review and the Logistics UI handoff also remain outstanding. The earlier Demo Data row-lock failure did not recur. The fiscal-period guard documentation was reviewed and is consistent with `JdbcAccountingService.postDraft`. Accounting’s inactive-historical-reference reversal fix remains in `efcab89`. |
+| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass and the Finance reactor passed at `cdfbef6`. The most recent packaged acceptance passed at `1c59f69` but was not rerun at the current revision. Integration/Workflow’s public-API financial reference flow is still absent; Workflow registration/graph review and the Logistics UI handoff remain outstanding. Finance conditionally reviewed the Reporting dashboard proposal with a cumulative-result labeling caveat. The fiscal-period guard documentation is consistent with `JdbcAccountingService.postDraft`; Accounting’s inactive-historical-reference reversal fix remains in `efcab89`. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
 
@@ -81,9 +81,9 @@ AI-generated educational example. Not production software.
 10. ~~Receivables gap-fill (write-off, debit, dunning, statement UI, print, preview)~~ DONE (`9be2bab`).
 11. ~~Payables gap-fill (disputes, proposals, expenses, supplier statements)~~ DONE (`e21e530`).
 12. Accounting QA regression for reversing a posted journal after its account is deactivated: fixed in `efcab89`; normal journals still reject inactive account and cost-center references.
-13. Synchronized code baseline: `feature/finance` contains `origin/master` (`1f73bc2`) with 0 commits behind; two Finance documentation commits are ahead.
+13. Synchronized code baseline: `feature/finance` contains `origin/master` (`71b5a90`) with 0 commits behind; the code baseline is 5 commits ahead.
 14. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`cd206c3`).
-15. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned module coverage floors pass; the Integration-owned financial acceptance scenario and QA-0002 independent verification remain open. QA-0001 is verified and closed in the QA record.
+15. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned module coverage floors pass; the Integration-owned financial acceptance scenario remains open. QA-0001 and QA-0002 are independently verified and closed in the QA record.
 
 ## Payables gap-fill evidence
 
@@ -95,8 +95,9 @@ AI-generated educational example. Not production software.
 
 ## Latest verification and coverage
 
-- Current integrated revision `1c59f69c1725cea79a1b087092fb84b0a650f442`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify` — **BUILD SUCCESS** across 24 reactor projects; all 13 `DistributionIT` tests passed. No failure/error was reported; an aggregate Surefire test and skip count was not captured in the terminal summary. The earlier Demo Data lock timeout was not reproduced.
-- Current integrated revision `1f73bc2fcc90573011e73e54708218ec50d102b2`: Java 25 Finance reactor `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify` — **BUILD SUCCESS** across 16 reactor projects. The terminal summary did not provide an aggregate test count.
+- Current integrated revision `cdfbef63b319c4534b5c09179186686308833931`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify` — **BUILD SUCCESS** across all 16 reactor projects with no test failures or errors. The terminal summary did not provide an aggregate test count. Non-blocking JDK deprecation, Mockito self-attachment, and test template-location warnings were reported.
+- Most recent packaged acceptance, at `1c59f69c1725cea79a1b087092fb84b0a650f442`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify` — **BUILD SUCCESS** across 24 reactor projects; all 13 `DistributionIT` tests passed. This package run was not repeated at `cdfbef6`.
+- Earlier Finance reactor at `1f73bc2fcc90573011e73e54708218ec50d102b2`: verification passed across 16 reactor projects; the terminal summary did not provide an aggregate test count.
 - At the same revision, `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaReversalInactiveAccountTest -Dsurefire.failIfNoSpecifiedTests=false test` passed **1/1**. This is Finance-side verification; QA owns independent verification and finding closure.
 - Packaged acceptance at `1f73bc2` previously failed in Integration-owned `erp-demo-data` due a 30-second `demo_seed_control` row-lock timeout. The same reactor passed on `1c59f69`; this is historical failure evidence, not a current blocker. Finance did not change Demo Data.
 - Earlier full Finance reactor checkpoint (2026-12-12, before the Accounting correction): `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting,erp-receivables,erp-payables,erp-treasury,erp-risk -am verify` on `fdaa0c0d85cd4de0ab23f7683d78e962a53cf9fe` → **BUILD SUCCESS** across all 16 reactor modules; the output did not provide an aggregate test count.
@@ -120,8 +121,8 @@ AI-generated educational example. Not production software.
 
 - Required floors are `90%` line / `85%` branch for business logic and `80%` / `70%` overall. All five assigned modules now meet both applicable floors.
 - `AccountingServiceTest.referenceScenarioReconcilesSubledgerControlAccounts` checks the EUR 10 × 40 receipt, 3 × 70 shipment/invoice at 20% VAT, payments `100 + 152`, balanced trial balance, `AR=0`, `AP=0`, inventory `280`, COGS `120`, and P&L `90`. This is a manual ledger replay, **not** an end-to-end exercise of the Inventory, Procurement, Receivables and Payables public APIs.
-- The current `DistributionIT` suite passes, but does not implement the missing receipt-to-cash/returns financial reference flow. Integration owns cross-module acceptance; Workflow owns coordinated posting effects.
-- `./mvnw clean verify` on a clean Integration checkout was not run. The packaged acceptance reactor passed on `1c59f69` in the Finance worktree; it does not prove the missing cross-module posting flow or the separate clean-checkout release gates.
+- The `DistributionIT` suite passed at `1c59f69`, but does not implement the missing receipt-to-cash/returns financial reference flow. Integration owns cross-module acceptance; Workflow owns coordinated posting effects.
+- `./mvnw clean verify` on a clean Integration checkout was not run. Packaged acceptance passed on `1c59f69` in the Finance worktree; it does not prove the missing cross-module posting flow or the separate clean-checkout release gates.
 - No standalone app was launched in this continuation; HTTP `8083` was not exercised. Acceptance tests used their own temporary databases and ephemeral ports.
 
 ## QA-0001 fix evidence
@@ -137,7 +138,7 @@ AI-generated educational example. Not production software.
 - Defect: a posted journal could not be reversed after a referenced account was deactivated because normal new-journal validation rejected the historical account reference.
 - Fix: `JdbcAccountingService` allows inactive account/cost-center references only while creating a linked reversal; new journals retain active-reference validation. Finance fix commit: `efcab89`.
 - Finance regression at `fa56408063f823987fc89581d1a8254cd0baa69a`: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-accounting -am -Dtest=AccountingQaReversalInactiveAccountTest -Dsurefire.failIfNoSpecifiedTests=false test` → **1 passed**; Accounting reactor verification at the same revision passed **24 tests** (4 Foundation, 20 Accounting), with 0 failures/errors/skips.
-- Independent QA verification is now **VERIFIED** in `docs/qa-findings.md` at tested source `e61a34d`; that revision is included in current integrated source `1c59f69`.
+- Independent QA verification is **VERIFIED** in `docs/qa-findings.md` at tested source `e61a34d`; that revision is included in current integrated source `cdfbef6`.
 
 ## Finance review: shipment COGS Workflow proposal
 
@@ -146,9 +147,16 @@ AI-generated educational example. Not production software.
 - Use the movement date and entity functional currency; no conversion or alternate posting date. Missing mappings and closed accounting/platform periods must reject the coupled operation.
 - This Finance review is **conditional, not global contract acceptance**: the Workflow implementation must prove all Fulfillment, Inventory, Sales and Accounting effects share one transaction and roll back on posting rejection. Core must resolve graph/registration, Logistics must route the final UI action through Workflow, and Integration must add the public-API acceptance tests. Returns remain outside this first proposal.
 
+## Finance review: Reporting ledger dashboard proposal
+
+- Reviewed `docs/agents/integration/reporting-ledger-dashboard-contract.md` against `FinancialStatement`, `StatementRow`, the public Accounting queries, `PlatformService.legalEntity`, and the current Accounting implementation. Finance conditionally approves the read-only response shape, entity scoping, functional-currency behavior, inclusive business-date ranges, and preservation of the source statement DTOs; Core's registration and repeatable-read transaction decisions remain pending.
+- P&L rows use revenue-positive / expense-negative signed amounts; `FinancialStatement.total` is the net result for its requested inclusive range, not revenue. The balance-sheet `total` is Accounting's balance-check residual (expected zero), not total assets.
+- Important label caveat: `balanceSheet` builds `CURRENT-RESULT` using a P&L query with no start date and an `asOf` cutoff. Do not present it as a bounded fiscal-year/current-period result unless Accounting adds an explicit period boundary; the current statement row has no fiscal-period input.
+- The proposal correctly avoids promising a total-assets KPI or document drilldown. Keep it **PROPOSED** until Core accepts the read-transaction/module graph and the service, authorization, consistency, and named-module tests pass; Finance has not edited Integration-owned contract files.
+
 ## Next action
 
 1. No unblocked assigned-module implementation slice remains; Finance stays **PARTIAL** until Workflow and Integration deliver and verify the real public-API financial flow.
 2. Core to review Workflow graph/registration; Logistics to route shipment confirmation through Workflow; Integration to implement and verify shipment COGS plus the remaining receipt-to-cash/return acceptance cases.
 3. Keep the current contract marked proposed until Core/Logistics reviews, implementation, and atomic rollback tests complete. Finance's conditional approval is recorded above.
-4. QA-0001 and QA-0002 are both independently verified in `docs/qa-findings.md`. The latest packaged acceptance passes; no Finance-side fiscal-period documentation issue remains.
+4. QA-0001 and QA-0002 are independently verified in `docs/qa-findings.md`. Packaged acceptance last passed at `1c59f69`; the latest Finance reactor passed at `cdfbef6`. No Finance-side fiscal-period documentation issue remains.

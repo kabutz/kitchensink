@@ -4,11 +4,11 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest verified code revision: `1c59f69c1725cea79a1b087092fb84b0a650f442` on `feature/finance`, equal to `origin/master` at verification. Java 25 packaged verification passed across 24 reactor projects, including all 13 `DistributionIT` tests; see `status.md` for the exact command. Aggregate Surefire test and skip totals were not captured.
-- At verification, `origin/feature/finance` was at `e61a34d`; the local feature branch included 25 additional integrated commits. The Accounting fix is `efcab89`; QA independently verified QA-0002 at `e61a34d`, and QA-0001 remains verified.
-- Finance status is **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their coverage gates and packaged acceptance currently passes, but Integration/Workflow’s public-API financial flow remains absent. The Demo Data row-lock timeout reported at `1f73bc2` did not recur at `1c59f69`.
+- Latest Finance reactor verification: `cdfbef63b319c4534b5c09179186686308833931` on `feature/finance`; Java 25 verification passed across all 16 reactor projects. The terminal summary did not include aggregate test totals. The local and remote Finance branch matched at that revision, 5 commits ahead and 0 behind `origin/master` (`71b5a90`).
+- The most recent packaged acceptance passed at `1c59f69c1725cea79a1b087092fb84b0a650f442` across 24 reactor projects, including all 13 `DistributionIT` tests; that package run was not repeated at `cdfbef6`. The earlier Demo Data lock timeout reported at `1f73bc2` did not recur at `1c59f69`.
+- Finance status remains **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their coverage gates, but Integration/Workflow’s public-API financial flow remains absent. QA-0001 and QA-0002 are independently verified; the Accounting fix is `efcab89`.
 - No standalone server was started on port `8083`; verification used acceptance-managed temporary databases and ephemeral ports.
-- Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those tests or orchestration files. Workflow remains unregistered and its contract proposal still needs Core and Logistics review.
+- Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those tests or orchestration files. Workflow remains unregistered; its shipment posting proposal still requires Core/Logistics review and cross-module atomicity tests.
 
 ## Contract proposals
 
@@ -124,6 +124,13 @@ Registered finance modules in parent POM / `erp-app` (dependency, `module-info`,
 
 Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Integration verifies the real cross-module financial acceptance flow. All five assigned module coverage gates pass, and QA-0001 and QA-0002 are independently verified/closed. Workflow still owns receipt accrual + stock + return coupling; Integration owns the end-to-end orchestration acceptance.
 
+### Reporting ledger dashboard — Finance review
+
+- Finance conditionally approves the read-only API shape in `docs/agents/integration/reporting-ledger-dashboard-contract.md`: public `PlatformService.legalEntity`, `AccountingService.profitAndLoss`, and `AccountingService.balanceSheet` results, scoped to one entity and its functional currency, with the supplied business dates preserved.
+- For dashboard labels, P&L `FinancialStatement.total` is signed net income/(loss) over the inclusive requested range; it is not revenue. Balance-sheet `FinancialStatement.total` is the balance-check residual (expected zero), not total assets.
+- The current Accounting implementation computes the `CURRENT-RESULT` row from P&L activity with no start date through `asOf`; do not label it as fiscal-year/current-period earnings unless Accounting adds a bounded-period result. The proposal correctly does not claim total assets or source-document drilldown.
+- Keep the contract **PROPOSED** until Core accepts registration and repeatable-read transaction ownership, and the Reporting service, entity authorization, consistency, and named-module tests are implemented. Finance has not modified the Integration-owned proposal.
+
 ### Global docs
 
 - Do **not** edit `docs/implementation-status.md` / `docs/financial-postings.md` from this agent (Core/Integration owners). Module README + `docs/agents/finance/` carry local evidence.
@@ -161,4 +168,5 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
 12. QA-0002 — Finance fix `efcab89`; regression and Accounting reactor passed at Finance verification tip `fa56408`; QA independently marked it **VERIFIED** at `e61a34d` in `docs/qa-findings.md`.
 13. Shipment COGS Workflow proposal — Finance conditionally approved the source, granularity, mappings and period behavior above; Core/Logistics review and implementation/atomicity acceptance remain outstanding.
-14. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: current packaged acceptance passes, but Integration/Workflow still need to deliver and verify the public-API financial reference flow. The prior Demo Data lock timeout is not current; Workflow owns coupled receipt/stock/return effects.
+14. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: the Finance reactor passes at `cdfbef6`; packaged acceptance last passed at `1c59f69` but was not rerun at the current revision. Integration/Workflow still need to deliver and verify the public-API financial reference flow. The prior Demo Data lock timeout is not current; Workflow owns coupled receipt/stock/return effects.
+15. Reporting dashboard — Finance conditionally approved the public statement fields and totals with the cumulative `CURRENT-RESULT` caveat; the proposal remains pending Core and Integration acceptance.
