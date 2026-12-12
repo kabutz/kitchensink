@@ -460,16 +460,11 @@ public final class JdbcRiskService implements RiskService {
         CrmAccount account = crm.account(actor, entityId, crmAccountId);
         FxAccumulator fx = new FxAccumulator();
 
-        BigDecimal openArSource = money(receivables.customerOpenBalance(actor, entityId, account.id()));
-        // customerOpenBalance is already in invoice currencies mixed; normalize per invoice.
         BigDecimal openAr = ZERO;
         for (ReceivableInvoice invoice : allPostedOpenAr(actor, entityId, account.id())) {
             Converted c = toFunctional(actor, entityId, invoice.currency(), functional,
                     invoice.openBalance(), date, fx);
             openAr = money(openAr.add(c.amount()));
-        }
-        if (openArSource.signum() == 0 && openAr.signum() == 0) {
-            openAr = ZERO;
         }
 
         BigDecimal uninvoiced = ZERO;
