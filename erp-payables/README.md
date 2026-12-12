@@ -33,6 +33,10 @@ Submit / approve / reject / post / cancel follow the documented transitions.
 Posting is irreversible. Open disputes set `disputed=true` and block payment
 allocation until all disputes on the invoice are resolved.
 
+An explicit exception override records its reason, changes the accepted header
+and lines to `MATCHED`, then submits for approval; the approval step is still
+required before posting.
+
 On PO post (`SUPPLIER-INVOICE`):
 
 1. Dr `RECEIPT_ACCRUAL` for Σ(qty × PO unit price)
@@ -46,7 +50,11 @@ On expense post (`SUPPLIER-EXPENSE`): Dr EXPENSE (net) / Dr INPUT_VAT / Cr AP.
 
 Payments `recordPayment` post atomically (`SUPPLIER-PAYMENT`: Dr AP / Cr CASH)
 then allocate to open non-disputed invoices. Payment proposals snapshot open
-balances into a DRAFT batch and execute as payment(s) + allocations.
+balances into a DRAFT batch and execute as payment(s) + allocations, grouped by
+supplier. The entity-scoped `sourceKey` payload includes reference, supplier,
+as-of date and the canonical invoice-ID set; exact retries return the existing
+proposal, while changed payloads reject. Existing proposals without a stored
+hash are checked against their saved header and lines on retry.
 
 ## Calculations
 
@@ -86,3 +94,9 @@ Expense EUR 100.00 + 20% VAT → Dr EXPENSE 100 / Dr INPUT_VAT 20 / Cr AP 120.
 
 ADMIN writes only; VIEWER reads. CSRF hidden fields on forms. Personas are
 local teaching identities, not production authentication.
+
+## Migrations
+
+- `V12001__payables_ap.sql` — supplier invoices, payments and settings
+- `V12002__payables_dispute_proposal_expense.sql` — disputes, proposals, expenses and credit notes
+- `V12003__payment_proposal_payload_hash.sql` — stable idempotency for proposal source payloads

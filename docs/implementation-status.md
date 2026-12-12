@@ -36,7 +36,8 @@ is not a production security boundary or an ERP feature baseline.
 | receivables, payables, treasury | Not started |
 | manufacturing, quality, service, projects, workforce, assets | Not started |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Three service/database tests plus packaged module-path/restart acceptance pass. `JdbcSubscriptionService` coverage is 387/389 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
-| storefront, risk, workflow, reporting, demo-data | Not started |
+| storefront | Prompt 21 partial: B2C catalog, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
+| risk, workflow, reporting, demo-data | Not started |
 
 ## Verified results
 
@@ -381,8 +382,8 @@ first-party dependencies. Document and test each new dependency edge and
 extend the coverage gate and acceptance suite as modules are implemented.
 Platform prompt 01 still has open requirements; do not treat its current slice
 as complete. Prompts 03 through 09 and 20 are implemented; prompt 10
-(Fulfillment) remains owner-confirmation work, and prompt 21 (Storefront) has
-not started. Entity
+(Fulfillment) remains owner-confirmation work, and prompt 21 (Storefront) now
+has a registered safe intermediate checkout slice. Entity
 time-zone and page-size settings are implemented; other settings are not
 specified yet. The monitored runner covers the existing snapshot and readiness
 jobs only; background scheduling and other job types are not implemented.
@@ -425,9 +426,9 @@ Renewals are deliberately `PREVIEW` only: no invoice, receivable or journal is
 created. Customer billing and accounting effects remain pending the owning
 Receivables and Workflow integrations. Concurrent duplicate-request acceptance
 coverage and multi-currency conversion are not claimed by the current
-Subscriptions scenario. Platform prompt 01 remains partial and Storefront
-prompt 21 remains unstarted; this checkpoint does not complete the full Core
-assignment.
+Subscriptions scenario. Platform prompt 01 remains partial; the Storefront
+checkpoint below documents its current scope and pending Workflow integration.
+This does not complete the full Core assignment.
 Do not mark platform complete until its
 gates are met. Migrations V01002 through V01025 were appended; existing
 migrations were not changed.
@@ -447,13 +448,47 @@ cross-module contracts; these additions do not complete prompt 01.
 
 The reported launch failure is caused by an existing database whose Flyway
 history already contains a migration later than Accounting V05002, while
-V05002 was absent when that database was last migrated. The fresh-database
-reactor check `./mvnw -B clean verify` passes (204 Surefire and 12 Failsafe
-tests, no failures, errors or skips), so this is an upgrade-order issue rather
-than a fresh-install failure. Do not enable out-of-order migrations, ignore
-the migration, repair the history, or rewrite V05002; those workarounds
+V05002 was absent when that database was last migrated. An earlier
+fresh-database reactor check passed (204 Surefire and 12 Failsafe tests, with
+no failures, errors or skips). The latest required root `./mvnw -B clean
+verify`, run for the Storefront checkpoint below, instead stopped at an
+unrelated Treasury test failure. Do not enable out-of-order migrations,
+ignore the migration, repair the history, or rewrite V05002; those workarounds
 conflict with the migration protocol. For a disposable demo database only,
 `./scripts/reset-demo.sh --confirm` removes the default `data/kitchensink`
 database files before the next launch. Preserving an affected database needs
 an explicitly reviewed migration-order recovery; no data was reset or
 modified for this report.
+
+## Prompt 21 Storefront checkpoint
+
+The registered `erp-storefront` module provides the B2C storefront, persona-
+scoped cart and wish list, server-side Pricing integration, checkout
+simulation/history, and B2B basket rebuild. Checkout outcomes are immutable
+snapshots; approval stays pending Workflow and does not create a Sales order,
+post payment, or reserve inventory. Checkout retry, concurrent idempotency,
+rollback, currency snapshots, and web edge cases have module tests. Migration
+V21002 is append-only and adds the source-currency snapshot without rewriting
+V21001. Storefront remains partial pending Workflow-owned checkout orchestration
+and full prompt 21 acceptance.
+
+Verification:
+
+- The focused Storefront reactor tests passed: 5 tests across service,
+  concurrency, and web tests.
+- `DistributionIT#storefrontCheckoutPersistsWithoutPostingOrReserving` passed
+  in the packaged named-module run, including retry and restart persistence.
+  The command ran module unit tests and acceptance coverage inputs while
+  excluding the unrelated failing `TreasuryQaCashBookBalanceTest`.
+- The required root `./mvnw -B clean verify` was attempted and failed in
+  `erp-treasury`: `TreasuryQaCashBookBalanceTest.reconciliationReportsCashOverdraftAsNegativeBookBalance`
+  expected `-50.00` but received `0`. This is outside the Core/Storefront
+  ownership boundary and was not changed.
+- The available runtime is Java 27.0.1.1; JaCoCo 0.8.14 emits unsupported
+  class-file-major-version-71 instrumentation warnings. The targeted
+  Storefront tests and packaged acceptance run nevertheless completed
+  successfully, but their JaCoCo results may be incomplete.
+
+The earlier V05002 Flyway validation failure remains unresolved for an
+existing database. No migrations were ignored or run out of order, and no
+database was reset, repaired, or modified.

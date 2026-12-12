@@ -60,7 +60,10 @@
           <tr th:each="invoice : ${invoices.entries()}">
             <td><a th:href="@{/receivables/invoices/{id}(id=${invoice.id()})}" th:text="${invoice.reference()}"></a></td>
             <td th:text="${invoice.accountName()}"></td>
-            <td th:text="${invoice.status()}"></td>
+            <td>
+              <span th:text="${invoice.status()}"></span>
+              <span class="badge text-bg-info" th:if="${invoice.proForma()}">Pro forma</span>
+            </td>
             <td th:text="${invoice.invoiceDate()}"></td>
             <td th:text="${invoice.grossAmount()}"></td>
             <td th:text="${invoice.openBalance()}"></td>
@@ -141,6 +144,46 @@
       <button class="btn btn-primary mt-2" type="submit">Create manual draft</button>
     </form>
     <p th:if="${actor.role().name() != 'ADMIN'}">Viewer personas cannot create invoices.</p>
+  </section>
+
+  <section class="card card-body mb-4">
+    <h2>Create pro forma</h2>
+    <p class="text-muted">Pro forma drafts cannot be posted until converted to a normal draft.</p>
+    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/receivables/invoices/pro-forma}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="proFormaReference">Reference</label>
+      <input class="form-control" id="proFormaReference" name="reference" maxlength="40" required>
+      <label for="proFormaSourceKey">Source key</label>
+      <input class="form-control" id="proFormaSourceKey" name="sourceKey" maxlength="60" required>
+      <label for="proFormaAccountId">Customer</label>
+      <select class="form-select" id="proFormaAccountId" name="accountId" required>
+        <option value="">Choose customer</option>
+        <option th:each="customer : ${customers}" th:value="${customer.id()}"
+                th:text="${customer.reference() + ' - ' + customer.name()}"></option>
+      </select>
+      <label for="proFormaCurrency">Currency</label>
+      <input class="form-control" id="proFormaCurrency" name="currency" maxlength="3" value="EUR" required>
+      <label for="proFormaInvoiceDate">Invoice date</label>
+      <input class="form-control" id="proFormaInvoiceDate" name="invoiceDate" type="date"
+             th:value="${businessDate}" required>
+      <label for="proFormaCountryCode">Country</label>
+      <input class="form-control" id="proFormaCountryCode" name="countryCode" maxlength="2" value="DE" required>
+      <label for="proFormaDescription">Description</label>
+      <input class="form-control" id="proFormaDescription" name="description" maxlength="160" required>
+      <label for="proFormaQuantity">Quantity</label>
+      <input class="form-control" id="proFormaQuantity" name="quantity" type="number" min="0.000001"
+             step="0.000001" required>
+      <label for="proFormaUnitPrice">Unit price</label>
+      <input class="form-control" id="proFormaUnitPrice" name="unitPrice" type="number" min="0"
+             step="0.000001" required>
+      <label for="proFormaTaxCategoryCode">Tax category</label>
+      <select class="form-select" id="proFormaTaxCategoryCode" name="taxCategoryCode" required>
+        <option th:each="category : ${taxCategories}" th:value="${category.code()}"
+                th:text="${category.code()}"></option>
+      </select>
+      <button class="btn btn-primary mt-2" type="submit">Create pro forma</button>
+    </form>
+    <p th:if="${actor.role().name() != 'ADMIN'}">Viewer personas cannot create pro forma invoices.</p>
   </section>
 </main>
 <footer>AI-generated educational example. Not production software.</footer>

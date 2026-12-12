@@ -127,6 +127,35 @@ public class ReceivablesController {
         });
     }
 
+    /** Creates a pro forma draft invoice. */
+    @PostMapping("/receivables/invoices/pro-forma")
+    public String createProFormaInvoice(@RequestParam String reference, @RequestParam String sourceKey,
+                                        @RequestParam long accountId, @RequestParam String currency,
+                                        @RequestParam LocalDate invoiceDate, @RequestParam String countryCode,
+                                        @RequestParam String description, @RequestParam BigDecimal quantity,
+                                        @RequestParam BigDecimal unitPrice, @RequestParam String taxCategoryCode,
+                                        @RequestParam(required = false) Long skuId,
+                                        HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            long id = receivables.createProFormaInvoice(actor, entityId(session), reference, sourceKey,
+                    accountId, currency, invoiceDate, countryCode,
+                    List.of(new ManualInvoiceLineRequest(skuId, description, quantity, unitPrice,
+                            taxCategoryCode)));
+            redirect.addFlashAttribute("message", "Pro forma invoice draft created.");
+            return "redirect:/receivables/invoices/" + id;
+        });
+    }
+
+    /** Converts a pro forma draft into a normal draft. */
+    @PostMapping("/receivables/invoices/{id}/convert-pro-forma")
+    public String convertProForma(@PathVariable long id, HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            receivables.convertProForma(actor, entityId(session), id);
+            redirect.addFlashAttribute("message", "Pro forma converted to normal draft.");
+            return "redirect:/receivables/invoices/" + id;
+        });
+    }
+
     /** Invoice detail with post/cancel, posting preview, credit/debit/write-off entry. */
     @GetMapping("/receivables/invoices/{id}")
     public String invoiceDetail(@PathVariable long id, HttpSession session, Model model) {
@@ -364,11 +393,12 @@ public class ReceivablesController {
 
     /** Refunds unallocated payment remaining. */
     @PostMapping("/receivables/payments/{id}/refund")
-    public String refund(@PathVariable long id, @RequestParam BigDecimal amount,
+    public String refund(@PathVariable long id, @RequestParam String refundReference,
+                         @RequestParam BigDecimal amount,
                          @RequestParam String reason, HttpSession session, RedirectAttributes redirect) {
         return mutate(session, redirect, actor -> {
-            receivables.refundUnallocated(actor, entityId(session), id, amount, reason);
-            redirect.addFlashAttribute("message", "Unallocated amount refunded.");
+            receivables.refundUnallocated(actor, entityId(session), id, refundReference, amount, reason);
+            redirect.addFlashAttribute("message", "Refund recorded.");
             return "redirect:/receivables/payments/" + id;
         });
     }

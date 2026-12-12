@@ -1,0 +1,257 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.assets.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Public entity-scoped asset register and non-posting financial preview contract. */
+public interface AssetService {
+    /**
+     * Registers a Catalog SKU acquisition draft; no capitalization journal is created.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param reference entity-unique asset reference
+     * @param catalogSkuId active same-entity Catalog SKU
+     * @param serialReference fictional serial reference, required for SERIAL SKUs
+     * @param acquisitionReference external approved-source reference, not verified here
+     * @param acquiredOn non-future acquisition date
+     * @param costAmount positive exact two-decimal cost
+     * @param residualValue exact two-decimal residual not above cost
+     * @param usefulLifeMonths useful life from 1 to 600 months
+     * @param method straight-line or declining balance
+     * @param decliningAnnualRate annual percent for declining balance, null for straight-line
+     * @param costCenterId optional active same-entity Accounting cost center
+     * @param idempotencyKey exact-payload replay key
+     * @return new or existing DRAFT asset ID, always NOT_POSTED
+     */
+    long registerAcquisition(Actor actor, long entityId, String reference, long catalogSkuId,
+                             String serialReference, String acquisitionReference, LocalDate acquiredOn,
+                             BigDecimal costAmount, BigDecimal residualValue, int usefulLifeMonths,
+                             DepreciationMethod method, BigDecimal decliningAnnualRate, Long costCenterId,
+                             String idempotencyKey);
+
+    /**
+     * Activates an operational asset register record while retaining NOT_POSTED status.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId asset to activate
+     * @param inServiceOn non-future date on or after acquisition
+     * @param activationNote operational activation note
+     * @return updated operational asset
+     */
+    Asset activateAsset(Actor actor, long entityId, long assetId, LocalDate inServiceOn,
+                        String activationNote);
+
+    /**
+     * Reads one entity-owned asset snapshot.
+     * @param actor administrator because the record contains financial values
+     * @param entityId owning legal entity
+     * @param assetId asset to read
+     * @return entity-owned asset snapshot
+     */
+    Asset asset(Actor actor, long entityId, long assetId);
+
+    /**
+     * Searches the entity register by literal reference/SKU/serial text in stable ID order.
+     * @param actor administrator because asset costs are sensitive
+     * @param entityId owning legal entity
+     * @param text literal search text up to 100 characters
+     * @param status optional exact lifecycle filter
+     * @param page zero-based page, 0–1000
+     * @param size page size, 1–100
+     * @return bounded stable-ID page
+     */
+    AssetPage<Asset> searchAssets(Actor actor, long entityId, String text, AssetStatus status,
+                                  int page, int size);
+
+    /**
+     * Produces one idempotent monthly depreciation preview using effective estimates and approved prior previews.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId IN_SERVICE asset
+     * @param periodStartsOn first day of a month
+     * @param periodEndsOn last day of the same month
+     * @param idempotencyKey asset-period replay key
+     * @return exact non-posting PREVIEW calculation
+     */
+    DepreciationPreview previewDepreciation(Actor actor, long entityId, long assetId,
+                                            LocalDate periodStartsOn, LocalDate periodEndsOn,
+                                            String idempotencyKey);
+
+    /**
+     * Marks a calculation preview accepted for register close; it still has no ledger effect.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param previewId depreciation preview to accept
+     * @return APPROVED_PREVIEW calculation; never a posted journal
+     */
+    DepreciationPreview approveDepreciationPreview(Actor actor, long entityId, long previewId);
+
+    /**
+     * Changes residual/useful-life/method estimates prospectively without editing prior previews.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId IN_SERVICE asset
+     * @param effectiveOn first effective day of a month after the last approved preview
+     * @param residualValue exact revised residual no higher than cost
+     * @param usefulLifeMonths revised useful life from 1 to 600 months
+     * @param method revised depreciation method
+     * @param decliningAnnualRate revised annual percentage, null for straight-line
+     * @param reason revision rationale
+     * @param idempotencyKey exact request replay key
+     * @return immutable estimate revision
+     */
+    AssetEstimateRevision reviseEstimates(Actor actor, long entityId, long assetId,
+                                          LocalDate effectiveOn, BigDecimal residualValue,
+                                          int usefulLifeMonths, DepreciationMethod method,
+                                          BigDecimal decliningAnnualRate, String reason,
+                                          String idempotencyKey);
+
+    /**
+     * Transfers cost-center responsibility within the selected legal entity.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId IN_SERVICE asset
+     * @param targetCostCenterId active same-entity cost center, or null to unassign
+     * @param transferredOn non-future transfer date
+     * @param reason transfer rationale
+     * @param idempotencyKey exact request replay key
+     * @return immutable transfer record; no journal is posted
+     */
+    AssetTransfer transferAsset(Actor actor, long entityId, long assetId, Long targetCostCenterId,
+                                LocalDate transferredOn, String reason, String idempotencyKey);
+
+    /**
+     * Records a bounded non-posting impairment estimate.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId IN_SERVICE asset
+     * @param effectiveOn first day of an open month before any depreciation preview
+     * @param amount positive exact impairment within carrying value less residual
+     * @param reference entity-unique impairment reference
+     * @param reason impairment rationale
+     * @param idempotencyKey exact request replay key
+     * @return PREVIEW impairment calculation
+     */
+    AssetImpairmentPreview recordImpairment(Actor actor, long entityId, long assetId,
+                                            LocalDate effectiveOn, BigDecimal amount,
+                                            String reference, String reason, String idempotencyKey);
+
+    /**
+     * Accepts an impairment estimate for future register calculations; no journal is posted.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param impairmentId impairment preview to accept
+     * @return accepted non-posting impairment preview
+     */
+    AssetImpairmentPreview approveImpairmentPreview(Actor actor, long entityId, long impairmentId);
+
+    /**
+     * Records a maintenance event referencing a Payables source document without duplicating its expense.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId existing non-draft asset
+     * @param servicedOn non-future maintenance date
+     * @param category fictional category
+     * @param description safe maintenance description
+     * @param sourceReference Payables document reference
+     * @param idempotencyKey exact request replay key
+     * @return immutable maintenance record
+     */
+    AssetMaintenanceRecord recordMaintenance(Actor actor, long entityId, long assetId,
+                                             LocalDate servicedOn, String category, String description,
+                                             String sourceReference, String idempotencyKey);
+
+    /**
+     * Disposes an operational asset and returns a non-posting carrying-value/gain-loss estimate.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId IN_SERVICE asset
+     * @param disposedOn non-future month-end with approved depreciation preview
+     * @param proceeds nonnegative exact two-decimal proceeds
+     * @param reference entity-unique disposal reference
+     * @param reason disposal rationale
+     * @param idempotencyKey exact request replay key
+     * @return disposal estimate; no derecognition journal or cash receipt is posted
+     */
+    AssetDisposalPreview disposeAsset(Actor actor, long entityId, long assetId, LocalDate disposedOn,
+                                      BigDecimal proceeds, String reference, String reason,
+                                      String idempotencyKey);
+
+    /**
+     * Closes the asset register preview for one month after all eligible active assets are previewed.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param periodStartsOn first day of a month
+     * @param periodEndsOn last day of the same month
+     * @param reason register-close rationale
+     * @param idempotencyKey exact close replay key
+     * @return CLOSED_PREVIEW status; Accounting remains unchanged
+     */
+    AssetPeriodClose closeAssetPeriod(Actor actor, long entityId, LocalDate periodStartsOn,
+                                      LocalDate periodEndsOn, String reason, String idempotencyKey);
+
+    /**
+     * Returns register-only acquisition, depreciation, impairment and disposal estimates.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @return register totals in functional currency, not ledger reconciliation
+     */
+    AssetRegisterSummary registerSummary(Actor actor, long entityId);
+
+    /**
+     * Lists immutable estimate revisions in effective-date/ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @return estimate revision history
+     */
+    List<AssetEstimateRevision> estimateRevisions(Actor actor, long entityId, long assetId);
+
+    /**
+     * Lists monthly depreciation previews in period order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @return immutable preview history
+     */
+    List<DepreciationPreview> depreciationPreviews(Actor actor, long entityId, long assetId);
+
+    /**
+     * Lists same-entity transfers in stable ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @return transfer history
+     */
+    List<AssetTransfer> transfers(Actor actor, long entityId, long assetId);
+
+    /**
+     * Lists maintenance events in service-date/ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @return source-referenced maintenance log
+     */
+    List<AssetMaintenanceRecord> maintenanceRecords(Actor actor, long entityId, long assetId);
+
+    /**
+     * Lists impairment estimates in effective-date/ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @return impairment preview history
+     */
+    List<AssetImpairmentPreview> impairmentPreviews(Actor actor, long entityId, long assetId);
+
+    /**
+     * Reads an optional disposal estimate for an entity-owned asset.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @return disposal estimate or null if not disposed
+     */
+    AssetDisposalPreview disposalPreview(Actor actor, long entityId, long assetId);
+}

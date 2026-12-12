@@ -195,12 +195,12 @@ class InventoryServiceTest {
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
         assertEquals(new BigDecimal("3.000000"), inventory.searchStock(VIEWER, entityId, "", warehouse,
                 bin, 0, 10).entries().stream().map(row -> row.onHand()).reduce(BigDecimal.ZERO, BigDecimal::add));
-        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        long received = inventory.receiveTransfer(ADMIN, entityId, transfer);
         assertEquals("RECEIVED", inventory.transfer(VIEWER, entityId, transfer).status());
         assertEquals(new BigDecimal("20.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
         assertEquals(new BigDecimal("5.000000"), inventory.searchStock(VIEWER, entityId, "", warehouse,
                 secondBin, 0, 10).entries().stream().map(row -> row.onHand()).reduce(BigDecimal.ZERO, BigDecimal::add));
-        assertThrows(IllegalArgumentException.class, () -> inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertEquals(received, inventory.receiveTransfer(ADMIN, entityId, transfer));
     }
 
     /** Count variances are audited, return quantities are capped, and FIFO cost is restored. */
@@ -326,6 +326,389 @@ class InventoryServiceTest {
                 .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
         platform.setViewerEntityAccess(ADMIN, otherId, false);
         assertThrows(SecurityException.class, () -> inventory.warehouses(VIEWER, otherId));
+    }
+
+    /** INV-IDEM-03: completed reservation retries preserve exact event, quantity, serial and history. */
+    @Test
+    void concurrentReservationTerminalRetriesHaveOnePhysicalEffect() throws Exception {
+        receive(bulkSku, "TERM-BULK", "2", "4", null, null, List.of());
+        receive(serialSku, "TERM-SERIAL", "1", "7", null, null, List.of("TERM-SER"));
+        long fulfilled = inventory.reserve(ADMIN, entityId, "TERM-FUL", serialSku, BigDecimal.ONE,
+                "EA", DATE, null, "TERM-SER");
+        var ids = simultaneousIds(() -> inventory.fulfillReservation(ADMIN, entityId, fulfilled));
+        assertEquals(ids.getFirst(), ids.getLast());
+        assertEquals(ids.getFirst().longValue(), inventory.fulfillReservation(ADMIN, entityId, fulfilled));
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "RSV-TERM-FUL", 0, 10).entries().size());
+        assertEquals("ISSUED", inventory.searchSerials(VIEWER, entityId, "TERM-SER", 0, 10)
+                .entries().getFirst().status());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, fulfilled));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.releaseReservation(ADMIN, entityId, fulfilled, "Cannot release issued stock"));
+        long released = inventory.reserve(ADMIN, entityId, "TERM-REL", bulkSku, new BigDecimal("2"),
+                "EA", DATE, null, null);
+        simultaneousIds(() -> {
+            inventory.releaseReservation(ADMIN, entityId, released, " Demand cancelled ");
+            return released;
+        });
+        inventory.releaseReservation(ADMIN, entityId, released, "Demand cancelled");
+        assertEquals("RELEASED", inventory.reservation(VIEWER, entityId, released).status());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, released));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.releaseReservation(ADMIN, entityId, released, "Changed reason"));
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.fulfillReservation(ADMIN, entityId, released));
+        assertThrows(SecurityException.class,
+                () -> inventory.fulfillReservation(VIEWER, entityId, fulfilled));
+        assertThrows(SecurityException.class,
+                () -> inventory.releaseReservation(VIEWER, entityId, released, "Demand cancelled"));
+        var balance = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10)
+                .entries().getFirst();
+        assertEquals(new BigDecimal("2.000000"), balance.onHand());
+        assertEquals(0, balance.reserved().signum());
+        assertEquals(new BigDecimal("2.000000"), balance.available());
+        assertEquals(new BigDecimal("8.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-IDEM-04: repeated dispatch/receive return their original events without additional layers. */
+    @Test
+    void concurrentTransferTerminalRetriesPreserveTransitAndCost() throws Exception {
+        receive(bulkSku, "TERM-STOCK", "5", "4", null, null, List.of());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "TERM-TR", bin, secondBin, DATE,
+                "Idempotent transfer", List.of(item(bulkSku, "3", "EA", "0", null, null, List.of())));
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveTransfer(ADMIN, entityId, transfer));
+        var dispatched = simultaneousIds(() -> inventory.dispatchTransfer(ADMIN, entityId, transfer));
+        assertEquals(dispatched.getFirst(), dispatched.getLast());
+        assertEquals(new BigDecimal("3.000000"), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, secondBin, 0, 10).entries().getFirst().inTransit());
+        var received = simultaneousIds(() -> inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertEquals(received.getFirst(), received.getLast());
+        inventory.setBinActive(ADMIN, entityId, secondBin, false);
+        assertEquals(received.getFirst().longValue(), inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertEquals(dispatched.getFirst().longValue(), inventory.dispatchTransfer(ADMIN, entityId, transfer));
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'TRANSFER' AND document_id = ?", Integer.class, entityId, transfer));
+        assertEquals(2, inventory.searchMovements(VIEWER, entityId, "TERM-TR-", 0, 10).entries().size());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?",
+                Integer.class, entityId));
+        var balances = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, null, 0, 10).entries();
+        assertEquals(new BigDecimal("5.000000"), balances.stream().map(row -> row.onHand())
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(0, balances.stream().map(row -> row.inTransit()).reduce(BigDecimal.ZERO, BigDecimal::add).signum());
+        assertEquals(new BigDecimal("20.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertThrows(SecurityException.class, () -> inventory.receiveTransfer(VIEWER, entityId, transfer));
+        assertThrows(SecurityException.class, () -> inventory.dispatchTransfer(VIEWER, entityId, transfer));
+    }
+
+    /** INV-IDEM-05: competing release and consumption commit exactly one terminal result. */
+    @Test
+    void releaseAndFulfillmentRaceHasOneTerminalEffect() throws Exception {
+        receive(bulkSku, "TERM-RACE-RCV", "3", "4", null, null, List.of());
+        long reservation = inventory.reserve(ADMIN, entityId, "TERM-RACE", bulkSku,
+                new BigDecimal("3"), "EA", DATE, null, null);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var release = executor.submit(() -> tryReservationCompletion(ready, start, reservation, true));
+            var fulfill = executor.submit(() -> tryReservationCompletion(ready, start, reservation, false));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(1, (release.get(10, TimeUnit.SECONDS) ? 1 : 0)
+                    + (fulfill.get(10, TimeUnit.SECONDS) ? 1 : 0));
+        }
+        boolean fulfilled = "FULFILLED".equals(inventory.reservation(VIEWER, entityId, reservation).status());
+        var balances = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10).entries();
+        assertEquals(0, balances.stream().map(row -> row.reserved()).reduce(BigDecimal.ZERO, BigDecimal::add).signum());
+        assertEquals(0, (fulfilled ? BigDecimal.ZERO : new BigDecimal("3")).compareTo(
+                balances.stream().map(row -> row.onHand()).reduce(BigDecimal.ZERO, BigDecimal::add)));
+        assertEquals(new BigDecimal(fulfilled ? "0.00" : "12.00"),
+                inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(fulfilled ? 1 : 0,
+                inventory.searchMovements(VIEWER, entityId, "RSV-TERM-RACE", 0, 10).entries().size());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, reservation));
+    }
+
+    /** Attempts one synchronized terminal state without hiding unexpected errors. */
+    private boolean tryReservationCompletion(CountDownLatch ready, CountDownLatch start, long reservation,
+                                             boolean release) throws Exception {
+        ready.countDown();
+        assertTrue(start.await(5, TimeUnit.SECONDS));
+        try {
+            if (release) {
+                inventory.releaseReservation(ADMIN, entityId, reservation, "Cancelled demand");
+            } else {
+                inventory.fulfillReservation(ADMIN, entityId, reservation);
+            }
+            return true;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    /** Runs the same public command simultaneously and returns both real command results. */
+    private List<Long> simultaneousIds(java.util.concurrent.Callable<Long> command) throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        java.util.concurrent.Callable<Long> synchronizedCommand = () -> {
+            ready.countDown();
+            assertTrue(start.await(5, TimeUnit.SECONDS));
+            return command.call();
+        };
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(synchronizedCommand);
+            var second = executor.submit(synchronizedCommand);
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            return List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+        }
+    }
+
+    /** INV-TRANSFER-01: returned dispatch restores exact FIFO cents and serials without changing reservations. */
+    @Test
+    void reverseDispatchPreservesCostSerialAndReservationHistory() {
+        receive(bulkSku, "REV-CENTS-A", "3", "0.006667", null, null, List.of());
+        receive(bulkSku, "REV-CENTS-B", "2", "0.02", null, null, List.of());
+        receive(serialSku, "REV-SERIAL", "1", "9", null, null, List.of("REV-SERIAL-1"));
+        receive(lotSku, "REV-LOT-RCV", "2", "3", "REV-LOT", DATE.plusDays(20), List.of());
+        long reservation = inventory.reserve(ADMIN, entityId, "REV-RESERVE", bulkSku,
+                BigDecimal.ONE, "EA", DATE, null, null);
+        long transfer = inventory.createTransfer(ADMIN, entityId, "REV-XFER", bin, secondBin, DATE,
+                "Dispatch to be returned", List.of(item(bulkSku, "4", "EA", "0", null, null, List.of()),
+                        item(serialSku, "1", "EA", "0", null, null, List.of("REV-SERIAL-1")),
+                        item(lotSku, "1", "EA", "0", "REV-LOT", null, List.of())));
+        long dispatch = inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        var original = inventory.movement(VIEWER, entityId, dispatch);
+        assertEquals(new BigDecimal("3.02"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, transfer, DATE.minusDays(1), "Returned"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, transfer, DATE, " "));
+        assertThrows(SecurityException.class, () -> inventory.reverseDispatchedTransfer(
+                VIEWER, entityId, transfer, DATE, "Returned"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, 999999, transfer, DATE, "Returned"));
+        String otherCode = "REV-OTHER" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other transfer books", "EUR");
+        long otherId = platform.legalEntities(ADMIN).stream().filter(row -> row.code().equals(otherCode))
+                .findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, otherId, transfer, DATE, "Foreign transfer"));
+        inventory.setBinActive(ADMIN, entityId, bin, false);
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, transfer, DATE, "Returned"));
+        assertEquals("DISPATCHED", inventory.transfer(VIEWER, entityId, transfer).status());
+        inventory.setBinActive(ADMIN, entityId, bin, true);
+        long reversal = inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE, "Returned");
+        assertEquals(reversal, inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE, "Returned"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, transfer, DATE.plusDays(1), "Returned"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, transfer, DATE, "Different reason"));
+        assertEquals(original, inventory.movement(VIEWER, entityId, dispatch));
+        var event = inventory.movement(VIEWER, entityId, reversal);
+        assertEquals("TRANSFER_REVERSAL", event.sourceType());
+        assertEquals(Long.toString(transfer), event.sourceReference());
+        assertEquals(new BigDecimal("12.04"), event.lines().stream().map(line -> line.extendedCost())
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(new BigDecimal("15.06"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals("CANCELLED", inventory.transfer(VIEWER, entityId, transfer).status());
+        assertEquals("ACTIVE", inventory.reservation(VIEWER, entityId, reservation).status());
+        var bulk = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10)
+                .entries().getFirst();
+        assertEquals(new BigDecimal("5.000000"), bulk.onHand());
+        assertEquals(new BigDecimal("1.000000"), bulk.reserved());
+        assertEquals(new BigDecimal("4.000000"), bulk.available());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 0, 10).entries().isEmpty());
+        var serial = inventory.searchSerials(VIEWER, entityId, "REV-SERIAL-1", 0, 10).entries().getFirst();
+        assertEquals("AVAILABLE", serial.status());
+        assertTrue(serial.binCode().endsWith("MAIN"));
+        var lot = inventory.searchLots(VIEWER, entityId, "REV-LOT", 0, 10).entries().getFirst();
+        assertEquals("REV-LOT", lot.lotCode());
+        assertEquals(DATE.plusDays(20), lot.expiresOn());
+        assertEquals(new BigDecimal("2.000000"), lot.quantity());
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveTransfer(ADMIN, entityId, transfer));
+        assertThrows(IllegalArgumentException.class, () -> inventory.dispatchTransfer(ADMIN, entityId, transfer));
+        long draft = inventory.createTransfer(ADMIN, entityId, "REV-DRAFT", bin, secondBin, DATE,
+                "Undispatched", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, draft, DATE, "Not dispatched"));
+        inventory.cancelTransfer(ADMIN, entityId, draft, "Draft cancellation");
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, draft, DATE, "Never dispatched"));
+        long received = inventory.createTransfer(ADMIN, entityId, "REV-RECEIVED", bin, secondBin, DATE,
+                "Received transfer", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, received);
+        inventory.receiveTransfer(ADMIN, entityId, received);
+        assertThrows(IllegalArgumentException.class, () -> inventory.reverseDispatchedTransfer(
+                ADMIN, entityId, received, DATE, "Already received"));
+        assertEquals("RECEIVED", inventory.transfer(VIEWER, entityId, received).status());
+        assertEquals(new BigDecimal("15.06"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-TRANSFER-02: a late source balance overflow rolls back event/layers and permits recovery. */
+    @Test
+    void reverseDispatchRollsBackOnCapacityFailureAndRecovers() {
+        String maximum = "9999999999999.999999";
+        receive(bulkSku, "OVF-RCV", maximum, "0", null, null, List.of());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "OVF-XFER", bin, secondBin, DATE,
+                "Capacity failure", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        inventory.adjust(ADMIN, entityId, "OVF-TOPUP", bin, bulkSku, BigDecimal.ONE, "EA", BigDecimal.ZERO,
+                DATE, null, null, List.of(), "Fill source capacity");
+        int events = inventory.searchMovements(VIEWER, entityId, "OVF-", 0, 100).entries().size();
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE, "Returned"));
+        assertEquals(events, inventory.searchMovements(VIEWER, entityId, "OVF-", 0, 100).entries().size());
+        assertTrue(inventory.searchMovements(VIEWER, entityId, "OVF-XFER-REV", 0, 10).entries().isEmpty());
+        assertEquals("DISPATCHED", inventory.transfer(VIEWER, entityId, transfer).status());
+        assertEquals(new BigDecimal(maximum), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(BigDecimal.ONE.setScale(6), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, secondBin, 0, 10).entries().getFirst().inTransit());
+        inventory.issue(ADMIN, entityId, "OVF-MAKE-ROOM", bin, DATE, "Free one unit of capacity",
+                List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        long reversal = inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE, "Returned");
+        assertTrue(reversal > 0);
+        assertEquals(new BigDecimal(maximum), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-TRANSFER-05: an occupied event reference rejects reversal without changing transit. */
+    @Test
+    void reversalReferenceConflictDoesNotCreateStockOrLayers() {
+        receive(bulkSku, "COLLIDE-RCV", "3", "4", null, null, List.of());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "COLLIDE-XFER", bin, secondBin, DATE,
+                "Conflicting event reference", List.of(item(bulkSku, "2", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        inventory.issue(ADMIN, entityId, "COLLIDE-XFER-REV", bin, DATE, "Existing unrelated issue",
+                List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        int events = inventory.searchMovements(VIEWER, entityId, "COLLIDE-", 0, 100).entries().size();
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE, "Returned"));
+        assertTrue(error.getMessage().contains("reference already exists"));
+        assertEquals(events, inventory.searchMovements(VIEWER, entityId, "COLLIDE-", 0, 100).entries().size());
+        assertEquals("DISPATCHED", inventory.transfer(VIEWER, entityId, transfer).status());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 10).entries().isEmpty());
+        assertEquals(new BigDecimal("2.000000"), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, secondBin, 0, 10).entries().getFirst().inTransit());
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-TRANSFER-03: destination receipt and return-to-source cannot both apply. */
+    @Test
+    void concurrentReceiveAndReverseDispatchHaveOneWinner() throws Exception {
+        receive(bulkSku, "RACE-RCV", "4", "4", null, null, List.of());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "RACE-XFER", bin, secondBin, DATE,
+                "Receipt/reversal race", List.of(item(bulkSku, "2", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var receive = executor.submit(() -> tryCompleteTransfer(ready, start, transfer, false));
+            var reverse = executor.submit(() -> tryCompleteTransfer(ready, start, transfer, true));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(1, (receive.get(10, TimeUnit.SECONDS) ? 1 : 0)
+                    + (reverse.get(10, TimeUnit.SECONDS) ? 1 : 0));
+        }
+        var rows = inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, null, 0, 10).entries();
+        assertEquals(new BigDecimal("4.000000"), rows.stream().map(row -> row.onHand())
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(0, rows.stream().map(row -> row.inTransit()).reduce(BigDecimal.ZERO, BigDecimal::add).signum());
+        assertEquals(new BigDecimal("16.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(2, inventory.searchMovements(VIEWER, entityId, "RACE-XFER", 0, 10).entries().size());
+        assertTrue(java.util.Set.of("RECEIVED", "CANCELLED")
+                .contains(inventory.transfer(VIEWER, entityId, transfer).status()));
+    }
+
+    /** Runs one synchronized terminal transfer command, exposing unexpected failures. */
+    private boolean tryCompleteTransfer(CountDownLatch ready, CountDownLatch start, long transfer, boolean reverse)
+            throws Exception {
+        ready.countDown();
+        assertTrue(start.await(5, TimeUnit.SECONDS));
+        try {
+            if (reverse) {
+                inventory.reverseDispatchedTransfer(ADMIN, entityId, transfer, DATE, "Goods returned");
+            } else {
+                inventory.receiveTransfer(ADMIN, entityId, transfer);
+            }
+            return true;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    /** INV-READ-02: depleted and never-stocked reorder rows share ordinary stock pagination. */
+    @Test
+    void reorderRowsParticipateInStablePaginationAndFilters() {
+        receive(bulkSku, "PAGE-BULK", "2", "4", null, null, List.of());
+        receive(lotSku, "PAGE-LOT-A", "1", "4", "PAGE-A", DATE.plusDays(20), List.of());
+        receive(lotSku, "PAGE-LOT-B", "1", "4", "PAGE-B", DATE.plusDays(20), List.of());
+        inventory.setReorderPoint(ADMIN, entityId, bin, bulkSku, new BigDecimal("5"));
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, bulkSku, new BigDecimal("7"));
+        inventory.setReorderPoint(ADMIN, entityId, bin, lotSku, new BigDecimal("9"));
+        inventory.setReorderPoint(ADMIN, entityId, bin, serialSku, BigDecimal.ONE);
+        var all = inventory.searchStock(VIEWER, entityId, "", null, null, 0, 100);
+        assertEquals(5, all.entries().size());
+        assertFalse(all.hasNext());
+        var first = inventory.searchStock(VIEWER, entityId, "", null, null, 0, 2);
+        var second = inventory.searchStock(VIEWER, entityId, "", null, null, 1, 2);
+        var third = inventory.searchStock(VIEWER, entityId, "", null, null, 2, 2);
+        assertTrue(first.hasNext());
+        assertTrue(second.hasNext());
+        assertFalse(third.hasNext());
+        var combined = new java.util.ArrayList<>(first.entries());
+        combined.addAll(second.entries());
+        combined.addAll(third.entries());
+        assertEquals(all.entries(), combined);
+        assertEquals(5, combined.stream().map(row -> row.skuId() + ":" + row.binId() + ":" + row.batchCode())
+                .distinct().count());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", null, null, 3, 2).entries().isEmpty());
+        assertEquals(1, inventory.searchStock(VIEWER, entityId, "PICK", warehouse, secondBin, 0, 2)
+                .entries().size());
+        var zero = inventory.searchStock(VIEWER, entityId, "INV-SERIAL", warehouse, bin, 0, 2)
+                .entries().getFirst();
+        assertEquals(0, zero.onHand().signum());
+        assertEquals(0, zero.reserved().signum());
+        assertEquals(0, zero.available().signum());
+        assertEquals(0, zero.inTransit().signum());
+        assertEquals(0, BigDecimal.ONE.compareTo(zero.reorderPoint()));
+        inventory.issue(ADMIN, entityId, "PAGE-DEPLETE", bin, DATE, "Deplete bulk stock",
+                List.of(item(bulkSku, "2", "EA", "0", null, null, List.of())));
+        assertEquals(5, inventory.searchStock(VIEWER, entityId, "", warehouse, null, 0, 100).entries().size());
+        assertEquals(0, inventory.searchStock(VIEWER, entityId, "INV-BULK", warehouse, bin, 0, 2)
+                .entries().getFirst().onHand().signum());
+    }
+
+    /** INV-READ-03: transit rows suppress empty reorder duplicates without hiding remaining pages. */
+    @Test
+    void inTransitReorderRowsAreNotDuplicatedAndZeroOnlyPagesRemainReachable() {
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, bulkSku, BigDecimal.ONE);
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, lotSku, BigDecimal.ONE);
+        inventory.setReorderPoint(ADMIN, entityId, secondBin, serialSku, BigDecimal.ONE);
+        var emptyFirst = inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 0, 1);
+        assertTrue(emptyFirst.hasNext());
+        assertEquals(bulkSku, emptyFirst.entries().getFirst().skuId());
+        assertEquals(lotSku, inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 1, 1)
+                .entries().getFirst().skuId());
+        assertFalse(inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 2, 1).hasNext());
+        receive(bulkSku, "PAGE-TRANSIT-RCV", "2", "4", null, null, List.of());
+        long transfer = inventory.createTransfer(ADMIN, entityId, "PAGE-TRANSIT", bin, secondBin, DATE,
+                "Transfer for reorder query", List.of(item(bulkSku, "2", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        var rows = inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 0, 100).entries();
+        assertEquals(3, rows.size());
+        assertEquals(1, rows.stream().filter(row -> row.skuId() == bulkSku).count());
+        assertEquals(new BigDecimal("2.000000"), rows.getFirst().inTransit());
+        assertEquals(0, rows.getFirst().onHand().signum());
+        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        var received = inventory.searchStock(VIEWER, entityId, "", warehouse, secondBin, 0, 100).entries();
+        assertEquals(3, received.size());
+        assertEquals(new BigDecimal("2.000000"), received.getFirst().onHand());
+        assertEquals(0, received.getFirst().inTransit().signum());
     }
 
     /** INV-READ-01: stable event lookup checks entity scope before exposing historical costs. */

@@ -15,11 +15,11 @@ The interface source is the authoritative full parameter list.
 | Operation | Existing signature | Result and boundary |
 |---|---|---|
 | Reserve | `long reserve(Actor, long entityId, String reference, long skuId, BigDecimal quantity, String unitCode, LocalDate date, String lotCode, String serialCode)` | ACTIVE reservation ID; exact base-unit allocations; FEFO dated lots then FIFO |
-| Release | `void releaseReservation(Actor, long entityId, long reservationId, String reason)` | ACTIVE to RELEASED; restores availability; terminal retries currently rejected |
-| Consume | `long fulfillReservation(Actor, long entityId, long reservationId)` | ACTIVE to FULFILLED; consumes all allocations; movement ID; partial consumption unavailable |
+| Release | `void releaseReservation(Actor, long entityId, long reservationId, String reason)` | ACTIVE to RELEASED; same-reason terminal retry has no further effect |
+| Consume | `long fulfillReservation(Actor, long entityId, long reservationId)` | ACTIVE to FULFILLED; whole allocations; terminal retry returns original movement ID |
 | Receive draft | `long createReceipt(Actor, long entityId, String reference, long binId, LocalDate date, String description, List<StockItemRequest> lines)` | DRAFT ID; no quantity effect |
 | Receive effect | `long postReceipt(Actor, long entityId, long receiptId)` | POSTED receipt and movement ID; retry fix in this branch returns original ID |
-| Transfer | `long dispatchTransfer(Actor, long entityId, long transferId)` / `long receiveTransfer(Actor, long entityId, long transferId)` | DRAFT to DISPATCHED to RECEIVED; all lines; terminal retries currently rejected |
+| Transfer | `long dispatchTransfer(Actor, long entityId, long transferId)` / `long receiveTransfer(Actor, long entityId, long transferId)` | DRAFT to DISPATCHED to RECEIVED; all lines; successful stage retries return original IDs |
 | Read | `reservation`, `receipt`, `transfer`, `searchStock`, `searchMovements`, `searchLots`, `searchSerials`, `valuation` | Entity-scoped immutable record snapshots; search page is zero based, size 1–100 |
 
 Writes require local ADMIN; reads validate Platform entity access. Missing references,
@@ -119,3 +119,17 @@ callers need no change. Consumers should snapshot entity functional currency wit
 the returned movement and preserve its ID/lineNumber rather than search reference
 text. No migration or root registration needed. Database test must cover exact
 snapshot equality, missing ID, denied entity and same ID under a different entity.
+
+Stock pagination correction proposal (INV-READ-02/03, no signature change):
+`InventoryService.searchStock` returns one ordered stream of physical balance rows
+and synthetic zero-quantity reorder rows. A bin/SKU gets a synthetic row only when
+it has no visible on-hand, reserved or in-transit balance row. Text, warehouse and
+bin filters apply to both kinds before paging. Order remains SKU code, warehouse
+code, bin code, batch code. LIMIT size+1 determines hasNext for the combined
+stream, including empty-only pages; no extra unpaged rows are appended. Transit
+stock retains its real batch row and does not gain an empty reorder duplicate.
+No migration, journal, registration or consumer signature change is required.
+
+Terminal retry checkpoint: see [terminal-retry-proposal.md](terminal-retry-proposal.md)
+for intentional changed terminal error behavior, authorization, exact release reason,
+transaction/idempotency and tests. No dependent production consumer is changed.

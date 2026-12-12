@@ -58,9 +58,11 @@ public interface InventoryService {
     /** Lists reservations by entity and status. */
     InventoryPage<InventoryReservation> searchReservations(Actor actor, long entityId, String text,
                                                               String status, int page, int size);
-    /** Releases a reservation and restores available quantity. */
+    /** Releases active stock; a RELEASED retry with the same normalized reason has no further effect.
+     * A changed release reason or a FULFILLED reservation is rejected. */
     void releaseReservation(Actor actor, long entityId, long reservationId, String reason);
-    /** Fulfills a reservation as a posted issue using its exact reserved batch allocations. */
+    /** Issues the exact reserved allocations; FULFILLED retries return the original movement ID.
+     * A RELEASED reservation cannot be fulfilled. No accounting journal is written. */
     long fulfillReservation(Actor actor, long entityId, long reservationId);
 
     /** Creates a draft transfer between distinct active bins. */
@@ -72,10 +74,32 @@ public interface InventoryService {
     /** Searches transfer documents by reference, description or SKU, with an optional lifecycle filter. */
     InventoryPage<InventoryTransfer> searchTransfers(Actor actor, long entityId, String text, String status,
                                                       int page, int size);
-    /** Dispatches FIFO allocations from source and records in-transit stock atomically. */
+    /** Dispatches FIFO allocations atomically; DISPATCHED/RECEIVED retries return the original outward ID.
+     * CANCELLED transfers, including returned dispatches, cannot be dispatched again. */
     long dispatchTransfer(Actor actor, long entityId, long transferId);
-    /** Receives all dispatched stock at the destination and creates new FIFO layers. */
+    /** Receives all dispatched stock atomically; RECEIVED retries return the original inward movement ID.
+     * DRAFT/CANCELLED transfers cannot be received; retries create no additional layers. */
     long receiveTransfer(Actor actor, long entityId, long transferId);
+    /**
+     * Confirms all dispatched goods have physically returned to the original source bin.
+     * Restores the exact captured quantities/costs and cancels the transfer atomically.
+     * The original dispatch remains immutable; this operation creates a compensating event
+     * and joins the caller transaction without writing accounting journals.
+     *
+     * @param actor administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param transferId dispatched transfer identifier and implicit retry key
+     * @param returnedOn physical return date, no earlier than dispatch
+     * @param reason nonblank reason, at most 240 characters
+     * @return stable reversal movement ID; exact date/reason retries return the original ID
+     * @throws IllegalArgumentException for missing/foreign transfer, invalid state/date,
+     *         inactive source storage or a changed retry payload
+     * @throws SecurityException if the actor cannot change inventory
+     * @throws IllegalStateException if a dispatched transfer has no captured allocations
+     */
+    long reverseDispatchedTransfer(Actor actor, long entityId, long transferId,
+                                    LocalDate returnedOn, String reason);
+
     /** Cancels an undispatched transfer draft. */
     void cancelTransfer(Actor actor, long entityId, long transferId, String reason);
 

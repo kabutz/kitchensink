@@ -18,7 +18,10 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.crm;
     requires org.kitchensink.erp.catalog;
     requires org.kitchensink.erp.pricing;
+    requires org.kitchensink.erp.projects;
     requires org.kitchensink.erp.accounting;
+    requires org.kitchensink.erp.workforce;
+    requires org.kitchensink.erp.assets;
     requires org.kitchensink.erp.inventory;
     requires org.kitchensink.erp.procurement;
     requires org.kitchensink.erp.quotations;
@@ -29,6 +32,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.payables;
     requires org.kitchensink.erp.treasury;
     requires org.kitchensink.erp.risk;
+    requires org.kitchensink.erp.storefront;
 
     opens org.kitchensink.erp.app to spring.core, spring.beans, spring.context, spring.web;
 }

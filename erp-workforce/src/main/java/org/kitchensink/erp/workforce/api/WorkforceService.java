@@ -1,0 +1,249 @@
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.workforce.api;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Public entity-scoped fictional workforce commands and queries. */
+public interface WorkforceService {
+    /**
+     * Creates an entity-unique fictional team.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param reference entity-unique fictional reference
+     * @param name fictional team label
+     * @return new team identifier
+     */
+    long createTeam(Actor actor, long entityId, String reference, String name);
+
+    /**
+     * Creates an illustrative employee with no bank, government or tax details.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param teamId team in the same entity
+     * @param reference entity-unique fictional employee reference
+     * @param displayName fictional display label
+     * @param hourlyRate exact nonnegative four-decimal illustrative rate
+     * @param annualLeaveDays annual calendar-year allowance in weekdays
+     * @return new employee identifier
+     */
+    long createEmployee(Actor actor, long entityId, long teamId, String reference, String displayName,
+                        BigDecimal hourlyRate, int annualLeaveDays);
+
+    /**
+     * Lists active and inactive employee snapshots in stable ID order.
+     * @param actor administrator because rates are present
+     * @param entityId owning legal entity
+     * @return employees scoped to the entity
+     */
+    List<WorkforceEmployee> employees(Actor actor, long entityId);
+
+    /**
+     * Lists entity-owned teams in stable ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @return teams scoped to the entity
+     */
+    List<WorkforceTeam> teams(Actor actor, long entityId);
+
+    /**
+     * Schedules a shift after enforcing no overlap, 11-hour rest and 12-hour maximum duration.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId active entity-owned employee
+     * @param startsAt local planned start
+     * @param endsAt local planned end
+     * @return scheduled shift
+     */
+    WorkforceShift scheduleShift(Actor actor, long entityId, long employeeId,
+                                 LocalDateTime startsAt, LocalDateTime endsAt);
+
+    /**
+     * Cancels an unworked scheduled shift.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param shiftId shift to cancel
+     * @param reason cancellation note
+     * @return cancelled shift
+     */
+    WorkforceShift cancelShift(Actor actor, long entityId, long shiftId, String reason);
+
+    /**
+     * Lists entity shifts in stable start-time/ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @return entity-scoped shifts
+     */
+    List<WorkforceShift> shifts(Actor actor, long entityId);
+
+    /**
+     * Requests weekday leave, reserving balance while approval is pending.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId active entity-owned employee
+     * @param reference entity-unique leave reference
+     * @param startsOn inclusive start date
+     * @param endsOn inclusive end date in the same calendar year
+     * @param reason fictional request reason
+     * @param idempotencyKey stable exact-payload replay key
+     * @return submitted leave request
+     */
+    WorkforceLeaveRequest requestLeave(Actor actor, long entityId, long employeeId, String reference,
+                                        LocalDate startsOn, LocalDate endsOn, String reason,
+                                        String idempotencyKey);
+
+    /**
+     * Approves or rejects a submitted leave request and records the decision.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param leaveRequestId request to decide
+     * @param decision APPROVED or REJECTED
+     * @param note decision explanation
+     * @return updated request
+     */
+    WorkforceLeaveRequest decideLeave(Actor actor, long entityId, long leaveRequestId,
+                                      WorkforceApprovalStatus decision, String note);
+
+    /**
+     * Lists leave requests in stable start-date/ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @return entity-scoped leave requests
+     */
+    List<WorkforceLeaveRequest> leaveRequests(Actor actor, long entityId);
+
+    /**
+     * Calculates current-year allowance, submitted reservations, approved use and remaining balance.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId entity-owned employee
+     * @return whole-weekday balance for the clock's current calendar year
+     */
+    WorkforceLeaveBalance leaveBalance(Actor actor, long entityId, long employeeId);
+
+    /**
+     * Records a submitted exact-hours timesheet line; project/task are references, not foreign keys.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId active entity-owned employee
+     * @param reference entity-unique time reference
+     * @param workDate date worked, not in the future
+     * @param hours positive exact decimal hours at two places
+     * @param projectReference optional opaque project reference
+     * @param taskReference optional opaque task reference requiring a project reference
+     * @param idempotencyKey stable exact-payload replay key
+     * @return submitted Workforce-owned time entry
+     */
+    WorkforceTimeEntry recordTimeEntry(Actor actor, long entityId, long employeeId, String reference,
+                                       LocalDate workDate, BigDecimal hours,
+                                       String projectReference, String taskReference, String idempotencyKey);
+
+    /**
+     * Approves or rejects a submitted line after leave, daily and weekly working-time checks.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param timeEntryId submitted line
+     * @param decision APPROVED or REJECTED
+     * @param note decision explanation
+     * @return updated time entry
+     */
+    WorkforceTimeEntry decideTimeEntry(Actor actor, long entityId, long timeEntryId,
+                                       WorkforceApprovalStatus decision, String note);
+
+    /**
+     * Lists timesheet lines in stable date/ID order.
+     * @param actor administrator because records include employee references
+     * @param entityId owning legal entity
+     * @return entity-scoped time entries
+     */
+    List<WorkforceTimeEntry> timeEntries(Actor actor, long entityId);
+
+    /**
+     * Creates a submitted single-line expense claim; illustrative limits and receipt reference apply.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId active entity-owned employee
+     * @param reference entity-unique claim reference
+     * @param incurredOn non-future incurred date
+     * @param category fictional category
+     * @param description safe fictional description
+     * @param receiptReference fictional receipt lookup reference
+     * @param amount positive exact two-decimal amount, capped at 500.00 entity currency
+     * @param idempotencyKey stable exact-payload replay key
+     * @return submitted claim
+     */
+    WorkforceExpenseClaim submitExpenseClaim(Actor actor, long entityId, long employeeId,
+                                             String reference, LocalDate incurredOn, String category,
+                                             String description, String receiptReference, BigDecimal amount,
+                                             String idempotencyKey);
+
+    /**
+     * Approves or rejects a submitted expense claim; no reimbursement or journal is posted.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param claimId claim to decide
+     * @param decision APPROVED or REJECTED
+     * @param note decision explanation
+     * @return updated claim
+     */
+    WorkforceExpenseClaim decideExpenseClaim(Actor actor, long entityId, long claimId,
+                                             WorkforceApprovalStatus decision, String note);
+
+    /**
+     * Lists expense claims in stable incurred-date/ID order.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @return entity-scoped claims
+     */
+    List<WorkforceExpenseClaim> expenseClaims(Actor actor, long entityId);
+
+    /**
+     * Creates a unique monthly non-posting payroll snapshot from approved time entries.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param periodStartsOn first day of a month
+     * @param periodEndsOn last day of the same month
+     * @param idempotencyKey stable period replay key
+     * @return draft simulation, not a journal or payment
+     */
+    WorkforcePayrollRun generatePayrollPreview(Actor actor, long entityId, LocalDate periodStartsOn,
+                                               LocalDate periodEndsOn, String idempotencyKey);
+
+    /**
+     * Approves the simulated payroll snapshot without posting a journal or initiating payment.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param payrollRunId draft monthly simulation
+     * @return approved simulation
+     */
+    WorkforcePayrollRun approvePayrollPreview(Actor actor, long entityId, long payrollRunId);
+
+    /**
+     * Lists monthly simulated payroll snapshots in descending period order.
+     * @param actor administrator because totals are sensitive
+     * @param entityId owning legal entity
+     * @return entity-scoped payroll snapshots
+     */
+    List<WorkforcePayrollRun> payrollRuns(Actor actor, long entityId);
+
+    /**
+     * Reads one entity-owned payroll snapshot.
+     * @param actor administrator because totals are sensitive
+     * @param entityId owning legal entity
+     * @param payrollRunId payroll snapshot to read
+     * @return payroll snapshot
+     */
+    WorkforcePayrollRun payrollRun(Actor actor, long entityId, long payrollRunId);
+
+    /**
+     * Lists immutable employee calculation lines for a simulated payroll snapshot.
+     * @param actor administrator because employee costs are sensitive
+     * @param entityId owning legal entity
+     * @param payrollRunId payroll snapshot
+     * @return employee calculation lines in stable ID order
+     */
+    List<WorkforcePayrollLine> payrollLines(Actor actor, long entityId, long payrollRunId);
+}

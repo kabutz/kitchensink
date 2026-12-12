@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Checkout History', 'storefront', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><meta charset="utf-8"><title>Checkout History</title></head>
+<body>
+<main id="page-content" class="container py-4">
+  <p><a th:href="@{/storefront}">Back to Online Store</a></p>
+  <h1>Checkout history</h1>
+  <p class="alert alert-info">These are local payment simulations, not posted payments or Sales orders.</p>
+  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+  <p th:if="${checkouts.entries().isEmpty()}">No checkout simulations have been recorded.</p>
+  <section th:each="checkout : ${checkouts.entries()}" class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5" th:text="${'Checkout ' + checkout.id() + ' — ' + checkout.status()}"></h2>
+      <p th:text="${checkout.createdAt() + ' · quote date ' + checkout.asOf() + ' · price book '
+          + checkout.priceBookId() + ' · source ' + checkout.sourceCurrency() + ' / target '
+          + checkout.currency() + ' · total ' + checkout.total() + ' ' + checkout.currency()}"></p>
+      <p th:text="${checkout.paymentMessage()}"></p>
+      <ul><li th:each="line : ${checkout.lines()}"
+              th:text="${line.quantity() + ' × ' + line.sku() + ' — ' + line.name()
+                  + ': net ' + line.netAmount() + ' ' + checkout.currency()
+                  + ', tax ' + line.taxAmount() + ' ' + checkout.currency()
+                  + ', gross ' + line.grossAmount() + ' ' + checkout.currency()
+                  + ', discount ' + line.discount() + ' ' + checkout.sourceCurrency()}"></li></ul>
+      <form th:if="${actor.role().name() == 'ADMIN' and checkout.accountId() != null and checkout.status().name() == 'APPROVED_PENDING_WORKFLOW'}"
+            method="post" th:action="@{/storefront/reorder}">
+        <input type="hidden" name="checkoutId" th:value="${checkout.id()}">
+        <button class="btn btn-outline-primary" type="submit">Rebuild B2B basket</button>
+      </form>
+    </div>
+  </section>
+  <nav aria-label="Checkout history pages" class="d-flex gap-2">
+    <a class="btn btn-outline-secondary" th:if="${page > 0}"
+       th:href="@{/storefront/orders(page=${page - 1})}">Previous</a>
+    <a class="btn btn-outline-secondary" th:if="${checkouts.hasNext()}"
+       th:href="@{/storefront/orders(page=${page + 1})}">Next</a>
+  </nav>
+</main>
+</body>
+</html>

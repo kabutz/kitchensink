@@ -22,7 +22,8 @@
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <h1 th:text="${'Invoice ' + invoice.reference()}"></h1>
   <p>
-    Status <strong th:text="${invoice.status()}"></strong> ·
+    Status <strong th:text="${invoice.status()}"></strong>
+    <span class="badge text-bg-info" th:if="${invoice.proForma()}">Pro forma</span> ·
     Customer <span th:text="${invoice.accountName()}"></span> ·
     Gross <span th:text="${invoice.grossAmount()}"></span> ·
     Open <span th:text="${invoice.openBalance()}"></span> ·
@@ -63,10 +64,19 @@
     </table>
   </section>
   <div class="mb-3" th:if="${invoice.status().name() == 'DRAFT' and actor.role().name() == 'ADMIN'}">
-    <form class="d-inline" method="post" th:action="@{/receivables/invoices/{id}/post(id=${invoice.id()})}">
+    <form th:if="${invoice.proForma()}" class="d-inline" method="post"
+          th:action="@{/receivables/invoices/{id}/convert-pro-forma(id=${invoice.id()})}">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <button class="btn btn-primary" type="submit">Convert pro forma</button>
+    </form>
+    <form th:if="${!invoice.proForma()}" class="d-inline" method="post"
+          th:action="@{/receivables/invoices/{id}/post(id=${invoice.id()})}">
       <input type="hidden" name="_csrf" th:value="${_csrf.token}">
       <button class="btn btn-primary" type="submit">Post invoice</button>
     </form>
+    <p th:if="${invoice.proForma()}" class="text-muted d-inline-block ms-2 mb-0">
+      Posting is disabled while this invoice is a pro forma draft.
+    </p>
     <form class="d-inline-block ms-2" method="post" th:action="@{/receivables/invoices/{id}/cancel(id=${invoice.id()})}">
       <input type="hidden" name="_csrf" th:value="${_csrf.token}">
       <input class="form-control d-inline-block w-auto" name="reason" maxlength="240" required placeholder="Cancel reason">

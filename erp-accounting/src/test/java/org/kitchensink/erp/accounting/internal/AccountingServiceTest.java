@@ -63,6 +63,10 @@ class AccountingServiceTest {
                 () -> accounting.mapAccount(VIEWER, 1, AccountRole.CASH, account("1000")));
         accounting.mapAccount(ADMIN, 1, AccountRole.CASH, account("1000"));
         assertEquals("1000", accounting.requireMappedAccount(VIEWER, 1, AccountRole.CASH).code());
+        accounting.mapAccount(ADMIN, 1, AccountRole.ACCOUNTS_PAYABLE, account("2000"));
+        assertEquals("2000", accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_PAYABLE).code());
+        accounting.mapAccount(ADMIN, 1, AccountRole.REVENUE, revenue);
+        assertEquals("4000", accounting.requireMappedAccount(VIEWER, 1, AccountRole.REVENUE).code());
         accounting.clearAccountMapping(ADMIN, 1, AccountRole.EXPENSE);
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE));
@@ -77,6 +81,38 @@ class AccountingServiceTest {
                 () -> accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE));
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.mapAccount(ADMIN, 1, AccountRole.EXPENSE, expense));
+    }
+
+    /** Inactive accounts remain usable historically but cannot become new parent accounts. */
+    @Test
+    @Transactional
+    void inactiveAccountCannotBecomeParent() {
+        assertThrows(IllegalArgumentException.class, () -> accounting.createAccount(ADMIN, 1,
+                "NO-ACCOUNT-TYPE", "Missing type", null, null));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createAccount(ADMIN, 1,
+                null, "Missing code", AccountType.ASSET, null));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createAccount(ADMIN, 1,
+                "NULL-NAME", null, AccountType.ASSET, null));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createAccount(ADMIN, 1,
+                "EMPTY-NAME", "   ", AccountType.ASSET, null));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createAccount(ADMIN, 1,
+                "LONG-NAME", "x".repeat(121), AccountType.ASSET, null));
+        long activeParent = accounting.createAccount(ADMIN, 1, "ACTIVE-PARENT", "Active parent",
+                AccountType.ASSET, null);
+        long child = accounting.createAccount(ADMIN, 1, "ACTIVE-CHILD", "Valid child",
+                AccountType.ASSET, activeParent);
+        accounting.setAccountActive(ADMIN, 1, activeParent, true);
+        assertEquals(activeParent, jdbc.queryForObject("SELECT parent_id FROM accounting_account "
+                + "WHERE entity_id = 1 AND id = ?", Long.class, child));
+        long parent = accounting.createAccount(ADMIN, 1, "INACTIVE-PARENT", "Inactive parent",
+                AccountType.ASSET, null);
+        accounting.setAccountActive(ADMIN, 1, parent, false);
+        accounting.setAccountActive(ADMIN, 1, parent, false);
+
+        assertThrows(IllegalArgumentException.class, () -> accounting.createAccount(ADMIN, 1,
+                "INACTIVE-CHILD", "Invalid child", AccountType.ASSET, parent));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account "
+                + "WHERE entity_id = 1 AND code = 'INACTIVE-CHILD'", Integer.class));
     }
 
     /** Checks balanced validation, idempotent posting, immutable lifecycle and exact reversal. */
@@ -95,6 +131,51 @@ class AccountingServiceTest {
         assertEquals(2, accounting.journalHistory(VIEWER, 1, id).size());
         assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
                 "OTHER", "SALES", "ORDER-1", DATE, "Different", lines));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE.plusDays(1), "Sale receipt", lines));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Different description", lines));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt", null));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt", List.of(lines.getFirst())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt",
+                java.util.Arrays.asList(null, lines.getLast())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt",
+                List.of(line(revenue, "125.00", "0", "Receipt"), lines.getLast())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt",
+                List.of(line(cash, "124.00", "0", "Receipt"), line(revenue, "0", "124.00", "Sale"))));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt",
+                List.of(line(cash, "125.00", "0", "Changed memo"), lines.getLast())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt",
+                List.of(lines.getFirst(), line(revenue, "0", "124.00", "Sale"))));
+        long firstCenter = accounting.createCostCenter(ADMIN, 1, "RETRY-CC-1", "Retry dimension one");
+        long secondCenter = accounting.createCostCenter(ADMIN, 1, "RETRY-CC-2", "Retry dimension two");
+        long dimensionalExpense = account("6000");
+        long dimensionalEquity = account("3000");
+        var withDimension = List.of(new JournalLineRequest(dimensionalExpense, new BigDecimal("125.00"),
+                BigDecimal.ZERO, firstCenter, "Expense"),
+                new JournalLineRequest(dimensionalEquity, BigDecimal.ZERO, new BigDecimal("125.00"), null,
+                        "Equity"));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt", withDimension));
+        accounting.postBalanced(ADMIN, 1, "SALE-2", "SALES", "ORDER-2", DATE,
+                "Dimensioned receipt", withDimension);
+        var differentCenter = List.of(new JournalLineRequest(dimensionalExpense, new BigDecimal("125.00"),
+                BigDecimal.ZERO, secondCenter, "Expense"),
+                new JournalLineRequest(dimensionalEquity, BigDecimal.ZERO, new BigDecimal("125.00"), null,
+                        "Equity"));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-2", "SALES", "ORDER-2", DATE, "Dimensioned receipt", differentCenter));
+        var missingAmount = List.of(new JournalLineRequest(cash, null, BigDecimal.ZERO, null, "Receipt"),
+                lines.get(1));
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "SALE-1", "SALES", "ORDER-1", DATE, "Sale receipt", missingAmount));
         assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
                 "UNBALANCED", "MANUAL", "UNBALANCED", DATE, "Bad",
                 List.of(line(cash, "10.00", "0", ""), line(revenue, "0", "9.00", ""))));
@@ -111,7 +192,13 @@ class AccountingServiceTest {
         long reversalId = accounting.reverseJournal(ADMIN, 1, id, "REV-1", DATE.plusDays(1), "Correction");
         assertEquals(reversalId, accounting.reverseJournal(ADMIN, 1, id, "REV-1", DATE.plusDays(1), "Correction"));
         assertThrows(IllegalArgumentException.class,
+                () -> accounting.reverseJournal(ADMIN, 1, id, "OTHER-REV", DATE.plusDays(1), "Correction"));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.reverseJournal(ADMIN, 1, id, "REV-1", DATE.plusDays(2), "Correction"));
+        assertThrows(IllegalArgumentException.class,
                 () -> accounting.reverseJournal(ADMIN, 1, id, "REV-1", DATE.plusDays(1), "Different reason"));
+        assertEquals(id, accounting.postBalanced(ADMIN, 1, "SALE-1", "SALES", "ORDER-1",
+                DATE, "Sale receipt", lines));
         assertEquals(JournalStatus.REVERSED, accounting.journal(VIEWER, 1, id).status());
         assertEquals(id, accounting.journal(VIEWER, 1, reversalId).reversalOfId());
         assertEquals(new BigDecimal("125.00"), accounting.journal(VIEWER, 1, reversalId).lines().getFirst().credit());
@@ -145,6 +232,77 @@ class AccountingServiceTest {
                         new JournalLineRequest(equity, BigDecimal.ZERO, overflow, null, "Equity"))));
         assertEquals(journalCount, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Long.class));
+    }
+
+    /** Rejects malformed draft headers and line values before any journal can be persisted. */
+    @Test
+    @Transactional
+    void draftJournalRejectsInvalidHeadersAndLineStates() {
+        long cash = account("1000");
+        long equity = account("3000");
+        var validLines = List.of(line(cash, "1.00", "0", "Cash"), line(equity, "0", "1.00", "Equity"));
+        long journalCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1",
+                Long.class);
+
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "BAD REFERENCE", "MANUAL", "BAD-REFERENCE", DATE, "Invalid reference", validLines));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "NULL-DATE", "MANUAL", "NULL-DATE", null, "Missing date", validLines));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "NULL-LINES", "MANUAL", "NULL-LINES", DATE, "Missing lines", null));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "ONE-LINE", "MANUAL", "ONE-LINE", DATE, "One line", List.of(validLines.getFirst())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "NULL-LINE", "MANUAL", "NULL-LINE", DATE, "Null line",
+                java.util.Arrays.asList(validLines.getFirst(), null)));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "NULL-AMOUNT", "MANUAL", "NULL-AMOUNT", DATE, "Null amount",
+                List.of(new JournalLineRequest(cash, null, BigDecimal.ZERO, null, "Cash"), validLines.getLast())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "NEGATIVE-AMOUNT", "MANUAL", "NEGATIVE-AMOUNT", DATE, "Negative amount",
+                List.of(new JournalLineRequest(cash, new BigDecimal("-1.00"), BigDecimal.ZERO, null, "Cash"),
+                        validLines.getLast())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "ZERO-SIDES", "MANUAL", "ZERO-SIDES", DATE, "Zero sides",
+                List.of(new JournalLineRequest(cash, BigDecimal.ZERO, BigDecimal.ZERO, null, "Cash"),
+                        validLines.getLast())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "TWO-SIDES", "MANUAL", "TWO-SIDES", DATE, "Two positive sides",
+                List.of(new JournalLineRequest(cash, BigDecimal.ONE, BigDecimal.ONE, null, "Cash"),
+                        validLines.getLast())));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "LONG-MEMO", "MANUAL", "LONG-MEMO", DATE, "Long memo",
+                List.of(new JournalLineRequest(cash, BigDecimal.ONE, BigDecimal.ZERO, null, "x".repeat(241)),
+                        new JournalLineRequest(equity, BigDecimal.ZERO, BigDecimal.ONE, null, "Equity"))));
+        long inactive = accounting.createAccount(ADMIN, 1, "INACTIVE-JOURNAL", "Inactive journal account",
+                AccountType.EXPENSE, null);
+        accounting.setAccountActive(ADMIN, 1, inactive, false);
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "INACTIVE-ACCOUNT", "MANUAL", "INACTIVE-ACCOUNT", DATE, "Inactive account",
+                List.of(line(inactive, "1.00", "0", "Expense"), line(equity, "0", "1.00", "Equity"))));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createDraft(ADMIN, 1,
+                "MISSING-CENTER", "MANUAL", "MISSING-CENTER", DATE, "Missing dimension",
+                List.of(new JournalLineRequest(cash, BigDecimal.ONE, BigDecimal.ZERO, Long.MAX_VALUE, "Cash"),
+                        new JournalLineRequest(equity, BigDecimal.ZERO, BigDecimal.ONE, null, "Equity"))));
+        assertEquals(journalCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Long.class));
+    }
+
+    /** A balanced posting retry completes an identical draft source rather than duplicating it. */
+    @Test
+    @Transactional
+    void balancedPostingCompletesMatchingDraft() {
+        long cash = account("1000");
+        long equity = account("3000");
+        var lines = List.of(new JournalLineRequest(cash, BigDecimal.ONE, BigDecimal.ZERO, null, null),
+                new JournalLineRequest(equity, BigDecimal.ZERO, BigDecimal.ONE, null, null));
+        long draft = accounting.createDraft(ADMIN, 1, "DRAFT-REPLAY", "MANUAL", "DRAFT-REPLAY",
+                DATE, "Matching draft", lines);
+
+        assertEquals(draft, accounting.postBalanced(ADMIN, 1, "DRAFT-REPLAY", "MANUAL", "DRAFT-REPLAY",
+                DATE, "Matching draft", lines));
+        assertEquals(JournalStatus.POSTED, accounting.journal(VIEWER, 1, draft).status());
+        assertEquals(2, accounting.journalHistory(VIEWER, 1, draft).size());
     }
 
     /** Opening sources are idempotent, and a failed post leaves a recoverable draft. */
@@ -279,16 +437,29 @@ class AccountingServiceTest {
     void accountingPeriodCloseAndReopenGatePosting() {
         long periodId = platform.fiscalPeriods(ADMIN, 1).stream()
                 .filter(period -> period.name().equals("FY30")).findFirst().orElseThrow().id();
+        long draft = accounting.createDraft(ADMIN, 1, "CLOSE-BLOCKER", "MANUAL", "CLOSE-BLOCKER",
+                DATE, "Draft blocks close", List.of(line(account("1000"), "1.00", "0", "Cash"),
+                        line(account("4000"), "0", "1.00", "Revenue")));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.closePeriod(ADMIN, 1, periodId, "Draft still open"));
+        accounting.cancelDraft(ADMIN, 1, draft, "Remove close blocker");
         var closed = accounting.closePeriod(ADMIN, 1, periodId, "Checklist passed");
         assertTrue(closed.closed());
-        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
-                "CLOSED", "MANUAL", "CLOSED", DATE, "Closed-period journal",
-                List.of(line(account("1000"), "10.00", "0", ""),
-                        line(account("4000"), "0", "10.00", ""))));
+        assertEquals("Checklist passed", accounting.closePeriod(ADMIN, 1, periodId, "Ignored repeat").reason());
+        platform.createFiscalPeriod(ADMIN, 1, "FY31-OPEN", LocalDate.of(2031, 1, 1), LocalDate.of(2031, 12, 31));
+        long openPeriodId = platform.fiscalPeriods(ADMIN, 1).stream()
+                .filter(period -> period.name().equals("FY31-OPEN")).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.reopenPeriod(ADMIN, 1, openPeriodId, "Never closed"));
         var reopened = accounting.reopenPeriod(ADMIN, 1, periodId, "Correction required");
         assertFalse(reopened.closed());
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.reopenPeriod(ADMIN, 1, periodId, "Already open"));
+        assertTrue(accounting.closePeriod(ADMIN, 1, periodId, "Reclosed after correction").closed());
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalanced(ADMIN, 1,
+                "CLOSED", "MANUAL", "CLOSED", DATE, "Closed-period journal",
+                List.of(line(account("1000"), "10.00", "0", ""),
+                        line(account("4000"), "0", "10.00", ""))));
         assertThrows(SecurityException.class, () -> accounting.closePeriod(VIEWER, 1, periodId, "Denied"));
         assertEquals(1, accounting.periodCloses(VIEWER, 1).size());
     }
@@ -300,6 +471,7 @@ class AccountingServiceTest {
         long expense = accounting.createAccount(ADMIN, 1, "TEST-EXP", "Test expense",
                 AccountType.EXPENSE, null);
         long center = accounting.createCostCenter(ADMIN, 1, "TEST-CC", "Testing");
+        accounting.setCostCenterActive(ADMIN, 1, center, true);
         long accrual = accounting.createRecurringAccrual(ADMIN, 1, "RENT", "Monthly rent",
                 expense, account("1000"), new BigDecimal("80.00"), 1, DATE);
         assertEquals(1, accounting.recurringAccruals(VIEWER, 1).stream()
@@ -308,8 +480,20 @@ class AccountingServiceTest {
         assertEquals(JournalStatus.DRAFT, accounting.journal(VIEWER, 1, draft).status());
         assertEquals(DATE.plusMonths(1), accounting.recurringAccruals(VIEWER, 1).stream()
                 .filter(row -> row.id() == accrual).findFirst().orElseThrow().nextDate());
-        assertTrue(accounting.searchJournals(VIEWER, 1, "RENT", JournalStatus.DRAFT, 0, 1).entries().size() == 1);
-        assertFalse(accounting.searchJournals(VIEWER, 1, "", null, 0, 1).entries().isEmpty());
+        assertTrue(accounting.searchJournals(VIEWER, 1, "Monthly", JournalStatus.DRAFT, 0, 1)
+                .entries().size() == 1);
+        long quarterly = accounting.createRecurringAccrual(ADMIN, 1, "QUARTER", "Quarterly rent",
+                expense, account("1000"), new BigDecimal("25.00"), 3, DATE);
+        var quarterlyLines = List.of(line(expense, "25.00", "0", "Quarterly rent"),
+                line(account("1000"), "0", "25.00", "Quarterly rent"));
+        long existingQuarterlyDraft = accounting.createDraft(ADMIN, 1,
+                "ACCR-" + quarterly + "-" + DATE, "ACCRUAL", quarterly + ":" + DATE,
+                DATE, "Quarterly rent", quarterlyLines);
+        assertEquals(existingQuarterlyDraft, accounting.generateRecurringAccrual(ADMIN, 1, quarterly));
+        assertEquals(DATE, accounting.recurringAccruals(VIEWER, 1).stream()
+                .filter(row -> row.id() == quarterly).findFirst().orElseThrow().nextDate());
+        assertTrue(accounting.searchJournals(VIEWER, 1, "", null, 0, 1).hasNext());
+        assertFalse(accounting.searchJournals(VIEWER, 1, "Monthly", null, 0, 1).hasNext());
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.searchJournals(VIEWER, 1, null, null, 0, 10));
         long dimensionalDraft = accounting.createDraft(ADMIN, 1, "DIMENSION", "MANUAL", "DIMENSION",
@@ -340,6 +524,13 @@ class AccountingServiceTest {
                 () -> accounting.searchAccounts(VIEWER, 1, "", null, false, -1, 10));
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.searchAccounts(VIEWER, 1, "", null, false, 0, 101));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.searchAccounts(VIEWER, 1, "A".repeat(101), null, false, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.searchAccounts(VIEWER, 1, "", null, false, 1001, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.searchAccounts(VIEWER, 1, "", null, false, 0, 0));
+        assertFalse(accounting.searchAccounts(VIEWER, 1, "", null, false, 1000, 1).hasNext());
         platform.createLegalEntity(ADMIN, "ACCT-OTHER", "Other books", "EUR");
         long other = platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals("ACCT-OTHER"))
                 .findFirst().orElseThrow().id();
@@ -413,11 +604,28 @@ class AccountingServiceTest {
         int worksheetCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_consolidation_worksheet",
                 Integer.class);
         assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(1L, subsidiary), null, DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(1L, subsidiary), "CHF", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, null, "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(), "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, java.util.Collections.nCopies(26, 1L), "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, java.util.Arrays.asList(1L, null), "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
                 ADMIN, 1, List.of(subsidiary), "EUR", DATE, java.util.Map.of()));
         assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
                 ADMIN, 1, List.of(1L, 1L), "EUR", DATE, java.util.Map.of()));
         assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
                 ADMIN, 1, List.of(1L, subsidiary), "EUR", DATE, java.util.Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(1L, subsidiary), "EUR", DATE, null));
+        assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
+                ADMIN, 1, List.of(1L, subsidiary), "EUR", DATE,
+                java.util.Map.of(subsidiary, BigDecimal.ZERO)));
         assertThrows(IllegalArgumentException.class, () -> accounting.createConsolidationWorksheet(
                 ADMIN, 1, List.of(1L, subsidiary), "EUR", DATE,
                 java.util.Map.of(subsidiary, new BigDecimal("1.123456789"))));

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Projects', 'projects', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><title>Projects · KitchenSink ERP</title></head>
+<body>
+<div id="page-content">
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+  <div th:replace="~{platform/fragments/components :: pageHeader('Projects', 'Customer delivery portfolio and planned work breakdown.', 'Operations')}"></div>
+
+  <section class="ks-panel" aria-labelledby="project-search-title">
+    <div class="ks-panel-heading"><div><h2 id="project-search-title">Project portfolio</h2>
+      <p>Budgets are in the selected legal entity’s functional currency; no actual cost or billing is posted here.</p></div></div>
+    <form method="get" th:action="@{/projects}" class="row g-2 align-items-end mb-3">
+      <div class="col-md-8"><label class="form-label" for="project-query">Search projects</label>
+        <input id="project-query" class="form-control" name="q" type="search" maxlength="100" th:value="${query}"></div>
+      <div class="col-md-2"><label class="form-label" for="project-page">Page</label>
+        <input id="project-page" class="form-control" name="page" type="number" min="0" max="1000" th:value="${page}"></div>
+      <div class="col-md-2"><button class="btn btn-outline-primary w-100" type="submit">Search</button></div>
+    </form>
+    <div th:if="${#lists.isEmpty(projectsPage.entries())}"
+         th:replace="~{platform/fragments/components :: emptyState('No projects found', 'Create a project with an existing CRM customer to begin planning work.', null, null)}"></div>
+    <div class="table-responsive" th:if="${!#lists.isEmpty(projectsPage.entries())}">
+      <table class="table table-hover align-middle"><thead><tr><th>Reference</th><th>Customer</th><th>Schedule</th><th class="text-end">Budget</th><th>Status</th></tr></thead>
+        <tbody><tr th:each="project : ${projectsPage.entries()}">
+          <td><a th:href="@{/projects/{id}(id=${project.id()})}" th:text="${project.reference() + ' — ' + project.name()}">Project</a></td>
+          <td th:text="${project.customerReference() + ' — ' + project.customerName()}">Customer</td>
+          <td th:text="${project.startsOn() + ' – ' + project.endsOn()}">Dates</td>
+          <td class="text-end" th:text="${project.currency() + ' ' + #numbers.formatDecimal(project.budgetAmount(), 1, 2)}">Budget</td>
+          <td th:text="${project.status()}">ACTIVE</td>
+        </tr></tbody>
+      </table>
+    </div>
+    <nav aria-label="Project pages" class="d-flex justify-content-between" th:if="${projectsPage.hasNext() or page > 0}">
+      <a class="btn btn-outline-secondary btn-sm" th:if="${page > 0}" th:href="@{/projects(q=${query},page=${page - 1})}">Previous</a>
+      <a class="btn btn-outline-secondary btn-sm ms-auto" th:if="${projectsPage.hasNext()}" th:href="@{/projects(q=${query},page=${page + 1})}">Next</a>
+    </nav>
+  </section>
+
+  <section class="ks-panel mt-4" aria-labelledby="new-project-title" th:if="${actor.role().name() == 'ADMIN'}">
+    <div class="ks-panel-heading"><div><h2 id="new-project-title">Create project</h2><p>Customer identity is validated through CRM and retained as a creation-time snapshot.</p></div></div>
+    <form method="post" th:action="@{/projects}" class="row g-3">
+      <div class="col-md-3"><label class="form-label" for="project-reference">Reference</label><input id="project-reference" class="form-control" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
+      <div class="col-md-5"><label class="form-label" for="project-name">Name</label><input id="project-name" class="form-control" name="name" maxlength="160" required></div>
+      <div class="col-md-4"><label class="form-label" for="customer-account">CRM customer</label>
+        <select id="customer-account" class="form-select" name="customerAccountId" required>
+          <option value="">Select a customer</option><option th:each="customer : ${customerAccounts}" th:value="${customer.id()}" th:text="${customer.reference() + ' — ' + customer.name()}"></option>
+        </select>
+      </div>
+      <div class="col-md-3"><label class="form-label" for="project-start">Starts on</label><input id="project-start" class="form-control" name="startsOn" type="date" required></div>
+      <div class="col-md-3"><label class="form-label" for="project-end">Ends on</label><input id="project-end" class="form-control" name="endsOn" type="date" required></div>
+      <div class="col-md-3"><label class="form-label" for="project-budget">Budget (<span th:text="${selectedEntity.currency()}">EUR</span>)</label><input id="project-budget" class="form-control" name="budgetAmount" type="number" min="0" step="0.01" required></div>
+      <div class="col-md-3"><label class="form-label" for="project-key">Idempotency key</label><input id="project-key" class="form-control" name="idempotencyKey" maxlength="100" required></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit">Create project</button></div>
+    </form>
+  </section>
+</div>
+</body>
+</html>

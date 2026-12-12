@@ -31,6 +31,17 @@
         th:action="@{/inventory/transfers/{id}/receive(id=${transfer.id()})}">
     <button class="btn btn-primary" type="submit">Receive at destination</button>
   </form>
+  <form th:if="${transfer.status() == 'DISPATCHED'}" method="post"
+        th:action="@{/inventory/transfers/{id}/reverse(id=${transfer.id()})}">
+    <h2 class="h5 mt-3">Return dispatched stock to source</h2>
+    <p>Use only when all dispatched goods are physically back at the original source bin.
+      This cancels the transfer and restores its captured quantities and cost. Accounting remains pending.</p>
+    <label class="form-label" for="returnedOn">Physical return date</label>
+    <input class="form-control" id="returnedOn" name="returnedOn" type="date" required>
+    <label class="form-label" for="reversalReason">Reason for return</label>
+    <input class="form-control" id="reversalReason" name="reason" maxlength="240" required>
+    <button class="btn btn-warning mt-2" type="submit">Confirm all stock is back at source</button>
+  </form>
   <form th:if="${transfer.status() == 'DRAFT'}" method="post"
         th:action="@{/inventory/transfers/{id}/cancel(id=${transfer.id()})}">
     <label for="cancelReason">Cancellation reason</label><input class="form-control" id="cancelReason" name="reason" maxlength="240" required>

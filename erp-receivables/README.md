@@ -16,8 +16,11 @@ or Accounting.
 Sales-sourced drafts snapshot customer, SKU, unit price and tax from the Sales
 order line and reject quantities above the current billable amount. Manual
 drafts resolve tax through Pricing and require a CRM customer identifier.
-Drafts are editable/cancellable; posting is irreversible. Draft detail shows a
-**posting preview** of role-mapped GL lines without posting.
+**Pro forma** drafts use the same manual args with `pro_forma=true`;
+`postInvoice` rejects them until `convertProForma` clears the flag (history
+note; still DRAFT). Drafts are editable/cancellable; posting is irreversible.
+Draft detail shows a **posting preview** of role-mapped GL lines without posting.
+Migration: `V11003__receivables_pro_forma.sql`.
 
 On post:
 
@@ -28,6 +31,8 @@ On post:
 4. Open balance starts at gross.
 
 Print layout: `/receivables/invoices/{id}/print` (read-only, print CSS).
+Operator: Create pro forma on `/receivables`; detail badge + Convert; Post hidden
+while pro forma.
 
 ## Credit notes
 
@@ -58,8 +63,13 @@ reuse the line unit price / tax snapshot. Draft → post:
 ## Payments
 
 Payments `recordPayment` create and post atomically (`CUSTOMER-PAYMENT`:
-Dr CASH / Cr AR), then allocate to open invoices. Unallocated remaining can be
-refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH).
+Dr CASH / Cr AR), then allocate to open invoices. `amount` remains the original
+receipt; `refundedAmount` tracks cumulative refunds. The invariant is
+`allocatedAmount + remainingAmount + refundedAmount = amount`. Unallocated
+remaining can be refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH), including after
+partial allocation; the payment screen displays original, refunded and remaining
+amounts separately. Each refund has an entity-unique `refundReference`; an
+identical retry is a no-op, while reuse with a changed amount or reason rejects.
 
 ## Dunning simulation
 
@@ -137,3 +147,6 @@ local teaching identities, not production authentication.
 - `V11001__receivables_ar.sql` — invoices, credits, payments
 - `V11002__receivables_writeoff_dunning_debit.sql` — write-offs, debit notes, dunning runs;
   relaxes open-balance ≤ gross so debit notes can increase AR
+- `V11003__receivables_pro_forma.sql` — pro forma invoice drafts
+- `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints
+- `V11005__receivables_refund_idempotency.sql` — entity-unique refund references and retry payloads

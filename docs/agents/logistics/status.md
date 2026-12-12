@@ -2,7 +2,8 @@
 
 AI-generated educational example. Not production software.
 
-Branch: feature/logistics. Base: 16edff5a74faaed8de5af7254879f4acc808d6e3.
+Branch: feature/logistics. Continuation base: cedf54ec8eae023bfdac00e5e700e64524dfa15e.
+Initial assignment base: 16edff5a74faaed8de5af7254879f4acc808d6e3.
 Worktree verified: /Users/heinz/git/kitchensink-logistics. Reserved HTTP port: 8084.
 No manually started application server or persistent runtime database.
 
@@ -12,7 +13,9 @@ No manually started application server or persistent runtime database.
   transfer, count, adjustment, return, reorder, valuation and trace pages/APIs
   preserved. This session adds concurrent receipt retry safety, complete issue
   selection retry checks, active-storage allocation eligibility, return cent
-  conservation and an authorized exact movement-ID read.
+  conservation and an authorized exact movement-ID read. Continuation fixes
+  reorder-only pagination and adds dispatched transfer reversal with exact
+  source cost/quantity and serial/lot restoration.
 - Procurement PARTIAL: existing supplier sourcing, PO, approval/amendment,
   acknowledgment, partial receipt and vendor return workflows preserved. Added
   concurrent partial receipt retry/return reconciliation test. Purchasing receipts
@@ -90,9 +93,95 @@ sales-line reservation ownership, partial consume/release and exact receipt/AP/
 COGS/return event/currency snapshots before dependent production implementation.
 Owner acceptance/merge is pending; no E2E journal posting was performed.
 
-Next inventory work: correct pagination of zero-stock reorder points (currently
-appended only on page zero), review terminal retries and transfer reversals, then
-expand negative/rollback/traceability tests and coverage. Complete per-module UI
+Zero-stock reorder pagination is corrected in 1a7bcaa. Dispatched transfer
+reversal is implemented in the current checkpoint. Next inventory work: review
+terminal reservation/transfer retry contracts, then expand remaining negative,
+rollback and traceability coverage. Complete per-module UI
 shell after UI handoff; inspect the full remaining procurement/fulfillment rule
 matrix rather than relying on stale global completion claims. No upgrade from a
 prior integration database was tested; this session adds no migration.
+
+## Continuation from synchronized baseline cedf54e
+
+Worktree/branch reverified clean at cedf54ec8eae023bfdac00e5e700e64524dfa15e.
+Previous logistics commits and QA's independently named rollback regression are
+present; no branch sync or merge was performed by this continuation.
+INV-READ-02/03 reproduced two failures on the existing implementation (2 tests,
+2 assertion failures, no errors): omitted never-stocked reorder SKU and false
+hasNext for reorder-only pages. Correction combines stock/transit and zero reorder
+rows before SQL filtering/order/paging, and captures SKU snapshot when setting a
+threshold. Focused `./mvnw -pl erp-inventory -am verify` with Java 25 PASS after
+correction. Additional real dashboard pagination regression added; verification
+pending. No migration, dependency or shared file changed.
+
+Pagination UI checkpoint: `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home
+./mvnw -pl erp-inventory -am verify` PASS including the 21-bin real dashboard
+second-page regression. No disabled tests or schema changes. Full reactor validation
+will run after the next owned transfer-reversal slice; per-slice full clean cadence
+is superseded by the parallel-development assignment.
+
+Pagination checkpoint committed as 1a7bcaa. Focused reactor counts: Foundation 4,
+Catalog 12, Inventory 19; zero failures/errors/skips (Inventory includes independent
+QA rollback test). Transfer reversal proposal published before implementation in
+transfer-reversal-proposal.md. New API/controller/form restore dispatched goods to
+source with exact captured values, CANCELLED terminal state and stable compensating
+event; no migration or journal. Initial reversal focused verify PASS (22 inventory
+tests), then lot/expiry and real-form coverage added; focused verify + Javadoc PASS
+with existing missing documentation warnings. Extra deterministic received-state,
+real foreign-entity and reference-collision cases are included in the pending final
+root verification. Full Java 25 clean verify is running outside sandbox for HTTP
+and named-module tests; do not treat this slice as verified until it finishes.
+
+## Final continuation checkpoint — 2026-12-11 23:57:46 Europe/Athens
+
+`JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home ./mvnw clean verify`
+PASS outside sandbox: 19-module reactor, 225 tests, zero failures/errors/skips.
+Inventory 24 (including separate QA regression), Procurement 11, Fulfillment 6,
+packaged DistributionIT 12. Existing named-module HTTP/restart workflows passed;
+new reversal is covered by database/concurrency and real-controller/form MVC tests,
+not a newly added packaged HTTP scenario or end-to-end journal test.
+
+Inventory module JaCoCo unit/database/MVC report: 1135/1334 lines (85.08%),
+312/491 branches (63.54%). Targets remain unmet. Existing missing Javadoc warnings
+remain; no doclint suppression or build/test/coverage gate change was introduced.
+
+Owned changes: Inventory API, JDBC service, controller, transfer template, service
+and MVC tests, inventory README and logistics status/contracts/proposal/handoff.
+No migration, dependency, module descriptor, app wiring, shared presentation or
+other-owner source/test file changed. No branch sync, merge or push was performed.
+All tests used disposable databases; no manually started runtime remains.
+
+Pagination is committed as 1a7bcaa. The transfer-reversal checkpoint is included
+in this commit. Its proposal remains PROPOSED until accepted/merged by owners.
+Next: terminal reservation/transfer retry contracts and remaining inventory
+negative/traceability coverage, followed by ready procurement/fulfillment slices.
+Workflow/Finance coupling and spec 00 end-to-end posting verification remain blocked
+on the owner-mediated integration work described in handoff.md.
+
+## Night continuation — base 6486e79
+
+Branch/worktree reverified clean at 6486e797bb496d7620b7eaa20ec83357b1d1b450
+(owner's master merge includes QA documentation and a Treasury regression).
+No merge, fetch, push or edit outside owned paths by this continuation.
+Published terminal-retry-proposal.md before implementing unchanged-signature
+reservation release/fulfillment and transfer dispatch/receipt retry semantics.
+INV-IDEM-03/04/05 verify concurrent duplicate effects and a release/consume race.
+The old repeated transfer-receipt failure assertion is intentionally updated to
+expect the original event, as specified by the proposal. Invalid/cancelled states
+remain rejected. Focused Java 25 verify/Javadoc running; no schema or wiring change.
+
+During verification, HEAD advanced externally to 7e53123b4c355a9ae2f7448bb90e5ad5e55042a1
+(`Merge remote-tracking branch origin/master into feature/logistics`); this agent
+did not issue that merge. Owned uncommitted changes remain present and are being
+reverified against that actual HEAD. Initial terminal test run had one fixture
+assertion failure: receipt reference overlapped the transfer search prefix (3
+matches versus intended 2). Renamed the fixture receipt reference; production
+behavior was not changed to satisfy that assertion. Final focused run includes
+that correction and the release/fulfillment race.
+
+Terminal retry focused result: Java 25 `./mvnw -pl erp-inventory -am verify
+javadoc:javadoc` PASS at 7e53123; Inventory 27, Catalog 12, Foundation 4 tests,
+zero failures/errors/skips. Existing Javadoc missing-tag warnings remain. Source,
+API documentation and tests form a passing owned checkpoint; full reactor will
+follow the next stock-adjustment validation slice. No disabled gates or schema
+change; this does not certify full scope or coupled journal effects.

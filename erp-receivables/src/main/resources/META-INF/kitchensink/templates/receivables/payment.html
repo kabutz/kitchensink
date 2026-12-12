@@ -18,6 +18,7 @@
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <h1 th:text="${'Payment ' + payment.reference()}"></h1>
   <p>Status <strong th:text="${payment.status()}"></strong> · Amount <span th:text="${payment.amount()}"></span>
+    · Refunded <span th:text="${payment.refundedAmount()}"></span>
     · Remaining <span th:text="${payment.remainingAmount()}"></span></p>
   <h2>Allocations</h2>
   <ul>
@@ -44,6 +45,9 @@
     <h2>Refund unallocated</h2>
     <form method="post" th:action="@{/receivables/payments/{id}/refund(id=${payment.id()})}">
       <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <label for="refundReference">Refund reference (reuse for a retry)</label>
+      <input class="form-control" id="refundReference" name="refundReference" maxlength="40"
+             pattern="[A-Za-z0-9._-]+" required>
       <label for="refundAmount">Amount</label>
       <input class="form-control" id="refundAmount" name="amount" type="number" min="0.01" step="0.01"
              th:value="${payment.remainingAmount()}" required>

@@ -16,7 +16,15 @@
   <h1 th:text="${'Bank account ' + account.code()}"></h1>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-  <nav class="mb-3"><a th:href="@{/treasury}">Treasury</a> · <a th:href="@{/}">Home</a></nav>
+  <nav class="mb-3">
+    <a th:href="@{/treasury}">Treasury</a> ·
+    <a th:href="@{/treasury/charges}">Charges</a> ·
+    <a th:href="@{/treasury/batches}">Batches</a> ·
+    <a th:href="@{/treasury/transfers}">Transfers</a> ·
+    <a th:href="@{/treasury/forecast}">Forecast</a> ·
+    <a th:href="@{/treasury/reconcile(bankAccountId=${account.id()},asOf=${businessDate})}">Reconcile</a> ·
+    <a th:href="@{/}">Home</a>
+  </nav>
   <dl class="row">
     <dt class="col-sm-3">Name</dt><dd class="col-sm-9" th:text="${account.name()}"></dd>
     <dt class="col-sm-3">Currency</dt><dd class="col-sm-9" th:text="${account.currency()}"></dd>
