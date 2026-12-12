@@ -4,13 +4,15 @@ AI-generated educational example. Not production software.
 
 ## Automated checks
 
-`UiWebTest` requests `/dashboard`, `/ui-gallery` and a representative feature
-page (`/crm/accounts`) through the embedded HTTP server. It checks rendered
-content, unavailable dashboard data, educational fixture labeling, shared
-feature-page brand/navigation and local CSS/SVG asset responses. All 112
-standalone page templates are checked for the local theme resources and shared
-header/skip-target contract. Existing platform and feature MVC/acceptance tests
-continue to exercise their routes and server-side authorization.
+`UiWebTest` requests `/dashboard`, `/ui-gallery`, a representative standalone
+feature page (`/crm/accounts`) and the newly integrated full-shell routes
+(`/storefront`, `/assets`, `/workforce` and `/projects`) through the embedded
+HTTP server. It checks rendered content, dashboard availability states,
+educational fixture labeling, navigation entries, local CSS/SVG assets and
+current-page shell rendering. All 112 earlier standalone page templates are
+checked for the local theme resources and shared header/skip-target contract.
+Existing platform and feature MVC/acceptance tests continue to exercise their
+routes and server-side authorization.
 
 The repository gate is:
 
@@ -18,9 +20,9 @@ The repository gate is:
 ./mvnw clean verify
 ```
 
-On the current feature-page styling revision, the gate passed under Amazon
-Corretto 25.0.4.1 with 205 Surefire and 12 Failsafe tests; failures, errors and
-skips were all zero.
+On the `feature/ui` worktree based at integration point `5f75c44`,
+`JAVA_HOME=<Amazon Corretto 25.0.4.1> ./mvnw -B clean verify` passed with 301
+Surefire and 13 Failsafe tests; failures, errors and skips were all zero.
 
 This verifies the current Maven build, existing tests and named-module
 distribution checks. For a live local run after verification:

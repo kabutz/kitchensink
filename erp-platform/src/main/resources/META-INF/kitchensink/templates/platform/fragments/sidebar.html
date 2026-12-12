@@ -25,7 +25,7 @@
         <span class="ks-nav-label">Executive Dashboard</span>
       </a>
 
-      <details class="ks-nav-group" th:open="${activeNav == 'crm' or activeNav == 'catalog' or activeNav == 'pricing' or activeNav == 'quotations' or activeNav == 'sales'}">
+      <details class="ks-nav-group" th:open="${activeNav == 'crm' or activeNav == 'catalog' or activeNav == 'pricing' or activeNav == 'quotations' or activeNav == 'sales' or activeNav == 'storefront' or activeNav == 'subscriptions'}">
         <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg>
           <span class="ks-nav-label">Customers &amp; Sales</span></summary>
         <a class="ks-nav-link" th:href="@{/crm/accounts}" title="CRM"
@@ -53,9 +53,19 @@
            th:attr="aria-current=${activeNav == 'sales' ? 'page' : null}">
           <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#orders"></use></svg><span class="ks-nav-label">Sales Orders</span>
         </a>
+        <a class="ks-nav-link" th:href="@{/storefront}" title="Online Store"
+           th:classappend="${activeNav == 'storefront' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'storefront' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#orders"></use></svg><span class="ks-nav-label">Online Store</span>
+        </a>
+        <a class="ks-nav-link" th:href="@{/subscriptions}" title="Subscriptions"
+           th:classappend="${activeNav == 'subscriptions' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'subscriptions' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg><span class="ks-nav-label">Subscriptions</span>
+        </a>
       </details>
 
-      <details class="ks-nav-group" th:open="${activeNav == 'inventory' or activeNav == 'procurement'}">
+      <details class="ks-nav-group" th:open="${activeNav == 'inventory' or activeNav == 'procurement' or activeNav == 'fulfillment'}">
         <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#operations"></use></svg>
           <span class="ks-nav-label">Operations</span></summary>
         <a class="ks-nav-link" th:href="@{/inventory}" title="Inventory"
@@ -68,9 +78,14 @@
            th:attr="aria-current=${activeNav == 'procurement' ? 'page' : null}">
           <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#procurement"></use></svg><span class="ks-nav-label">Procurement</span>
         </a>
+        <a class="ks-nav-link" th:href="@{/fulfillment}" title="Fulfillment"
+           th:classappend="${activeNav == 'fulfillment' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'fulfillment' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#operations"></use></svg><span class="ks-nav-label">Fulfillment</span>
+        </a>
       </details>
 
-      <details class="ks-nav-group" th:open="${activeNav == 'accounting' or activeNav == 'reports'}">
+      <details class="ks-nav-group" th:open="${activeNav == 'accounting' or activeNav == 'reports' or activeNav == 'receivables' or activeNav == 'payables' or activeNav == 'treasury' or activeNav == 'assets'}">
         <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg>
           <span class="ks-nav-label">Finance</span></summary>
         <a class="ks-nav-link" th:href="@{/accounting}" title="General Ledger"
@@ -82,6 +97,51 @@
            th:classappend="${activeNav == 'reports' ? ' is-active' : ''}"
            th:attr="aria-current=${activeNav == 'reports' ? 'page' : null}">
           <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg><span class="ks-nav-label">Financial Statements</span>
+        </a>
+        <a class="ks-nav-link" th:href="@{/receivables}" title="Accounts Receivable"
+           th:classappend="${activeNav == 'receivables' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'receivables' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg><span class="ks-nav-label">Accounts Receivable</span>
+        </a>
+        <a class="ks-nav-link" th:href="@{/payables}" title="Accounts Payable"
+           th:classappend="${activeNav == 'payables' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'payables' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg><span class="ks-nav-label">Accounts Payable</span>
+        </a>
+        <a class="ks-nav-link" th:href="@{/treasury}" title="Treasury"
+           th:classappend="${activeNav == 'treasury' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'treasury' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg><span class="ks-nav-label">Treasury</span>
+        </a>
+        <a class="ks-nav-link" th:href="@{/assets}" title="Fixed Assets"
+           th:classappend="${activeNav == 'assets' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'assets' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#entity"></use></svg><span class="ks-nav-label">Fixed Assets</span>
+        </a>
+      </details>
+
+      <details class="ks-nav-group" th:open="${activeNav == 'workforce' or activeNav == 'projects'}">
+        <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg>
+          <span class="ks-nav-label">People &amp; Projects</span></summary>
+        <a class="ks-nav-link" th:href="@{/workforce}" title="Workforce"
+           th:classappend="${activeNav == 'workforce' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'workforce' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg><span class="ks-nav-label">Workforce</span>
+        </a>
+        <a class="ks-nav-link" th:href="@{/projects}" title="Projects"
+           th:classappend="${activeNav == 'projects' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'projects' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg><span class="ks-nav-label">Projects</span>
+        </a>
+      </details>
+
+      <details class="ks-nav-group" th:open="${activeNav == 'risk'}">
+        <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg>
+          <span class="ks-nav-label">Management</span></summary>
+        <a class="ks-nav-link" th:href="@{/risk}" title="Risk"
+           th:classappend="${activeNav == 'risk' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'risk' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg><span class="ks-nav-label">Risk</span>
         </a>
       </details>
 
