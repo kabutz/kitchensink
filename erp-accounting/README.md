@@ -67,8 +67,10 @@ figures, not compliant tax advice.
 The local pages provide chart and cost-center maintenance, searchable/paged
 journals, draft creation, preview/detail, post/cancel/reversal, trial balance,
 P&amp;L, balance sheet, period close/reopen, accrual schedule generation, and
-consolidation snapshot/elimination editing. All mutations require the local
-administrator persona and append Platform audit history transactionally.
+consolidation snapshot/elimination editing. The ledger page also supports
+atomic batch posting, paged batch search and batch detail with journal links.
+All mutations require the local administrator persona and append Platform
+audit history transactionally.
 Accrual generation creates a draft and advances its schedule atomically; a
 cancelled generated draft is not automatically re-created. Platform fiscal
 period closure remains irreversible; the accounting close overlay may be
@@ -91,8 +93,11 @@ This module simulates accounting for education and is not production software.
 
 `AccountingServiceTest` exercises posting, idempotency, reversal, reports,
 period close, concurrency, recurring accruals, entity/role boundaries,
-consolidation, and the worked reference scenario. `AccountingWebTest` covers
-rendered local pages and form/redirect behavior. `DistributionIT` exercises the
-named-module distribution, role checks and persistence across restart.
+consolidation, and the worked reference scenario. `AccountingPostingBatchTest`
+verifies exact retries, pagination, authorization and transaction rollback
+after a later journal fails. `AccountingWebTest` covers rendered local pages
+and form/redirect behavior, including batch creation and detail. `DistributionIT`
+exercises the named-module distribution, role checks and persistence across
+restart.
 See `docs/business-rules.md` and `docs/implementation-status.md` for the
 current matrix and measured verification results.

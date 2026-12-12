@@ -78,6 +78,15 @@ class AccountingPostingBatchTest {
         var changed = new PostingBatchRequest(request.reference(), request.sourceType(), request.sourceReference(),
                 request.journalDate(), request.description() + " changed", request.journals());
         assertThrows(IllegalArgumentException.class, () -> accounting.postBalancedBatch(ADMIN, 1, changed));
+        var reusedJournal = new PostingBatchRequest("B-RETRY-" + token, "BATCH-TEST", "SOURCE-RETRY-" + token,
+                DATE, "Attempt to regroup posted journals", request.journals());
+        assertThrows(IllegalArgumentException.class, () -> accounting.postBalancedBatch(ADMIN, 1, reusedJournal));
+        var reusedBatchReference = new PostingBatchRequest(request.reference(), request.sourceType(),
+                "SOURCE-OTHER-" + token, request.journalDate(), request.description(),
+                List.of(new JournalPostingRequest("NEW-J-" + token, "BATCH-ITEM", "NEW-ITEM-" + token,
+                        "New journal", request.journals().getFirst().lines())));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.postBalancedBatch(ADMIN, 1, reusedBatchReference));
         assertThrows(SecurityException.class, () -> accounting.postBalancedBatch(VIEWER, 1, request));
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.searchPostingBatches(VIEWER, 1, "", 0, 0));

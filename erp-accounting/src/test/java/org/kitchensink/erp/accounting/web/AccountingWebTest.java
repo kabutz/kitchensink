@@ -1,9 +1,12 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.accounting.web;
 
+import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
-import org.kitchensink.erp.accounting.internal.AccountingTestApplication;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.internal.AccountingTestApplication;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,13 +68,11 @@ class AccountingWebTest {
     void postsAndDisplaysAccountingBatch() throws Exception {
         Actor admin = platform.localActor("admin");
         if (platform.fiscalPeriods(admin, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
-            platform.createFiscalPeriod(admin, 1, "FY30", java.time.LocalDate.of(2030, 1, 1),
-                    java.time.LocalDate.of(2030, 12, 31));
+            platform.createFiscalPeriod(admin, 1, "FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
         }
-        long cash = accounting.requireMappedAccount(admin, 1,
-                org.kitchensink.erp.accounting.api.AccountRole.CASH).id();
+        long cash = accounting.requireMappedAccount(admin, 1, AccountRole.CASH).id();
         long equity = accounting.createAccount(admin, 1, "WEB-BATCH-EQUITY", "Web batch equity",
-                org.kitchensink.erp.accounting.api.AccountType.EQUITY, null);
+                AccountType.EQUITY, null);
         var result = mvc.perform(post("/accounting/batches").sessionAttr("persona", "admin")
                         .param("reference", "WEB-BATCH").param("sourceType", "WEB-BATCH")
                         .param("sourceReference", "WEB-BATCH-1").param("date", "2030-06-15")
