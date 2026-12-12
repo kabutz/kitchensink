@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM service and schema described below are implemented in this module, but remain an unregistered module API pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
+Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM and routing services and schemas described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
 
 ## Pure BOM calculation API
 
@@ -113,9 +113,9 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 
 This proposal adds no Inventory, Procurement, Quality, or Accounting dependency or effect. BOM reads do not imply component availability, reservation, MRP firming, work-order creation, cost posting, or finished-goods receipt. Core registration and an app page remain a separate required handoff.
 
-## Proposed persisted routing and work-center API
+## Persisted routing and work-center API — implemented here; cross-module proposal pending review
 
-Status: PROPOSED; no routing/work-center persistence adapter exists yet. The pure `CapacityScheduler` remains available for caller-supplied snapshots.
+Status: IMPLEMENTED in `feature/manufacturing`; cross-module contract remains PROPOSED pending owner review and Core reactor/app registration. The pure `CapacityScheduler` remains available for caller-supplied snapshots.
 
 Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.manufacturing`.
 
@@ -124,7 +124,7 @@ Package/module: `org.kitchensink.erp.manufacturing.api` / `org.kitchensink.erp.m
 - `RoutingRevision(long id, long skuId, String outputUnitCode, String revisionCode, LocalDate effectiveFrom, LocalDate effectiveThrough, List<RoutingOperation> operations)` is the persisted immutable result. `createRoutingRevision(Actor, long entityId, RoutingRevisionRequest) -> RoutingRevision` validates an active same-entity Catalog SKU and all work centers. A matching request-key retry returns the original revision; changed content, duplicate codes and inclusive date overlaps fail. Effective date endpoints are inclusive; corrections require a new non-overlapping revision.
 - `routingRevision(Actor, long entityId, long routingRevisionId) -> RoutingRevision`, `searchRoutingRevisions(Actor, long entityId, Long skuId, String text, int page, int size) -> RoutingRevisionPage`, and `effectiveRouting(Actor, long entityId, long skuId, LocalDate effectiveOn) -> RoutingSnapshot` are entity-scoped reads. The effective lookup requires exactly one matching route.
 - `RoutingWorkOrderRequest(String workOrderReference, long skuId, BigDecimal quantity, LocalDate routingEffectiveOn, LocalDate dueDate)` supplies an explicitly selected route date, rather than assuming it equals the due date. `RoutingScheduleRequest(LocalDate asOf, List<RoutingWorkOrderRequest> workOrders, List<WorkCenterCapacity> capacities)` combines these requests with caller-supplied daily capacity/commitment snapshots. `previewSchedule(Actor, long entityId, RoutingScheduleRequest) -> CapacityPlan` resolves the Catalog base unit and effective persisted route, verifies all centers belong to the entity, then delegates to `CapacityScheduler`.
-- Work-center and routing mutations require an administrator, append Platform audit history in the same transaction, and write only Manufacturing-owned tables. Read and schedule operations require entity access. Migration `V14002` is proposed; tests cover exact retry/conflict, inclusive overlap/effectivity, Catalog/center ownership, search bounds, schedule determinism and rollback. This API never reserves capacity, persists work orders, reads/writes stock, or posts cost; capacity/commitment snapshots remain inputs until a work-order owner is integrated.
+- Work-center and routing mutations require an administrator, append Platform audit history in the same transaction, and write only Manufacturing-owned tables. Read and schedule operations require entity access. Migration `V14002` is under `META-INF/kitchensink/manufacturing/db/migration/`. `RoutingServiceTest` covers exact retry/conflict, inclusive overlap/effectivity, Catalog/center ownership, bounded literal search, schedule determinism, no-mutation behavior and rollback after a later operation insert fails; `RoutingContractsTest` covers invalid snapshots and defensive copies. This API never reserves capacity, persists work orders, reads/writes stock or posts cost; capacity/commitment snapshots remain inputs until a work-order owner is integrated.
 
 ## Upstream contracts and integration gates
 

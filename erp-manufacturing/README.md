@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus an entity-scoped persisted BOM revision service. The persisted BOM service uses Catalog and Platform public APIs and owns only its revision/component tables; it does not read or write Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Manufacturing is not yet registered in the root reactor or canonical app, and has no live page.
+This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, routings and work centers. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create work orders or purchase orders, or post accounting entries. Manufacturing is not yet registered in the root reactor or canonical app, and has no live page.
 
 ## BOM explosion policy (`MFG-BOM-01`)
 
@@ -27,9 +27,15 @@ Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, s
 
 ## Routing capacity preview (`MFG-ROUTE-01`–`MFG-ROUTE-04`)
 
-`CapacityScheduler` accepts already-selected route and daily work-center capacity snapshots. Work orders are prioritized by due date then stable reference; each route is allocated backward by operation sequence, using `setup minutes + run minutes per unit × quantity` and exact minute arithmetic. Operations may span daily windows, with same-day sequence precedence only at date granularity. Existing commitments reduce available capacity. If any operation cannot fit, that entire work order is returned unscheduled with a capacity shortage and none of its tentative allocations are retained, so later requests can use those minutes. This is not a real-time schedule, reservation, routing revision selector or persisted work order.
+`CapacityScheduler` accepts already-selected route and daily work-center capacity snapshots. Work orders are prioritized by due date then stable reference; each route is allocated backward by operation sequence, using `setup minutes + run minutes per unit × quantity` and exact minute arithmetic. Operations may span daily windows, with same-day sequence precedence only at date granularity. Existing commitments reduce available capacity. If any operation cannot fit, that entire work order is returned unscheduled with a capacity shortage and none of its tentative allocations are retained, so later requests can use those minutes. `RoutingService.previewSchedule` resolves persisted routes and entity-owned work centers before delegating to this pure scheduler, while capacity/commitment windows remain caller inputs. Neither interface reserves capacity or persists a work order.
 
 Worked example: a two-unit order needs 25 minutes at work center 1 (5 setup + 10 per unit) and 8 minutes at work center 2 (2 setup + 3 per unit). With 25 free minutes on April 9 at center 1 and 8 free on its April 10 deadline at center 2, the backward preview schedules the first operation on April 9 and the second on April 10.
+
+## Persisted routings and work centers (`MFG-ROUTE-PERSIST-01`–`MFG-ROUTE-PERSIST-04`)
+
+`RoutingService` provides entity-scoped work-center creation/read/search and immutable effective-dated routing revisions. It validates active Catalog SKUs and same-entity work centers through public APIs, appends Platform audit history in the same transaction, and uses `V14002`. Revision request keys are idempotent only for exact content; revision-code duplicates and inclusive date overlaps are rejected. Corrections require a new non-overlapping revision. Search pages are limited to 0–1000 and sizes 1–100.
+
+`previewSchedule` accepts an explicit route-selection date, planned output quantity, due date, and caller-supplied daily capacity/commitment snapshots. It resolves the persisted route and base unit, verifies center ownership, and returns the deterministic schedule without persisting an order, reserving capacity, reading stock or writing accounting entries. Work-center calendars and live committed load remain inputs; this service does not provide an operational scheduling page.
 
 ## Descriptive work-order states (`MFG-WO-01`)
 
@@ -60,6 +66,12 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Split-day allocation and route precedence | MFG-ROUTE-02 | `splitsOperationAcrossDailyWindowsInLatestFirstAllocationOrder`, `enforcesRoutingSequenceDateDeadline` |
 | Capacity conflict priority and rollback | MFG-ROUTE-03 | `reportsCapacityAfterExistingCommitmentsAndOrdersByDueDate`, `releasesTentativeCapacityWhenAnEarlierOperationCannotFit` |
 | Route and calendar validation | MFG-ROUTE-04 | `rejectsInvalidRoutesWindowsAndScheduleSnapshots` |
+| Persisted work centers, routing revisions and inclusive effectivity | MFG-ROUTE-PERSIST-01 | `persistsWorkCentersAndSelectsInclusiveEffectiveRouteRevisions` |
+| Exact retry, duplicate code and overlap rejection | MFG-ROUTE-PERSIST-02 | `rejectsChangedRetryDuplicateCodeAndInclusiveOverlap` |
+| Catalog/center ownership and bounded literal search | MFG-ROUTE-PERSIST-03 | `validatesCatalogReferencesWorkCenterOwnershipAndSearchBounds` |
+| Persisted-route scheduling preview and no-mutation boundary | MFG-ROUTE-PERSIST-04 | `previewsScheduleFromPersistedRouteAndCallerCapacityWithoutMutation` |
+| Atomic routing header/operation/audit rollback | MFG-ROUTE-ROLLBACK-01 | `rollsBackRoutingHeaderAndEarlierOperationsWhenALaterOperationFails` |
+| Routing input and immutable snapshot validation | MFG-ROUTE-CONTRACT-01 | `RoutingContractsTest` |
 | Work-order transitions and duplicate completion | MFG-WO-01 | `allowsOnlyTheDocumentedDraftReleaseStartCompleteAndCancelTransitions`, `rejectsSkippedStepsRepeatedCompletionAndTransitionsFromTerminalStates`, `requiresAnExplicitCurrentStateAndCommand` |
 | Production output and cost conservation | MFG-COST-01 | `reconcilesPartialGoodAndScrapOutputAgainstCategoryStandards`, `preservesFractionalMoneyAndReportsFavorableVarianceWithoutRounding`, `includesAllScrapInCostStandardAndKeepsReportCollectionsImmutable`, `rejectsInvalidOutputConservationUnitsAndReferences`, `rejectsNegativeCostsAndMixedCurrencyWithinACategory`, `reportRejectsBrokenQuantityAndCostConservation` |
 
