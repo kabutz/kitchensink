@@ -463,3 +463,30 @@ schema, demo-data file, other-owner source, database reset, merge or push change
 No old physical history was rewritten. New proposals remain pending external owner
 acceptance despite actual implementation/verification. Continue with the remaining
 negative-path matrix and cross-owner contracts listed in current status.
+
+## Serialized quantity and public boundary continuation — base cdfbef6
+
+Proposal serialized-quantity-validation-proposal.md precedes correction to existing
+Inventory APIs. Fractional or oversized serialized base quantities now compare
+exactly against serial count and return IllegalArgumentException rather than an
+ArithmeticException/HTTP 500. Valid fractional package inputs remain valid when
+base quantity is whole. Existing unit/cost precision and idempotency are unchanged.
+Baseline targeted run: 2 tests, 1 unexpected-exception-type failure, zero errors/
+skips; valid converted whole-unit control passed. Log
+/tmp/logistics-serial-quantity-before.log. Correction covers all three former
+intValueExact sites, including direct reservation allocation.
+
+Public boundary matrices also cover receipt payload/100-line acceptance and zero
+rejection residue; warehouse active/entity location links, scoped uniqueness and
+activation no-ops; count/adjustment/reorder boundaries; closed lifecycle states;
+eight read families' bounds/membership; cross-entity document identity and immutable
+read snapshots. Actual receipt POST validation/recovery is tested. StockItemRequest
+Javadoc now correctly says non-lot tracking rejects lot fields (existing behavior).
+
+First corrected matrix run assumed surrounding whitespace support on reservation
+status; adjusted the test to supported case-insensitive input without changing
+unrelated filtering. Clean verify/Javadoc then passed at 21:39:45. Expanded final
+focused verify/Javadoc passed 2026-12-12 21:43:45 Europe/Athens, log
+/tmp/logistics-inventory-boundary-matrix-verify.log. Existing missing-tag warnings
+remain; no coverage/doclint/test/module check disabled. Combined clean full proof
+follows the owned commit; external API acceptance and journal E2E are not claimed.

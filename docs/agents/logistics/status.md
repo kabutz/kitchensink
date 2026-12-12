@@ -696,3 +696,25 @@ branches (75.54%). Branch target remains unmet. Immutable combined full verifica
 is running from git archive a8f96ac in /tmp/kitchensink-logistics-a8f96ac-191b37lw;
 log /tmp/logistics-pinned-a8f96ac-verify.log. Core/Finance/Manufacturing/Integration
 handoff is updated in contracts.md; proposals are not treated as externally accepted.
+
+## Continuation from cdfbef6
+
+Verified clean assigned Logistics worktree/branch at
+cdfbef63b319c4534b5c09179186686308833931. Earlier source is preserved; owner sync
+includes Integration demo-data work, not edited here. Inventory/Procurement/
+Fulfillment remain PARTIAL. Next ready slice: Inventory public input/read boundary
+matrix, starting INV-VALID-01 serialized quantities that leak ArithmeticException
+through intValueExact. Proposal serialized-quantity-validation-proposal.md precedes
+code. Cross-owner partial consumption, valuation snapshots and financial E2E remain
+pending; no branch sync/merge issued by this continuation.
+
+INV-VALID-01/02/03/04, INV-READ-04/05, INV-STATE-01 focused Java 25
+`./mvnw -pl erp-inventory -am verify javadoc:javadoc` PASS at 2026-12-12 21:43:45
+Europe/Athens, log /tmp/logistics-inventory-boundary-matrix-verify.log. Earlier
+clean verify/Javadoc PASS at 21:39:45, log
+/tmp/logistics-input-boundaries-clean-verify.log. Expanded matrices are public
+command/read/physical-state assertions, not private helper or getter tests.
+Inventory service coverage 1206/1264 lines (95.41%), 519/605 branches (85.79%),
+meeting focused business floors. Confirm clean full-pin measurements before final
+handoff. Existing missing-tag Javadoc warnings remain. No schema, wiring, journal,
+Sales, Workflow, demo-data or other-owner source changed.
