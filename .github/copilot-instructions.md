@@ -16,7 +16,9 @@ values must come from real public services or be shown as unavailable.
 
 Read and follow /AGENTS.md in the repository root.
 
-Read specs/agents/00-shared-contract.md.
+Read the applicable role specification in `specs/agents/`; it contains the
+shared parallel-development contract and role-specific ownership rules. The
+repository-wide constraints are in `/AGENTS.md` and `specs/00-architecture.md`.
 
 Determine your assigned role from your current Git branch
 and follow the corresponding specification in specs/agents/.

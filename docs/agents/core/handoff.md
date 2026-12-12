@@ -41,11 +41,12 @@ AI-generated educational example. Not production software.
   on a fresh database. This does not verify upgrades from an integrated DB at
   V22001 with lower-numbered Operations migrations. Finance's inactive-account
   reversal regression passes in this run.
-- `specs/agents/00-shared-contract.md` is absent from this checkout; the shared
-  contract included in the continuation instructions was followed. Integration
-  has published an unaccepted shipment-posting Workflow proposal; Workflow and
-  Reporting remain unregistered. Demo Data is registered with V25001 and its
-  opt-in SMALL profile; broader scenarios remain partial.
+- `.github/copilot-instructions.md` now points to the applicable role
+  specification for the shared parallel-development contract; the previously
+  referenced standalone `specs/agents/00-shared-contract.md` does not exist.
+  Integration has published an unaccepted shipment-posting Workflow proposal;
+  Workflow and Reporting remain unregistered. Demo Data is registered with
+  V25001 and its opt-in SMALL profile; broader scenarios remain partial.
 
 ## Workflow registration decision
 
