@@ -1,6 +1,8 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.app;
 
+import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
+import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
@@ -51,7 +53,7 @@ import org.springframework.core.env.Environment;
  * Starts the local educational application.
  */
 @SpringBootApplication
-@Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
+@Import({DemoDataConfiguration.class, PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, ProjectsConfiguration.class, AccountingConfiguration.class,
         WorkforceConfiguration.class, AssetsConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
@@ -75,6 +77,28 @@ public class KitchenSinkApplication {
     }
 
     /**
+     * Loads a fictional dataset only when the launch command explicitly selects a profile.
+     * @param environment resolved command-line options
+     * @param demo transactional seed contract
+     * @param platform registered local persona lookup
+     * @return opt-in loader; ordinary startup does nothing
+     */
+    @Bean
+    public ApplicationRunner loadDemoData(Environment environment, DemoDataService demo, PlatformService platform) {
+        return args -> {
+            String profile = environment.getProperty("erp.demo.profile");
+            if (profile != null) {
+                var run = demo.seed(platform.localActor("admin"),
+                        org.kitchensink.erp.demodata.api.DemoProfile.valueOf(profile),
+                        java.time.LocalDate.parse(environment.getProperty("erp.demo.reference-date", "2026-01-01")));
+                System.out.println("DEMO_DATA_READY profile=" + run.profile() + " skus=" + run.skus()
+                        + " customers=" + run.customers() + " suppliers=" + run.suppliers()
+                        + " movements=" + run.movements() + " fingerprint=" + run.fingerprint());
+            }
+        };
+    }
+
+    /**
      * Checks first-party module identity and warns about non-loopback binding.
      * @param environment resolved application configuration
      * @return startup verification
@@ -82,7 +106,7 @@ public class KitchenSinkApplication {
     @Bean
     public ApplicationRunner verifyRuntime(Environment environment) {
         return args -> {
-            for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, Actor.class,
+            for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, DemoDataService.class, Actor.class,
                     PlatformService.class, CrmService.class, CatalogService.class,
                     PricingService.class, ProjectsService.class, AccountingService.class, WorkforceService.class,
                     AssetService.class,
