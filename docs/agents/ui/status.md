@@ -6,6 +6,7 @@ AI-generated educational example. Not production software.
 
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
 - Current integrated HEAD: `6103a86f6edfef7fd644a348447f4799b7d84a4b`
+- Browser-evidence and documentation checkpoint: `e194a73d8e32ab0452be7d32ec7d1473147fd38d`
 - Verified implementation commit: `c7f6009da312771a2d9edf17d30eedcf92506f9d`
 - Latest UI responsive-table commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`
 - State: PARTIAL. The shared UI remains applied across published pages. The platform-owned accessible table overflow fallback covers tablet widths; feature-owned templates remain unchanged.

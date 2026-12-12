@@ -6,6 +6,7 @@ AI-generated educational example. Not production software.
 
 - UI implementation commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`.
 - Current integrated HEAD: `6103a86f6edfef7fd644a348447f4799b7d84a4b`.
+- Browser-evidence and documentation checkpoint: `e194a73d8e32ab0452be7d32ec7d1473147fd38d`.
 - At the earlier integration checkpoint `1c59f69`, Java 25
   `./mvnw -B clean verify` passed: 363 Surefire tests and 13 Failsafe tests, 0
   failures, errors or skips. At current integrated HEAD `6103a86`, a fresh
