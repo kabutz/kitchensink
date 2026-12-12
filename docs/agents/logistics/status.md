@@ -2,7 +2,30 @@
 
 AI-generated educational example. Not production software.
 
-## Current verified checkpoint — 2026-12-12 09:39:40 Europe/Athens
+## Latest authoritative verification — 2026-12-12 12:35:40 Europe/Athens
+
+Pinned source: efd7ca0b06e51ab18617c27dfb6f352ca056f5b6, copied with git archive
+into /tmp/kitchensink-logistics-verify.NTxcLd to prevent external syncs changing
+inputs during the build. In that copy, Java 25 `./mvnw clean verify` PASS:
+321 tests, zero failures/errors/skips; Inventory 31, Procurement 13, Fulfillment 7,
+packaged named-module DistributionIT 13. Surefire XML confirms JVM 25.0.4.1.
+Log: /tmp/logistics-pinned-efd7ca0-verify.log. All generated artifacts/DBs stay
+outside Git. Later Accounting QA merge b67fc5a was not part of this pinned run;
+logistics source matches the pin exactly. No manually started server remains.
+
+Actual implementation commits: 4ed8e29 terminal retry code (25748de proposal),
+598909e adjustment/lot corrections, d4e240a BOTH vendor-return retry and Fulfillment
+stock-effect source/page code. e5bb396 only contains notes despite its subject.
+The shared index caused the two last implementation slices to land together;
+no history was rewritten. New proposals remain pending external owner acceptance.
+
+Scope remains PARTIAL. Inventory coverage is 87.04% lines / 69.87% branches,
+Procurement 83.57% / 59.37%, Fulfillment 83.16% / 62.09%; all below business targets.
+Accounting/Workflow coupling, dated partial work-order consumption and full journal
+E2E remain open. No schema, module edge, gate or root-wiring changes in these slices.
+
+
+## Earlier in-place checkpoint — 2026-12-12 09:39:40 Europe/Athens
 
 Scope remains PARTIAL; coupled accounting/posting and partial work-order consumption
 are still pending owner-mediated contracts. Current full validation base is 598909e
@@ -258,5 +281,27 @@ Fulfillment source-read MVC rendering. Existing packaged JVM/HTTP/restart suite
 passed unchanged; no new journal-orchestrated scenario is claimed. No runtime was
 manually started or left running. No branch sync/push was issued by this agent.
 
-Vendor-return implementation committed as d4e240a. Fulfillment physical source reads, pages
-and final verification notes are included in the following checkpoint commit.
+Both vendor-return and Fulfillment implementation landed in d4e240a because the
+shared index already contained both owned slices. e5bb396 contains verification
+notes only; its subject is broader than its actual diff. No history was rewritten.
+
+## Moving-checkout verification recovery
+
+During final commit approval, external merge fff3b70 introduced shared UI wrappers;
+combined owned code landed in d4e240a and e5bb396 held notes. The subsequent in-place
+Java 25 clean verify passed at 12:26:22, but HEAD advanced again from e5bb396 to
+efd7ca0 while that build ran (Catalog/Storefront changes; logistics source unchanged).
+Later b67fc5a adds independent Accounting QA tests/reports, not logistics source.
+To avoid certifying moving inputs, an immutable git archive of
+`efd7ca0b06e51ab18617c27dfb6f352ca056f5b6` was extracted into
+`/tmp/kitchensink-logistics-verify.NTxcLd`. Its clean verify is running independently
+of checkout syncs. No branch was switched or another worktree touched; no code
+edits, install into shared Maven repo, or persistent demo database reset occurred.
+Use the pinned result below as the reproducible full-reactor proof when complete.
+
+Pinned clean verify completed at 12:35:40 with 321/0/0/0 tests/failures/errors/skips.
+This supersedes the moving-checkout result as reproducible build evidence. Temporary
+verification copy remains available for review; no persistent demo database was used
+or reset. No sync/merge/push was initiated here. Next: coverage/negative/traceability
+work, accepted partial-consumption ownership/date contract and Core-coordinated
+migration upgrade ordering; then Workflow's journal orchestration/reconciliation.
