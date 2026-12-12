@@ -5,16 +5,21 @@ AI-generated educational example. Not production software.
 ## Latest checkpoint
 
 - UI implementation commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`.
-- Current integrated HEAD: `6103a86f6edfef7fd644a348447f4799b7d84a4b`.
+- Verified branch revision: `5261706a2026a1e3257e76dbd550611d2062fcde`.
+- Master-sync merge: `1124b0e03498a3c0859d3dfa1af4ef374b8c0d46` (Spring Boot 4.2.0, H2 2.5.252, JaCoCo 0.8.16).
 - Browser-evidence and documentation checkpoint: `e194a73d8e32ab0452be7d32ec7d1473147fd38d`.
 - At the earlier integration checkpoint `1c59f69`, Java 25
   `./mvnw -B clean verify` passed: 363 Surefire tests and 13 Failsafe tests, 0
-  failures, errors or skips. At current integrated HEAD `6103a86`, a fresh
-  Java 25 `./mvnw -B clean verify` also passed; the current targeted
-  `UiWebTest` run passed 7/7. The earlier Demo Data lock timeout on `1f73bc2`
+  failures, errors or skips. After the master-sync merge, Java 25
+  `./mvnw -B clean verify` passed at `5261706`: 368 Surefire and 13 Failsafe
+  tests, 0 failures, errors or skips; the current `UiWebTest` run passed 7/7.
+  The earlier Demo Data lock timeout on `1f73bc2`
   no longer reproduces. The 95.4% line / 79.1% branch coverage figure is the
   app/platform/foundation aggregate from the earlier checkpoint, not a
   current all-module total.
+- The packaged Java 25 smoke runtime applied all 61 migrations with H2 2.5.252.
+  Flyway warned that this H2 release is newer than its latest verified version
+  (2.3.232); this dependency compatibility note belongs with Core/Integration.
 - The shared table overflow/focus implementation widens behavior to
   991.98px, covering unwrapped feature tables at tablet widths. It changes only
   UI-owned CSS/JS and app UI test/docs, not feature templates. Targeted
@@ -23,13 +28,14 @@ AI-generated educational example. Not production software.
   158.0.8127.108. At 768x900 CSS pixels, the integrated dashboard has no
   horizontal overflow; keyboard Tab/Enter/Escape opens and closes responsive
   navigation with focus restored. Screenshot:
-  `docs/screenshots/ui-dashboard-768-6103a86.png`.
+  `docs/screenshots/ui-dashboard-768-5261706.png`.
 - At an emulated 360x900 CSS-pixel viewport, `/accounting` has no page overflow;
   its Account mappings table scrolls internally (611px content in a 320px
   viewport), receives `tabindex="0"` and an accessible name, and shows a 3px
   solid focus outline when focused. At
   768px, table attributes are removed when scrolling is unnecessary.
   Screenshot: `docs/screenshots/accounting-responsive-360-6103a86.png`.
+  Post-sync screenshot: `docs/screenshots/accounting-responsive-360-5261706.png`.
 - Review note for the Inventory owner: `inventory/receipt.html` remains a
   feature-owned bare table without a caption or `scope` on its column headers.
   The shared responsive fallback handles overflow; the owner should add the

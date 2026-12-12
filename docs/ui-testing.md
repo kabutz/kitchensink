@@ -39,6 +39,13 @@ coverage. This is not an all-business-module aggregate. The targeted
 500 responses; `node --check erp-platform/src/main/resources/static/kitchensink/js/shell.js`
 also passed.
 
+After master-sync merge `1124b0e` updated Spring Boot to 4.2.0, H2 to 2.5.252
+and JaCoCo to 0.8.16, Java 25 `./mvnw -B clean verify` passed on code revision
+`5261706`: 368 Surefire and 13 Failsafe tests, with 0 failures, errors or
+skips. The current `UiWebTest` run passed all 7 tests.
+The packaged runtime applied 61 migrations on H2 2.5.252; Flyway warned this
+release is newer than its latest verified H2 version (2.3.232).
+
 The shared responsive-table CSS/JS behavior now covers viewport widths up to
 991.98px instead of phone-only widths. The earlier full run at `1f73bc2`
 failed in Demo Data on an H2 row-lock timeout, also reproducible in isolation;
@@ -112,15 +119,15 @@ accounts, Sales, Inventory, Accounting and Storefront had no horizontal
 overflow.
 
 The current packaged smoke check returned HTTP 200 for `/accounting` and the
-shared theme CSS, shell JavaScript and SVG icon asset. On integrated HEAD
-`6103a86`, the packaged application was also checked in Chrome 158.0.8127.108
-using Node 22.24.0 and the isolated database
-`data/ui-responsive-check-20261212-2200`:
+shared theme CSS, shell JavaScript and SVG icon asset. On code revision
+`5261706`, the packaged application was also checked in Chrome 158.0.8127.108
+using Node 22.24.0 and Java 25 with the isolated database
+`data/ui-responsive-5261706`:
 
 - At 768x900 CSS pixels (DPR 1), `/dashboard` had a 768px document/client width
   and no horizontal overflow. Tab reached the skip link and navigation toggle;
   Enter opened the responsive sidebar, and Escape closed it and returned focus
-  to the toggle. Screenshot: `docs/screenshots/ui-dashboard-768-6103a86.png`.
+  to the toggle. Screenshot: `docs/screenshots/ui-dashboard-768-5261706.png`.
 - At an emulated 360x900 CSS-pixel viewport (DPR 1), `/accounting` had no
   document overflow. Four unwrapped tables received temporary `tabindex="0"`
   and accessible names while overflowing; Account mappings measured 611px
@@ -129,10 +136,11 @@ using Node 22.24.0 and the isolated database
   table role. After resizing to 768px, the checked tables fit and those
   temporary attributes were removed. Screenshot:
   `docs/screenshots/accounting-responsive-360-6103a86.png`.
+  Post-sync screenshot: `docs/screenshots/accounting-responsive-360-5261706.png`.
 
 The earlier Node 18.17 incompatibility delayed these checks; it is no longer a
-blocker. The new screenshots above are captured from the integrated revision,
-not the earlier responsive-table implementation revision.
+blocker. The new screenshots above are captured from the verified post-sync
+code revision, not the earlier responsive-table implementation revision.
 
 Keyboard smoke checks confirmed Tab reaches the skip link and then the
 responsive navigation control with visible focus. At 768x900, Enter opened the
