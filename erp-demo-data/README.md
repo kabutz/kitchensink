@@ -24,10 +24,16 @@ The first usable spec 25 slice includes:
 | Active B2C catalog publications | 3 | 3 |
 | Physical stock movement documents | 66 | 66 |
 | Partially received purchase orders | 3 | 3 |
-| Discoverable guided scenarios | 20 | 20 |
+| Customer quotation drafts | 3 | 3 |
+| Discoverable guided scenarios | 21 | 21 |
 
 Master-data volume follows spec 25; transactional history is curated, not the full
-standard-volume history. No employees, invoices/journals, assets, subscriptions,
+standard-volume history. Each entity has one non-posting quotation draft with an
+immutable two-sink price/tax snapshot; it creates no order, reservation, or journal.
+Its valid-through date is at least 30 days after the quotation service's current UTC
+date so the draft remains actionable even when the selected historical seed date is
+in the past; other scenario dates still derive from the requested reference date.
+No employees, invoices/journals, assets, subscriptions,
 production orders or service tickets are seeded. Required Workflow, Quality,
 Service and Reporting orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
@@ -42,7 +48,8 @@ Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, a partial FIFO issue,
 an open count and an unstocked reorder shortage. Twenty named scenarios link real
 records. Their initial-state text does not claim that later operator changes are
-reflected. Follow the scenario's entity context before opening the link.
+reflected. Follow the scenario's entity context before opening the link. Twenty-one
+named scenarios link real records, including the customer quotation draft.
 
 Per entity opening layer value is 7,584.00. Issue 3 seal kits at 14 = 42.00;
 transfer 4 valve cartridges at 13 = 52.00. Remaining on-hand value = 7,490.00,

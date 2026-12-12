@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -18,13 +19,14 @@ import org.kitchensink.erp.crm.api.*;
 import org.kitchensink.erp.pricing.api.*;
 import org.kitchensink.erp.inventory.api.*;
 import org.kitchensink.erp.procurement.api.*;
+import org.kitchensink.erp.quotations.api.*;
 import org.kitchensink.erp.demodata.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /** DEMO-01/02: one serialized transaction owns the manifest and joins public business commands. */
 public class JdbcDemoDataService implements DemoDataService {
-    private static final String VERSION = "master-and-scenarios-v1";
+    private static final String VERSION = "master-and-scenarios-v2";
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final CrmService crm;
@@ -32,13 +34,17 @@ public class JdbcDemoDataService implements DemoDataService {
     private final PricingService pricing;
     private final InventoryService inventory;
     private final ProcurementService procurement;
+    private final QuotationService quotations;
+    private final Clock clock;
 
     /** Captures transaction-aware persistence and public business services. */
     public JdbcDemoDataService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
                               CatalogService catalog, PricingService pricing,
-                              InventoryService inventory, ProcurementService procurement) {
+                              InventoryService inventory, ProcurementService procurement, QuotationService quotations,
+                              Clock clock) {
         this.jdbc = jdbc; this.platform = platform; this.crm = crm; this.catalog = catalog;
-        this.pricing = pricing; this.inventory = inventory; this.procurement = procurement;
+        this.pricing = pricing; this.inventory = inventory; this.procurement = procurement; this.quotations = quotations;
+        this.clock = clock;
     }
 
     /** {@inheritDoc} */
@@ -61,9 +67,10 @@ public class JdbcDemoDataService implements DemoDataService {
             return run;
         }
         int scale = profile == DemoProfile.SMALL ? 1 : 10;
+        LocalDate minimumQuoteValidity = LocalDate.now(clock).plusDays(30);
         List<DemoScenario> scenarios = new ArrayList<>();
         for (int entityIndex = 0; entityIndex < 3; entityIndex++) {
-            populateEntity(actor, entityIndex, scale, referenceDate, scenarios);
+            populateEntity(actor, entityIndex, scale, referenceDate, minimumQuoteValidity, scenarios);
         }
         String fingerprint = fingerprint(profile, referenceDate);
         jdbc.update("INSERT INTO demo_seed_run VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -94,7 +101,8 @@ public class JdbcDemoDataService implements DemoDataService {
     }
 
     /** Creates correlated master records and physical-only examples in a new entity. */
-    private void populateEntity(Actor actor, int index, int scale, LocalDate date, List<DemoScenario> scenarios) {
+    private void populateEntity(Actor actor, int index, int scale, LocalDate date,
+                                LocalDate minimumQuoteValidity, List<DemoScenario> scenarios) {
         String[] codes = {"DEMO-MFG", "DEMO-WHOLESALE", "DEMO-RETAIL"};
         String[] names = {"Everything But the Kitchen Sink Ltd — Manufacturing",
                 "Everything But the Kitchen Sink Ltd — Wholesale", "Everything But the Kitchen Sink Ltd — Retail"};
@@ -114,6 +122,8 @@ public class JdbcDemoDataService implements DemoDataService {
                 "Waste trap", "Mounting bracket", "Flexible connector", "Ceramic basin", "Filter housing"};
         pricing.createTaxCategory(actor, entity, "DEMO-STANDARD", "Illustrative standard tax");
         pricing.createTaxRule(actor, entity, "DEMO-STANDARD", new BigDecimal("20"), false, date.minusYears(2), date.plusYears(5));
+        pricing.setShippingRule(actor, entity, PricingChannel.WHOLESALE, "GB", currencies[index],
+                BigDecimal.ZERO, BigDecimal.ZERO, null, "DEMO-STANDARD");
         long book = pricing.createPriceBook(actor, entity, "DEMO-TRADE", "Fictional trade prices",
                 PricingChannel.WHOLESALE, currencies[index], null, BigDecimal.ZERO);
         long retailBook = pricing.createPriceBook(actor, entity, "DEMO-RETAIL", "Fictional showroom prices",
@@ -135,15 +145,22 @@ public class JdbcDemoDataService implements DemoDataService {
         pricing.changePriceBookStatus(actor, entity, retailBook, PricingStatus.ACTIVE);
         catalog.changePublicationStatus(actor, entity, publication, PublicationStatus.ACTIVE);
         int customers = (800 * scale) / 3 + (index < (800 * scale) % 3 ? 1 : 0);
+        long firstCustomer = 0;
         for (int n = 0; n < customers; n++) {
             long account = crm.createAccount(actor, entity, "DEMO-CUST-" + (n + 1),
                     "Fictional " + new String[]{"Copperbrook", "Willowhaven", "Alderquay", "Cobalt Vale"}[n % 4]
                             + " Kitchens " + (n + 1), AccountType.ORGANIZATION, null, "DEMO-C-" + (n + 1), null);
+            if (n == 0) firstCustomer = account;
             crm.createContact(actor, entity, account, "Demo buyer " + (n + 1), "Fictional purchasing contact",
                     "buyer" + (n + 1) + "@example.invalid", "", false);
             crm.createAddress(actor, entity, account, AddressType.SHIPPING, (n + 1) + " Example Lane", "",
                     "Fictional Harbour", "", "DEMO1", "GB");
         }
+        LocalDate quoteValidity = date.plusDays(30);
+        if (quoteValidity.isBefore(minimumQuoteValidity)) quoteValidity = minimumQuoteValidity;
+        long quote = quotations.createQuote(actor, entity, "DEMO-QUOTE-001", firstCustomer, quoteValidity, book,
+                "GB", "STANDARD", List.of(new QuotationLineRequest("STANDARD", "Standard sink", skus.get(0),
+                        new BigDecimal("2"), "EA", false, 14, new BigDecimal("12.50"))));
         long supplier = 0;
         for (int n = 0; n < 20 * scale; n++) {
             long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1),
@@ -197,6 +214,7 @@ public class JdbcDemoDataService implements DemoDataService {
             scenario(scenarios, entity, "Branch goods in transit", "Four valve cartridges dispatched; destination not on hand.", "/inventory/transfers/" + transfer);
             scenario(scenarios, entity, "Open cycle count", "Opening stock snapshot captured; count is not posted.", "/inventory/counts/" + count);
             scenario(scenarios, entity, "Partial supplier delivery", "10 ordered, 4 received, 6 outstanding; purchasing only, no stock/journal coupling.", "/procurement/orders/" + po);
+            scenario(scenarios, entity, "Customer quotation draft", "DEMO-QUOTE-001 is a DRAFT for two sinks; gross 60.00 in this entity currency. No order, reservation, or posting.", "/quotations/" + quote);
             scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
             scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
             scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
