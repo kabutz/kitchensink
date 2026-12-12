@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>BOM explosion preview | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Multilevel BOM explosion preview</h1>
+    <p>This persisted-revision calculation is read-only. It does not reserve inventory, create work orders, or post costs.</p>
+    <nav aria-label="Manufacturing pages" class="mb-3">
+      <a th:href="@{/manufacturing/boms}">BOM revisions</a> ·
+      <a th:href="@{/manufacturing/work-orders}">Work orders</a>
+    </nav>
+    <dl class="row">
+      <dt class="col-sm-4">Finished SKU</dt>
+      <dd class="col-sm-8" th:text="${rootSku.sku() + ' — ' + rootSku.name()}"></dd>
+      <dt class="col-sm-4">Requested output</dt>
+      <dd class="col-sm-8" th:text="${explosion.rootQuantity() + ' ' + explosion.rootUnitCode()}"></dd>
+      <dt class="col-sm-4">Effective date</dt>
+      <dd class="col-sm-8" th:text="${explosion.requiredOn()}"></dd>
+    </dl>
+    <section class="mb-4" aria-labelledby="bom-totals-heading">
+      <h2 id="bom-totals-heading">Aggregated gross requirements</h2>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Gross SKU demand across all BOM levels; intermediates are included</caption>
+          <thead><tr><th scope="col">Catalog SKU ID</th><th scope="col">Required quantity</th></tr></thead>
+          <tbody><tr th:each="total : ${explosion.totals()}">
+            <td th:text="${total.skuId()}"></td>
+            <td th:text="${total.requiredQuantity() + ' ' + total.unitCode()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+    <section aria-labelledby="bom-path-heading">
+      <h2 id="bom-path-heading">Line-level paths</h2>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Each component occurrence and the Catalog SKU path from the finished item</caption>
+          <thead><tr><th scope="col">Level</th><th scope="col">Component SKU ID</th>
+            <th scope="col">Gross requirement</th><th scope="col">SKU path</th></tr></thead>
+          <tbody><tr th:each="component : ${explosion.components()}">
+            <td th:text="${component.level()}"></td>
+            <td th:text="${component.skuId()}"></td>
+            <td th:text="${component.requiredQuantity() + ' ' + component.unitCode()}"></td>
+            <td th:text="${component.skuPath()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

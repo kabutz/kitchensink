@@ -134,6 +134,86 @@ class ManufacturingControllerTest {
                 .andExpect(content().string(containsString("UI cancellation")));
     }
 
+    /** MFG-BOM-UI-01: saves a multi-line revision and previews its persisted multilevel gross demand. */
+    @Test
+    void createsBomRevisionAndPreviewsMultilevelRequirements() throws Exception {
+        int suffix = NEXT_FIXTURE.incrementAndGet();
+        String familyCode = "MFG-BOM-UI-FAM-" + suffix;
+        String categoryCode = "MFG-BOM-UI-CAT-" + suffix;
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        catalog.createFamily(admin, 1, familyCode, "Manufacturing BOM UI Family " + suffix);
+        catalog.createCategory(admin, 1, categoryCode, "Manufacturing BOM UI Category " + suffix, null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(admin, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long finishedSkuId = createActiveSku(admin, familyCode, categoryCode, "FINISHED-BOM", suffix);
+        long subassemblySkuId = createActiveSku(admin, familyCode, categoryCode, "SUBASSEMBLY", suffix);
+        long componentSkuId = createActiveSku(admin, familyCode, categoryCode, "COMPONENT-BOM", suffix);
+
+        mvc.perform(post("/manufacturing/boms")
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", 1L)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "ui-bom-request-" + suffix)
+                        .param("parentSkuId", Long.toString(finishedSkuId))
+                        .param("revisionCode", "A")
+                        .param("effectiveFrom", "2026-01-01")
+                        .param("components", "1," + subassemblySkuId + ",EA,2,0\n2,"
+                                + componentSkuId + ",EA,1,0"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/manufacturing/boms?parentSkuId=" + finishedSkuId));
+        bomRevisions.createRevision(admin, 1, new BomRevisionRequest("ui-bom-child-" + suffix,
+                subassemblySkuId, "A", java.time.LocalDate.of(2026, 1, 1), null,
+                List.of(new BomComponent(1, componentSkuId, "EA", new BigDecimal("1.5"), BigDecimal.ZERO))));
+
+        mvc.perform(get("/manufacturing/boms").param("parentSkuId", Long.toString(finishedSkuId))
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", 1L))
+                .andExpect(status().isOk())
+                .andExpect(view().name("manufacturing/bom-revisions"))
+                .andExpect(content().string(containsString("A")))
+                .andExpect(content().string(containsString("SKU #" + finishedSkuId)))
+                .andExpect(content().string(containsString("Component lines")));
+        mvc.perform(get("/manufacturing/boms/explosion")
+                        .param("rootSkuId", Long.toString(finishedSkuId))
+                        .param("quantity", "3")
+                        .param("requiredOn", "2026-04-05")
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", 1L))
+                .andExpect(status().isOk())
+                .andExpect(view().name("manufacturing/bom-explosion"))
+                .andExpect(content().string(containsString("Aggregated gross requirements")))
+                .andExpect(content().string(containsString("12.0 EA")));
+    }
+
+    /** MFG-BOM-UI-02: rejects malformed component rows and prevents viewer revision creation. */
+    @Test
+    void rejectsMalformedBomFormAndNonAdministratorCreation() throws Exception {
+        mvc.perform(post("/manufacturing/boms")
+                        .sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", 1L)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "bad-bom-request")
+                        .param("parentSkuId", "1")
+                        .param("revisionCode", "A")
+                        .param("effectiveFrom", "2026-01-01")
+                        .param("components", "not-a-component-row"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attributeExists("error"));
+        mvc.perform(post("/manufacturing/boms")
+                        .sessionAttr("persona", "viewer")
+                        .sessionAttr("entityId", 1L)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("requestKey", "viewer-bom-request")
+                        .param("parentSkuId", "1")
+                        .param("revisionCode", "A")
+                        .param("effectiveFrom", "2026-01-01")
+                        .param("components", "1,2,EA,1,0"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attributeExists("error"));
+    }
+
     private long createActiveSku(Actor actor, String familyCode, String categoryCode, String label, int suffix) {
         String code = "MFG-WO-UI-" + suffix + "-" + label;
         long id = catalog.createProduct(actor, 1, code, code, familyCode, categoryCode, "EA", TrackingPolicy.BULK,

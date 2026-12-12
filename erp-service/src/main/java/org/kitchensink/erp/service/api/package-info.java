@@ -1,3 +1,3 @@
 // AI-generated educational example. Not production software.
-/** Public service asset persistence contracts, warranty eligibility, and business-time SLA calculations. */
+/** Public asset/ticket persistence, warranty/SLA, and non-posting estimate calculation contracts. */
 package org.kitchensink.erp.service.api;

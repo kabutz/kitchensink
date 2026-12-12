@@ -21,6 +21,14 @@ This module contains evidence-backed installed-asset persistence, pure warranty-
 - `/service/tickets` provides bounded search/open forms; `/service/tickets/{id}` displays warranty/SLA snapshots, current business-time status, history, notes and allowed administrator transitions.
 - Ticket contracts are proposed in `docs/agents/manufacturing/service-ticket-contract.md`; remain PROPOSED pending owner review and Core's canonical module registration.
 
+## Non-persisting estimate preview (`SRV-ESTIMATE-01`–`SRV-ESTIMATE-03`)
+
+- An administrator may calculate a preview from an active ticket using an operator-entered price evidence reference, labor hours/rate and up to 100 part lines. The reference is not independently verified; parts are validated as active, same-entity Catalog SKUs, with quantities in each SKU's base unit. Every amount uses the legal entity's functional currency.
+- `ServiceEstimateCalculator.calculate(ServiceEstimateRequest)` computes `labor = hourly charge × hours`, `part extension = unit charge × quantity`, and `total = labor + all part extensions`. All `BigDecimal` operations are exact and unrounded; taxes, discounts and currency conversion are excluded. At least labor or one part line is required, hours are bounded to 10,000, and part line numbers must be unique.
+- The estimate uses the ticket's immutable warranty-eligibility snapshot from opening. `COVERED` requires `WARRANTY_REVIEW_REQUIRED`; all other eligibility results require `CUSTOMER_CHARGE_REVIEW_REQUIRED`. Neither status is a final coverage, customer-liability or billing decision.
+- The form on `/service/tickets/{id}` posts to `/service/tickets/{id}/estimate-preview`. It displays a flash-only calculation and does not persist an estimate, approve work, reserve/consume stock, calculate tax, or create an invoice/accounting entry. Both coverage and customer-charge responsibility still require human review.
+- Worked example: `1.25 hours × EUR 80.00 + 2 EA × EUR 12.50 + 0.5 EA × EUR 5.25 = EUR 127.6250` before tax. The displayed pre-tax total retains exact decimal precision.
+
 ## Warranty coverage (`SRV-WARRANTY-01`–`SRV-WARRANTY-02`)
 
 - The installed asset snapshot carries entity, CRM customer, Catalog SKU, serial, source Sales order and source Fulfillment shipment identifiers plus inclusive start/end dates and normalized excluded issue codes.
@@ -53,6 +61,10 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-TICKET-STATE-01–02 allowed and forbidden transitions | `ServiceTicketLifecycleTest` |
 | SRV-TICKET-CONTRACT-01 bounded immutable values | `ServiceTicketContractTest.rejectsMalformedTicketRequestsAndSnapshots` |
 | SRV-TICKET-UI-01 Service Desk routes and detail | `rendersServiceDeskAndTicketDetailRoutes` |
+| SRV-ESTIMATE-01 exact labor/part amounts and covered review | `ServiceEstimateCalculatorTest.calculatesExactLaborAndPartExtensionsForWarrantyReview` |
+| SRV-ESTIMATE-02 non-covered results and input bounds | `ServiceEstimateCalculatorTest.classifiesNoncoveredWarrantyResultsAsCustomerChargeReview`, `rejectsMalformedEstimateInputsAndMixedCurrencies` |
+| SRV-ESTIMATE-CONTRACT-01 public estimate snapshots | `ServiceEstimateCalculatorTest.rejectsInconsistentPublicPreviewValuesAndPartExtensions` |
+| SRV-ESTIMATE-UI-01–02 admin preview, Catalog validation and no side effects | `InstalledAssetServiceTest.previewsEvidenceBasedEstimateWithoutPersistingOrTouchingStock`, `rejectsViewerAndInactiveSkuEstimatePreviewsWithoutSideEffects` |
 | SRV-WARRANTY-01 inclusive expiry and start | `treatsCoverageStartAndExpiryAsInclusive` |
 | SRV-WARRANTY-02 exclusions and ownership | `excludedIssueRemainsChargeableDuringActiveWarrantyDates`, `rejectsDifferentEntityCustomerSkuOrSerial`, `rejectsInvalidAssetTermsAndTicketIdentity` |
 | SRV-SLA-01 business hours/holiday/zone arithmetic | `excludesClosedHoursWeekendsAndConfiguredHolidays`, `resolvesBusinessWindowsInTheCalendarZoneAcrossDaylightSavingChange`, `returnsZeroBusinessTimeOutsideTheWorkingCalendar` |
@@ -60,4 +72,4 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 
 ## Blocked integrations
 
-Technician dispatch and skills, actual parts reservation/consumption rollback, repair/return outcomes and estimates remain unimplemented. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.
+Technician dispatch and skills, actual parts reservation/consumption rollback, repair/return outcomes, persisted estimate/customer-approval workflows and billing remain unimplemented. The non-persisting estimate preview does not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.
