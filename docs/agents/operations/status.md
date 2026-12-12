@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 - Worktree: `/Users/heinz/git/kitchensink-operations`
 - Base revision: `ccc574e6d41cd924357aff7666d1fe26145f0355`
 - `origin/master` is 10 commits ahead of this checkout. No sync/merge was performed; owner authorization is required before merging.
-- Core registration commits: `c657007` (Projects), `978e947` (Workforce), and `d9813bd` (Assets). Module commits: Projects `3a02172`, Workforce `ac3975d`, Assets `eb4cf9a`. Operations status/handoff notes remain uncommitted; Core review/acceptance is pending.
+- Core registration commits: `c657007` (Projects), `978e947` (Workforce), and `d9813bd` (Assets). Module commits: Projects `3a02172`, Workforce `ac3975d`, Assets `eb4cf9a`. Operations status/handoff notes are committed; Core review/acceptance is pending.
 
 ## Module inventory
 
