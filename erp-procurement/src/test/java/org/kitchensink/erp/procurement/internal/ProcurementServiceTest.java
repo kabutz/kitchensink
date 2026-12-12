@@ -352,6 +352,70 @@ class ProcurementServiceTest {
         assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, orderOverLimit).status());
     }
 
+    /** PROC-IDEM-03: historical replay uses receipt evidence, not current SKU eligibility. */
+    @Test
+    void receiptReplaySurvivesSkuRetirementAndClosedOrderWithoutNewEffects() {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-HISTORY", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("4.00"), "Historical receipt")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-HISTORY", TODAY);
+        var payload = List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", "LOT.HISTORY", ""));
+        long receipt = procurement.recordReceipt(admin, 1, order, "HISTORY-KEY", "HISTORY-RCV", TODAY, payload);
+        procurement.cancelPurchaseOrderOpenQuantity(admin, 1, order, "Close balance");
+        long openOrder = procurement.createPurchaseOrder(admin, 1, "PO-HISTORY-OPEN", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("4.00"), "New receipt still requires active SKU")));
+        procurement.submitPurchaseOrder(admin, 1, openOrder);
+        procurement.approvePurchaseOrder(admin, 1, openOrder, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, openOrder, "ACK-HISTORY-OPEN", TODAY);
+        catalog.changeLifecycle(admin, 1, skuId, CatalogLifecycle.DISCONTINUED);
+        var before = procurement.purchaseOrder(admin, 1, order);
+        int history = procurement.history(admin, 1, "ORDER", order).size();
+        assertEquals(receipt, procurement.recordReceipt(admin, 1, order, " HISTORY-KEY ", "history-rcv",
+                TODAY, List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("1.000000"),
+                        "ea", "LOT.HISTORY", ""))));
+        assertEquals(before, procurement.purchaseOrder(admin, 1, order));
+        assertEquals(history, procurement.history(admin, 1, "ORDER", order).size());
+        assertEquals(1, procurement.history(admin, 1, "RECEIPT", receipt).size());
+        assertThrows(IllegalArgumentException.class, () -> procurement.recordReceipt(admin, 1, order,
+                "HISTORY-KEY", "HISTORY-RCV", TODAY, List.of(new PurchaseReceiptLineRequest(
+                        1, BigDecimal.ONE, "EA", "CHANGED", ""))));
+        assertThrows(IllegalArgumentException.class, () -> procurement.recordReceipt(admin, 1, order,
+                "HISTORY-NEW", "HISTORY-NEW", TODAY, payload));
+        assertThrows(IllegalArgumentException.class, () -> procurement.recordReceipt(admin, 1, openOrder,
+                "HISTORY-OPEN-NEW", "HISTORY-OPEN-NEW", TODAY, payload));
+        assertEquals("ACKNOWLEDGED", procurement.purchaseOrder(admin, 1, openOrder).status());
+        assertEquals(BigDecimal.ZERO.setScale(6), procurement.purchaseOrder(admin, 1, openOrder)
+                .lines().getFirst().receivedQuantity());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
+                Integer.class));
+    }
+
+    /** PROC-AMEND-02: the maximum accepted reason survives both immutable snapshot and history. */
+    @Test
+    void maximumAmendmentReasonFitsHistoryAndPreservesOriginalSnapshot() {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-REASON", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("4.00"), "Amendment reason")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-REASON", TODAY);
+        String reason = "R".repeat(240);
+        procurement.amendPurchaseOrderLine(admin, 1, order, 1, new BigDecimal("3"),
+                new BigDecimal("5.00"), reason);
+        var amendment = procurement.purchaseOrderAmendments(admin, 1, order).getFirst();
+        assertEquals(reason, amendment.reason());
+        assertEquals(new BigDecimal("2.000000"), amendment.oldQuantity());
+        assertEquals(new BigDecimal("4.0000"), amendment.oldUnitPrice());
+        assertTrue(procurement.history(admin, 1, "ORDER", order).stream()
+                .anyMatch(entry -> entry.note().equals(reason)));
+        assertEquals(new BigDecimal("15.00"), procurement.purchaseOrder(admin, 1, order).total());
+    }
+
     /** Verifies order quantity reconciliation, over-receipt boundary and source-key payload protection. */
     @Test
     void overReceiptToleranceAndChangedDuplicatePayloadAreRejectedAtomically() {
