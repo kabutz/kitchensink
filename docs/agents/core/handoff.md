@@ -2,11 +2,11 @@
 
 AI-generated educational example. Not production software.
 
-## Current Core handoff — 4f726b4
+## Current Core handoff — 1f73bc2
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
   `feature/core`. Verified source revision:
-  `4f726b470bef8b8e3cd97695249e8efcf67a44b2`, including the latest synchronized
+  `1f73bc2fcc90573011e73e54708218ec50d102b2`, including the latest synchronized
   owner changes.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
@@ -14,15 +14,21 @@ AI-generated educational example. Not production software.
   `docs/module-dependencies.md`.
 - The root reactor/app already register Projects, Workforce and Assets. The
   dependency table records their actual JPMS edges and Projects migrations
-  through V17005 (plus Workforce V18001 and Assets V19001). Their contracts/
-  source are present but those Operations modules remain PARTIAL;
+  through V17005 (plus Workforce V18001–V18003 and Assets V19001). Their
+  contracts/source are present but those Operations modules remain PARTIAL;
   see `docs/agents/operations/handoff.md` for owner-reported acceptance gaps.
-  These Operations migrations are below the integrated V22001 head, so
-  previous-revision upgrade behavior is not established by fresh-database
-  startup. Manufacturing is not registered and remains deferred
-  pending an owner-approved, verified upgrade path. Manufacturing now reports
-  V14001–V14003 in its handoff; do not register it before migration ordering is
-  resolved.
+  The prior integrated revision already included Projects through V17005,
+  Workforce V18001 and Assets V19001, as well as Demo Data V25001. Workforce
+  time-correction/payroll migrations V18002–V18003 arrived after that higher
+  version. The latest clean verification confirms fresh discovery, not upgrade
+  behavior from a database whose history already includes V25001.
+- Manufacturing, Quality and Service now have standalone source in this
+  revision but remain absent from root POM, app POM/JPMS, composition and
+  canonical navigation. Manufacturing V14001–V14003 and Service V16001–V16003
+  are below V25001, so registration awaits an owner-approved, verified
+  migration-upgrade path. Manufacturing's cross-module APIs and Service's
+  installed-asset/ticket contracts remain PROPOSED; see the Manufacturing
+  handoff and `service-asset-contract.md` / `service-ticket-contract.md`.
 - Finance modules (Accounting, Receivables, Payables, Treasury, Risk) and
   Logistics modules (Inventory, Procurement, Fulfillment) remain owner-owned and
   PARTIAL. Their current handoffs document incomplete cross-module accounting,
@@ -35,18 +41,31 @@ AI-generated educational example. Not production software.
   scheduling, extra job types, attachment deletion/versioning and unrestricted
   outbound-network testing are not claimed. Storefront checkout and subscription
   billing still await Workflow/Receivables; no alternate posting path was added.
-- Pinned Java 25 `./mvnw -B clean verify` on exact revision `4f726b4`:
-  337 Surefire and 13 Failsafe tests passed, with zero failures, errors or
-  skips. The named-module distribution applied 58 migrations through V25001
-  on a fresh database. This does not verify upgrades from an integrated DB at
-  V22001 with lower-numbered Operations migrations. Finance's inactive-account
-  reversal regression passes in this run.
+- Pinned Java 25 `./mvnw -B clean verify` on exact revision `1f73bc2`:
+  348 Surefire and 13 Failsafe tests passed, with zero failures, errors or
+  skips. The named-module distribution applied 60 migrations through V25001
+  on a fresh database; the inactive-account reversal regression passes.
+  This does not verify upgrades from an integrated DB with V25001 already
+  applied before Workforce V18002–V18003 arrived. The standalone Manufacturing,
+  Quality and Service projects were not part of the root reactor.
 - `.github/copilot-instructions.md` now points to the applicable role
   specification for the shared parallel-development contract; the previously
   referenced standalone `specs/agents/00-shared-contract.md` does not exist.
   Integration has published an unaccepted shipment-posting Workflow proposal;
   Workflow and Reporting remain unregistered. Demo Data is registered with
   V25001 and its opt-in SMALL profile; broader scenarios remain partial.
+- Current Foundation signatures remain `EntityId(long)`, `Money(BigDecimal,
+  Currency)`, `Quantity(BigDecimal, String)`, `PageRequest(int, int)`,
+  `Page<T>(List<T>, PageRequest, boolean)` and
+  `AuditTrail.recordAuditEvent(Actor, String)`. Existing Core-owned CRM,
+  Catalog, Pricing, Quotations, Sales, Subscription and Storefront signatures
+  remain recorded in `docs/module-dependencies.md`; no new Core API change was
+  introduced in this integration checkpoint.
+- Service proposes `InstalledAssetService.registerFromDeliveredShipment`,
+  `installedAsset`, `searchInstalledAssets`, `evaluateWarranty` and
+  `ServiceTicketService.openTicket`, `ticket`, `searchTickets`, `transition`,
+  `addWorkNote`, `slaStatus`. These are documented proposals only, not accepted
+  integrated contracts.
 
 ## Workflow registration decision
 
