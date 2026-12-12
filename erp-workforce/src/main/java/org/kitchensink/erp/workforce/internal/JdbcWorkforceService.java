@@ -32,6 +32,8 @@ import org.kitchensink.erp.workforce.api.WorkforcePayrollStatus;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.workforce.api.WorkforceShift;
 import org.kitchensink.erp.workforce.api.WorkforceShiftStatus;
+import org.kitchensink.erp.workforce.api.WorkforceSkillAssessment;
+import org.kitchensink.erp.workforce.api.WorkforceSkillLevel;
 import org.kitchensink.erp.workforce.api.WorkforceTeam;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
@@ -53,6 +55,15 @@ public class JdbcWorkforceService implements WorkforceService {
             rs.getString("currency"), rs.getBoolean("active"));
     private static final RowMapper<WorkforceTeam> TEAM_ROW = (rs, row) -> new WorkforceTeam(
             rs.getLong("id"), rs.getLong("entity_id"), rs.getString("reference"), rs.getString("name"));
+    private static final RowMapper<WorkforceSkillAssessment> SKILL_ASSESSMENT_ROW = (rs, row) -> {
+        java.sql.Date validUntil = rs.getDate("valid_until");
+        return new WorkforceSkillAssessment(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getLong("employee_id"), rs.getString("skill_reference"), rs.getString("skill_name"),
+                WorkforceSkillLevel.valueOf(rs.getString("proficiency_level")),
+                rs.getDate("assessed_on").toLocalDate(), validUntil == null ? null : validUntil.toLocalDate(),
+                rs.getString("idempotency_key"), rs.getString("assessed_by"),
+                rs.getObject("recorded_at", OffsetDateTime.class).toInstant());
+    };
     private static final RowMapper<WorkforceShift> SHIFT_ROW = (rs, row) -> new WorkforceShift(
             rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
             rs.getObject("starts_at", LocalDateTime.class), rs.getObject("ends_at", LocalDateTime.class),
@@ -246,6 +257,75 @@ public class JdbcWorkforceService implements WorkforceService {
         platform.legalEntity(actor, entityId);
         return jdbc.query("SELECT * FROM workforce_employee WHERE entity_id = ? ORDER BY id",
                 EMPLOYEE_ROW, entityId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceSkillAssessment recordSkillAssessment(Actor actor, long entityId, long employeeId,
+                                                            String skillReference, String skillName,
+                                                            WorkforceSkillLevel proficiencyLevel, LocalDate assessedOn,
+                                                            LocalDate validUntil, String idempotencyKey) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceEmployee employee = lockEmployeeRecord(entityId, employeeId);
+        String skillCode = reference(skillReference);
+        String name = text(skillName, 120, "Skill name");
+        if (proficiencyLevel == null) {
+            throw new IllegalArgumentException("Skill proficiency level is required.");
+        }
+        if (assessedOn == null || assessedOn.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Skill assessment date is required and cannot be in the future.");
+        }
+        if (validUntil != null && validUntil.isBefore(assessedOn)) {
+            throw new IllegalArgumentException("Skill validity cannot end before its assessment date.");
+        }
+        String key = idempotencyKey(idempotencyKey);
+        WorkforceSkillAssessment existing = skillAssessmentForIdempotency(entityId, key);
+        if (existing != null) {
+            if (existing.employeeId() == employeeId && existing.skillReference().equals(skillCode)
+                    && existing.skillName().equals(name) && existing.proficiencyLevel() == proficiencyLevel
+                    && existing.assessedOn().equals(assessedOn)
+                    && java.util.Objects.equals(existing.validUntil(), validUntil)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("The skill assessment idempotency key was already used with a different payload.");
+        }
+        if (!employee.active()) {
+            throw new IllegalStateException("Inactive employees cannot receive new Workforce records.");
+        }
+        LocalDate latestAssessment = jdbc.queryForObject("""
+                SELECT MAX(assessed_on) FROM workforce_skill_assessment
+                WHERE entity_id = ? AND employee_id = ? AND skill_reference = ?
+                """, (rs, row) -> {
+            java.sql.Date latest = rs.getDate(1);
+            return latest == null ? null : latest.toLocalDate();
+        }, entityId, employeeId, skillCode);
+        if (latestAssessment != null && !assessedOn.isAfter(latestAssessment)) {
+            throw new IllegalArgumentException("A skill reassessment must be later than the previous assessment.");
+        }
+
+        Instant now = clock.instant();
+        long assessmentId = insert("""
+                INSERT INTO workforce_skill_assessment (entity_id, employee_id, skill_reference, skill_name,
+                    proficiency_level, assessed_on, valid_until, idempotency_key, assessed_by, recorded_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, employeeId, skillCode, name, proficiencyLevel.name(), assessedOn,
+                validUntil, key, actor.id(), offset(now));
+        event(actor, entityId, "SKILL_ASSESSMENT", assessmentId, "SKILL_ASSESSED",
+                "Fictional skill " + skillCode + " assessed for employee " + employee.reference() + ".", now);
+        return requireSkillAssessment(entityId, assessmentId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkforceSkillAssessment> skillAssessments(Actor actor, long entityId, long employeeId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireEmployee(entityId, employeeId);
+        return jdbc.query("""
+                SELECT * FROM workforce_skill_assessment
+                WHERE entity_id = ? AND employee_id = ? ORDER BY assessed_on DESC, id DESC
+                """, SKILL_ASSESSMENT_ROW, entityId, employeeId);
     }
 
     @Override
@@ -1441,6 +1521,23 @@ public class JdbcWorkforceService implements WorkforceService {
                 EMPLOYEE_ROW, entityId, employeeId);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Employee does not exist in the selected entity.");
+        }
+        return rows.getFirst();
+    }
+
+    private WorkforceSkillAssessment skillAssessmentForIdempotency(long entityId, String key) {
+        List<WorkforceSkillAssessment> rows = jdbc.query("""
+                SELECT * FROM workforce_skill_assessment WHERE entity_id = ? AND idempotency_key = ?
+                """, SKILL_ASSESSMENT_ROW, entityId, key);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private WorkforceSkillAssessment requireSkillAssessment(long entityId, long assessmentId) {
+        List<WorkforceSkillAssessment> rows = jdbc.query("""
+                SELECT * FROM workforce_skill_assessment WHERE entity_id = ? AND id = ?
+                """, SKILL_ASSESSMENT_ROW, entityId, assessmentId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Skill assessment does not exist in the selected entity.");
         }
         return rows.getFirst();
     }

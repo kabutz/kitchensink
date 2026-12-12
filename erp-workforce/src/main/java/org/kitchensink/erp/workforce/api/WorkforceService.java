@@ -59,6 +59,34 @@ public interface WorkforceService {
     List<WorkforceEmployee> employees(Actor actor, long entityId);
 
     /**
+     * Records an immutable fictional skill assessment for an active employee. Reassessments use a later
+     * assessment date; an exact idempotency-key replay returns the original snapshot.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param employeeId active employee in the selected entity
+     * @param skillReference stable uppercase skill code
+     * @param skillName fictional skill label
+     * @param proficiencyLevel illustrative level
+     * @param assessedOn assessment date, not in the future
+     * @param validUntil optional inclusive validity date, not before the assessment date
+     * @param idempotencyKey entity-scoped request replay key
+     * @return the new or exactly replayed assessment snapshot
+     */
+    WorkforceSkillAssessment recordSkillAssessment(Actor actor, long entityId, long employeeId,
+                                                    String skillReference, String skillName,
+                                                    WorkforceSkillLevel proficiencyLevel, LocalDate assessedOn,
+                                                    LocalDate validUntil, String idempotencyKey);
+
+    /**
+     * Lists immutable employee skill assessments newest first.
+     * @param actor administrator because employee qualification records are restricted
+     * @param entityId owning legal entity
+     * @param employeeId employee in the selected entity
+     * @return assessment history, including expired and superseded records
+     */
+    List<WorkforceSkillAssessment> skillAssessments(Actor actor, long entityId, long employeeId);
+
+    /**
      * Deactivates an employee without deleting historical Workforce records.
      * Deactivation is blocked while future shifts or submitted approvals remain; repeating it is harmless.
      * @param actor administrator
