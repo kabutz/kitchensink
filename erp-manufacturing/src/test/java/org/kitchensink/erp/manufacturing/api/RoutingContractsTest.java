@@ -100,6 +100,12 @@ class RoutingContractsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new RoutingScheduleRequest(DATE, List.of(new RoutingWorkOrderRequest("WO-3", 1,
                         BigDecimal.ONE, DATE.minusDays(1), DATE)), List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new RoutingScheduleRequest(DATE, List.of(new RoutingWorkOrderRequest("WO-RELEASE-OLD", 1,
+                        BigDecimal.ONE, DATE, DATE.plusDays(1), DATE.minusDays(1))), List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new RoutingScheduleRequest(DATE, List.of(new RoutingWorkOrderRequest("WO-RELEASE-LATE", 1,
+                        BigDecimal.ONE, DATE, DATE.plusDays(1), DATE.plusDays(2))), List.of()));
         WorkCenterCapacity capacity = new WorkCenterCapacity(1, DATE, BigDecimal.ONE, BigDecimal.ZERO);
         assertThrows(IllegalArgumentException.class,
                 () -> new RoutingScheduleRequest(DATE, List.of(), List.of(capacity, capacity)));

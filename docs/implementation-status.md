@@ -403,6 +403,17 @@ use deterministic fictional fixtures. Full ERP completion, other business
 modules, production security/accounting, dependency-license review, mutation
 testing and Windows distribution validation remain outstanding.
 
+## Java runtime compatibility
+
+The Maven runtime guard accepts JDKs 25 through 27 while application code
+continues to target Java 25. On OpenJDK 27.0.1.1, `./mvnw -B clean verify`
+passed, including all 13 packaged acceptance tests, with JaCoCo 0.8.16 and
+without unsupported-class-version instrumentation errors. A subsequent Java
+25 `clean verify` failed during Projects test initialization with a missing
+Foundation class while another Maven `clean verify` was running in this same
+checkout; it is not evidence of a Java 25 regression or of a clean Java 25
+pass. JDK 26 full verification has not yet been run.
+
 ## Platform decisions and open work
 
 The dependency and reflection choices, including the required

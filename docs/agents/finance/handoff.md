@@ -4,8 +4,9 @@ AI-generated educational example. Not production software.
 
 ## Current checkpoint (2026-12-12)
 
-- Latest Finance reactor verification: `cdfbef63b319c4534b5c09179186686308833931` on `feature/finance`; Java 25 verification passed across all 16 reactor projects. The terminal summary did not include aggregate test totals. The local and remote Finance branch matched at that revision, 5 commits ahead and 0 behind `origin/master` (`71b5a90`).
-- The most recent packaged acceptance passed at `1c59f69c1725cea79a1b087092fb84b0a650f442` across 24 reactor projects, including all 13 `DistributionIT` tests; that package run was not repeated at `cdfbef6`. The earlier Demo Data lock timeout reported at `1f73bc2` did not recur at `1c59f69`.
+- Latest finance code commit: `9bfc0dc` (`feat(accounting): add atomic posting batches`) on `feature/finance`; the updated local status/handoff checkpoint is also unpushed.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed at the batch implementation checkpoint across all 24 reactor projects: **381 tests across 58 reports, 0 failures, 0 errors, 0 skipped**, including all 13 `DistributionIT` tests. The packaged acceptance run applied `V05003` on the named-module path.
+- The final focused Accounting reactor passed **24 tests, 0 failures/errors/skips**. Accounting coverage after the batch addition is `86.2%` line / `84.3%` branch overall and `95.6%` / `87.2%` in `internal`.
 - Finance status remains **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned modules meet their coverage gates, but Integration/Workflow’s public-API financial flow remains absent. QA-0001 and QA-0002 are independently verified; the Accounting fix is `efcab89`.
 - No standalone server was started on port `8083`; verification used acceptance-managed temporary databases and ephemeral ports.
 - Integration/Workflow must add and verify the receipt-to-cash/returns acceptance case using public APIs; Finance does not own those tests or orchestration files. Workflow remains unregistered; its shipment posting proposal still requires Core/Logistics review and cross-module atomicity tests.
@@ -31,6 +32,17 @@ AI-generated educational example. Not production software.
 | Mapping | Resolve `AccountRole` values (`CASH`, `ACCOUNTS_RECEIVABLE`, `ACCOUNTS_PAYABLE`, `INVENTORY`, `RECEIPT_ACCRUAL`, `INPUT_VAT`, `OUTPUT_VAT`, `REVENUE`, `COGS`, `EXPENSE`) to active same-entity accounts; consumers must not hard-code IDs/codes. |
 | Period and data ownership | Accounting owns journal/ledger tables. `postDraft` calls the platform fiscal-period guard in the caller's transaction; entity access and write authorization are enforced. |
 | Migration / tests | Mapping migration `V05002`; 15 accounting tests pass in the focused Java 25 reactor. Accounting internal coverage is `96.8%` line / `90.4%` branch; module total is `85.1%` / `86.3%`, meeting required floors. |
+
+### Accounting posting batches — PROPOSED
+
+| Item | Detail |
+| --- | --- |
+| API | `org.kitchensink.erp.accounting.api.AccountingService.postBalancedBatch(Actor, long, PostingBatchRequest)`; DTOs `PostingBatchRequest`, `JournalPostingRequest`, `PostingBatch` |
+| Migration | `V05003__accounting_posting_batches.sql` (reserved Accounting range V05001–V05999) |
+| Semantics | One entity and journal date per batch; 1–100 balanced journals. Entity + batch source type + source reference is the batch idempotency key and covers the canonical payload. Exact retries return the saved batch; changed payloads reject. Each child also has a distinct entity-scoped journal source key and reference. Any invalid or closed-period child rolls back the batch, earlier journals, links and audit effects. A posted journal can belong to at most one batch. |
+| Queries / UI | `postingBatch`, `searchPostingBatches`; `/accounting` supports batch posting/search and `/accounting/batch/{id}` shows the linked immutable journals. |
+| Verification | `AccountingPostingBatchTest` covers exact retry, changed payload, paging, duplicate child source, authorization and late-child rollback; `AccountingWebTest` posts and renders a batch. Java 25 Accounting reactor: 24 tests pass. |
+| Availability | Implemented and committed at `9bfc0dc`; remain **PROPOSED** for consumers until reviewed and merged. The required runtime wiring is Accounting-local; no new module edge. |
 
 ### Shipment COGS Workflow proposal — Finance review
 
@@ -168,5 +180,6 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 11. **QA-0001** treasury signed CASH book balance — **VERIFIED** by QA as recorded in `docs/qa-findings.md`; regression passed at source `2d5349b`, after Finance's fix `e7e4950`.
 12. QA-0002 — Finance fix `efcab89`; regression and Accounting reactor passed at Finance verification tip `fa56408`; QA independently marked it **VERIFIED** at `e61a34d` in `docs/qa-findings.md`.
 13. Shipment COGS Workflow proposal — Finance conditionally approved the source, granularity, mappings and period behavior above; Core/Logistics review and implementation/atomicity acceptance remain outstanding.
-14. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: the Finance reactor passes at `cdfbef6`; packaged acceptance last passed at `1c59f69` but was not rerun at the current revision. Integration/Workflow still need to deliver and verify the public-API financial reference flow. The prior Demo Data lock timeout is not current; Workflow owns coupled receipt/stock/return effects.
+14. Finance queue **PARTIAL / NOT READY_FOR_REVIEW**: `9bfc0dc` passes `./mvnw clean verify -B` across 24 reactor projects, with the V05003 named-module distribution test. Integration/Workflow still need to deliver and verify the public-API financial reference flow. The prior Demo Data lock timeout is not current; Workflow owns coupled receipt/stock/return effects.
 15. Reporting dashboard — Finance conditionally approved the public statement fields and totals with the cumulative `CURRENT-RESULT` caveat; the proposal remains pending Core and Integration acceptance.
+16. Accounting posting batches — implemented and committed at `9bfc0dc`, V05003; atomicity, payload retry, search/paging and operator form/detail verified. Contract stays **PROPOSED** pending consumer review and merge.

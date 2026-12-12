@@ -15,12 +15,15 @@ the [data dictionary](docs/data-dictionary.md).
 
 ## Build and run
 
-Select a Java 25 JDK, then execute:
+Select a JDK from 25 through 27, then execute:
 
 ```sh
 ./mvnw clean verify
 ./scripts/run.sh
 ```
+
+The application targets Java 25 bytecode without preview features. The Maven
+runtime guard accepts JDKs 25 through 27.
 
 On Windows use `mvnw.cmd clean verify` and `scripts\run.cmd`. The application
 listens on `http://127.0.0.1:8080/`; pass `--server.port=8081` to the launch

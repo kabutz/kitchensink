@@ -25,6 +25,15 @@ accounting close overlay and Platform's open fiscal period inside one
 transaction. Posting, close and other accounting writes serialize on the
 legal-entity row.
 
+`postBalancedBatch` accepts 1–100 balanced journals for the same entity and
+date, records the batch and its ordered journal identifiers, and commits the
+batch only when every journal posts. Its entity/source-type/source-reference
+key covers the entire request: an exact retry returns the saved batch, while
+changed content, duplicate child references/sources, a closed period or any
+invalid journal rolls back all batch and journal writes. This public command is
+the explicit entry point for import and scheduled posting jobs; the linked
+journal records remain the ledger's authoritative entries.
+
 ## Reports and worked example
 
 Trial balance totals only POSTED and REVERSED journal lines through the
@@ -58,8 +67,10 @@ figures, not compliant tax advice.
 The local pages provide chart and cost-center maintenance, searchable/paged
 journals, draft creation, preview/detail, post/cancel/reversal, trial balance,
 P&amp;L, balance sheet, period close/reopen, accrual schedule generation, and
-consolidation snapshot/elimination editing. All mutations require the local
-administrator persona and append Platform audit history transactionally.
+consolidation snapshot/elimination editing. The ledger page also supports
+atomic batch posting, paged batch search and batch detail with journal links.
+All mutations require the local administrator persona and append Platform
+audit history transactionally.
 Accrual generation creates a draft and advances its schedule atomically; a
 cancelled generated draft is not automatically re-created. Platform fiscal
 period closure remains irreversible; the accounting close overlay may be
@@ -82,8 +93,11 @@ This module simulates accounting for education and is not production software.
 
 `AccountingServiceTest` exercises posting, idempotency, reversal, reports,
 period close, concurrency, recurring accruals, entity/role boundaries,
-consolidation, and the worked reference scenario. `AccountingWebTest` covers
-rendered local pages and form/redirect behavior. `DistributionIT` exercises the
-named-module distribution, role checks and persistence across restart.
+consolidation, and the worked reference scenario. `AccountingPostingBatchTest`
+verifies exact retries, pagination, authorization and transaction rollback
+after a later journal fails. `AccountingWebTest` covers rendered local pages
+and form/redirect behavior, including batch creation and detail. `DistributionIT`
+exercises the named-module distribution, role checks and persistence across
+restart.
 See `docs/business-rules.md` and `docs/implementation-status.md` for the
 current matrix and measured verification results.

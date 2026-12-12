@@ -8,10 +8,10 @@ import java.util.List;
 /**
  * Receipt or adjustment item expressed in a Catalog unit.
  * @param skuId entity-owned catalog SKU
- * @param quantity positive quantity in unitCode
+ * @param quantity positive quantity in unitCode; serialized base quantity must equal the supplied serial count
  * @param unitCode catalog unit code
  * @param unitCost cost per base unit, required for positive stock additions
- * @param lotCode required for LOT tracking and ignored for BULK
+ * @param lotCode required for LOT tracking and rejected for other tracking policies
  * @param expiresOn optional lot expiration date
  * @param serialNumbers one unique serial per base unit for SERIAL tracking
  * @param memo short movement explanation
