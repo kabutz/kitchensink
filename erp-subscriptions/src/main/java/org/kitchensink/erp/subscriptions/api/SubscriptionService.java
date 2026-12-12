@@ -20,7 +20,7 @@ public interface SubscriptionService {
      * @param includedUnits non-negative usage allowance
      * @param feePerUnit non-negative overage rate
      * @param minimumCommitment non-negative monthly minimum
-     * @return persisted plan identifier
+     * @return persisted plan identifier; concurrent exact retries return the same identifier
      */
     long createPlan(Actor actor, long entityId, String code, String name, BigDecimal monthlyFee,
                     String currency, BigDecimal includedUnits, BigDecimal feePerUnit,
@@ -38,7 +38,7 @@ public interface SubscriptionService {
      * @param accountId CRM customer
      * @param planId subscription plan
      * @param startsOn first service day; historical entry is allowed and audited for catch-up
-     * @return persisted contract ID
+     * @return persisted contract ID; concurrent exact retries return the same identifier
      */
     long createContract(Actor actor, long entityId, String reference, long accountId,
                         long planId, LocalDate startsOn);
