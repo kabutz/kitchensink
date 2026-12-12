@@ -271,10 +271,12 @@ public class JdbcInventoryService implements InventoryService {
         if (!"DRAFT".equals(receipt.status())) {
             throw new IllegalArgumentException("Only a draft receipt can be posted.");
         }
+        Map<Long, Set<String>> receiptSerials = new HashMap<>();
         for (InventoryReceiptLine line : receipt.lines()) {
             CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
             if (sku.trackingPolicy() == TrackingPolicy.SERIAL) {
                 for (String serial : line.serialNumbers()) {
+                    requireUniqueReceiptSerial(receiptSerials, sku.id(), serial);
                     if (jdbc.queryForObject("SELECT COUNT(*) FROM inventory_batch "
                                     + "WHERE entity_id = ? AND sku_id = ? AND serial_code = ?",
                             Integer.class, entityId, sku.id(), serial) > 0) {
@@ -1498,7 +1500,21 @@ public class JdbcInventoryService implements InventoryService {
     }
 
     private List<ReceiptItem> receiptItems(Actor actor, long entityId, List<StockItemRequest> requests) {
-        return stockItems(actor, entityId, requests, true);
+        List<ReceiptItem> items = stockItems(actor, entityId, requests, true);
+        Map<Long, Set<String>> receiptSerials = new HashMap<>();
+        for (ReceiptItem item : items) {
+            for (String serial : item.serials()) {
+                requireUniqueReceiptSerial(receiptSerials, item.sku().id(), serial);
+            }
+        }
+        return items;
+    }
+
+    /** INV-SERIAL-04: serial uniqueness spans the receipt, while separate SKUs retain separate identities. */
+    private static void requireUniqueReceiptSerial(Map<Long, Set<String>> receiptSerials, long skuId, String serial) {
+        if (!receiptSerials.computeIfAbsent(skuId, ignored -> new HashSet<>()).add(serial)) {
+            throw new IllegalArgumentException("Serial number occurs more than once for this SKU in the receipt: " + serial);
+        }
     }
 
     private List<ReceiptItem> stockItems(Actor actor, long entityId, List<StockItemRequest> requests,

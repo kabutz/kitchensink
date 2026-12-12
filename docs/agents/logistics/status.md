@@ -2,6 +2,53 @@
 
 AI-generated educational example. Not production software.
 
+## Current owned checkpoint — 2026-12-12 18:42 Europe/Athens
+
+Branch feature/logistics; resumption base 4f726b470bef8b8e3cd97695249e8efcf67a44b2.
+Owned implementation commits: f6b4b27 Inventory cross-line serial uniqueness,
+11b17cc Procurement full sourcing notes, 2416b33 Fulfillment inspection notes.
+All are locally committed and individually verified; no merge or push issued.
+Demo data remains owned by Integration and was not edited in this continuation.
+
+- Inventory PARTIAL; this defect slice READY_FOR_REVIEW. New/existing receipt
+  drafts cannot introduce duplicate entity/SKU/serial identities across lines.
+- Procurement PARTIAL; sourcing-note boundary slice READY_FOR_REVIEW. Valid
+  240-character closure/award notes fit all immutable decision/history evidence.
+- Fulfillment PARTIAL; inspection-note boundary slice READY_FOR_REVIEW. Valid
+  maximum notes preserve quarantine/classification/partial return retry semantics.
+- Coupled financial orchestration BLOCKED on accepted Workflow/Core/Finance
+  contracts; no full public-API receipt/COGS/return journal E2E performed here.
+
+Immutable f6b4b27 Java 25 `./mvnw clean verify` PASS at 18:42:49: 354 tests,
+zero failures/errors/skips, including 13 packaged DistributionIT tests. All report
+XMLs identify JVM 25.0.4.1. Archive /tmp/kitchensink-logistics-f6b4b27-gv8n09v8;
+log /tmp/logistics-pinned-f6b4b27-verify.log. This full pin includes Inventory 42,
+Procurement 15 and Fulfillment 9; it precedes the two later note-boundary slices.
+Those later slices passed their focused verify/Javadoc builds (103 and 114 total
+respectively). A combined final-root clean verify is for the Integration checkpoint;
+do not call the f6b4b27 full result proof of later source revisions.
+
+Latest focused unit/database/MVC coverage (module line / branch; business service
+line / branch): Inventory 88.33% / 74.63%; 92.35% / 75.37%. Procurement
+84.02% / 61.26%; 92.16% / 64.60%. Fulfillment 84.23% / 64.36%; 89.44% / 68.50%.
+Whole-scope coverage targets remain unmet. Existing Javadoc missing-tag warnings
+remain; no doclint, test, module or coverage check was disabled.
+
+No POM, module descriptor, migration, shared presentation, Accounting, Sales,
+Workflow, Integration or demo-data file changed. No new standalone application
+server was started; tests used disposable databases and the packaged tests stopped
+their subprocesses. No persistent database reset or upgrade experiment performed.
+No browser visual/responsive QA was performed; UI evidence is real MVC rendering.
+
+Continuation: start with remaining Inventory negative-path/rule coverage, then
+Procurement/fulfillment coverage matrices. Review shipment-workflow-review.md with
+Integration: newly confirmed shipments can join an atomic transaction, but earlier
+committed physical confirmations need an explicit recovery policy. Dated partial
+consume/release and immutable Sales reservation ownership remain for Core agreement.
+Receipt-time matching/FX/landed-cost snapshots still need Finance policy and Core/
+Integration migration-order/upgrade agreement (see procurement-matching-snapshot-gap.md).
+Preserve physical-only pending-accounting labels until actual orchestration exists.
+
 ## Latest authoritative verification — 2026-12-12 12:35:40 Europe/Athens
 
 Pinned source: efd7ca0b06e51ab18617c27dfb6f352ca056f5b6, copied with git archive
@@ -474,3 +521,73 @@ failed that pre-existing reversal test. No merge issued here. Later external
 78fdb8b changed Manufacturing contracts. No Logistics production source changed
 in those merges. User-requested demo module fb0cfaa and root wiring 92f6095 have
 focused clean verification and actual named-runtime/restart proof in the new notes.
+
+## Logistics resumption — base 4f726b4
+
+User resumed specs 06/07/10; demo data belongs to Integration and is not edited.
+Verified clean `/Users/heinz/git/kitchensink-logistics`, feature/logistics,
+4f726b470bef8b8e3cd97695249e8efcf67a44b2. Inventory/Procurement/Fulfillment PARTIAL;
+receipt-time matching snapshot and dated partial consumption contracts remain
+pending; coupled journal E2E BLOCKED on Workflow/Core/Finance. Existing complete
+operations and evidence preserved. No branch sync or merge issued.
+
+Ready slice: INV-SERIAL-04 document-wide duplicate serial validation. Published
+receipt-serial-lines-proposal.md before implementation. Existing postReceipt checks
+only persisted stock before writing all receipt lines, leaving same-document
+serial duplicates unchecked across lines. Regression and correction underway.
+No new migration/registration/dependency or shared presentation resource planned.
+
+INV-SERIAL-04 focused checkpoint: Java 25
+`./mvnw -pl erp-inventory -am verify javadoc:javadoc` PASS at 2026-12-12 18:31:41
+Europe/Athens. Foundation 4, Catalog 13, Inventory 42 (service 35, MVC 6, QA 1):
+59 tests total, zero failures/errors/skips. Log /tmp/logistics-serial-lines-verify.log.
+Existing missing-tag Javadoc warnings remain, no doclint suppression. Includes
+new-draft duplicate rejection, legacy persisted duplicate refusal with no effects,
+recovery/cancel, valid distinct serials/repeated SKU costs, same-text/different-SKU
+identity, stable posting retry, existing concurrent competing receipts and the
+real POST/error/detail-page regression. Physical-only semantics unchanged.
+Next: commit this owned correction, verify the immutable full reactor, then resume
+remaining ready Procurement/Fulfillment validation work. No demo-data edits.
+
+Inventory committed as f6b4b27; immutable full reactor running in
+/tmp/kitchensink-logistics-f6b4b27-gv8n09v8, log
+/tmp/logistics-pinned-f6b4b27-verify.log. Unit/database/MVC coverage: Inventory
+1302/1474 lines (88.33%), 459/615 branches (74.63%), below business targets.
+
+Next ready Procurement slice: PROC-SOURCE-02. Published sourcing-note-boundary-
+proposal.md before code. Both new database tests reproduced baseline errors:
+2 tests / zero assertion failures / 2 IllegalArgumentException errors / zero skips
+because valid 240-character notes overflowed prefixed bid-history strings. Log
+/tmp/logistics-sourcing-notes-before.log. Correction stores accepted closure/
+selected rationale directly; structured statuses still identify the actions.
+No migration, wiring, consumer signature, stock or journal change. Focused
+Procurement verify/Javadoc is running; final evidence below supersedes pending.
+
+PROC-SOURCE-02 Java 25 `./mvnw -pl erp-procurement -am verify javadoc:javadoc`
+PASS outside sandbox at 2026-12-12 18:38:07 Europe/Athens. Includes two new
+real-database boundary/recovery cases, actual RFQ/bid states, selected PO price/
+quantity evidence and zero Inventory movements. Existing Javadoc missing-tag
+warnings remain. Log /tmp/logistics-sourcing-notes-verify.log. No schema or
+contract signature changed. New Integration review is in shipment-workflow-review.md.
+
+Procurement committed as 11b17cc. Focused verify/Javadoc: 103/0/0/0 total, including
+Procurement 17, Inventory 42; Procurement coverage 999/1189 lines (84.02%),
+253/413 branches (61.26%), below targets. No module registration/schema change.
+
+FF-RETURN-03 is the next ready unchanged-signature Fulfillment correction.
+Published return-inspection-note-proposal.md before code. The new real database/MVC
+regression reproduced 1 test / zero assertion failures / 1 error / zero skips on
+valid 240-character inspection notes: Invalid history detail. Log
+/tmp/logistics-inspection-notes-before.log. Correction removes the history prefix;
+structured line identity/condition/notes and per-line audit remain. Tests verify
+RESTOCKABLE and DAMAGED partial receipts, overflow quarantine preservation,
+classification immutability, exact pre/post-disposition retries, full note rendering,
+5.00 restock cost versus zero damaged on-hand value, and unchanged shipment issue.
+Focused Fulfillment verify/Javadoc is running. No demo-data or shared file changed.
+
+FF-RETURN-03 focused Java 25
+`./mvnw -pl erp-fulfillment -am verify javadoc:javadoc` PASS outside sandbox at
+2026-12-12 18:42:15 Europe/Athens. Log /tmp/logistics-inspection-notes-verify.log.
+Includes max-note correction, both partial disposition paths, no stock effects on
+inspection, stable full snapshots/retries and real detail-page notes. Existing
+missing-tag Javadoc warnings remain. No test/coverage/doclint gate disabled.

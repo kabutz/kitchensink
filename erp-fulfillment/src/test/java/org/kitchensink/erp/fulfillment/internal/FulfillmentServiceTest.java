@@ -293,6 +293,63 @@ class FulfillmentServiceTest {
         assertEquals(1, fulfillment.shipmentStockEffects(VIEWER, 1, shipment).size());
     }
 
+    /** FF-RETURN-03: full inspection notes preserve quarantine and partial restock/scrap retry semantics. */
+    @Test
+    void maximumInspectionNotesPreservePartialReturnEvidenceAndStock() throws Exception {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-NOTE-WAVE-" + suffix,
+                orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = openPackedShipment(wave, "FF-NOTE-SHIP-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        long authorization = sales.requestReturn(ADMIN, 1, orderId, "FF-NOTE-RA-" + suffix,
+                "FF-NOTE-RA-KEY-" + suffix, "Partial inspection fixture",
+                List.of(new SalesReturnLineRequest(1, new BigDecimal("0.50"))));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        BigDecimal available = stockBalance().available();
+        String notes = "I".repeat(240);
+        for (ReturnCondition condition : List.of(ReturnCondition.RESTOCKABLE, ReturnCondition.DAMAGED)) {
+            long receipt = fulfillment.receiveReturn(ADMIN, 1, "FF-NOTE-" + condition + "-" + suffix,
+                    authorization, List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+            var pending = fulfillment.returnDocument(VIEWER, 1, receipt);
+            assertThrows(IllegalArgumentException.class, () -> fulfillment.inspectReturnLine(ADMIN, 1,
+                    receipt, 1, condition, notes + "I"));
+            assertEquals(pending, fulfillment.returnDocument(VIEWER, 1, receipt));
+            assertEquals(available, stockBalance().available());
+            assertTrue(fulfillment.returnStockEffects(VIEWER, 1, receipt).isEmpty());
+            fulfillment.inspectReturnLine(ADMIN, 1, receipt, 1, condition, notes);
+            var inspected = fulfillment.returnDocument(VIEWER, 1, receipt);
+            assertEquals("INSPECTED", inspected.status());
+            assertEquals(condition, inspected.lines().getFirst().condition());
+            assertEquals(notes, inspected.lines().getFirst().inspectionNotes());
+            assertEquals(notes, inspected.history().getLast().detail());
+            fulfillment.inspectReturnLine(ADMIN, 1, receipt, 1, condition, notes);
+            assertEquals(inspected, fulfillment.returnDocument(VIEWER, 1, receipt));
+            assertThrows(IllegalArgumentException.class, () -> fulfillment.inspectReturnLine(ADMIN, 1,
+                    receipt, 1, condition, "Changed notes"));
+            assertThrows(IllegalArgumentException.class, () -> fulfillment.inspectReturnLine(ADMIN, 1,
+                    receipt, 1, ReturnCondition.PENDING, notes));
+            fulfillment.postReturnDisposition(ADMIN, 1, receipt, binId, DATE);
+            if (condition == ReturnCondition.RESTOCKABLE) available = available.add(new BigDecimal("0.250000"));
+            assertEquals(available, stockBalance().available());
+            var posted = fulfillment.returnDocument(VIEWER, 1, receipt);
+            var effects = fulfillment.returnStockEffects(VIEWER, 1, receipt);
+            assertEquals(1, effects.size());
+            assertEquals(new BigDecimal(condition == ReturnCondition.RESTOCKABLE ? "5.00" : "0.00"),
+                    effects.getFirst().stockValueChange());
+            fulfillment.inspectReturnLine(ADMIN, 1, receipt, 1, condition, notes);
+            fulfillment.postReturnDisposition(ADMIN, 1, receipt, binId, DATE);
+            assertEquals(posted, fulfillment.returnDocument(VIEWER, 1, receipt));
+            assertEquals(effects, fulfillment.returnStockEffects(VIEWER, 1, receipt));
+            MockHttpSession session = new MockHttpSession();
+            session.setAttribute("persona", "viewer");
+            session.setAttribute("entityId", 1L);
+            mvc.perform(get("/fulfillment/returns/" + receipt).session(session))
+                    .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString(notes)));
+        }
+        assertEquals(1, fulfillment.shipmentStockEffects(VIEWER, 1, shipment).size());
+    }
+
     /** Covers approved partial return receipts, quarantine, damage disposition and restock. */
     @Test
     void approvedReturnQuarantineInspectionAndDisposition() {

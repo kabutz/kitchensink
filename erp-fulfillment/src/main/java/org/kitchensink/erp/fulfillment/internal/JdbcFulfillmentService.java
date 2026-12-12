@@ -905,8 +905,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                     + "WHERE entity_id = ? AND id = ?", entityId, returnId);
         }
         history(actor, entityId, "RETURN", returnId, "QUARANTINED",
-                complete ? "INSPECTED" : "QUARANTINED",
-                "Line " + lineNumber + " inspected as " + condition.name() + ": " + note);
+                complete ? "INSPECTED" : "QUARANTINED", note);
         audit(actor, "Fulfillment return line inspected: " + receipt.reference() + " line " + lineNumber);
     }
 

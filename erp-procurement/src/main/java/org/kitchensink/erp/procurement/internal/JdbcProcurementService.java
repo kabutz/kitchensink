@@ -593,7 +593,7 @@ public class JdbcProcurementService implements ProcurementService {
                         + "AND status = 'SUBMITTED'",
                 entityId, rfqId);
         for (long bidId : submitted) {
-            history(actor, entityId, "BID", bidId, "NOT_SELECTED", "RFQ closed: " + note);
+            history(actor, entityId, "BID", bidId, "NOT_SELECTED", note);
         }
         jdbc.update("UPDATE procurement_rfq SET status = 'CLOSED' WHERE entity_id = ? AND id = ?",
                 entityId, rfqId);
@@ -706,7 +706,7 @@ public class JdbcProcurementService implements ProcurementService {
         for (long submittedBidId : submitted) {
             String bidStatus = submittedBidId == bidId ? "SELECTED" : "NOT_SELECTED";
             history(actor, entityId, "BID", submittedBidId, bidStatus,
-                    submittedBidId == bidId ? "Selected: " + note : "Another bid was selected");
+                    submittedBidId == bidId ? note : "Another bid was selected");
         }
         jdbc.update("UPDATE procurement_rfq SET status = 'AWARDED' WHERE entity_id = ? AND id = ?", entityId, rfqId);
         history(actor, entityId, "RFQ", rfqId, "AWARDED", note);

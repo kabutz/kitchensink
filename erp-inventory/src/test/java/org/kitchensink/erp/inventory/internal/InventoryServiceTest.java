@@ -1187,6 +1187,83 @@ class InventoryServiceTest {
         assertEquals(1, inventory.searchMovements(VIEWER, entityId, "SER-ISS", 0, 10).entries().size());
     }
 
+    /** INV-SERIAL-04: one new receipt cannot duplicate a normalized serial across separate lines. */
+    @Test
+    void receiptRejectsSerialRepeatedAcrossLinesBeforeCreatingDraft() {
+        String serial = "LINE-SERIAL-" + suffix;
+        assertThrows(IllegalArgumentException.class, () -> inventory.createReceipt(ADMIN, entityId,
+                "SER-LINE-DUP", bin, DATE, "Mixed receipt with repeated serial",
+                List.of(item(bulkSku, "2", "EA", "4", null, null, List.of()),
+                        item(serialSku, "1", "EA", "11", null, null, List.of(serial)),
+                        item(serialSku, "1", "EA", "17", null, null, List.of(" " + serial + " ")))));
+        assertTrue(inventory.searchReceipts(VIEWER, entityId, "SER-LINE-DUP", "", 0, 10).entries().isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_receipt_line WHERE entity_id = ?",
+                Integer.class, entityId));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ?",
+                Integer.class, entityId));
+    }
+
+    /** INV-SERIAL-04: old malformed drafts cannot introduce duplicate balances, layers or serial history. */
+    @Test
+    void postingLegacyDuplicateSerialDraftHasNoEffectsAndCanRecover() {
+        String serial = "LEGACY-SERIAL-" + suffix;
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SER-LEGACY-DUP", bin, DATE,
+                "Legacy serial receipt", List.of(item(serialSku, "1", "EA", "11", null, null, List.of(serial))));
+        // Model a draft saved before document-wide validation, using only Inventory-owned tables.
+        jdbc.update("INSERT INTO inventory_receipt_line (entity_id, receipt_id, line_number, sku_id, sku_code, "
+                        + "product_name, unit_code, quantity, base_quantity, unit_cost, lot_code, expires_on, memo) "
+                        + "SELECT entity_id, receipt_id, 2, sku_id, sku_code, product_name, unit_code, quantity, "
+                        + "base_quantity, unit_cost, lot_code, expires_on, memo FROM inventory_receipt_line "
+                        + "WHERE entity_id = ? AND receipt_id = ? AND line_number = 1", entityId, receipt);
+        jdbc.update("INSERT INTO inventory_receipt_serial (entity_id, receipt_id, line_number, serial_code) "
+                        + "VALUES (?, ?, 2, ?)", entityId, receipt, serial);
+        int auditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> inventory.postReceipt(ADMIN, entityId, receipt));
+        assertEquals("DRAFT", inventory.receipt(VIEWER, entityId, receipt).status());
+        assertTrue(inventory.searchStock(VIEWER, entityId, "", null, null, 0, 10).entries().isEmpty());
+        assertTrue(inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?",
+                Integer.class, entityId));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ?",
+                Integer.class, entityId));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        inventory.cancelReceipt(ADMIN, entityId, receipt, "Recreate with corrected supplier serials");
+        long corrected = inventory.createReceipt(ADMIN, entityId, "SER-CORRECTED", bin, DATE,
+                "Corrected serial receipt", List.of(
+                        item(serialSku, "1", "EA", "11", null, null, List.of(serial)),
+                        item(serialSku, "1", "EA", "17", null, null, List.of(serial + "-B"))));
+        long event = inventory.postReceipt(ADMIN, entityId, corrected);
+        assertEquals(event, inventory.postReceipt(ADMIN, entityId, corrected));
+        assertEquals(new BigDecimal("28.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(2, inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().size());
+        assertEquals(2, inventory.movement(VIEWER, entityId, event).lines().size());
+    }
+
+    /** INV-SERIAL-04: identical serial text is valid on different SKUs, with independent captured costs. */
+    @Test
+    void receiptSerialIdentityIsSkuScopedAndRepeatedSkuLinesRetainCost() {
+        long otherSku = catalog.createProduct(ADMIN, entityId, "SER-OTHER-" + suffix,
+                "Other serial product", familyCode, categoryCode, "EA", TrackingPolicy.SERIAL,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, entityId, otherSku, CatalogLifecycle.ACTIVE);
+        String serial = "SKU-SCOPED-" + suffix;
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SER-IDENTITIES", bin, DATE,
+                "Distinct serial identities", List.of(
+                        item(serialSku, "1", "EA", "11", null, null, List.of(serial)),
+                        item(serialSku, "1", "EA", "17", null, null, List.of(serial + "-B")),
+                        item(otherSku, "1", "EA", "23", null, null, List.of(serial))));
+        long event = inventory.postReceipt(ADMIN, entityId, receipt);
+        var movement = inventory.movement(VIEWER, entityId, event);
+        assertEquals(3, movement.lines().size());
+        assertEquals(new BigDecimal("11.00"), movement.lines().get(0).extendedCost());
+        assertEquals(new BigDecimal("17.00"), movement.lines().get(1).extendedCost());
+        assertEquals(new BigDecimal("23.00"), movement.lines().get(2).extendedCost());
+        assertEquals(new BigDecimal("51.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(3, inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().size());
+        assertEquals(event, inventory.postReceipt(ADMIN, entityId, receipt));
+        assertEquals(1, inventory.searchMovements(VIEWER, entityId, "SER-IDENTITIES", 0, 10).entries().size());
+    }
+
     /** INV-SERIAL-03: competing receipt documents cannot introduce the same serial in two bins. */
     @Test
     void competingSerialReceiptsHaveOneWinnerWithoutLosingEffects() throws Exception {

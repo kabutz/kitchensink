@@ -314,3 +314,84 @@ module fb0cfaa, separate registration 92f6095 and actual seeded database/runtime
 Logistics 1a65c58 full immutable verify PASS 335 tests; 4408a64 full immutable verify
 was blocked by externally merged AccountingQaReversalInactiveAccountTest. No
 Logistics merge or push issued. Cross-owner orchestration remains pending.
+
+## Receipt document-wide serial validation — base 4f726b4
+
+Proposal receipt-serial-lines-proposal.md published before implementation; unchanged
+InventoryService signatures. INV-SERIAL-04 binds serial uniqueness to entity/SKU
+across every receipt line. New draft creation validates before persistence; posting
+rechecks persisted drafts before physical effects. Different SKUs retain independent
+serial identity. No historical movement correction, migration, dependency, journal
+or root wiring required. Only owned Inventory API/service/template/tests/README
+and Logistics notes change. Integration demo-data files are not edited.
+
+Initial regression command ran existing concurrent serial receipt test plus two
+new failures: 3 tests, 2 expected-exception failures, zero errors/skips. Both new
+requests were accepted by baseline implementation. First compile attempt used an
+incorrect audit API name in the new test; corrected to PlatformService.audit before
+this reproduction. Log /tmp/logistics-serial-lines-sandbox-before.log. Correction
+and positive identity/real-form coverage are undergoing focused verification.
+
+Focused Java 25 Inventory verify/Javadoc PASS 2026-12-12 18:31:41 Europe/Athens:
+59/0/0/0 across prerequisites; Inventory 42 (35 service, 6 MVC, 1 separate QA).
+Log /tmp/logistics-serial-lines-verify.log. New proposal remains PROPOSED for
+external acceptance. No gate/threshold/schema/wiring change; whole scope PARTIAL.
+
+## Procurement sourcing note boundary checkpoint
+
+PROC-SOURCE-02 proposal sourcing-note-boundary-proposal.md precedes correction to
+unchanged closeRequestForQuote/selectBid signatures. Valid 240-character closure/
+award notes no longer overflow bid history through extra prefixes; accepted text
+is retained verbatim, decision values/statuses remain unchanged. Baseline two
+regressions errored exactly on history-note length; corrected focused build is
+running. No migration, financial coupling, module edge or root registration.
+
+Owner feedback for Integration/Core/Finance: shipment-workflow-review.md reviews the
+existing proposed Workflow contract against actual Logistics code. It distinguishes
+rollback of new confirmation from accounting recovery of previously committed
+physical confirmation, and preserves the reservation-date limitation. No workflow
+implementation, new UI route or cross-owner API acceptance is claimed. Integration
+owns final orchestration and real public-API journal E2E verification.
+
+PROC-SOURCE-02 focused verify/Javadoc PASS 2026-12-12 18:38:07 Europe/Athens,
+log /tmp/logistics-sourcing-notes-verify.log. Reproduced baseline 2/0/2/0; correction
+covers valid 240 and rejected 241 notes, RFQ/bid/decision/PO snapshots and no stock
+writes. Existing Javadoc warnings remain. Whole-scope coverage/posting gates remain.
+
+## Fulfillment inspection note boundary
+
+FF-RETURN-03 proposal return-inspection-note-proposal.md precedes correction to
+unchanged inspectReturnLine signature. Accepted 240-character notes are retained
+on the line and in history without overflowing a prefix. Classification/line ID
+remain in the return snapshot and line-specific audit. Baseline regression errored
+on history detail length; corrected focused build is running. Covers two partial
+quarantine receipts, 241 rejection, immutable classification, pre/post-disposition
+retries, restock/scrap exact effects and real rendered notes. No journal, new
+route, migration, dependency or root change.
+
+FF-RETURN-03 focused verify/Javadoc PASS 2026-12-12 18:42:15 Europe/Athens,
+log /tmp/logistics-inspection-notes-verify.log. Valid 240-char observations retained;
+241 rejects; .25 restock restores 5.00 and .25 damaged restores 0.00; repeated
+inspection/disposition adds nothing. No new journal path or schema. Proposal stays
+PROPOSED for external acceptance; full assigned scope remains PARTIAL.
+
+## Final verified review order for this continuation
+
+1. f6b4b27 — Inventory receipt serial uniqueness across lines; API/service,
+   existing-draft guard, operator guidance and 4 new service/MVC regressions.
+2. 11b17cc — Procurement RFQ closure/award note boundaries; unchanged signatures,
+   immutable monetary evidence, max/max+one and PO snapshot tests. Includes the
+   owner feedback in shipment-workflow-review.md.
+3. 2416b33 — Fulfillment return inspection note boundary; partial restock/damage,
+   quarantine, exact value/quantity, immutable retries and actual rendered notes.
+
+Immutable f6b4b27 full Java 25 clean verify PASS 2026-12-12 18:42:49 Europe/Athens:
+354/0/0/0, DistributionIT 13. Log /tmp/logistics-pinned-f6b4b27-verify.log, archived
+source /tmp/kitchensink-logistics-f6b4b27-gv8n09v8. Later Procurement focused
+verify/Javadoc PASS 103/0/0/0; later Fulfillment focused verify/Javadoc PASS
+114/0/0/0. Combined final clean verification belongs at owner-mediated Integration;
+the earlier full pin is not evidence that these later source commits ran in it.
+No public API signature, module edge, root wiring, applied migration or journal
+path changed. No demo-data changes, branch sync, merge or push. Updated status
+contains actual module/business coverage and continuation instructions. These
+owned corrections are ready for review, not full scope acceptance or financial E2E.

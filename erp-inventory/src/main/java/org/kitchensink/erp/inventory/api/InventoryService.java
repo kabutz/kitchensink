@@ -21,7 +21,10 @@ public interface InventoryService {
     /** Changes bin availability; stock remains visible in inactive bins. */
     void setBinActive(Actor actor, long entityId, long binId, boolean active);
 
-    /** Creates a receipt draft; inventory changes only when it is posted. */
+    /** Creates a receipt draft; inventory changes only when it is posted.
+     * A SKU/serial identity must be unique across all lines; duplicate normalized serials reject
+     * the entire draft before persistence. Distinct SKUs may use identical serial text.
+     */
     long createReceipt(Actor actor, long entityId, String reference, long binId, LocalDate date,
                        String description, List<StockItemRequest> lines);
     /** Reads one receipt with immutable SKU, quantity and cost snapshots. */
@@ -39,7 +42,7 @@ public interface InventoryService {
      * @param entityId owning legal entity
      * @param receiptId immutable receipt identifier within that entity
      * @return the stable inventory movement identifier, including on retries
-     * @throws IllegalArgumentException if the receipt is missing or cancelled
+     * @throws IllegalArgumentException if the receipt is missing, cancelled, or repeats a SKU/serial identity
      * @throws SecurityException if the actor cannot change inventory
      * @throws IllegalStateException if a posted receipt has no corresponding movement
      */

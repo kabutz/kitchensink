@@ -71,3 +71,18 @@ verbatim in shipment history. The structured exception records the resolution.
 The service/database tests `shipmentReplayComparesAddressFieldsIndependently` and
 `trackingReplayComparesTextFieldsAndResolutionRetainsMaximumNotes` verify these
 boundaries, retry recovery and no additional stock issue.
+
+FF-RETURN-03: return inspection accepts up to 240 normalized note characters and
+preserves them verbatim on the structured return line and in return history.
+The line snapshot retains line number and condition; audit also identifies the
+inspected line. Overflow rejects before classification and does not release
+quarantine. Exact retries before or after disposition append no history/stock
+change; changed notes or classification still reject. No historical text is
+rewritten and inspection itself never creates a journal or physical stock effect.
+
+`maximumInspectionNotesPreservePartialReturnEvidenceAndStock` verifies 240/241
+boundaries, two 0.25-unit receipts against an approved 0.50-unit return, quarantine,
+classification immutability, exact retries, actual detail-page rendering and
+separate dispositions: restock at original 20.00/unit restores 5.00; damage restores
+zero. Shipment effects remain unchanged. These are physical results pending the
+existing Workflow/Finance accounting integration.

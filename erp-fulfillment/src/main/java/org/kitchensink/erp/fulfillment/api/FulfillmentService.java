@@ -295,7 +295,7 @@ public interface FulfillmentService {
      * @param returnId return receipt identifier
      * @param lineNumber receipt line
      * @param condition inspection outcome, excluding PENDING
-     * @param notes inspection observations
+     * @param notes inspection observations, up to 240 characters, retained verbatim on the line and in history
      */
     void inspectReturnLine(Actor actor, long entityId, long returnId, int lineNumber,
                            ReturnCondition condition, String notes);

@@ -62,7 +62,10 @@ public interface ProcurementService {
                                                             String status, int page, int size);
     /** Opens an RFQ for bids; the close date must not be in the past. */
     void openRequestForQuote(Actor actor, long entityId, long rfqId);
-    /** Closes an unawarded RFQ; still-submitted bids become not selected. */
+    /** Closes an unawarded RFQ; still-submitted bids become not selected.
+     * The normalized reason (up to 240 characters) is retained verbatim on the RFQ
+     * and affected bid histories in the same transaction.
+     */
     void closeRequestForQuote(Actor actor, long entityId, long rfqId, String reason);
     /** Records one invited supplier's bid with immutable SKU, quantity and price snapshots. */
     long submitBid(Actor actor, long entityId, long rfqId, long supplierId, String currency,
@@ -71,7 +74,10 @@ public interface ProcurementService {
     void withdrawBid(Actor actor, long entityId, long rfqId, long bidId, String reason);
     /** Reads all bids for an RFQ in total-price order. */
     List<SupplierBid> bids(Actor actor, long entityId, long rfqId);
-    /** Selects a valid bid, persists the decision and creates an approved award reference. */
+    /** Selects a valid bid, persists the decision and creates an approved award reference.
+     * The normalized rationale (up to 240 characters) is retained verbatim on the
+     * decision, RFQ and selected-bid history, without changing monetary snapshots.
+     */
     SourcingDecision selectBid(Actor actor, long entityId, long rfqId, long bidId, String rationale);
 
     /** Creates a draft purchase order for one eligible supplier and line set. */
