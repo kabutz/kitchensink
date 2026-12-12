@@ -444,21 +444,17 @@ well as the console, while rejecting ambient transactions and preserving the
 existing transaction-joining API. Continue reviewing platform operations and
 cross-module contracts; these additions do not complete prompt 01.
 
-## Existing demo database migration blocker
+## Default demo database recovery
 
-The reported launch failure is caused by an existing database whose Flyway
-history is incompatible with the resolved Accounting V05002 migration: Flyway
-reports V05002 as resolved but unapplied. The current fresh-database root
-`./mvnw -B clean verify` passes with 301 Surefire and 13 Failsafe tests, no
-failures, errors or skips. This does not resolve that separate existing-file
-database issue. An earlier Treasury test failure and Java 27 instrumentation
-warning were superseded by this Java 25 verification. Do not enable out-of-order
-migrations, ignore the migration, repair the history, or rewrite V05002; those
-workarounds conflict with the migration protocol. For a disposable demo database only,
-`./scripts/reset-demo.sh --confirm` removes the default `data/kitchensink`
-database files before the next launch. Preserving an affected database needs
-an explicitly reviewed migration-order recovery; no data was reset or
-modified for this report.
+The previously reported validation failure for resolved-but-unapplied
+Accounting migration V05002 affected the old default file database. The user
+reset that demo database, and the application now responds with HTTP 200 at
+`http://127.0.0.1:8080/`, confirming startup against the fresh migration
+history. A second launch attempt could not acquire the database file because
+the already-running application holds its lock; no migration workaround was
+used. The default demo reset is destructive and must only be used for
+disposable local data. Do not enable out-of-order migrations, ignore the
+migration, repair its history, or rewrite V05002.
 
 ## Prompt 21 Storefront checkpoint
 
@@ -486,6 +482,6 @@ Verification:
   performed before pagination and that combined filters, normalization and
   invalid-code rejection behave as documented.
 
-The earlier V05002 Flyway validation failure remains unresolved for an
-existing database. No migrations were ignored or run out of order, and no
-database was reset, repaired, or modified.
+The earlier V05002 validation failure is resolved for the default demo
+database by the user-requested reset. No migrations were ignored or run out of
+order, and no migration history was repaired or rewritten.

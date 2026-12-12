@@ -26,8 +26,10 @@ destination without embedding unverified metrics.
 - Earlier verified UI shell fix: `acae8ceac8b921b4fc9e000bab4990b00a607634`.
 - Standalone-page styling and fragment adoption were committed as `3a033f2`; this checkpoint starts from integration point `5f75c44`.
 - Navigation reconciliation and UI test updates are committed as `570b44d4102544b93309c8e068c0d544b75e0c38`.
-- `JAVA_HOME` set to Amazon Corretto 25.0.4.1 for the current `./mvnw -B clean verify`: 301 Surefire and 13 Failsafe tests passed, with no failures, errors or skips.
-- Responsive screenshots are captured in `docs/screenshots/`; the remaining interaction, zoom, print and offline checks are listed in `docs/ui-testing.md`.
+- At `b67fc5afd48a5c7716f279f5642891f8e79f7339`, Java 25 targeted UI tests passed (5/5); with `JAVA_HOME` set to Amazon Corretto 25.0.4.1, `./mvnw -B clean verify` passed 312 Surefire and 13 Failsafe tests with no failures, errors or skips. Aggregate JaCoCo coverage was 95.68% line and 79.20% branch.
+- Responsive screenshots are captured in `docs/screenshots/`. Browser follow-up found one 360px overflow in Accounting’s “Account mappings” table (`scrollWidth=426`, viewport `360`). The Accounting owner should wrap it with `.table-responsive` and retest; UI has not edited the Accounting-owned template.
+- Dashboard, CRM accounts, Sales, Inventory, Accounting and Storefront passed the 720 CSS-pixel / device-scale-factor-2 no-overflow check. Mobile/desktop keyboard toggles, no-JavaScript project search rendering and Storefront print-media styling were also checked.
+- No invoice or quotation rows existed in the isolated acceptance database, so actual document-print and POST error-retention behavior remain pending. The inspected Storefront page referenced no external resources; an actual offline run was not performed.
 - Worktree: `/Users/heinz/git/kitchensink-ui`, branch `feature/ui`.
 - Test/build evidence and browser-check limitation: `docs/agents/ui/status.md`.
 - The standalone styling changes do not alter domain logic, module routes,
@@ -42,3 +44,6 @@ destination without embedding unverified metrics.
 - Review order: the navigation reconciliation is UI-only and can be reviewed
   after the shared presentation changes; it requires no Core registration or
   domain API follow-up.
+- The Accounting responsive issue is an owner handoff, not permission for UI to
+  modify the Accounting template. Request the owner change through the
+  integration handoff process, then repeat the 360px browser check.
