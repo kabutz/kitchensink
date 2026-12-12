@@ -11,13 +11,14 @@ import org.kitchensink.erp.inventory.config.InventoryConfiguration;
 import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.quotations.config.QuotationConfiguration;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
+import org.kitchensink.erp.projects.config.ProjectsConfiguration;
 import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
 /** Real public-service wiring with disposable migrated H2. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, InventoryConfiguration.class, ProcurementConfiguration.class,
-        QuotationConfiguration.class, SalesConfiguration.class, DemoDataConfiguration.class})
+        QuotationConfiguration.class, SalesConfiguration.class, ProjectsConfiguration.class, DemoDataConfiguration.class})
 public class DemoDataTestApplication {
     /** Creates the test configuration. */
     public DemoDataTestApplication() {}
