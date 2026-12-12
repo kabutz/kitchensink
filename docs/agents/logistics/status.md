@@ -2,6 +2,53 @@
 
 AI-generated educational example. Not production software.
 
+## Current owned checkpoint — 2026-12-12 18:42 Europe/Athens
+
+Branch feature/logistics; resumption base 4f726b470bef8b8e3cd97695249e8efcf67a44b2.
+Owned implementation commits: f6b4b27 Inventory cross-line serial uniqueness,
+11b17cc Procurement full sourcing notes, 2416b33 Fulfillment inspection notes.
+All are locally committed and individually verified; no merge or push issued.
+Demo data remains owned by Integration and was not edited in this continuation.
+
+- Inventory PARTIAL; this defect slice READY_FOR_REVIEW. New/existing receipt
+  drafts cannot introduce duplicate entity/SKU/serial identities across lines.
+- Procurement PARTIAL; sourcing-note boundary slice READY_FOR_REVIEW. Valid
+  240-character closure/award notes fit all immutable decision/history evidence.
+- Fulfillment PARTIAL; inspection-note boundary slice READY_FOR_REVIEW. Valid
+  maximum notes preserve quarantine/classification/partial return retry semantics.
+- Coupled financial orchestration BLOCKED on accepted Workflow/Core/Finance
+  contracts; no full public-API receipt/COGS/return journal E2E performed here.
+
+Immutable f6b4b27 Java 25 `./mvnw clean verify` PASS at 18:42:49: 354 tests,
+zero failures/errors/skips, including 13 packaged DistributionIT tests. All report
+XMLs identify JVM 25.0.4.1. Archive /tmp/kitchensink-logistics-f6b4b27-gv8n09v8;
+log /tmp/logistics-pinned-f6b4b27-verify.log. This full pin includes Inventory 42,
+Procurement 15 and Fulfillment 9; it precedes the two later note-boundary slices.
+Those later slices passed their focused verify/Javadoc builds (103 and 114 total
+respectively). A combined final-root clean verify is for the Integration checkpoint;
+do not call the f6b4b27 full result proof of later source revisions.
+
+Latest focused unit/database/MVC coverage (module line / branch; business service
+line / branch): Inventory 88.33% / 74.63%; 92.35% / 75.37%. Procurement
+84.02% / 61.26%; 92.16% / 64.60%. Fulfillment 84.23% / 64.36%; 89.44% / 68.50%.
+Whole-scope coverage targets remain unmet. Existing Javadoc missing-tag warnings
+remain; no doclint, test, module or coverage check was disabled.
+
+No POM, module descriptor, migration, shared presentation, Accounting, Sales,
+Workflow, Integration or demo-data file changed. No new standalone application
+server was started; tests used disposable databases and the packaged tests stopped
+their subprocesses. No persistent database reset or upgrade experiment performed.
+No browser visual/responsive QA was performed; UI evidence is real MVC rendering.
+
+Continuation: start with remaining Inventory negative-path/rule coverage, then
+Procurement/fulfillment coverage matrices. Review shipment-workflow-review.md with
+Integration: newly confirmed shipments can join an atomic transaction, but earlier
+committed physical confirmations need an explicit recovery policy. Dated partial
+consume/release and immutable Sales reservation ownership remain for Core agreement.
+Receipt-time matching/FX/landed-cost snapshots still need Finance policy and Core/
+Integration migration-order/upgrade agreement (see procurement-matching-snapshot-gap.md).
+Preserve physical-only pending-accounting labels until actual orchestration exists.
+
 ## Latest authoritative verification — 2026-12-12 12:35:40 Europe/Athens
 
 Pinned source: efd7ca0b06e51ab18617c27dfb6f352ca056f5b6, copied with git archive

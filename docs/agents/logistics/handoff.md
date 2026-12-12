@@ -374,3 +374,24 @@ log /tmp/logistics-inspection-notes-verify.log. Valid 240-char observations reta
 241 rejects; .25 restock restores 5.00 and .25 damaged restores 0.00; repeated
 inspection/disposition adds nothing. No new journal path or schema. Proposal stays
 PROPOSED for external acceptance; full assigned scope remains PARTIAL.
+
+## Final verified review order for this continuation
+
+1. f6b4b27 — Inventory receipt serial uniqueness across lines; API/service,
+   existing-draft guard, operator guidance and 4 new service/MVC regressions.
+2. 11b17cc — Procurement RFQ closure/award note boundaries; unchanged signatures,
+   immutable monetary evidence, max/max+one and PO snapshot tests. Includes the
+   owner feedback in shipment-workflow-review.md.
+3. 2416b33 — Fulfillment return inspection note boundary; partial restock/damage,
+   quarantine, exact value/quantity, immutable retries and actual rendered notes.
+
+Immutable f6b4b27 full Java 25 clean verify PASS 2026-12-12 18:42:49 Europe/Athens:
+354/0/0/0, DistributionIT 13. Log /tmp/logistics-pinned-f6b4b27-verify.log, archived
+source /tmp/kitchensink-logistics-f6b4b27-gv8n09v8. Later Procurement focused
+verify/Javadoc PASS 103/0/0/0; later Fulfillment focused verify/Javadoc PASS
+114/0/0/0. Combined final clean verification belongs at owner-mediated Integration;
+the earlier full pin is not evidence that these later source commits ran in it.
+No public API signature, module edge, root wiring, applied migration or journal
+path changed. No demo-data changes, branch sync, merge or push. Updated status
+contains actual module/business coverage and continuation instructions. These
+owned corrections are ready for review, not full scope acceptance or financial E2E.
