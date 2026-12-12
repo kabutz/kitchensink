@@ -29,6 +29,11 @@ The entity and persona controls reuse the existing POST routes and registered
 session context. Notifications link to `/notifications` and display the unread
 count from the selected persona/entity inbox. Help links to `/about`.
 
+Standalone module pages share a compact platform header linking to the
+implemented `/dashboard`, `/` and `/about` routes. Their page-specific
+navigation remains owned by each feature module; these shared links do not
+replace authorization checks or claim access to unimplemented capabilities.
+
 Global search, tasks, workflow approvals, online storefront, fulfillment,
 accounts receivable/payable, treasury, manufacturing, service, projects,
 workforce, assets, subscriptions, risk and reporting dashboards do not yet have

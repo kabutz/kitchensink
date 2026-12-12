@@ -1,0 +1,251 @@
+/* AI-generated educational example. Not production software. */
+.ks-module-header {
+  position: sticky;
+  z-index: 1020;
+  top: 0;
+  color: var(--ks-text);
+  background: rgb(11 18 32 / 96%);
+  border-bottom: 1px solid var(--ks-border);
+  backdrop-filter: blur(12px);
+}
+
+.ks-module-skip-link {
+  position: fixed;
+  z-index: 2000;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.75rem 1rem;
+  transform: translateY(-160%);
+  color: var(--ks-on-primary);
+  background: var(--ks-primary);
+  border-radius: var(--ks-radius-sm);
+}
+
+.ks-module-skip-link:focus {
+  transform: translateY(0);
+}
+
+.ks-module-header-inner {
+  display: flex;
+  width: min(100% - 2rem, 1440px);
+  min-height: 64px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-inline: auto;
+}
+
+.ks-module-brand {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--ks-text);
+  text-decoration: none;
+}
+
+.ks-module-brand img {
+  flex: 0 0 36px;
+}
+
+.ks-module-brand-copy {
+  display: grid;
+}
+
+.ks-module-brand-name {
+  font-size: 1.05rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.ks-module-brand-name strong {
+  color: var(--ks-primary);
+}
+
+.ks-module-brand-tagline {
+  color: #c3ccd8;
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.ks-module-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.ks-module-nav a {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  padding: 0.5rem 0.7rem;
+  color: #d7dce5;
+  border: 1px solid transparent;
+  border-radius: var(--ks-radius-sm);
+  font-size: 0.88rem;
+  text-decoration: none;
+}
+
+.ks-module-nav a:hover {
+  color: var(--ks-text);
+  background: var(--ks-surface-hover);
+  border-color: var(--ks-border);
+}
+
+body {
+  min-height: 100vh;
+  background: var(--ks-bg);
+  color: var(--ks-text);
+}
+
+body > main {
+  width: min(100% - 2rem, 1440px);
+  max-width: 1440px;
+  min-height: calc(100vh - 64px);
+  margin-inline: auto;
+  padding-block: clamp(1rem, 2.5vw, 2rem);
+}
+
+body > main.container {
+  width: min(100% - 2rem, 1440px);
+}
+
+body > main h1 {
+  margin-bottom: 1rem;
+  font-size: clamp(1.7rem, 3vw, 2.35rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+body > main h2 {
+  margin-block: 1.35rem 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 680;
+}
+
+body > main h3 {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+body > main section {
+  margin-block: 1rem;
+}
+
+body > main .alert {
+  border-radius: var(--ks-radius);
+}
+
+body > main .table-responsive {
+  border: 1px solid var(--ks-border);
+  border-radius: var(--ks-radius);
+}
+
+body > main .table {
+  margin-bottom: 0;
+}
+
+body > main table th {
+  color: #d7dce5;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+body > main table td {
+  vertical-align: middle;
+}
+
+body > main label,
+body > main .form-label {
+  color: #e2e7ed;
+  font-weight: 550;
+}
+
+body > main input[type="checkbox"],
+body > main input[type="radio"] {
+  accent-color: var(--ks-primary);
+}
+
+body > footer {
+  padding: 0.85rem 1rem;
+  color: var(--ks-muted);
+  border-top: 1px solid var(--ks-border);
+  font-size: 0.77rem;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .ks-module-header-inner {
+    width: calc(100% - 1rem);
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-block: 0.45rem;
+  }
+
+  .ks-module-nav {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .ks-module-nav a {
+    min-height: 40px;
+    padding-inline: 0.55rem;
+    font-size: 0.82rem;
+  }
+
+  body > main,
+  body > main.container {
+    width: calc(100% - 1rem);
+  }
+}
+
+@media print {
+  .no-print,
+  .ks-module-header {
+    display: none !important;
+  }
+
+  body {
+    min-height: 0;
+    color: #111827;
+    background: #fff;
+  }
+
+  body > main,
+  body > main.container {
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    padding: 0;
+    color: #111827;
+  }
+
+  body > main h1,
+  body > main h2,
+  body > main h3,
+  body > main label,
+  body > main .form-label,
+  body > main table th {
+    color: #111827;
+  }
+
+  body > main .table-responsive {
+    overflow: visible;
+    border: 0;
+  }
+
+  body > main .table {
+    --bs-table-color: #111827;
+    --bs-table-bg: #fff;
+    --bs-table-border-color: #cbd5e1;
+  }
+
+  .ks-module-skip-link {
+    display: none;
+  }
+}

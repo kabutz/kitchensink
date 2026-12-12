@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Journal | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css"></head>
-<body><main class="container py-4"><nav><a th:href="@{/accounting}">General ledger</a> · <a th:href="@{/accounting/reports}">Reports</a></nav>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Journal | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
+<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4"><nav><a th:href="@{/accounting}">General ledger</a> · <a th:href="@{/accounting/reports}">Reports</a></nav>
   <h1 th:text="${'Journal ' + journal.reference()}"></h1><p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <dl class="row"><dt class="col-sm-3">Status</dt><dd class="col-sm-9" th:text="${journal.status()}"></dd>
