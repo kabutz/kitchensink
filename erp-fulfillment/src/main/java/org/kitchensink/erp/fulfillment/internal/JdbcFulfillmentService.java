@@ -754,8 +754,11 @@ public class JdbcFulfillmentService implements FulfillmentService {
         if (authorization.status() != SalesReturnStatus.APPROVED) {
             throw new IllegalArgumentException("Only an approved Sales return can be physically received.");
         }
+        if (requestedLines == null) {
+            throw new IllegalArgumentException("Return receipt lines are required.");
+        }
         TreeMap<Integer, BigDecimal> quantities = new TreeMap<>();
-        for (ReturnLineRequest request : List.copyOf(requestedLines)) {
+        for (ReturnLineRequest request : new ArrayList<>(requestedLines)) {
             if (request == null || request.salesLineNumber() <= 0) {
                 throw new IllegalArgumentException("Return lines must identify an authorized Sales line.");
             }

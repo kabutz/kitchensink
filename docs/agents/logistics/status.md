@@ -940,3 +940,23 @@ Java 25 `./mvnw -pl erp-procurement -am clean verify javadoc:javadoc` PASS at
 snapshot semantics. Pricing's own page ceiling remains; a targeted as-of read for
 larger histories needs the Pricing owner. No unbounded-history claim or private
 Pricing table access. Combined full proof follows the commit; financial E2E pending.
+
+## Fulfillment null return payload — 2026-12-13 00:22 Europe/Athens
+
+FF-RETURN-VALID-01 proposal return-payload-validation-proposal.md precedes correction
+to unchanged receiveReturn. Baseline two public-command cases failed (2/2/0/0):
+List.copyOf threw NullPointerException before the intended business validation.
+Log /tmp/logistics-fulfillment-null-return-before.log. Null list now rejects
+explicitly; copied input permits the existing null-line validation to run. No
+schema, identity/hash, quantity rounding, authorization or disposition change.
+Tests confirm unchanged approval/stock/issue effects/audit and 0.25-unit corrected
+same-reference receipt/replay into quarantine. Test DB_CLOSE_DELAY changed from -1
+to 0 so dirty contexts release their disposable DB; the first combined run exposed
+two committed return fixtures leaking into an older total-count assertion. No
+production or persistent developer DB touched. Initial fixture import corrected.
+
+Java 25 `./mvnw -pl erp-fulfillment -am verify javadoc:javadoc` PASS at
+2026-12-13 00:22:45 Europe/Athens: 145/0/0/0, Fulfillment 17. Log
+/tmp/logistics-fulfillment-null-return-verify.log. Existing Javadoc warnings remain;
+no checks disabled. Follow-up ready: Fulfillment public operation/read matrix and
+combined full-reactor pin. Broader financial integration remains pending.

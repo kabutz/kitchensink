@@ -51,12 +51,13 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 
 /** Exercises pick, pack, atomic ship, carrier recovery and quarantined return use cases. */
 @SpringBootTest(classes = FulfillmentTestApplication.class, properties = {
-        "spring.datasource.url=jdbc:h2:mem:fulfillment_service;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:fulfillment_service;DB_CLOSE_DELAY=0",
         "spring.datasource.username=sa",
         "spring.aop.proxy-target-class=false",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
@@ -663,6 +664,42 @@ class FulfillmentServiceTest {
                         .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow()
                         .inventoryReservationId()).status());
         assertNotEquals(0, fulfillment.searchPickWaves(VIEWER, 1, "FF-CANCEL", null, 0, 10).total());
+    }
+
+    /** FF-RETURN-VALID-01: malformed null payloads reject with a business error and preserve retry eligibility. */
+    @ParameterizedTest
+    @ValueSource(strings = {"LIST", "LINE"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void returnNullPayloadsRejectAtomicallyAndAllowCorrectedReference(String invalid) {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-NULL-W-" + suffix, orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = openPackedShipment(wave, "FF-NULL-S-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        long authorization = sales.requestReturn(ADMIN, 1, orderId, "FF-NULL-A-" + suffix,
+                "FF-NULL-SOURCE-" + suffix, "Unused component", List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        var approved = sales.returnAuthorization(ADMIN, 1, authorization);
+        var stock = stockBalance();
+        var shipmentEffects = fulfillment.shipmentStockEffects(VIEWER, 1, shipment);
+        int audit = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        String reference = "FF-NULL-R-" + suffix;
+        List<ReturnLineRequest> payload = invalid.equals("LIST") ? null : java.util.Collections.singletonList(null);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.receiveReturn(ADMIN, 1, reference, authorization, payload));
+        assertEquals(approved, sales.returnAuthorization(ADMIN, 1, authorization));
+        assertEquals(stock, stockBalance());
+        assertEquals(shipmentEffects, fulfillment.shipmentStockEffects(VIEWER, 1, shipment));
+        assertEquals(0, fulfillment.searchReturns(VIEWER, 1, reference, null, 0, 10).total());
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        long returned = fulfillment.receiveReturn(ADMIN, 1, reference, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        assertEquals(returned, fulfillment.receiveReturn(ADMIN, 1, reference, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.250000")))));
+        assertEquals("QUARANTINED", fulfillment.returnDocument(VIEWER, 1, returned).status());
+        assertEquals(stock, stockBalance());
+        assertTrue(fulfillment.returnStockEffects(VIEWER, 1, returned).isEmpty());
     }
 
     private long openPackedShipment(long waveId, String reference) {

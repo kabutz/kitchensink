@@ -101,3 +101,14 @@ remain unchanged on failure. The actual parcel form tests overflow feedback, the
 accepts minimum representable measurements (0.001 kg / 0.01 cm) with the same
 reference and renders the real stored parcel. Existing entity/state/uniqueness rules
 and packing/confirmation ownership remain unchanged.
+
+## Return payload validation
+
+FF-RETURN-VALID-01: an approved Sales authorization still requires 1–25 valid,
+distinct return lines. Null list or null line rejects as a business validation
+error before quarantine/history/audit/stock effects. A corrected payload can reuse
+the reference; exact normalized retries return the same receipt. Parametrized
+service tests verify both malformed cases, unchanged stock/issue/authorization,
+zero residue and valid 0.25-unit quarantined receipt recovery. No financial posting.
+The disposable service-test database closes with its context, so committed rollback
+and retry tests cannot leave return records for later test methods.

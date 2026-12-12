@@ -623,3 +623,14 @@ schema/module edge/root wiring/calculation rounding or journal change. Pricing
 page ceiling still applies: request a public targeted as-of observation contract
 from its owner for histories beyond that ceiling; do not query private tables.
 Rounding discrepancy remains a separate unresolved owner decision.
+
+## Fulfillment return payload review
+
+FF-RETURN-VALID-01 correction ready for review after Java 25 focused verify/Javadoc
+PASS 145/0/0/0 (Fulfillment 17) at 2026-12-13 00:22:45 Europe/Athens, log
+/tmp/logistics-fulfillment-null-return-verify.log. Proposal stays PROPOSED. Null
+list/line now raises business error without quarantine/stock/audit residue;
+corrected 0.25-unit receipt and exact retry preserve genealogy. Disposable test
+DB now closes on context shutdown so committed fixtures cannot pollute later tests.
+No physical policy, schema, module edge or journal changes. Existing financial
+orchestration blockers remain.

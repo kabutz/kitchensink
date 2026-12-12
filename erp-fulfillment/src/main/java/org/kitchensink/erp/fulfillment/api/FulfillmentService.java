@@ -264,6 +264,7 @@ public interface FulfillmentService {
      * @param reference unique receipt reference
      * @param salesReturnId approved Sales return authorization
      * @param lines quantities received against its authorized Sales lines
+     * @throws IllegalArgumentException if the line list or any line is null, or its payload is invalid
      * @return return receipt identifier
      */
     long receiveReturn(Actor actor, long entityId, String reference, long salesReturnId,
