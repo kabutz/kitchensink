@@ -20,9 +20,12 @@ import java.time.LocalDate;
  * @param currency entity functional currency
  * @param status current supported project state
  * @param createdAt creation instant
+ * @param baselineBudgetAmount immutable original budget ceiling
+ * @param baselineEndsOn immutable original inclusive planned end date
  */
 public record Project(long id, long entityId, String reference, String name,
                       long customerAccountId, String customerReference, String customerName,
                       LocalDate startsOn, LocalDate endsOn, BigDecimal budgetAmount,
-                      String currency, ProjectStatus status, Instant createdAt) {
+                      String currency, ProjectStatus status, Instant createdAt,
+                      BigDecimal baselineBudgetAmount, LocalDate baselineEndsOn) {
 }
