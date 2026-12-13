@@ -420,6 +420,9 @@ public class JdbcAccountingService implements AccountingService {
             throw new IllegalArgumentException("Only a posted journal can be reversed.");
         }
         validateDate(reversalDate, "reversal date");
+        if (reversalDate.isBefore(original.journalDate())) {
+            throw new IllegalArgumentException("The reversal date cannot precede the original journal date.");
+        }
         List<JournalLineRequest> reversedLines = original.lines().stream()
                 .map(line -> new JournalLineRequest(line.accountId(), line.credit(), line.debit(),
                         line.costCenterId(), "Reversal: " + text))
