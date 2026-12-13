@@ -112,6 +112,18 @@ class PublicationTest(unittest.TestCase):
             for prefix in ("status:", "type:", "priority:", "size:"):
                 self.assertEqual(1, sum(label.startswith(prefix) for label in tags), i)
 
+    def test_primary_role_not_reviewer_labels_leaves_only(self):
+        labels = {r["id"]: [s for s in r["labels"] if s.startswith("agent:")]
+                  for r in publish.issues(self.plan)}
+        for i in ("KS-20", "KS-20-F1", "KS-20-F2", "KS-20-F3"):
+            self.assertEqual([], labels.pop(i))
+        for i, owners in labels.items():
+            self.assertEqual([{"KS-20-009": "agent:junie-qa", "KS-20-010": "agent:integration"}
+                              .get(i, "agent:core")], owners)
+        self.plan["leaves"][0]["role"] = "Undecided"
+        with self.assertRaisesRegex(ValueError, "primary role"):
+            list(publish.issues(self.plan))
+
     def test_ambiguous_marker_missing_marker_or_stale_mapping_aborts_before_writes(self):
         self.apply()
         original = copy.deepcopy(self.gh.rows)

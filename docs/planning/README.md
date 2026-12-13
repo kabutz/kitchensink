@@ -69,6 +69,14 @@ Only prompt 20 had a reviewed manifest. Using the authenticated `gh` CLI, the pu
 
 The permanent ID-to-number record is [issue-mapping.json](issue-mapping.json). Statuses above describe publication time; GitHub is authoritative after dispatch.
 
+## Keeping the agent queues current
+
+The [epic dispatch note](https://github.com/kabutz/kitchensink/issues/1) records the reviewed order and why. Filter **open** GitHub issues by `agent:<role>` and `status:ready` for a role's live queue. Count only leaves, including independent test work; never add a parent roll-up or charge a reviewer the primary owner's LOC.
+
+For new manifests, start `role` with the primary owner's two-digit spec number (01–08); list cross-module reviewers and their handoffs in `collaborators`. The publisher gives a new leaf exactly one `agent:*` label, not a GitHub assignee. Re-publication does not reset ongoing assignments, statuses or human edits.
+
+On scope changes, assignments, PR submissions or merges, review the live issue, comments, branches, PRs and native dependencies. Retain one status: `backlog` for unspecified/unapproved work or tracking parents, `blocked` for prerequisites or decisions, `ready` only for approved and fully specified work whose dependencies are integrated on master, `in-progress` for explicitly assigned work underway, or `review` for a submitted implementation. A closed prerequisite alone is not proof of integration. Rank ready work by downstream dependencies, then operational impact and file overlap. Make status transitions in GitHub after review; no scheduled process promotes issues automatically.
+
 ## Running the publisher
 
 From the repository root, Python 3.9+ with standard library only:

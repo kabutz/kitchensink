@@ -13,6 +13,8 @@ HERE = Path(__file__).resolve().parent
 REPO = "kabutz/kitchensink"
 MARKER = re.compile(r"^<!-- kitchensink-work-package: ([A-Z0-9-]+) -->$", re.M)
 CATEGORIES = ("production", "tests", "docs")
+ROLE_AGENTS = dict(zip(("01", "02", "03", "04", "05", "06", "07", "08"),
+                       ("core", "ui", "junie-qa", "finance", "logistics", "manufacturing", "operations", "integration")))
 
 
 def validate(p):
@@ -31,6 +33,8 @@ def validate(p):
                       "exclude", "role", "coordination", "modules", "files", "acceptance", "regressions"):
             if not x[field]:
                 raise ValueError(f"{x['id']}: missing {field}")
+        if x["role"].split()[0] not in ROLE_AGENTS:
+            raise ValueError(f"{x['id']}: specify one numbered primary role (01-08) before any collaborators")
         if (x["priority"] not in ("P0", "P1", "P2", "P3") or
                 any(type(x["loc"][k]) is not int or x["loc"][k] < 0 for k in CATEGORIES)
                 or x["loc"]["production"] > 1000):
@@ -79,6 +83,8 @@ def issues(p):
                                ("Parallel work / ownership", "coordination")]:
                 body += section(label, x[key])
             body += section("Priority", x["priority"])
+            if x.get("collaborators"):
+                body += section("Collaborators and handoffs", x["collaborators"])
             body += section("Estimated diff LOC (added + deleted)", ", ".join(f"{loc[k]} {k}" for k in CATEGORIES))
             prod = loc["production"]
             size = "test-only" if prod == 0 else "S" if prod < 100 else "M" if prod <= 300 else "L"
@@ -109,6 +115,8 @@ def issues(p):
         body += section("Initial publication status", status + "; not assigned. Only the dispatcher authorizes work.")
         labels = [*("module:" + m.removeprefix("erp-") for m in modules),
                   "priority:" + priority, "size:" + size, "type:" + kind, "status:" + status]
+        if loc:
+            labels.append("agent:" + ROLE_AGENTS[x["role"].split()[0]])
         yield dict(id=i, title=f"[{i}] {x['title']}", body=body, parent=parent, deps=deps, labels=labels)
 
 
@@ -156,7 +164,8 @@ def publish(p, gh, map_path):
 
     counts = dict(created=0, reused=0, parent_links_added=0, dependencies_added=0, labels_created=0)
     labels = {r["name"] for r in gh.api("labels?per_page=100", pages=True)}
-    colors = {"priority": "B60205", "type": "5319E7", "status": "0E8A16", "module": "0052CC", "size": "536B80"}
+    colors = {"priority": "B60205", "type": "5319E7", "status": "0E8A16", "module": "0052CC",
+              "size": "536B80", "agent": "1D76DB"}
     for name in sorted({name for x in records for name in x["labels"]} - labels):
         gh.api("labels", payload={"name": name, "color": colors[name.split(":")[0]]})
         counts["labels_created"] += 1
