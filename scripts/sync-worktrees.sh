@@ -1,4 +1,4 @@
-for role in core ui junie-qa finance logistics manufacturing operations integration; do
+for role in planning core ui junie-qa finance logistics manufacturing operations integration; do
     dir="../kitchensink-$role"
 
     if [ ! -d "$dir" ]; then
