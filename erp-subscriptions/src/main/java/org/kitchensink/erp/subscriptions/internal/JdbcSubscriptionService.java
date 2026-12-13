@@ -380,6 +380,17 @@ public class JdbcSubscriptionService implements SubscriptionService {
         if (!periodStart.equals(expectedStart)) {
             throw new IllegalArgumentException("Usage must belong to the current unbilled service period");
         }
+        BigDecimal openCycleUsage = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(quantity), 0)
+                FROM subscription_usage
+                WHERE entity_id = ? AND contract_id = ? AND period_start = ?
+                """, BigDecimal.class, entityId, contractId, periodStart);
+        BigDecimal resultingUsage = openCycleUsage.add(quantity);
+        if (!decimalFits(resultingUsage, 19, 6)) {
+            throw new IllegalArgumentException("Usage total cannot be saved in the subscription usage range "
+                    + "for contract " + contract.reference() + " and period " + periodStart
+                    + "; correct the reading to a smaller quantity");
+        }
         long id = insertId("""
                 INSERT INTO subscription_usage
                 (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
@@ -550,20 +561,37 @@ public class JdbcSubscriptionService implements SubscriptionService {
                 SELECT COALESCE(SUM(quantity), 0) FROM subscription_usage
                 WHERE entity_id = ? AND contract_id = ? AND period_start = ?
                 """, BigDecimal.class, entityId, contract.id(), periodStart);
+        if (!decimalFits(usage, 19, 6)) {
+            throw new IllegalArgumentException("Renewal preview cannot be saved: usage aggregate for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + " exceeds DECIMAL(19,6); owner-reviewed data recovery is required");
+        }
         BigDecimal usageCharge = usage.subtract(rate.includedUnits())
                 .max(ZERO)
                 .multiply(rate.feePerUnit());
         BigDecimal fullMonth = rate.monthlyFee()
                 .add(usageCharge)
                 .max(rate.minimumCommitment());
+        int currencyScale = Currency.getInstance(rate.currency())
+                .getDefaultFractionDigits();
+        BigDecimal fullCharge = fullMonth.setScale(currencyScale, RoundingMode.HALF_UP);
+        if (!decimalFits(fullCharge, 19, 4)) {
+            throw new IllegalArgumentException("Renewal preview cannot be saved: full charge for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + " exceeds DECIMAL(19,4); correct the usage or plan terms");
+        }
         // A partial cancellation uses the scheduled cycle's actual day count, not a fixed 30-day month.
         LocalDate scheduledDue = nextBoundary(contract, periodStart);
         long fullDays = ChronoUnit.DAYS.between(periodStart, scheduledDue);
         long activeDays = ChronoUnit.DAYS.between(periodStart, periodEnd) + 1;
         BigDecimal amount = fullMonth.multiply(BigDecimal.valueOf(activeDays))
                 .divide(BigDecimal.valueOf(fullDays), 12, RoundingMode.HALF_UP)
-                .setScale(Currency.getInstance(rate.currency())
-                        .getDefaultFractionDigits(), RoundingMode.HALF_UP);
+                .setScale(currencyScale, RoundingMode.HALF_UP);
+        if (!decimalFits(amount, 19, 4)) {
+            throw new IllegalArgumentException("Renewal preview cannot be saved: prorated charge for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + " exceeds DECIMAL(19,4); correct the usage or plan terms");
+        }
         jdbc.update("""
                         INSERT INTO subscription_billing_preview
                         (entity_id, contract_id, contract_reference_snapshot, period_start, period_end, due_on,
@@ -719,11 +747,18 @@ public class JdbcSubscriptionService implements SubscriptionService {
     }
 
     private static void requireDecimal(BigDecimal value, int precision, int scale, String label) {
-        BigDecimal normalized = value.stripTrailingZeros();
-        int integerDigits = Math.max(0, normalized.precision() - normalized.scale());
-        if (normalized.scale() > scale || integerDigits > precision - scale) {
+        if (!decimalFits(value, precision, scale)) {
             throw new IllegalArgumentException(label + " exceeds supported precision (" + precision + ", " + scale + ")");
         }
+    }
+
+    private static boolean decimalFits(BigDecimal value, int precision, int scale) {
+        if (value == null) {
+            return false;
+        }
+        BigDecimal normalized = value.stripTrailingZeros();
+        int integerDigits = Math.max(0, normalized.precision() - normalized.scale());
+        return normalized.scale() <= scale && integerDigits <= precision - scale;
     }
 
     private static void requireMoneyScale(BigDecimal value, String currency, String label) {
