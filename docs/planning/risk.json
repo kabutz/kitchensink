@@ -1,0 +1,274 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/22-*.md",
+  "epic": {
+    "id": "KS-22",
+    "title": "Risk"
+  },
+  "features": [
+    {
+      "id": "KS-22-F1",
+      "title": "Risk master",
+      "spec_refs": [
+        "specs/22-*.md"
+      ]
+    },
+    {
+      "id": "KS-22-F2",
+      "title": "Exposure and scoring",
+      "spec_refs": [
+        "specs/22-*.md"
+      ]
+    },
+    {
+      "id": "KS-22-F3",
+      "title": "Mitigation",
+      "spec_refs": [
+        "specs/22-*.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing public contracts and migration history",
+      "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
+    ],
+    "completion": [
+      "Run focused and packaged verification",
+      "Update implementation status and module documentation"
+    ],
+    "exclusions": [
+      "No application behavior outside this specification",
+      "No unrelated refactoring or pattern-led redesign"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-22-001",
+      "feature": "KS-22-F1",
+      "title": "Complete reproducible scoring and missing-input policy",
+      "spec_refs": [
+        "specs/22-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Complete reproducible scoring and missing-input policy",
+      "assessment": "Risk register and public-API exposure snapshots exist. Full risk workflow, approvals and reconciliation acceptance remain open.",
+      "requirements": [
+        "Complete complete reproducible scoring and missing-input policy without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "04",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:risk"
+      ],
+      "files": [
+        "erp-risk/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for complete reproducible scoring and missing-input policy is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Complete reproducible scoring and missing-input policy: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 180,
+        "tests": 320,
+        "docs": 35
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-22-002",
+      "feature": "KS-22-F1",
+      "title": "Finish credit and supplier concentration duplicate-exposure safeguards",
+      "spec_refs": [
+        "specs/22-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Finish credit and supplier concentration duplicate-exposure safeguards",
+      "assessment": "Risk register and public-API exposure snapshots exist. Full risk workflow, approvals and reconciliation acceptance remain open.",
+      "requirements": [
+        "Complete finish credit and supplier concentration duplicate-exposure safeguards without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "04",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:risk"
+      ],
+      "files": [
+        "erp-risk/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for finish credit and supplier concentration duplicate-exposure safeguards is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Finish credit and supplier concentration duplicate-exposure safeguards: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 220,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-22-003",
+      "feature": "KS-22-F2",
+      "title": "Add mitigation approval and scenario comparison history",
+      "spec_refs": [
+        "specs/22-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Add mitigation approval and scenario comparison history",
+      "assessment": "Risk register and public-API exposure snapshots exist. Full risk workflow, approvals and reconciliation acceptance remain open.",
+      "requirements": [
+        "Complete add mitigation approval and scenario comparison history without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "04",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:risk"
+      ],
+      "files": [
+        "erp-risk/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for add mitigation approval and scenario comparison history is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Add mitigation approval and scenario comparison history: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 400,
+        "docs": 55
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-22-004",
+      "feature": "KS-22-F3",
+      "title": "Verify risk currency normalization and packaged restart",
+      "spec_refs": [
+        "specs/22-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Verify risk currency normalization and packaged restart",
+      "assessment": "Risk register and public-API exposure snapshots exist. Full risk workflow, approvals and reconciliation acceptance remain open.",
+      "requirements": [
+        "Complete verify risk currency normalization and packaged restart without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "04",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:risk"
+      ],
+      "files": [
+        "erp-risk/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for verify risk currency normalization and packaged restart is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Verify risk currency normalization and packaged restart: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 300,
+        "tests": 440,
+        "docs": 25
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}

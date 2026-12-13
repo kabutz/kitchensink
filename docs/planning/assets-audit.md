@@ -1,8 +1,8 @@
-# Fixed Assets (prompt 19): audit and proposed backlog
+# Fixed Assets (prompt 19): audit and published backlog
 
 AI-generated educational example. Not production software.
 
-**Decision for review:** keep the existing asset register. Correct its calculations and lifecycle boundaries, and add an explicit financial workflow; do not turn preview approval into journal posting. The proposal is **1 epic, 4 features, 14 leaf packages**, estimated at **3,460 production + 3,070 test + 522 documentation LOC**. The first independent pair after approval would be a Finance posting contract and an Operations acquisition-replay fix. Nothing in this proposal is a live assignment.
+**Publication:** keep the existing asset register. Correct its calculations and lifecycle boundaries, and add an explicit financial workflow; do not turn preview approval into journal posting. GitHub now contains **1 epic (#18), 4 features (#19–#22), and 14 leaf packages (#23–#33)**, estimated at **3,460 production + 3,070 test + 522 documentation LOC**. The first independent candidates are Operations fixes #23–#28 and Finance decision #29. Nothing is assigned to an implementation agent yet.
 
 ## What was audited
 
@@ -109,4 +109,4 @@ python3 docs/planning/publish.py --manifest docs/planning/assets.json --graph
 python3 -B -m unittest discover -s docs/planning -p 'test_*.py'
 ```
 
-Offline only. The publisher rejects a manifest marked `proposed` before contacting GitHub. No issue number is reserved, and no new issue, label, dependency or assignment is created by this audit. Preserve the [Subscriptions publication record](issue-mapping.json). Owner review of this granularity, scope and estimates precedes further module decomposition.
+Verified publication: #18–#33, native feature and prerequisite relationships, one responsible agent label per leaf, and no assignees. The mapping is maintained in [issue-mapping.json](issue-mapping.json). The publisher check and unit suite pass.

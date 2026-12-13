@@ -1,0 +1,274 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/15-*.md",
+  "epic": {
+    "id": "KS-15",
+    "title": "Quality"
+  },
+  "features": [
+    {
+      "id": "KS-15-F1",
+      "title": "Inspection control",
+      "spec_refs": [
+        "specs/15-*.md"
+      ]
+    },
+    {
+      "id": "KS-15-F2",
+      "title": "Defect correction",
+      "spec_refs": [
+        "specs/15-*.md"
+      ]
+    },
+    {
+      "id": "KS-15-F3",
+      "title": "Recall and evidence",
+      "spec_refs": [
+        "specs/15-*.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing public contracts and migration history",
+      "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
+    ],
+    "completion": [
+      "Run focused and packaged verification",
+      "Update implementation status and module documentation"
+    ],
+    "exclusions": [
+      "No application behavior outside this specification",
+      "No unrelated refactoring or pattern-led redesign"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-15-001",
+      "feature": "KS-15-F1",
+      "title": "Register quality module and integrate inspection ownership",
+      "spec_refs": [
+        "specs/15-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Register quality module and integrate inspection ownership",
+      "assessment": "Quality is outside the reactor and mainly provides inspection-sampling rules. The inspection, quarantine and recall work remains incomplete.",
+      "requirements": [
+        "Complete register quality module and integrate inspection ownership without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-quality/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for register quality module and integrate inspection ownership is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Register quality module and integrate inspection ownership: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 180,
+        "tests": 320,
+        "docs": 35
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-15-002",
+      "feature": "KS-15-F1",
+      "title": "Implement inspection plans, results and release/quarantine controls",
+      "spec_refs": [
+        "specs/15-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Implement inspection plans, results and release/quarantine controls",
+      "assessment": "Quality is outside the reactor and mainly provides inspection-sampling rules. The inspection, quarantine and recall work remains incomplete.",
+      "requirements": [
+        "Complete implement inspection plans, results and release/quarantine controls without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-quality/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for implement inspection plans, results and release/quarantine controls is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Implement inspection plans, results and release/quarantine controls: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 220,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-15-003",
+      "feature": "KS-15-F2",
+      "title": "Complete nonconformance, CAPA and supplier complaint history",
+      "spec_refs": [
+        "specs/15-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Complete nonconformance, CAPA and supplier complaint history",
+      "assessment": "Quality is outside the reactor and mainly provides inspection-sampling rules. The inspection, quarantine and recall work remains incomplete.",
+      "requirements": [
+        "Complete complete nonconformance, capa and supplier complaint history without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-quality/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for complete nonconformance, capa and supplier complaint history is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Complete nonconformance, CAPA and supplier complaint history: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 400,
+        "docs": 55
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-15-004",
+      "feature": "KS-15-F3",
+      "title": "Add recall genealogy and delivered-lot trace reports",
+      "spec_refs": [
+        "specs/15-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Add recall genealogy and delivered-lot trace reports",
+      "assessment": "Quality is outside the reactor and mainly provides inspection-sampling rules. The inspection, quarantine and recall work remains incomplete.",
+      "requirements": [
+        "Complete add recall genealogy and delivered-lot trace reports without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-quality/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for add recall genealogy and delivered-lot trace reports is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Add recall genealogy and delivered-lot trace reports: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 300,
+        "tests": 440,
+        "docs": 25
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}

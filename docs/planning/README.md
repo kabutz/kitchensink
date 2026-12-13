@@ -4,10 +4,11 @@ AI-generated educational example. Not production software.
 
 | Functional specification | Review material | State |
 |---|---|---|
-| 19 — Fixed Assets | [Audit, estimates, dispatch order and dependency graph](assets-audit.md) · [machine-readable backlog](assets.json) | Proposed, **not approved or published**. Validate with `python3 docs/planning/publish.py --manifest docs/planning/assets.json` or add `--graph`. |
+| 19 — Fixed Assets | [Audit, estimates, dispatch order and dependency graph](assets-audit.md) · [machine-readable backlog](assets.json) | Published: epic #18, features #19–#22, leaves #23–#33. |
 | 20 — Subscriptions | [Implementation audit](subscriptions-audit.md) · [reviewed backlog](pilot.json) · [issue mapping](issue-mapping.json) | Published. The record below describes the original review; GitHub is authoritative for current status. |
+| 00–18, 21–30 | [Live backlog progress](progress.md) · [permanent issue mapping](issue-mapping.json) | Published in GitHub issues #35–#262, subject to live `status:*` reconciliation. |
 
-New drafts use `"review_state": "proposed"`: offline rendering shows backlog, and even a matching digest cannot publish a draft. After owner review, prepare a separate review of the final `"approved"` manifest, baseline, gates and intended labels; use only the authorized digest. The historical Subscriptions manifest and its digest are unchanged.
+The permanent planning authorization allows reviewed manifests to be published directly. Manifests start with `review_state: "approved"` only after the audit and combined graph are complete. The historical Subscriptions manifest and its digest are unchanged.
 
 ## Subscriptions pilot: published backlog
 
