@@ -64,6 +64,29 @@ defects or imply that unavailable functionality has been implemented. Integratio
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
 
+## Cross-module Procurement, Sales and Fulfillment concurrency checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 9 requires concurrent
+  stock competition, duplicate posting/retry and injected rollback evidence.
+  Procurement, Sales and Fulfillment own their separate transaction and retry
+  boundaries; this review verifies existing module tests rather than changing
+  application logic.
+- Evidence:
+  - Procurement `ProcurementServiceTest.concurrentPartialReceiptRetriesPreserveOrderedReceivedReturnedQuantities`
+    passed 1/1.
+  - Sales `SalesConcurrencyTest` passed 2/2.
+  - Fulfillment
+    `FulfillmentServiceTest.shipmentConfirmationRollsBackWhenALaterReservationIsNoLongerActive`
+    passed 1/1.
+- Tested baseline: master
+  `152056036abd471bf5231df28bdcd1a4af021001`.
+- Commands used the Java 25 Maven reactor with each target module and an exact
+  test selector. The runs were sequential after stale parallel build targets
+  were removed by clean rebuilds.
+- Result: no Procurement, Sales or Fulfillment concurrency defect was observed
+  in these targeted paths. The broader scenario 9 cross-module race and
+  inventory-to-journal failure injection remain not evidenced in packaged
+  acceptance.
 ## Inventory reservation and release checkpoint — 2026-12-13
 
 - Rule and contract: `specs/06-inventory.md` requires no overselling, atomic
