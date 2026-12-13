@@ -1,6 +1,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.subscriptions.internal;
 
+import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
@@ -179,8 +180,6 @@ public class JdbcSubscriptionService implements SubscriptionService {
             throw new IllegalArgumentException("Contract start date is required");
         }
         String normalizedReference = requiredText(reference, 40, "Contract reference").toUpperCase(Locale.ROOT);
-        crm.account(actor, entityId, accountId);
-        SubscriptionPlan plan = findPlan(entityId, planId);
         List<Long> existingContract = jdbc.queryForList(
                 "SELECT id FROM subscription_contract WHERE entity_id = ? AND reference = ?",
                 Long.class, entityId, normalizedReference);
@@ -192,6 +191,18 @@ public class JdbcSubscriptionService implements SubscriptionService {
             }
             throw new IllegalArgumentException("Contract reference already exists with different terms");
         }
+        CrmAccount account = crm.account(actor, entityId, accountId);
+        if (account.entityId() != entityId) {
+            throw new IllegalArgumentException("CRM account belongs to a different legal entity");
+        }
+        if (account.mergedIntoAccountId() != null) {
+            throw new IllegalArgumentException("Merged CRM accounts cannot start a subscription contract");
+        }
+        if (account.customerIdentifier() == null || account.customerIdentifier()
+                .isBlank()) {
+            throw new IllegalArgumentException("CRM account must have a customer identifier");
+        }
+        SubscriptionPlan plan = findPlan(entityId, planId);
         LocalDate nextBilling = anchoredDate(startsOn.plusMonths(1), startsOn.getDayOfMonth());
         long id;
         try {
