@@ -4,8 +4,8 @@ AI-generated educational example. Not production software.
 
 ## Checkpoint
 
-- Active issue: `#23` — `[KS-19-001] Charge declining-balance depreciation on the actual opening value` (`status:in-progress`).
-- Branch: `issue/23-ks-19-001-charge-declining-balance-depreciation-on-the-actual-op` (dispatcher-assigned); implementation base: `570aa58594d96fae84fe41213b2bc33c3bcbe3ed` (`origin/master`).
+- Active issue: `#23` — `[KS-19-001] Charge declining-balance depreciation on the actual opening value` (`status:review`); PR `#268` https://github.com/kabutz/kitchensink/pull/268.
+- Branch: `issue/23-ks-19-001-charge-declining-balance-depreciation-on-the-actual-op`; commit `14e7024ebbfcf2a8511e11f2154adeaa5495d929`; implementation base: `570aa58594d96fae84fe41213b2bc33c3bcbe3ed` (`origin/master`).
 - Worktree: `/Users/heinz/git/kitchensink-operations`
 - Current issue scope: correct declining-balance depreciation so prior approved impairments are reflected once and impairments effective in the current month reduce that month's rate basis once. No API signature, DTO, migration, journal/posting, straight-line policy, or unrelated module changes.
 - Earlier Operations checkpoint base revision: `1f73bc2fcc90573011e73e54708218ec50d102b2`.
@@ -71,4 +71,4 @@ AI-generated educational example. Not production software.
 
 ## Next action
 
-Request Core to reconcile the Projects migration-head record and coordinate integrated migration ordering. Request Integration/Reporting acceptance of the PROPOSED consumer contracts, including Workforce skill assessments, time corrections/reversals, the expense reimbursement snapshot and Assets current cost-center register contracts. Improve Workforce branch coverage from the measured 77% toward the 85% target before claiming that quality gate. Payroll, reimbursement payment and fixed-asset posting remain unavailable pending Finance/Core mappings and Workflow source-key/transaction approval; shared UI navigation, downstream correction/reversal semantics, populated-database migration upgrade and packaged named-module launch remain integration work.
+Monitor PR `#268` for review corrections; do not begin unrelated edits on its branch. After the worktree is clean, request the next independent ready issue through the Operations dispatcher. Separately, request Core to reconcile the Projects migration-head record and coordinate integrated migration ordering; request Integration/Reporting acceptance of the PROPOSED consumer contracts, including Workforce skill assessments, time corrections/reversals, the expense reimbursement snapshot and Assets current cost-center register contracts. Improve Workforce branch coverage from the measured 77% toward the 85% target before claiming that quality gate. Payroll, reimbursement payment and fixed-asset posting remain unavailable pending Finance/Core mappings and Workflow source-key/transaction approval; shared UI navigation, downstream correction/reversal semantics, populated-database migration upgrade and packaged named-module launch remain integration work.
