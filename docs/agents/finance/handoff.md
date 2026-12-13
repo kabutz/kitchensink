@@ -128,7 +128,7 @@ AI-generated educational example. Not production software.
 - Finance proposal: `docs/agents/finance/fixed-asset-posting-decision.md` on
   `issue/29-ks-19-007-agree-the-fixed-asset-posting-map-and-ownership-of-acq`,
   based on audited `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`.
-- Published checkpoint: commit `7d33fef`, draft
+- Published proposal commit `7d33fef`; draft
   [PR #266](https://github.com/kabutz/kitchensink/pull/266). Keep it draft;
   it references #29 without closing it.
 - The proposal covers eligible same-entity AP expense-line capitalization,
@@ -142,6 +142,8 @@ AI-generated educational example. Not production software.
   [issue #29](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7676242420).
   Until those owners accept or revise their portions, do not mark the contract
   `AVAILABLE` or merge it into `docs/financial-postings.md`.
+- Issue #29 is `status:blocked` pending those decisions; see the
+  [checkpoint comment](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7676258146).
 - Proposed coordination only: Accounting `V05004`, Assets evidence/status
   API and possible `V19002`, Workflow source-consumption/result API and
   `V23001`, with Core responsible for registration and deterministic
