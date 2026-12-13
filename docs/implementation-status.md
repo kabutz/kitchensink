@@ -86,8 +86,8 @@ neither quantity nor history. The updated `ReceivablesReplayBoundaryTest` passes
 4/4. Java 25 `./mvnw clean verify -B` passes **479 Surefire + 14 Failsafe
 tests**, with no failures, errors or skips. JaCoCo reports 84.2% line / 80.3%
 branch for Receivables and 95.5% / 85.9% for `internal`. The correction is
-committed as `b82066f` on the existing PR branch; #127 remains in progress
-until PR #284 is updated and returned to review.
+committed as `b82066f` and pushed to PR #284; status evidence is `6d63006`.
+Issue #127 remains in progress until returned to review.
 
 ### Accounting source-batch replay and rollback — issue #79 — 2026-12-13
 
