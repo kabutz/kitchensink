@@ -59,7 +59,10 @@ class DemoDataServiceTest {
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, null));
         mvc.perform(get("/demo-data")).andExpect(status().isForbidden());
         mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
-                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Load fictional demo data")));
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Load fictional demo data")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Standard master data")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Large stress data (5× Standard)")));
         int before = platform.legalEntities(ADMIN).size();
         // Force failure after all downstream commands succeeded; outer rollback must undo everything.
         assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).execute(s -> {
