@@ -54,6 +54,16 @@ public interface SubscriptionService {
     SubscriptionContract contract(Actor actor, long entityId, long contractId);
 
     /**
+     * Reads the contract's actual current unbilled service period start.
+     *
+     * @param actor      persona with access to the entity
+     * @param entityId   owning entity
+     * @param contractId contract identifier
+     * @return period start that can receive a current usage reading
+     */
+    LocalDate currentPeriodStart(Actor actor, long entityId, long contractId);
+
+    /**
      * Searches contracts by literal reference, customer or plan and optional status.
      */
     SubscriptionPage<SubscriptionContract> searchContracts(Actor actor, long entityId, String text,
