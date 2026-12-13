@@ -1,0 +1,274 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/16-*.md",
+  "epic": {
+    "id": "KS-16",
+    "title": "Service"
+  },
+  "features": [
+    {
+      "id": "KS-16-F1",
+      "title": "Installed asset and agreement",
+      "spec_refs": [
+        "specs/16-*.md"
+      ]
+    },
+    {
+      "id": "KS-16-F2",
+      "title": "Service operations",
+      "spec_refs": [
+        "specs/16-*.md"
+      ]
+    },
+    {
+      "id": "KS-16-F3",
+      "title": "Parts and billing evidence",
+      "spec_refs": [
+        "specs/16-*.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing public contracts and migration history",
+      "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
+    ],
+    "completion": [
+      "Run focused and packaged verification",
+      "Update implementation status and module documentation"
+    ],
+    "exclusions": [
+      "No application behavior outside this specification",
+      "No unrelated refactoring or pattern-led redesign"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-16-001",
+      "feature": "KS-16-F1",
+      "title": "Register service module and complete installed-asset relationships",
+      "spec_refs": [
+        "specs/16-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Register service module and complete installed-asset relationships",
+      "assessment": "Service is outside the reactor. It has migrations and diagnostic snapshots but incomplete ticket, warranty, scheduling and parts workflows.",
+      "requirements": [
+        "Complete register service module and complete installed-asset relationships without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:service"
+      ],
+      "files": [
+        "erp-service/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for register service module and complete installed-asset relationships is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Register service module and complete installed-asset relationships: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 180,
+        "tests": 320,
+        "docs": 35
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-16-002",
+      "feature": "KS-16-F1",
+      "title": "Implement service-ticket lifecycle and technician scheduling",
+      "spec_refs": [
+        "specs/16-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Implement service-ticket lifecycle and technician scheduling",
+      "assessment": "Service is outside the reactor. It has migrations and diagnostic snapshots but incomplete ticket, warranty, scheduling and parts workflows.",
+      "requirements": [
+        "Complete implement service-ticket lifecycle and technician scheduling without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:service"
+      ],
+      "files": [
+        "erp-service/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for implement service-ticket lifecycle and technician scheduling is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Implement service-ticket lifecycle and technician scheduling: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 220,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-16-003",
+      "feature": "KS-16-F2",
+      "title": "Finish warranty, RMA and covered-charge calculation",
+      "spec_refs": [
+        "specs/16-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Finish warranty, RMA and covered-charge calculation",
+      "assessment": "Service is outside the reactor. It has migrations and diagnostic snapshots but incomplete ticket, warranty, scheduling and parts workflows.",
+      "requirements": [
+        "Complete finish warranty, rma and covered-charge calculation without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:service"
+      ],
+      "files": [
+        "erp-service/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for finish warranty, rma and covered-charge calculation is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Finish warranty, RMA and covered-charge calculation: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 400,
+        "docs": 55
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-16-004",
+      "feature": "KS-16-F3",
+      "title": "Add parts consumption, SLA and preventive-maintenance history",
+      "spec_refs": [
+        "specs/16-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Add parts consumption, SLA and preventive-maintenance history",
+      "assessment": "Service is outside the reactor. It has migrations and diagnostic snapshots but incomplete ticket, warranty, scheduling and parts workflows.",
+      "requirements": [
+        "Complete add parts consumption, sla and preventive-maintenance history without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "06",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:service"
+      ],
+      "files": [
+        "erp-service/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for add parts consumption, sla and preventive-maintenance history is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Add parts consumption, SLA and preventive-maintenance history: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 300,
+        "tests": 440,
+        "docs": 25
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}

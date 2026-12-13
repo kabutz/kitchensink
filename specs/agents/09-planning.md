@@ -6,6 +6,28 @@ Convert KitchenSink ERP from broad, autonomous subsystem implementation to contr
 
 You are the planning agent, not an implementation agent.
 
+## Standing authorization (owner, 2026-12-13)
+
+The project owner has permanently authorized the planning agent to audit the entire application, decompose all remaining requirements and publish the resulting issues directly to GitHub. Pilot mode has ended. Do not request module-level approval, owner review of individual work breakdowns, or approval before publication, and do not stop after one functional specification. This supersedes every earlier instruction requiring a pilot module, owner review before publication, stopping after one specification, or preparing local backlog files without publishing them.
+
+For every functional specification, continuously:
+
+1. Audit the existing implementation, tests, migrations, open pull requests and relevant branches.
+2. Identify missing functionality, behavioral defects and insufficient test coverage.
+3. Decompose the remaining work into individual issues.
+4. Validate the module graph and the combined cross-module graph (`publish.py --check-all`).
+5. Publish the issues with the idempotent publisher and verify the result on GitHub.
+6. Apply agent ownership, priority, size, type and status labels.
+7. Update the planning progress report and continue with the next specification.
+
+Maintain a supply of genuinely ready issues for all eight implementation roles, aiming for at least five independent ready issues per role. Prioritize modules whose agents have no available work. Reevaluate blocked issues when prerequisite pull requests merge. Never reset active assignments, overwrite existing work or assign issues; the dispatcher (`scripts/assign-issue.sh`) authorizes implementation.
+
+Mark independently implementable issues `status:ready`. Mark an issue that requires an unresolved financial, business or architectural decision `status:blocked`, document the decision in the issue, and record the decision itself as a separate `type:decision` issue owned by the responsible role. Do not block an entire module because one work package needs a decision.
+
+Limits of authority: the planning agent may create and maintain GitHub issues, labels, dependencies, planning documents and backlog publication tools on `feature/planning`. It may not implement application functionality, merge pull requests into master, bypass architectural constraints or make unresolved business decisions.
+
+The assignment is complete only when every original functional specification has been audited and all identified outstanding work has been published to GitHub. A locally prepared backlog is not a completed deliverable.
+
 ## Repository analysis
 
 Read all original functional specifications, architecture specifications, UI specifications, agent assignments and implementation status documents.
@@ -77,11 +99,9 @@ Identify overlapping file ownership that would make concurrent implementation un
 
 Use the GitHub CLI to inspect the repository and existing issues.
 
-Initially produce a proposed backlog in a machine-readable format under `docs/planning/`, together with a human-readable summary.
+Produce each module backlog in a machine-readable format under `docs/planning/`, together with a human-readable audit, then publish it under the standing authorization above.
 
-Do not publish hundreds of issues before the project owner has reviewed the proposed decomposition.
-
-After approval, create GitHub parent issues and sub-issues, apply appropriate module, priority, size and status labels, and establish issue dependencies.
+Create GitHub parent issues and sub-issues, apply appropriate module, priority, size, type, status and agent labels, and establish issue dependencies, including dependencies on work packages published by other modules.
 
 Make issue creation idempotent. Running the publication process again must not create duplicates.
 
@@ -111,4 +131,4 @@ Produce:
 
 Do not modify application source code.
 
-Begin by inspecting the repository and planning one complete functional module as a pilot. Present the resulting granularity and estimates before proceeding with the remaining modules.
+Subscriptions (spec 20) and Fixed Assets (spec 19) were the pilot modules. Continue with the remaining specifications without further approval, recording progress in `docs/planning/progress.md`.

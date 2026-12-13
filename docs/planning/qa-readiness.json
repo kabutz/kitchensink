@@ -1,0 +1,306 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/26-end-to-end.md",
+  "epic": {
+    "id": "KS-QA",
+    "title": "Independent QA backlog"
+  },
+  "features": [
+    {
+      "id": "KS-QA-F1",
+      "title": "Independent regression and evidence",
+      "spec_refs": [
+        "specs/26-end-to-end.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing passing tests and public behavior",
+      "No application implementation changes in QA role"
+    ],
+    "completion": [
+      "Run independent focused tests",
+      "Record exact SHA and reproducible evidence"
+    ],
+    "exclusions": [
+      "No silent correction of application defects",
+      "No new implementation work disguised as QA"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-QA-001",
+      "feature": "KS-QA-F1",
+      "title": "Audit and test platform entity-isolation boundaries",
+      "spec_refs": [
+        "specs/26-end-to-end.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Audit and test platform entity-isolation boundaries",
+      "assessment": "The implementation status reports partial and integrated slices, but independent QA evidence can still be added against the current master baseline.",
+      "requirements": [
+        "Create or verify failing regression evidence for observable defects",
+        "Preserve passing baseline tests",
+        "Test entity isolation, exact retry, rollback and restart where relevant",
+        "Publish findings and exact tested SHA in GitHub"
+      ],
+      "preserve": [
+        "Existing public APIs",
+        "Existing tests and data ownership"
+      ],
+      "exclude": [
+        "Application logic changes",
+        "Weakening or deleting existing tests"
+      ],
+      "role": "03",
+      "coordination": [
+        "Junie QA owns independent verification"
+      ],
+      "modules": [
+        "module:acceptance-tests"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test/java",
+        "erp-acceptance-tests/src/main/java"
+      ],
+      "acceptance": [
+        "A reproducible test or documented review result exists",
+        "The exact implementation SHA is recorded",
+        "Confirmed defects are isolated from passing regressions"
+      ],
+      "regressions": [
+        "Positive, negative and boundary behavior",
+        "Entity isolation",
+        "Persistence reload and concurrent retry"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 180,
+        "docs": 30
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-QA-002",
+      "feature": "KS-QA-F1",
+      "title": "Audit and test accounting source-key replay boundaries",
+      "spec_refs": [
+        "specs/26-end-to-end.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Audit and test accounting source-key replay boundaries",
+      "assessment": "The implementation status reports partial and integrated slices, but independent QA evidence can still be added against the current master baseline.",
+      "requirements": [
+        "Create or verify failing regression evidence for observable defects",
+        "Preserve passing baseline tests",
+        "Test entity isolation, exact retry, rollback and restart where relevant",
+        "Publish findings and exact tested SHA in GitHub"
+      ],
+      "preserve": [
+        "Existing public APIs",
+        "Existing tests and data ownership"
+      ],
+      "exclude": [
+        "Application logic changes",
+        "Weakening or deleting existing tests"
+      ],
+      "role": "03",
+      "coordination": [
+        "Junie QA owns independent verification"
+      ],
+      "modules": [
+        "module:acceptance-tests"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test/java",
+        "erp-acceptance-tests/src/main/java"
+      ],
+      "acceptance": [
+        "A reproducible test or documented review result exists",
+        "The exact implementation SHA is recorded",
+        "Confirmed defects are isolated from passing regressions"
+      ],
+      "regressions": [
+        "Positive, negative and boundary behavior",
+        "Entity isolation",
+        "Persistence reload and concurrent retry"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 180,
+        "docs": 30
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-QA-003",
+      "feature": "KS-QA-F1",
+      "title": "Audit and test inventory reservation and rollback boundaries",
+      "spec_refs": [
+        "specs/26-end-to-end.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Audit and test inventory reservation and rollback boundaries",
+      "assessment": "The implementation status reports partial and integrated slices, but independent QA evidence can still be added against the current master baseline.",
+      "requirements": [
+        "Create or verify failing regression evidence for observable defects",
+        "Preserve passing baseline tests",
+        "Test entity isolation, exact retry, rollback and restart where relevant",
+        "Publish findings and exact tested SHA in GitHub"
+      ],
+      "preserve": [
+        "Existing public APIs",
+        "Existing tests and data ownership"
+      ],
+      "exclude": [
+        "Application logic changes",
+        "Weakening or deleting existing tests"
+      ],
+      "role": "03",
+      "coordination": [
+        "Junie QA owns independent verification"
+      ],
+      "modules": [
+        "module:acceptance-tests"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test/java",
+        "erp-acceptance-tests/src/main/java"
+      ],
+      "acceptance": [
+        "A reproducible test or documented review result exists",
+        "The exact implementation SHA is recorded",
+        "Confirmed defects are isolated from passing regressions"
+      ],
+      "regressions": [
+        "Positive, negative and boundary behavior",
+        "Entity isolation",
+        "Persistence reload and concurrent retry"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 180,
+        "docs": 30
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-QA-004",
+      "feature": "KS-QA-F1",
+      "title": "Audit and test procurement, sales and fulfillment concurrency",
+      "spec_refs": [
+        "specs/26-end-to-end.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Audit and test procurement, sales and fulfillment concurrency",
+      "assessment": "The implementation status reports partial and integrated slices, but independent QA evidence can still be added against the current master baseline.",
+      "requirements": [
+        "Create or verify failing regression evidence for observable defects",
+        "Preserve passing baseline tests",
+        "Test entity isolation, exact retry, rollback and restart where relevant",
+        "Publish findings and exact tested SHA in GitHub"
+      ],
+      "preserve": [
+        "Existing public APIs",
+        "Existing tests and data ownership"
+      ],
+      "exclude": [
+        "Application logic changes",
+        "Weakening or deleting existing tests"
+      ],
+      "role": "03",
+      "coordination": [
+        "Junie QA owns independent verification"
+      ],
+      "modules": [
+        "module:acceptance-tests"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test/java",
+        "erp-acceptance-tests/src/main/java"
+      ],
+      "acceptance": [
+        "A reproducible test or documented review result exists",
+        "The exact implementation SHA is recorded",
+        "Confirmed defects are isolated from passing regressions"
+      ],
+      "regressions": [
+        "Positive, negative and boundary behavior",
+        "Entity isolation",
+        "Persistence reload and concurrent retry"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 180,
+        "docs": 30
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-QA-005",
+      "feature": "KS-QA-F1",
+      "title": "Audit and test packaged restart and migration evidence",
+      "spec_refs": [
+        "specs/26-end-to-end.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Audit and test packaged restart and migration evidence",
+      "assessment": "The implementation status reports partial and integrated slices, but independent QA evidence can still be added against the current master baseline.",
+      "requirements": [
+        "Create or verify failing regression evidence for observable defects",
+        "Preserve passing baseline tests",
+        "Test entity isolation, exact retry, rollback and restart where relevant",
+        "Publish findings and exact tested SHA in GitHub"
+      ],
+      "preserve": [
+        "Existing public APIs",
+        "Existing tests and data ownership"
+      ],
+      "exclude": [
+        "Application logic changes",
+        "Weakening or deleting existing tests"
+      ],
+      "role": "03",
+      "coordination": [
+        "Junie QA owns independent verification"
+      ],
+      "modules": [
+        "module:acceptance-tests"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test/java",
+        "erp-acceptance-tests/src/main/java"
+      ],
+      "acceptance": [
+        "A reproducible test or documented review result exists",
+        "The exact implementation SHA is recorded",
+        "Confirmed defects are isolated from passing regressions"
+      ],
+      "regressions": [
+        "Positive, negative and boundary behavior",
+        "Entity isolation",
+        "Persistence reload and concurrent retry"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 180,
+        "docs": 30
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}
