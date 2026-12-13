@@ -16,6 +16,10 @@ or Accounting.
 Sales-sourced drafts snapshot customer, SKU, unit price and tax from the Sales
 order line and reject quantities above the current billable amount. Manual
 drafts resolve tax through Pricing and require a CRM customer identifier.
+Invoice retries are idempotent only when the entity, source key, document
+reference and normalized invoice payload all match; reusing a source key with a
+different reference or payload is rejected. Reference matching is checked
+separately from the persisted payload hash, preserving existing stored hashes.
 **Pro forma** drafts use the same manual args with `pro_forma=true`;
 `postInvoice` rejects them until `convertProForma` clears the flag (history
 note; still DRAFT). Drafts are editable/cancellable; posting is irreversible.
@@ -39,6 +43,10 @@ while pro forma.
 Credit notes against posted invoices cannot exceed remaining line capacity
 (`quantity − credited_quantity`, including draft reservations). Posting
 `CUSTOMER-CREDIT` reverses revenue/VAT proportions and reduces open balance.
+Credit-note retries likewise require the original entity, source key, reference
+and normalized credit payload. Failed invoice or credit creation/posting
+transactions leave their documents, histories, audit events and ledger effects
+unchanged, so a corrected retry can proceed.
 
 ## Debit notes
 

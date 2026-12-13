@@ -33,7 +33,7 @@ is not a production security boundary or an ERP feature baseline.
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
-| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Posting currently follows the module's single-subledger path; shared Workflow acceptance remains open. See Finance handoff. |
+| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and committed transaction rollback/recovery coverage without changing stored hash format or migrations. Focused verification passes 25 Receivables tests; current JaCoCo is 84.2% line / 80.3% branch for the module and 95.5% / 85.9% for `internal`. Shared Workflow acceptance remains open; see Finance handoff. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Receipt-accrual/stock coupling and complete Workflow acceptance remain open. See Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Full integration acceptance remains open. See Finance handoff. |
@@ -47,6 +47,32 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Receivables invoice/credit replay boundaries — issue #127 — 2026-12-13
+
+On `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`,
+based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`,
+invoice and credit source-key retries now also require the original document
+reference. Reference comparison is separate from the persisted payload hash,
+so existing hashes and migration history remain unchanged. No public method
+signature changed.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-receivables -am verify`
+passed all **25 Receivables tests**, with 0 failures, errors or skips.
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify`
+passed the selected replay suite and all **14 packaged `DistributionIT` tests**.
+The new tests verify committed reloads, exact EUR 300.00 net / EUR 60.00 VAT /
+EUR 360.00 invoice totals, EUR 120.00 credit totals, entity and Viewer
+boundaries, and rollback/retry of document, history, audit and ledger effects.
+
+The required
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B`
+did not reach Receivables: it stopped in untouched `erp-subscriptions` at
+`SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert`
+(23 tests, 0 failures, 1 error). Receivables and downstream modules were
+skipped by Maven; this is outside the issue diff. Current focused JaCoCo
+measurement is **84.2% line / 80.3% branch** for Receivables and **95.5% /
+85.9%** for `internal`; both scopes meet the applicable line/branch targets.
 
 ### Accounting source-batch replay and rollback — issue #79 — 2026-12-13
 

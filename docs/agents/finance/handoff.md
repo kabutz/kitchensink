@@ -2,7 +2,18 @@
 
 AI-generated educational example. Not production software.
 
-## Current issue #80 checkpoint
+## Current issue #127 checkpoint
+
+- Branch: `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`.
+- Scope: invoice and credit source-key retries require both the persisted payload hash and exact document reference to match. The reference comparison is separate from the hash to preserve compatibility with existing rows; no migration or public API signature changed.
+- `ReceivablesReplayBoundaryTest` adds create/post failure and exact-retry recovery coverage for invoice and credit paths, including persisted document/history/audit/journal invariants, amount totals, entity separation and Viewer restrictions. `ReceivablesServiceTest` covers changed-reference conflict.
+- Focused Java 25 verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-receivables -am verify` passed **25 Receivables tests**, 0 failures/errors/skips.
+- Packaged verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed the selected test and **14 `DistributionIT` tests**.
+- Required full `clean verify` stopped before Receivables in untouched `erp-subscriptions`, at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error); downstream modules were skipped.
+- Current focused JaCoCo: Receivables **84.2% line / 80.3% branch**, `internal` **95.5% / 85.9%**. Both the module and business-logic coverage targets pass.
+- Implementation and assigned-scope verification are complete; final diff review and publication remain pending.
+
+## Previous issue #80 checkpoint
 
 - Branch: `issue/80-ks-05-002-finish-fiscal-close-and-late-period-reversal`, originally based on `origin/master` at `1520560`.
 - Implementation commit: `befcdab2f513665a06f4b7a6da3465f980e14d87`; no migration or public API signature change.
@@ -79,7 +90,7 @@ AI-generated educational example. Not production software.
 | SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Latest verified source | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b`; `erp-receivables -am verify` and packaged acceptance passed. |
 | Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
-| Tests / coverage | Java 25 `./mvnw -pl erp-receivables -am verify -B` → **21 passed**, 0 failures/errors/skips; module `83.8%` line / `79.9%` branch; internal `95.0%` / `85.5%`. |
+| Tests / coverage | Issue #127 Java 25 `./mvnw -B -pl erp-receivables -am verify` → **25 passed**, 0 failures/errors/skips; current module `84.2%` line / `80.3%` branch; `internal` `95.5%` / `85.9%`. Coverage targets pass. |
 | Posting | On invoice/credit/debit/write-off/payment post, `AccountingService.postBalanced` with role-mapped accounts. Documented single-module posting until Workflow owns orchestration. |
 | Sales | Bills `billingCandidates` quantities; on post `recordInvoicedQuantity` with `INV-{invoiceId}-{lineNumber}`. |
 | Fulfillment | Optional shipment reference check; does not invent shipped qty. |
@@ -87,6 +98,7 @@ AI-generated educational example. Not production software.
 | Pro forma | `createProFormaInvoice(Actor, long, String, String, long, String, LocalDate, String, List<ManualInvoiceLineRequest>)` is idempotent on entity + `sourceKey` for identical payloads. `convertProForma(Actor, long, long)` changes a DRAFT pro forma to a normal DRAFT and records history; conversion is not posting, and posting is rejected until conversion. |
 | States | Invoice DRAFT → POSTED / CANCELLED; debit/credit DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post; write-off leaves invoice POSTED. |
 | Refund idempotency | `refundUnallocated(Actor, long, long, String refundReference, BigDecimal, String)` records an entity-unique refund reference; exact amount/reason retries are no-ops, changed payloads reject. Refunds preserve original `amount`; `allocatedAmount + remainingAmount + refundedAmount = amount`. `CUSTOMER-REFUND.sourceReference` is the refund reference. |
+| Invoice/credit replay boundary | Entity + source key identifies the retry; both exact reference and the existing normalized payload hash must match. Reference is checked separately so existing persisted hash values remain compatible; changed references reject without a migration. |
 
 ### Payables public contract — AVAILABLE
 
@@ -186,7 +198,7 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 ## Review / merge order
 
 1. Accounting V05002 mappings (finance-owned) — **committed** `6d36376`.
-2. `erp-receivables` module (finance-owned) — **AVAILABLE** `8413ac5` (refund-reference idempotency; coverage floors pass).
+2. `erp-receivables` module (finance-owned) — **AVAILABLE** `8413ac5` (refund-reference idempotency; current issue #127 adds exact-reference replay boundaries).
 3. Root/app wiring for receivables (Core) — `ecb2fcc`.
 4. `erp-payables` module (finance-owned) — **AVAILABLE** `ebcf724` (coverage floors pass; proposal payload hashes verified).
 5. Root/app wiring for payables (Core) — `47258fc`.
