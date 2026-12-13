@@ -157,6 +157,35 @@ AI-generated educational example. Not production software.
 | Stress | Persists named snapshots of live components and applied haircuts; validates date/percent inputs and supports paged search. |
 | Screens | `/risk`, `/risk/fx`, `/risk/obsolete`, exposure, concentration, overdue, incidents, scenarios |
 
+### Fixed-asset posting ownership decision — issue #29
+
+- Finance proposal: `docs/agents/finance/fixed-asset-posting-decision.md` on
+  `issue/29-ks-19-007-agree-the-fixed-asset-posting-map-and-ownership-of-acq`,
+  based on audited `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`.
+- Published proposal commit `7d33fef`; draft
+  [PR #266](https://github.com/kabutz/kitchensink/pull/266). Keep it draft;
+  it references #29 without closing it.
+- The proposal covers eligible same-entity AP expense-line capitalization,
+  entity-mapped roles, source evidence, dimensions, periods, transaction
+  ownership, disposal proceeds vs settlement, reversals, and independently
+  balanced examples 008–014. It remains **PROPOSED**; no production API,
+  migration, Workflow registration or global posting-document change was made.
+- Finance accepts its own source/posting/accounting semantics; this is not
+  cross-owner approval or implementation availability.
+- Finance requested Operations, Integration and Core decisions in
+  [issue #29](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7676242420).
+  Until those owners accept or revise their portions, do not mark the contract
+  `AVAILABLE` or merge it into `docs/financial-postings.md`.
+- Issue #29 is `status:blocked` pending those decisions; see the
+  [checkpoint comment](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7676258146).
+- Proposed coordination only: Accounting `V05004`, Assets evidence/status
+  API and possible `V19002`, Workflow source-consumption/result API and
+  `V23001`, with Core responsible for registration and deterministic
+  migration ordering. No version or API is committed/approved.
+- Reversal example 014 exactly reverses example 009 before dependent asset
+  events. The arithmetic checks and `git diff --check` passed; application
+  tests were not run because this issue changes documentation only.
+
 ### Root / app wiring — AVAILABLE for Core review
 
 Registered finance modules in parent POM / `erp-app` (dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway, home nav):
