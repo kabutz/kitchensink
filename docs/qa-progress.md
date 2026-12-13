@@ -62,6 +62,24 @@ defects or imply that unavailable functionality has been implemented. Integratio
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
 
+## Packaged restart and migration checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 10 requires repeatable
+  restart/persistence evidence from the packaged application with a temporary
+  file H2 database.
+- Reproduction:
+  `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+  erp-acceptance-tests -am
+  -Dit.test=DistributionIT#localWorkflowPersistsAcrossRestart verify`.
+- Verified behavior: the named-module distribution starts with the temporary
+  file database, applies its migrations, persists organization/persona/entity,
+  audit, notification and configuration workflows, stops and restarts the JVM,
+  then reads persisted data through the HTTP application.
+- Exact baseline: `152056036abd471bf5231df28bdcd1a4af021001`.
+- Result: 1 test, 0 failures, 0 errors, 0 skips; the dependency-reactor
+  acceptance run passed. No migration defect or application-change requirement
+  was observed.
+
 ## Regression tests and execution
 
 - Coverage additions: new tests `AccountingServiceTest.journalAmountsRespectMaximumDecimalPrecision`, `AccountingQaEntityIsolationTest.journalCannotUseAnotherEntityAccount`, `AccountingQaReversalClosedPeriodTest.rejectedClosedPeriodReversalLeavesOriginalPostedAndUnchanged`, `InventoryQaIssueRollbackTest.failedMultiSkuIssueLeavesBalancesLayersAndMovementsUnchanged`, `PricingServiceTest.exclusiveTaxRoundsHalfCentUp`, `InventoryServiceTest.partialFifoIssuesConserveRoundedLayerValue`, `DatabaseTest.numberSeriesAllocatesFinalLegalValueBeforeExhaustion`, `CrmServiceTest.mergeUsesRestrictiveConsentAndPreservesTargetCredit`, `QuotationServiceTest.partialConversionGrossAmountsRoundHalfUpPerConversion`, `QuotationServiceTest.zeroNetAlternativeUsesDefinedPercentageBoundaries`, and `SalesConcurrencyTest.concurrentReservationsCannotExceedOrderOrAvailableStock`; `CatalogServiceTest.masterDataAndUnitConversion` gained a half-quantum rounding assertion, existing Procurement test `approvalLimitsFxAndAccessBoundaries` now covers FX-date and approval thresholds, and existing Sales tests `reservationFulfillmentBillingAndCancellationReconcile` and `negotiatedPriceAmendmentCommissionAndValidation` now cover fresh-key billable limits and half-cent commissions. Quotation date-sensitive service tests now use a fixed clock. Fulfillment adds the separately named `FulfillmentQaPackingBoundaryTest.splitParcelsCannotExceedPickedQuantityByOneMicroUnit`, which verifies split allocation, the one-micro-unit overage rejection reason, and persisted quantity after rejection. The Accounting entity-isolation test rejects a balanced journal with one account from a different legal entity and confirms no journal or line rows were persisted; the new closed-period reversal test verifies rejection leaves the original posted journal unlinked, creates no reversal journal, and preserves cash trial-balance totals. The Inventory QA test proves a shortage on a later issue line leaves the earlier SKU's persisted balance, FIFO quantity/value and movement records unchanged.
