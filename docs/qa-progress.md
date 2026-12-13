@@ -62,6 +62,30 @@ defects or imply that unavailable functionality has been implemented. Integratio
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
 
+## Cross-module Procurement, Sales and Fulfillment concurrency checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 9 requires concurrent
+  stock competition, duplicate posting/retry and injected rollback evidence.
+  Procurement, Sales and Fulfillment own their separate transaction and retry
+  boundaries; this review verifies existing module tests rather than changing
+  application logic.
+- Evidence:
+  - Procurement `ProcurementServiceTest.concurrentPartialReceiptRetriesPreserveOrderedReceivedReturnedQuantities`
+    passed 1/1.
+  - Sales `SalesConcurrencyTest` passed 2/2.
+  - Fulfillment
+    `FulfillmentServiceTest.shipmentConfirmationRollsBackWhenALaterReservationIsNoLongerActive`
+    passed 1/1.
+- Tested baseline: master
+  `152056036abd471bf5231df28bdcd1a4af021001`.
+- Commands used the Java 25 Maven reactor with each target module and an exact
+  test selector. The runs were sequential after stale parallel build targets
+  were removed by clean rebuilds.
+- Result: no Procurement, Sales or Fulfillment concurrency defect was observed
+  in these targeted paths. The broader scenario 9 cross-module race and
+  inventory-to-journal failure injection remain not evidenced in packaged
+  acceptance.
+
 ## Regression tests and execution
 
 - Coverage additions: new tests `AccountingServiceTest.journalAmountsRespectMaximumDecimalPrecision`, `AccountingQaEntityIsolationTest.journalCannotUseAnotherEntityAccount`, `AccountingQaReversalClosedPeriodTest.rejectedClosedPeriodReversalLeavesOriginalPostedAndUnchanged`, `InventoryQaIssueRollbackTest.failedMultiSkuIssueLeavesBalancesLayersAndMovementsUnchanged`, `PricingServiceTest.exclusiveTaxRoundsHalfCentUp`, `InventoryServiceTest.partialFifoIssuesConserveRoundedLayerValue`, `DatabaseTest.numberSeriesAllocatesFinalLegalValueBeforeExhaustion`, `CrmServiceTest.mergeUsesRestrictiveConsentAndPreservesTargetCredit`, `QuotationServiceTest.partialConversionGrossAmountsRoundHalfUpPerConversion`, `QuotationServiceTest.zeroNetAlternativeUsesDefinedPercentageBoundaries`, and `SalesConcurrencyTest.concurrentReservationsCannotExceedOrderOrAvailableStock`; `CatalogServiceTest.masterDataAndUnitConversion` gained a half-quantum rounding assertion, existing Procurement test `approvalLimitsFxAndAccessBoundaries` now covers FX-date and approval thresholds, and existing Sales tests `reservationFulfillmentBillingAndCancellationReconcile` and `negotiatedPriceAmendmentCommissionAndValidation` now cover fresh-key billable limits and half-cent commissions. Quotation date-sensitive service tests now use a fixed clock. Fulfillment adds the separately named `FulfillmentQaPackingBoundaryTest.splitParcelsCannotExceedPickedQuantityByOneMicroUnit`, which verifies split allocation, the one-micro-unit overage rejection reason, and persisted quantity after rejection. The Accounting entity-isolation test rejects a balanced journal with one account from a different legal entity and confirms no journal or line rows were persisted; the new closed-period reversal test verifies rejection leaves the original posted journal unlinked, creates no reversal journal, and preserves cash trial-balance totals. The Inventory QA test proves a shortage on a later issue line leaves the earlier SKU's persisted balance, FIFO quantity/value and movement records unchanged.
