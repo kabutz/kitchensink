@@ -246,6 +246,17 @@ public class JdbcSubscriptionService implements SubscriptionService {
      */
     @Override
     @Transactional(readOnly = true)
+    public LocalDate currentPeriodStart(Actor actor, long entityId, long contractId) {
+        platform.legalEntity(actor, entityId);
+        SubscriptionContract contract = findContract(entityId, contractId);
+        return latestPeriodStart(entityId, contract);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
     public SubscriptionPage<SubscriptionContract> searchContracts(Actor actor, long entityId, String text,
                                                                   SubscriptionContractStatus status,
                                                                   int page, int size) {
