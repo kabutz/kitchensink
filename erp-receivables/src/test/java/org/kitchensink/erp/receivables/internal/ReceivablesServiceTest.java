@@ -362,6 +362,9 @@ class ReceivablesServiceTest {
         assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
                 "AR-DUP-OTHER-" + suffix, "AR-DUP-KEY-" + suffix, orderId, DATE,
                 List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("1"), null))));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                "AR-DUP-REFERENCE-" + suffix, "AR-DUP-KEY-" + suffix, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("2"), null))));
     }
 
     /** Credit note cannot exceed invoice; posting reduces open balance. */

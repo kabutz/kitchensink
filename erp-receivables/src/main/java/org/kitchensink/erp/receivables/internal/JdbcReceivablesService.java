@@ -163,7 +163,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 + decimal(line.quantity()) + ":" + nullSafe(line.shipmentId())).toList());
         Long existing = existingBySourceKey(entityId, key);
         if (existing != null) {
-            return requireIdenticalPayload(entityId, existing, hash, "invoice");
+            return requireIdenticalPayload(entityId, existing, ref, hash);
         }
         SalesOrder order = sales.order(actor, entityId, salesOrderId);
         CrmAccount account = customerAccount(actor, entityId, order.accountId());
@@ -242,7 +242,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 + decimal(line.unitPrice()) + ":" + value(line.taxCategoryCode())).toList());
         Long existing = existingBySourceKey(entityId, key);
         if (existing != null) {
-            return requireIdenticalPayload(entityId, existing, hash, "invoice");
+            return requireIdenticalPayload(entityId, existing, ref, hash);
         }
         CrmAccount account = customerAccount(actor, entityId, crmAccountId);
         List<BuiltLine> built = new ArrayList<>();
@@ -324,7 +324,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         String statusFilter = status == null ? null : status.name();
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_invoice i WHERE i.entity_id = ? "
@@ -496,14 +496,17 @@ public final class JdbcReceivablesService implements ReceivablesService {
                         + "AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
         if (existing != null) {
+            String existingReference = jdbc.queryForObject(
+                    "SELECT reference FROM receivables_credit_note WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
             String existingHash = jdbc.queryForObject(
                     "SELECT payload_hash FROM receivables_credit_note WHERE entity_id = ? AND id = ?",
                     String.class, entityId, existing);
-            if (hash.equals(existingHash)) {
+            if (ref.equals(existingReference) && hash.equals(existingHash)) {
                 return existing;
             }
             throw new IllegalArgumentException(
-                    "Credit note source key already used with a different payload.");
+                    "Credit note source key already used with a different payload or reference.");
         }
         ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
         if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
@@ -586,7 +589,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         String statusFilter = status == null ? null : status.name();
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_credit_note c "
@@ -1003,7 +1006,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         String statusFilter = status == null ? null : status.name();
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_payment p WHERE p.entity_id = ? "
@@ -1178,7 +1181,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_invoice i WHERE i.entity_id = ? "
                         + "AND i.status = 'POSTED' AND i.open_balance > 0 "
@@ -1720,15 +1723,18 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 (rs, row) -> rs.getLong(1), entityId, sourceKey).stream().findFirst().orElse(null);
     }
 
-    private long requireIdenticalPayload(long entityId, long existingId, String hash, String label) {
+    private long requireIdenticalPayload(long entityId, long existingId, String reference, String hash) {
+        String existingReference = jdbc.queryForObject(
+                "SELECT reference FROM receivables_invoice WHERE entity_id = ? AND id = ?",
+                String.class, entityId, existingId);
         String existingHash = jdbc.queryForObject(
                 "SELECT payload_hash FROM receivables_invoice WHERE entity_id = ? AND id = ?",
                 String.class, entityId, existingId);
-        if (hash.equals(existingHash)) {
+        if (reference.equals(existingReference) && hash.equals(existingHash)) {
             return existingId;
         }
         throw new IllegalArgumentException(
-                "Invoice source key already used with a different payload.");
+                "Invoice source key already used with a different payload or reference.");
     }
 
     private CrmAccount customerAccount(Actor actor, long entityId, long accountId) {
@@ -1975,11 +1981,11 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return size;
     }
 
-    private int offset(int page, int size) {
+    private long offset(int page, int size) {
         if (page < 0) {
             throw new IllegalArgumentException("Page index must be zero or greater.");
         }
-        return page * size;
+        return (long) page * size;
     }
 
     private String decimal(BigDecimal value) {

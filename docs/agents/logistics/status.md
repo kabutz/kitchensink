@@ -2,6 +2,25 @@
 
 AI-generated educational example. Not production software.
 
+## Issue-driven checkpoint — KS-06-002 / #88
+
+GitHub issue #88 is the live assignment/status; historical subsystem checkpoints
+below are preserved. Branch issue/88-ks-06-002-fix-off-page-search-reservation-and-return-edge-cases,
+base 570aa58594d96fae84fe41213b2bc33c3bcbe3ed. Additive SKU choice paging/search,
+reservation list and scoped issued-line return prefill; no service signature,
+lifecycle, migration or journal changes. Module README traces INV-UI-01/02/03.
+Java 25 focused verify/Javadoc passed 85/0/0/0 (Inventory 67), 2026-12-13 19:08:36
+Europe/Athens, /tmp/issue-88-verify.log. Baseline new regressions failed 3/3/0/0,
+/tmp/issue-88-before.log. Packaged/restart verification and final SHA are reported
+on the issue/PR after this checkpoint. #87 remains blocked with no code changes.
+Full Java 25 `./mvnw clean verify` passed at 2026-12-13 19:25:00 Europe/Athens
+on source 15b1572de42a28870c8ecfc0314f0eb06a0c1fbd (implementation eb94bb6,
+owner-master sync 5494c87): 454/0/0/0, including 13 packaged JPMS/HTTP/restart
+acceptance cases. Log /tmp/issue-88-full-verify.log; all XMLs identify JVM 25.0.4.1.
+Inventory module line/branch 92.47%/86.63%; service 95.43%/86.62%. Final evidence
+changes after that pin are documentation only. No tests/checks disabled or artifacts
+installed to the shared Maven repository; no standalone application left running.
+
 ## Current verified checkpoint — 2026-12-13 00:36 Europe/Athens
 
 Assigned worktree kitchensink-logistics / branch feature/logistics; continuation

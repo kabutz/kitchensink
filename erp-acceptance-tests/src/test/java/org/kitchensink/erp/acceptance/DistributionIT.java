@@ -340,6 +340,158 @@ class DistributionIT {
     }
 
     /**
+     * Audits platform entity isolation, viewer membership, notification ownership and restart persistence.
+     * @throws Exception if the child process or HTTP exchange fails
+     */
+    @Test
+    void platformEntityIsolationPersistsAcrossRetryAndRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("platform-isolation-server.log");
+        Process server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/notifications"),
+                    "recipient=viewer&message=ENTITY-ONE-NOTICE&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity"),
+                    "code=QA-ENTITY-2&name=QA+Entity+Two&currency=EUR&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertTrue(dashboard.body().contains("QA Entity Two"));
+            assertEquals(302, post(client, base.resolve("/locations"),
+                    "code=QA2-LOC&name=QA2+Location&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/notifications"),
+                    "recipient=viewer&message=ENTITY-TWO-NOTICE&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> viewerDashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(viewerDashboard.body())).statusCode());
+            viewerDashboard = get(client, base);
+            assertTrue(viewerDashboard.body().contains("KitchenSink Europe Ltd. (EUR)"),
+                    viewerDashboard.body());
+            assertFalse(viewerDashboard.body().contains("QA Entity Two"),
+                    viewerDashboard.body());
+
+            HttpResponse<String> entityOneNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-ONE"));
+            assertTrue(entityOneNotifications.body().contains("ENTITY-ONE-NOTICE"), entityOneNotifications.body());
+            HttpResponse<String> entityTwoNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO"));
+            assertTrue(entityTwoNotifications.body().contains("No matching notifications."),
+                    entityTwoNotifications.body());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/viewer-access"),
+                    "allowed=true&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            viewerDashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(viewerDashboard.body())).statusCode());
+
+            viewerDashboard = get(client, base);
+            assertTrue(viewerDashboard.body().contains("QA Entity Two"),
+                    viewerDashboard.body());
+            assertTrue(viewerDashboard.body().contains("QA2LOC - QA2 Location"),
+                    viewerDashboard.body());
+            entityTwoNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO"));
+            assertTrue(entityTwoNotifications.body().contains("ENTITY-TWO-NOTICE"),
+                    entityTwoNotifications.body());
+            Matcher notificationId = Pattern.compile("name=\"id\" value=\"(\\d+)\"")
+                    .matcher(entityTwoNotifications.body());
+            assertTrue(notificationId.find(), entityTwoNotifications.body());
+            String id = notificationId.group(1);
+            for (int i = 0; i < 2; i++) {
+                assertEquals(302, post(client, base.resolve("/notifications/read"),
+                        "id=" + id + "&_csrf=" + csrf(entityTwoNotifications.body())).statusCode());
+            }
+            HttpResponse<String> readNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO&readStatus=READ"));
+            assertTrue(readNotifications.body().contains("ENTITY-TWO-NOTICE"),
+                    readNotifications.body());
+            assertTrue(readNotifications.body().contains("(read)"),
+                    readNotifications.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> restarted = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restarted.body())).statusCode());
+            restarted = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(restarted.body())).statusCode());
+            restarted = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(restarted.body())).statusCode());
+            HttpResponse<String> viewer = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(viewer.body())).statusCode());
+
+            viewer = get(client, base);
+            assertTrue(viewer.body().contains("QA Entity Two"),
+                    viewer.body());
+            HttpResponse<String> readNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO&readStatus=READ"));
+            assertTrue(readNotifications.body().contains("ENTITY-TWO-NOTICE"),
+                    readNotifications.body());
+            assertTrue(readNotifications.body().contains("(read)"),
+                    readNotifications.body());
+
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=1&_csrf=" + csrf(viewer.body())).statusCode());
+            HttpResponse<String> entityOne = get(client, base);
+            assertTrue(entityOne.body().contains("KitchenSink Europe Ltd."),
+                    entityOne.body());
+            assertFalse(entityOne.body().contains("QA Entity Two"),
+                    entityOne.body());
+            HttpResponse<String> entityOneNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-ONE"));
+            assertTrue(entityOneNotifications.body().contains("ENTITY-ONE-NOTICE"),
+                    entityOneNotifications.body());
+            HttpResponse<String> foreignNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO"));
+            assertTrue(foreignNotifications.body().contains("No matching notifications."),
+                    foreignNotifications.body());
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Checks HTTP, CSRF, session roles, audit, Bootstrap and restart persistence.
      * @throws Exception if the child process or HTTP exchange fails
      */
@@ -2401,6 +2553,109 @@ class DistributionIT {
             assertTrue(journal.body().contains("POSTED"));
             assertTrue(get(client, base.resolve(
                     "/accounting/reports?startsOn=2030-01-01&endsOn=2030-12-31")).body().contains("25.00"));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
+     * Audits accounting batch source-key replay, conflicting payload rejection and atomic rollback.
+     * @throws Exception if the child process or HTTP exchange fails
+     */
+    @Test
+    void accountingBatchSourceKeysReplayExactlyAndRollbackAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("accounting-source-key-server.log");
+        Process server = start(port, log);
+        String batchPath;
+        String journals =
+                "QA-J1|BATCH-ITEM|QA-ITEM-1|Cash receipt|1:10.00:0:Cash;"
+                        + "9:0:10.00:Revenue";
+        String exact =
+                "reference=QA-BATCH-1&sourceType=BATCH-QA&sourceReference=QA-BATCH-SOURCE-1"
+                        + "&date=2030-06-15&description=QA+source+replay&journals="
+                        + URLEncoder.encode(journals, StandardCharsets.UTF_8);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/fiscal-period"),
+                    "name=QA-SOURCE-FY30&startsOn=2030-01-01&endsOn=2030-12-31&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounting = get(client, base.resolve("/accounting"));
+            HttpResponse<String> created = post(client, base.resolve("/accounting/batches"),
+                    exact + "&_csrf=" + csrf(accounting.body()));
+            assertEquals(302, created.statusCode());
+            batchPath = created.headers().firstValue("location").orElseThrow();
+            assertTrue(batchPath.startsWith("/accounting/batch/"), batchPath);
+
+            HttpResponse<String> exactRetry = post(client, base.resolve("/accounting/batches"),
+                    exact + "&_csrf=" + csrf(get(client, base.resolve("/accounting")).body()));
+            assertEquals(302, exactRetry.statusCode());
+            assertEquals(batchPath, exactRetry.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> batch = get(client, base.resolve(batchPath));
+            assertTrue(batch.body().contains("QA-BATCH-1"), batch.body());
+            assertTrue(batch.body().contains("BATCH-QA/QA-BATCH-SOURCE-1"), batch.body());
+            assertTrue(batch.body().contains("QA-J1"), batch.body());
+
+            accounting = get(client, base.resolve("/accounting"));
+            String changed =
+                    "reference=QA-BATCH-1&sourceType=BATCH-QA&sourceReference=QA-BATCH-SOURCE-1"
+                            + "&date=2030-06-15&description=Changed+source+payload&journals="
+                            + URLEncoder.encode(journals, StandardCharsets.UTF_8);
+            assertEquals(302, post(client, base.resolve("/accounting/batches"),
+                    changed + "&_csrf=" + csrf(accounting.body())).statusCode());
+            HttpResponse<String> conflict = get(client, base.resolve("/accounting"));
+            assertTrue(conflict.body().contains(
+                    "The batch source reference already exists with different content."),
+                    conflict.body());
+
+            accounting = get(client, base.resolve("/accounting"));
+            String rollbackJournals =
+                    "QA-ROLLBACK-J1|BATCH-ITEM|QA-ROLLBACK-1|Valid journal|1:5.00:0:Cash;"
+                            + "9:0:5.00:Revenue"
+                            + "\nQA-ROLLBACK-J2|BATCH-ITEM|QA-ROLLBACK-2|Invalid journal"
+                            + "|999999:5.00:0:Missing;9:0:5.00:Revenue";
+            String rollback =
+                    "reference=QA-BATCH-ROLLBACK&sourceType=BATCH-QA"
+                            + "&sourceReference=QA-BATCH-ROLLBACK-SOURCE"
+                            + "&date=2030-06-15&description=Atomic+rollback&journals="
+                            + URLEncoder.encode(rollbackJournals, StandardCharsets.UTF_8);
+            assertEquals(302, post(client, base.resolve("/accounting/batches"),
+                    rollback + "&_csrf=" + csrf(accounting.body())).statusCode());
+            HttpResponse<String> rolledBack =
+                    get(client, base.resolve("/accounting?batchText=QA-BATCH-ROLLBACK"));
+            assertFalse(rolledBack.body().contains("QA-BATCH-ROLLBACK-SOURCE"),
+                    rolledBack.body());
+            assertFalse(rolledBack.body().contains("QA-ROLLBACK-J1"),
+                    rolledBack.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> restarted = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restarted.body())).statusCode());
+
+            HttpResponse<String> accounting = get(client, base.resolve("/accounting"));
+            HttpResponse<String> retry = post(client, base.resolve("/accounting/batches"),
+                    exact + "&_csrf=" + csrf(accounting.body()));
+            assertEquals(302, retry.statusCode());
+            assertEquals(batchPath, retry.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> persisted = get(client, base.resolve(batchPath));
+            assertTrue(persisted.body().contains("QA-BATCH-1"), persisted.body());
+            assertTrue(persisted.body().contains("BATCH-QA/QA-BATCH-SOURCE-1"), persisted.body());
+            assertTrue(persisted.body().contains("QA-J1"), persisted.body());
         } finally {
             stop(server);
         }

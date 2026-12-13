@@ -1,0 +1,274 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/07-*.md",
+  "epic": {
+    "id": "KS-07",
+    "title": "Procurement"
+  },
+  "features": [
+    {
+      "id": "KS-07-F1",
+      "title": "Sourcing",
+      "spec_refs": [
+        "specs/07-*.md"
+      ]
+    },
+    {
+      "id": "KS-07-F2",
+      "title": "Purchase orders",
+      "spec_refs": [
+        "specs/07-*.md"
+      ]
+    },
+    {
+      "id": "KS-07-F3",
+      "title": "Receipt and return",
+      "spec_refs": [
+        "specs/07-*.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing public contracts and migration history",
+      "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
+    ],
+    "completion": [
+      "Run focused and packaged verification",
+      "Update implementation status and module documentation"
+    ],
+    "exclusions": [
+      "No application behavior outside this specification",
+      "No unrelated refactoring or pattern-led redesign"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-07-001",
+      "feature": "KS-07-F1",
+      "title": "Complete three-way match and invoice exception workflows",
+      "spec_refs": [
+        "specs/07-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Complete three-way match and invoice exception workflows",
+      "assessment": "Procurement supplier, requisition, RFQ, bid, PO, amendment, receipt and return slices exist. Receipts and returns do not yet post stock or accounting effects.",
+      "requirements": [
+        "Complete complete three-way match and invoice exception workflows without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:procurement"
+      ],
+      "files": [
+        "erp-procurement/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for complete three-way match and invoice exception workflows is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Complete three-way match and invoice exception workflows: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 180,
+        "tests": 320,
+        "docs": 35
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-07-002",
+      "feature": "KS-07-F1",
+      "title": "Add supplier receipt return reversal and retry safeguards",
+      "spec_refs": [
+        "specs/07-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Add supplier receipt return reversal and retry safeguards",
+      "assessment": "Procurement supplier, requisition, RFQ, bid, PO, amendment, receipt and return slices exist. Receipts and returns do not yet post stock or accounting effects.",
+      "requirements": [
+        "Complete add supplier receipt return reversal and retry safeguards without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:procurement"
+      ],
+      "files": [
+        "erp-procurement/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for add supplier receipt return reversal and retry safeguards is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Add supplier receipt return reversal and retry safeguards: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 220,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-07-003",
+      "feature": "KS-07-F2",
+      "title": "Finish procurement approval segregation and off-page actions",
+      "spec_refs": [
+        "specs/07-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Finish procurement approval segregation and off-page actions",
+      "assessment": "Procurement supplier, requisition, RFQ, bid, PO, amendment, receipt and return slices exist. Receipts and returns do not yet post stock or accounting effects.",
+      "requirements": [
+        "Complete finish procurement approval segregation and off-page actions without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:procurement"
+      ],
+      "files": [
+        "erp-procurement/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for finish procurement approval segregation and off-page actions is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Finish procurement approval segregation and off-page actions: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 400,
+        "docs": 55
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-07-004",
+      "feature": "KS-07-F3",
+      "title": "Verify procurement-to-ledger contract handoff",
+      "spec_refs": [
+        "specs/07-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Verify procurement-to-ledger contract handoff",
+      "assessment": "Procurement supplier, requisition, RFQ, bid, PO, amendment, receipt and return slices exist. Receipts and returns do not yet post stock or accounting effects.",
+      "requirements": [
+        "Complete verify procurement-to-ledger contract handoff without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:procurement"
+      ],
+      "files": [
+        "erp-procurement/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for verify procurement-to-ledger contract handoff is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Verify procurement-to-ledger contract handoff: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 300,
+        "tests": 440,
+        "docs": 25
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}
