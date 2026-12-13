@@ -1,6 +1,15 @@
-# Subscriptions pilot: published backlog
+# KitchenSink issue-driven planning
 
 AI-generated educational example. Not production software.
+
+| Functional specification | Review material | State |
+|---|---|---|
+| 19 — Fixed Assets | [Audit, estimates, dispatch order and dependency graph](assets-audit.md) · [machine-readable backlog](assets.json) | Proposed, **not approved or published**. Validate with `python3 docs/planning/publish.py --manifest docs/planning/assets.json` or add `--graph`. |
+| 20 — Subscriptions | [Implementation audit](subscriptions-audit.md) · [reviewed backlog](pilot.json) · [issue mapping](issue-mapping.json) | Published. The record below describes the original review; GitHub is authoritative for current status. |
+
+New drafts use `"review_state": "proposed"`: offline rendering shows backlog, and even a matching digest cannot publish a draft. After owner review, prepare a separate review of the final `"approved"` manifest, baseline, gates and intended labels; use only the authorized digest. The historical Subscriptions manifest and its digest are unchanged.
+
+## Subscriptions pilot: published backlog
 
 **Published:** [Subscriptions epic #1](https://github.com/kabutz/kitchensink/issues/1) contains three feature issues and ten leaf work packages for prompt 20. The estimate is **1,500 production + 1,775 test + 254 documentation lines**. The first recommended assignment is the cancellation-boundary correction, not a rewrite of the billing service. Readiness is not assignment.
 

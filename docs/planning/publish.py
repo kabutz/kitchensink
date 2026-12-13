@@ -18,6 +18,8 @@ ROLE_AGENTS = dict(zip(("01", "02", "03", "04", "05", "06", "07", "08"),
 
 
 def validate(p):
+    if "review_state" in p and p["review_state"] not in ("proposed", "approved"):
+        raise ValueError("Invalid manifest review_state")
     nodes = [p["epic"], *p["features"], *p["leaves"]]
     ids = {x["id"] for x in nodes}
     if len(ids) != len(nodes) or any(not re.fullmatch(r"KS-[A-Z0-9-]+", i) for i in ids):
@@ -71,7 +73,9 @@ def issues(p):
         if loc:
             deps = x["depends_on"]
             status = "blocked" if deps or x["gates"] else "ready"
-            kind = "implementation" if loc["production"] else "test"
+            if p.get("review_state") == "proposed":
+                status = "backlog"
+            kind = "implementation" if loc["production"] else "test" if loc["tests"] else "documentation"
             body += section("Epic / feature", f"{epic} / {parent}")
             body += section("Specification", f"{p['spec']}; {x['spec_refs']}")
             for label, key in [("Business objective", "objective"), ("Existing implementation", "assessment"),
@@ -87,7 +91,8 @@ def issues(p):
                 body += section("Collaborators and handoffs", x["collaborators"])
             body += section("Estimated diff LOC (added + deleted)", ", ".join(f"{loc[k]} {k}" for k in CATEGORIES))
             prod = loc["production"]
-            size = "test-only" if prod == 0 else "S" if prod < 100 else "M" if prod <= 300 else "L"
+            size = ("docs-only" if kind == "documentation" else "test-only" if prod == 0 else
+                    "S" if prod < 100 else "M" if prod <= 300 else "L")
             priority = x["priority"]
             modules = x["modules"]
         else:
@@ -137,6 +142,8 @@ class GitHub:
 
 def publish(p, gh, map_path):
     validate(p)
+    if p.get("review_state") == "proposed":
+        raise ValueError("Proposal only: obtain owner review before publishing")
     repo = gh.api("")
     if repo["full_name"] != REPO or repo["default_branch"] != "master" or not repo["has_issues"]:
         raise ValueError("Wrong target repository/default branch or issues disabled")

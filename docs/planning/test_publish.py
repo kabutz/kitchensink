@@ -146,3 +146,18 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "master moved"):
             self.apply()
         self.assertEqual([], self.gh.writes)
+
+    def test_assets_proposal_is_not_a_ready_queue_or_a_publishable_manifest(self):
+        self.plan = json.loads((publish.HERE / "assets.json").read_text())
+        self.plan["review_state"] = "proposed"
+        records = {r["id"]: r for r in publish.issues(self.plan)}
+        self.assertTrue(all("status:backlog" in r["labels"] for r in records.values()))
+        self.assertIn("type:documentation", records["KS-19-007"]["labels"])
+        self.assertIn("size:docs-only", records["KS-19-007"]["labels"])
+        self.assertIn("type:test", records["KS-19-014"]["labels"])
+        with self.assertRaisesRegex(ValueError, "Proposal only"):
+            self.apply()
+        self.assertEqual([], self.gh.writes)
+        self.plan["review_state"] = "typo"
+        with self.assertRaisesRegex(ValueError, "review_state"):
+            publish.validate(self.plan)
