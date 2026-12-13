@@ -28,7 +28,7 @@ AI-generated educational example. Not production software.
 
 ## Current assignment: issue #127
 
-- **State:** Implementation and assigned-scope verification complete; final diff review and publication pending.
+- **State:** Implementation and assigned-scope verification complete; submitted as [PR #284](https://github.com/kabutz/kitchensink/pull/284), linked to #127, which is now `status:review`.
 - **Branch/base:** `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source `341974b0b39becd63830b8d1aac2706398e3476f`.
 - **Scope:** Invoice and credit-note create retries with a matching entity/source key now additionally require the original reference to match. The check is separate from the persisted payload hash to preserve compatibility with existing stored hashes; no migration or public API signature changed.
 - **Regression coverage:** `ReceivablesReplayBoundaryTest` exercises rollback and exact retry recovery for invoice create, invoice post, and credit create/post; it checks persisted state/history/audit/journal effects, exact amounts, entity isolation, and Viewer write denial. `ReceivablesServiceTest.duplicateSourceKeyConflict` covers changed-reference rejection for a reused source key.
@@ -36,7 +36,8 @@ AI-generated educational example. Not production software.
 - **Packaged verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed the selected test and all **14 `DistributionIT` tests**.
 - **Full verification:** The first `clean verify` on the assigned base stopped in untouched `erp-subscriptions` at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error). After merging verified master commit `2ad233f` (PR #283 fixes the regression), `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed at `341974b`: **464 Surefire + 14 Failsafe tests**, 0 failures/errors/skips.
 - **Coverage:** Current focused JaCoCo report is **84.2% line / 80.3% branch** for Receivables and **95.5% / 85.9%** for `internal`; both module and business-logic targets pass.
-- **Next:** Review only the issue diff, commit and publish it, link the PR to #127, then update the issue/status and preserve a clean worktree before dispatching further work.
+- **PR state:** Open and mergeable at head `6c097def743cfe538a184acbf0191baef21d8cf3`; GitHub reported no PR checks at publication.
+- **Next:** Preserve the published branch, confirm the worktree remains clean, then request the next independent assignment through `./scripts/assign-issue.sh finance --next`.
 
 ## Prior assignment: issue #79
 

@@ -74,6 +74,8 @@ on the original base stopped in untouched `erp-subscriptions` at
 Failsafe tests**, 0 failures, errors or skips. Current focused JaCoCo
 measurement is **84.2% line / 80.3% branch** for Receivables and **95.5% /
 85.9%** for `internal`; both scopes meet the applicable line/branch targets.
+The verified work is submitted in [PR #284](https://github.com/kabutz/kitchensink/pull/284),
+linked to issue #127 (`status:review`).
 
 ### Accounting source-batch replay and rollback — issue #79 — 2026-12-13
 
