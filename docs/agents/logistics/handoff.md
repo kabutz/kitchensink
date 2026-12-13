@@ -708,3 +708,14 @@ log /tmp/logistics-pinned-347bfde-owned-verify-javadoc.log. Existing missing-tag
 warnings remain. Standalone Javadoc first failed to resolve an uninstalled reactor
 artifact; the lifecycle invocation resolved it without installing artifacts or
 skipping tests. Full clean reactor remains 426/0/0/0 at the same source pin.
+
+## KS-06-002 / #88 operator route handoff
+
+Review additive GET /inventory `skuText`/`skuPage` using Catalog's public bounds;
+GET /inventory/reservations `text`/`status`/`page` using existing Inventory bounds;
+and GET /inventory `returnMovementId`/`returnLineNumber` as a paired, same-entity
+ISSUE/RESERVATION source validated by Inventory.movement. Return links use immutable
+movement/line identity; existing POSTs recheck quantity, scope, role and retries.
+No cross-module service contract, migration, registration, journal or lifecycle
+change. Issue/PR #88 carries live status, actual source SHA, diff counts and final
+verification. Legacy checkpoints remain historical; #87's policy question is separate.
