@@ -29,7 +29,7 @@ is not a production security boundary or an ERP feature baseline.
 | app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP |
 | acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations, Sales and Subscriptions integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
-| procurement | PARTIAL: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, immutable one-time return-record reversals with retry protection, landed-cost estimates, ratings, lifecycle history and audit are implemented. Reversals restore purchase-order return allowance but do not create Inventory or Accounting effects; see Logistics handoff for current tests and coverage. |
+| procurement | PARTIAL: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit are implemented. Purchasing receipts/returns still do not create Inventory or Accounting effects; see Logistics handoff for current tests and coverage. |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
@@ -47,27 +47,6 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
-
-### Supplier return reversal — issue #96 — 2026-12-13
-
-Issue #96 adds an immutable, entity-scoped supplier-return reversal event with a
-separate retry reference. Exact retries return the same event ID; conflicting
-retries and second reversals reject. The original return remains in history,
-the purchase-order returned quantity is restored once, and its unit-price
-snapshot is preserved. No Inventory movement or journal is written; physical
-and accounting effects remain with Workflow.
-
-`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-procurement -am clean verify javadoc:javadoc`
-passed. Procurement passed all 30 module tests (26 service, 3 controller, 1
-entity-isolation) with no failures, errors or skips; focused Javadocs generated
-with record-component documentation warnings. The root `clean verify` had 14/15
-packaged acceptance tests pass, with one unrelated Platform entity-selection
-failure at `DistributionIT.java:389`; the isolated rerun reproduced it. Full
-root Javadoc generation stops on an unrelated unterminated inline tag in
-`erp-risk/.../RiskService.java:116`. The targeted packaged restart command
-`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-acceptance-tests -am -Dit.test=DistributionIT#procurementReceiptPersistsAcrossRestart verify`
-passed (1/1), including HTTP reversal, persisted `REVERSED` status and restored
-replacement-return allowance after restart.
 
 ### Receivables invoice/credit replay boundaries — issue #127 — 2026-12-13
 
