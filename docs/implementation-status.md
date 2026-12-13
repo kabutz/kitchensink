@@ -34,7 +34,7 @@ is not a production security boundary or an ERP feature baseline.
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and committed transaction rollback/recovery coverage without changing stored hash format or migrations. Focused verification passes 25 Receivables tests; current JaCoCo is 84.2% line / 80.3% branch for the module and 95.5% / 85.9% for `internal`. Shared Workflow acceptance remains open; see Finance handoff. |
-| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Receipt-accrual/stock coupling and complete Workflow acceptance remain open. See Finance handoff. |
+| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #135 adds reference-safe entity/source-key retries without changing stored hashes or migrations. Focused verification passes 33 Payables tests; JaCoCo is 86.7% line / 80.2% branch for the module and 95.8% / 85.7% for `internal`. One unrelated Platform assertion fails in the packaged suite; see verified results. Receipt-accrual/stock coupling and complete Workflow acceptance remain open. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
@@ -88,6 +88,35 @@ tests**, with no failures, errors or skips. JaCoCo reports 84.2% line / 80.3%
 branch for Receivables and 95.5% / 85.9% for `internal`. The correction is
 committed as `b82066f` and pushed to PR #284; status evidence is recorded in
 the Finance handoff. Issue #127 has been returned to `status:review`.
+
+### Payables invoice and credit replay boundaries — issue #135 — 2026-12-13
+
+Issue branch `issue/135-ks-12-001-complete-supplier-invoice-and-credit-replay-safeguards`
+started at `527e014e5c27f81a11bf8def0093359ca8ba0948` and synchronized with
+`origin/master` at `ffa77f94a8c7187b98ace8cd06ad25459cf08cdf` by merge
+`74686ef2477022bec9114af077f5bdf91adf6bcd`. Implementation commit
+`076dc424bd3eee2401ce8c07ddf601b3dede90bb` compares the normalized persisted
+document reference separately from the existing payload hash for PO invoices,
+expense invoices and credit notes. Exact retries still return the original ID;
+reusing an entity-scoped source key with a changed reference or payload rejects.
+Stored hash format, Flyway history and public method signatures are unchanged.
+Regression coverage includes duplicate posts preserving ledger/balance state,
+entity isolation and Viewer write denial. The branch is published in
+[PR #289](https://github.com/kabutz/kitchensink/pull/289), linked to issue #135.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-payables -am verify`
+passed all **33 Payables tests**, with 0 failures, errors or skips. JaCoCo is
+**86.7% line / 80.2% branch** for Payables and **95.8% / 85.7%** for `internal`.
+The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify`
+built all 23 reactor modules; 15 of 16 `DistributionIT` tests passed. The
+failure is `DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+at `DistributionIT.java:392`: before admin grants viewer access to entity 2,
+the viewer posts `/entity/select` for entity 2; the dashboard then displays
+entity 2 instead of the expected default entity. This is a possible Platform
+cross-entity authorization/selection defect, not confirmed data exposure. It
+has been reported for Platform/Core triage; this Payables issue changes no app
+or Platform production code. The Payables module verification remains green.
 
 ### Accounting source-batch replay and rollback — issue #79 — 2026-12-13
 

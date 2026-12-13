@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software.
 
-## Current issue #127 checkpoint
+## Prior issue #127 checkpoint
 
 - Branch: `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source is `341974b0b39becd63830b8d1aac2706398e3476f`.
 - Scope: invoice and credit source-key retries require both the persisted payload hash and exact document reference to match. The reference comparison is separate from the hash to preserve compatibility with existing rows; no migration or public API signature changed.
@@ -11,11 +11,11 @@ AI-generated educational example. Not production software.
 - Packaged verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed the selected test and **14 `DistributionIT` tests**.
 - The initial full `clean verify` stopped before Receivables in untouched `erp-subscriptions`, at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error). After merging verified master commit `2ad233f` (PR #283 fixes that test), `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed: **464 Surefire + 14 Failsafe tests**, 0 failures/errors/skips.
 - Current focused JaCoCo: Receivables **84.2% line / 80.3% branch**, `internal` **95.5% / 85.9%**. Both the module and business-logic coverage targets pass.
-- Submitted as [PR #284](https://github.com/kabutz/kitchensink/pull/284), head `6c097def743cfe538a184acbf0191baef21d8cf3`; linked in issue #127 and transitioned to `status:review`. GitHub reported no PR checks at publication; the PR is mergeable.
+- Submitted as [PR #284](https://github.com/kabutz/kitchensink/pull/284), head `6c097def743cfe538a184acbf0191baef21d8cf3`; PR #284 merged on 2026-12-13 and issue #127 is closed.
 - Reviewer requested a Sales-sourced invoice posting regression covering rollback of billing allocations, invoiced quantities, and Sales history on final audit failure, followed by exactly-once retry. Issue #127 was reactivated after #128 was submitted for review and no Finance issue remained in progress.
 - Added the regression to `ReceivablesReplayBoundaryTest`; it verifies invoice/journal/history/audit rollback, unchanged Sales invoiced quantity and billing candidate on failure, and one Sales history/allocation effect after retry. The same Sales allocation key is replayed to verify no duplicate effect.
 - Verification after the correction: targeted `ReceivablesReplayBoundaryTest` passed 4/4; Java 25 `./mvnw clean verify -B` passed **479 Surefire + 14 Failsafe tests**, 0 failures/errors/skips. JaCoCo remains 84.2% line / 80.3% branch for Receivables and 95.5% / 85.9% for `internal`.
-- Review-correction commit: `b82066f`; status/handoff commits are pushed to PR #284's existing branch. Verification evidence was posted to the PR, and issue #127 has been returned to `status:review`.
+- Review-correction commit: `b82066f`; status/handoff commits are pushed to PR #284's existing branch. Verification evidence is recorded in the PR; no further work is active on issue #127.
 
 ## Previous issue #80 checkpoint
 
@@ -111,15 +111,23 @@ AI-generated educational example. Not production software.
 | Module | `erp-payables` / `org.kitchensink.erp.payables` |
 | Depends (module-info) | foundation, platform, crm, pricing, accounting, procurement |
 | Migration | `V12001__payables_ap.sql` + `V12002__payables_dispute_proposal_expense.sql` + `V12003__payment_proposal_payload_hash.sql` (range V12001–V12999) |
-| SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (override and proposal retry fix) |
+| SHA | `076dc424bd3eee2401ce8c07ddf601b3dede90bb` (reference-checked supplier invoice, expense and credit retries) |
 | Wiring SHA | `47258fc873c9a6956d734e50462c44324dc95706` (root/app; Core review) |
-| Tests / coverage | Java 25 `./mvnw -pl erp-payables -am verify -B` → **32 passed**, 0 failures/errors/skips; module `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. |
+| Tests / coverage | Java 25 `./mvnw -B -pl erp-payables -am verify` → **33 passed**, 0 failures/errors/skips; module `86.7%` line / `80.2%` branch; internal `95.8%` / `85.7%`. |
 | Three-way match | PO line + unmatched received qty + invoice qty/price; tolerances from entity settings; auto-APPROVED when gross ≤ approvalLimit. An explicit exception override records its reason, marks accepted lines/header `MATCHED`, then still requires approval before posting. |
 | Posting | PO invoice: Dr RECEIPT_ACCRUAL / Dr INPUT_VAT / variance EXPENSE / Cr AP. Expense invoice: Dr EXPENSE / Dr INPUT_VAT / Cr AP. Paired receipt accrual creation remains Workflow's job. |
 | Gap-fill | Disputes (block allocation), payment proposals (execute → payment+allocate), non-PO expenses, supplier statements |
 | Ownership | Procurement owns receipt quantities; Payables owns AP subledger and GL via Accounting |
 | States | DRAFT → MATCHED / EXCEPTION → PENDING_APPROVAL → APPROVED → POSTED / CANCELLED; disputed flag independent |
 | Proposal retries | Payload hash includes reference, optional supplier, as-of date, and canonical invoice-ID set. Exact entity-scoped `sourceKey` retries return the saved proposal; changed payloads reject. `V12003` lazily reconstructs hashes for legacy proposal rows. |
+
+### Payables invoice and credit replay safeguards — issue #135
+
+- Issue branch `issue/135-ks-12-001-complete-supplier-invoice-and-credit-replay-safeguards` was assigned from `527e014e5c27f81a11bf8def0093359ca8ba0948` and synchronized with `origin/master` `ffa77f94a8c7187b98ace8cd06ad25459cf08cdf` by merge `74686ef2477022bec9114af077f5bdf91adf6bcd`. Implementation commit: `076dc424bd3eee2401ce8c07ddf601b3dede90bb`; [PR #289](https://github.com/kabutz/kitchensink/pull/289).
+- PO supplier invoices, non-PO expenses and credit notes now compare the normalized stored document reference separately from the persisted payload hash. Exact entity/source-key retries return the original ID; changed references or other payload differences reject. Existing hash values, Flyway history and public API signatures remain unchanged.
+- `PayablesServiceTest` covers exact and conflicting retries, entity and Viewer boundaries, and duplicate invoice/credit posting without additional ledger or balance effects.
+- Java 25 `./mvnw -B -pl erp-payables -am verify` passed **33 Payables tests**, 0 failures/errors/skips. JaCoCo reports `86.7%` line / `80.2%` branch for the module and `95.8%` / `85.7%` for `internal`.
+- Java 25 `./mvnw -B -pl erp-acceptance-tests -am verify` built all 23 modules; 15/16 packaged `DistributionIT` tests passed. At `DistributionIT.java:392`, a viewer selects entity 2 before access is granted and sees its label instead of the default entity. This is a possible Platform authorization/selection defect, not confirmed data exposure; it is reported for Core triage. No app or Platform production files changed for this issue; the failure is recorded, not suppressed.
 
 ### Treasury public contract — AVAILABLE
 
@@ -255,4 +263,4 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 - **Behavior:** Aging and dunning tests cover day thresholds, exact amounts/counts, partial/full settlement, open-queue filtering, large page-offset arithmetic, entity scoping, source-key date conflicts, permission denial, persistence reload and late-audit rollback/recovery. Review follow-up adds the exact 30-day L2 boundary, eligible entity-1 data for cross-entity isolation, and populated snapshot notice/balance rollback plus same-key recovery.
 - **Verification:** The targeted follow-up command passed 3 tests with no failures, errors or skips. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 478 Surefire tests and all 14 packaged `DistributionIT` tests, with no failures, errors or skips.
 - **Open limitation:** The `AgingBucket` API cannot distinguish or convert currencies. It currently sums raw invoice balances and is not a valid mixed-currency functional-currency report. No conversion or breaking API change was introduced; raise a separate currency-report contract issue.
-- **Current status:** Issue #128 is reactivated as `status:in-progress`; commit and publish the verified correction before transitioning it back to review.
+- **Current status:** PR #285 is merged and issue #128 is closed. No further work is active on that issue.
