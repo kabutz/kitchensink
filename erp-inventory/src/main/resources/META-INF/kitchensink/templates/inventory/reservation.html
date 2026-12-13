@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
 <body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
   <main id="page-main" tabindex="-1" class="container py-4">
-  <p><a th:href="@{/inventory}">Inventory dashboard</a></p>
+  <p><a th:href="@{/inventory}">Inventory dashboard</a> · <a th:href="@{/inventory/reservations}">Search reservations</a></p>
   <h1 th:text="${'Reservation ' + reservation.reference()}"></h1>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>

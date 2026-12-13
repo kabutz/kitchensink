@@ -20,7 +20,7 @@
     <div class="card-body">
       <h2 th:text="${movement.reference() + ' · ' + movement.sourceType() + ' · ' + movement.movementDate()}"></h2>
       <p th:text="${movement.description()}"></p>
-      <table class="table"><thead><tr><th>SKU</th><th>From</th><th>To</th><th>Batch/serial</th><th>Qty</th><th>FIFO cost</th></tr></thead>
+      <table class="table"><thead><tr><th>SKU</th><th>From</th><th>To</th><th>Batch/serial</th><th>Qty</th><th>FIFO cost</th><th>Return source</th></tr></thead>
         <tbody><tr th:each="line : ${movement.lines()}">
           <td th:text="${line.sku() + ' - ' + line.productName()}"></td>
           <td th:text="${line.fromBinCode() == null ? '—' : line.fromBinCode()}"></td>
@@ -29,6 +29,8 @@
                  th:text="${line.serialCode() == null ? line.batchCode() : line.serialCode()}"></a></td>
           <td th:text="${line.quantity() + ' ' + line.unitCode()}"></td>
           <td th:text="${line.extendedCost()}"></td>
+          <td><a th:if="${movement.sourceType() == 'ISSUE' or movement.sourceType() == 'RESERVATION'}"
+                 th:href="@{/inventory(returnMovementId=${movement.id()},returnLineNumber=${line.lineNumber()})} + '#customer-return'">Record return</a></td>
         </tr></tbody>
       </table>
     </div>
