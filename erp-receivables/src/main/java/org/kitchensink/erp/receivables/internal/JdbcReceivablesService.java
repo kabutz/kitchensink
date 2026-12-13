@@ -324,7 +324,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         String statusFilter = status == null ? null : status.name();
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_invoice i WHERE i.entity_id = ? "
@@ -586,7 +586,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         String statusFilter = status == null ? null : status.name();
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_credit_note c "
@@ -1003,7 +1003,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         String statusFilter = status == null ? null : status.name();
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_payment p WHERE p.entity_id = ? "
@@ -1178,7 +1178,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         authorizeRead(actor, entityId);
         String needle = literal(text);
         int pageSize = pageSize(size);
-        int offset = offset(page, pageSize);
+        long offset = offset(page, pageSize);
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM receivables_invoice i WHERE i.entity_id = ? "
                         + "AND i.status = 'POSTED' AND i.open_balance > 0 "
@@ -1975,11 +1975,11 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return size;
     }
 
-    private int offset(int page, int size) {
+    private long offset(int page, int size) {
         if (page < 0) {
             throw new IllegalArgumentException("Page index must be zero or greater.");
         }
-        return page * size;
+        return (long) page * size;
     }
 
     private String decimal(BigDecimal value) {

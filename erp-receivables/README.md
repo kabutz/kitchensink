@@ -71,6 +71,24 @@ partial allocation; the payment screen displays original, refunded and remaining
 amounts separately. Each refund has an entity-unique `refundReference`; an
 identical retry is a no-op, while reuse with a changed amount or reason rejects.
 
+## Aging and collections
+
+`aging(asOf)` considers only POSTED invoices with a positive open balance.
+An invoice due on or after `asOf` is CURRENT; overdue days are measured as
+whole calendar days from the due date to `asOf`. Buckets are 1–30, 31–60,
+61–90 and over 90 days. Amounts use the current open balance after allocations,
+credits, debits and write-offs; a fully settled invoice contributes neither an
+amount nor an invoice count.
+The current `AgingBucket` contract does not group or convert currencies, so
+mixed-currency totals are not a functional-currency exposure report; currency
+conversion requires a separate approved contract.
+
+`collectionsQueue` includes all POSTED invoices with a positive open balance,
+including invoices not yet due. It searches literal, case-insensitive invoice
+references and customer names, and orders by due date ascending then invoice ID.
+Pages are zero-based, with sizes from 1 to 100. Very large page indexes produce
+an empty page rather than overflowing the SQL offset.
+
 ## Dunning simulation
 
 Non-posting, local only — no outbound email. For each posted invoice with
@@ -85,7 +103,9 @@ Non-posting, local only — no outbound email. For each posted invoice with
 `simulateDunning` returns notices without persisting.
 `runDunningSimulation` persists an auditable snapshot in
 `receivables_dunning_run` + `receivables_dunning_notice` (idempotent on
-`sourceKey` for the same as-of date). Screen: `/receivables/dunning`.
+entity + `sourceKey` for the same as-of date; reusing the key with a different
+date is rejected). The saved snapshot is unchanged by later payments or other
+open-balance changes. Screen: `/receivables/dunning`.
 
 ## Customer statement
 
