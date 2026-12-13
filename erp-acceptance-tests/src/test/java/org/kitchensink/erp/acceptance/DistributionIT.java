@@ -2168,6 +2168,109 @@ class DistributionIT {
     }
 
     /**
+     * Audits accounting batch source-key replay, conflicting payload rejection and atomic rollback.
+     * @throws Exception if the child process or HTTP exchange fails
+     */
+    @Test
+    void accountingBatchSourceKeysReplayExactlyAndRollbackAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("accounting-source-key-server.log");
+        Process server = start(port, log);
+        String batchPath;
+        String journals =
+                "QA-J1|BATCH-ITEM|QA-ITEM-1|Cash receipt|1:10.00:0:Cash;"
+                        + "9:0:10.00:Revenue";
+        String exact =
+                "reference=QA-BATCH-1&sourceType=BATCH-QA&sourceReference=QA-BATCH-SOURCE-1"
+                        + "&date=2030-06-15&description=QA+source+replay&journals="
+                        + URLEncoder.encode(journals, StandardCharsets.UTF_8);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/fiscal-period"),
+                    "name=QA-SOURCE-FY30&startsOn=2030-01-01&endsOn=2030-12-31&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounting = get(client, base.resolve("/accounting"));
+            HttpResponse<String> created = post(client, base.resolve("/accounting/batches"),
+                    exact + "&_csrf=" + csrf(accounting.body()));
+            assertEquals(302, created.statusCode());
+            batchPath = created.headers().firstValue("location").orElseThrow();
+            assertTrue(batchPath.startsWith("/accounting/batch/"), batchPath);
+
+            HttpResponse<String> exactRetry = post(client, base.resolve("/accounting/batches"),
+                    exact + "&_csrf=" + csrf(get(client, base.resolve("/accounting")).body()));
+            assertEquals(302, exactRetry.statusCode());
+            assertEquals(batchPath, exactRetry.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> batch = get(client, base.resolve(batchPath));
+            assertTrue(batch.body().contains("QA-BATCH-1"), batch.body());
+            assertTrue(batch.body().contains("BATCH-QA/QA-BATCH-SOURCE-1"), batch.body());
+            assertTrue(batch.body().contains("QA-J1"), batch.body());
+
+            accounting = get(client, base.resolve("/accounting"));
+            String changed =
+                    "reference=QA-BATCH-1&sourceType=BATCH-QA&sourceReference=QA-BATCH-SOURCE-1"
+                            + "&date=2030-06-15&description=Changed+source+payload&journals="
+                            + URLEncoder.encode(journals, StandardCharsets.UTF_8);
+            assertEquals(302, post(client, base.resolve("/accounting/batches"),
+                    changed + "&_csrf=" + csrf(accounting.body())).statusCode());
+            HttpResponse<String> conflict = get(client, base.resolve("/accounting"));
+            assertTrue(conflict.body().contains(
+                    "The batch source reference already exists with different content."),
+                    conflict.body());
+
+            accounting = get(client, base.resolve("/accounting"));
+            String rollbackJournals =
+                    "QA-ROLLBACK-J1|BATCH-ITEM|QA-ROLLBACK-1|Valid journal|1:5.00:0:Cash;"
+                            + "9:0:5.00:Revenue"
+                            + "\nQA-ROLLBACK-J2|BATCH-ITEM|QA-ROLLBACK-2|Invalid journal"
+                            + "|999999:5.00:0:Missing;9:0:5.00:Revenue";
+            String rollback =
+                    "reference=QA-BATCH-ROLLBACK&sourceType=BATCH-QA"
+                            + "&sourceReference=QA-BATCH-ROLLBACK-SOURCE"
+                            + "&date=2030-06-15&description=Atomic+rollback&journals="
+                            + URLEncoder.encode(rollbackJournals, StandardCharsets.UTF_8);
+            assertEquals(302, post(client, base.resolve("/accounting/batches"),
+                    rollback + "&_csrf=" + csrf(accounting.body())).statusCode());
+            HttpResponse<String> rolledBack =
+                    get(client, base.resolve("/accounting?batchText=QA-BATCH-ROLLBACK"));
+            assertFalse(rolledBack.body().contains("QA-BATCH-ROLLBACK-SOURCE"),
+                    rolledBack.body());
+            assertFalse(rolledBack.body().contains("QA-ROLLBACK-J1"),
+                    rolledBack.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> restarted = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restarted.body())).statusCode());
+
+            HttpResponse<String> accounting = get(client, base.resolve("/accounting"));
+            HttpResponse<String> retry = post(client, base.resolve("/accounting/batches"),
+                    exact + "&_csrf=" + csrf(accounting.body()));
+            assertEquals(302, retry.statusCode());
+            assertEquals(batchPath, retry.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> persisted = get(client, base.resolve(batchPath));
+            assertTrue(persisted.body().contains("QA-BATCH-1"), persisted.body());
+            assertTrue(persisted.body().contains("BATCH-QA/QA-BATCH-SOURCE-1"), persisted.body());
+            assertTrue(persisted.body().contains("QA-J1"), persisted.body());
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Exercises direct-order entry, credit hold/release, entity session roles and restart persistence.
      * @throws Exception if the named-module process or HTTP exchange fails
      */

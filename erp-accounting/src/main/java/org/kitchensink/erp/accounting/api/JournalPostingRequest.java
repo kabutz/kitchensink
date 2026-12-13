@@ -3,10 +3,26 @@ package org.kitchensink.erp.accounting.api;
 
 import java.util.List;
 
-/** One balanced journal included in an atomic posting batch. */
+/**
+ * One balanced journal included in an atomic posting batch.
+ *
+ * @param reference       unique readable journal reference within the entity
+ * @param sourceType      stable source event type for this journal
+ * @param sourceReference stable source event identifier for this journal
+ * @param description     user-visible journal description
+ * @param lines           ordered debit/credit lines, copied on construction
+ */
 public record JournalPostingRequest(String reference, String sourceType, String sourceReference,
                                     String description, List<JournalLineRequest> lines) {
-    /** Copies journal lines to prevent mutation after a batch request is created. */
+    /**
+     * Copies the ordered line list to prevent mutation after request creation.
+     *
+     * @param reference       unique readable journal reference within the entity
+     * @param sourceType      stable source event type for this journal
+     * @param sourceReference stable source event identifier for this journal
+     * @param description     user-visible journal description
+     * @param lines           ordered debit/credit lines
+     */
     public JournalPostingRequest {
         lines = List.copyOf(lines);
     }
