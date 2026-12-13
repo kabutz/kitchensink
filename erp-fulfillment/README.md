@@ -59,6 +59,28 @@ values use the submitted disposition date. These reads preserve actual recorded
 dates. Workflow must agree dated consumption and fiscal-period guards before
 accounting orchestration; shipment confirmation time is not substituted silently.
 
+## Split shipments, freight snapshots and tracking
+
+Partial order shipment is performed by creating separate waves from distinct
+active Sales reservations. After the first reservation is shipped, the remaining
+reservation stays active for a later shipment. Splitting one Sales reservation
+across shipments remains pending its owning Sales contract.
+
+`FF-FREIGHT-01`: each simulated quote is `service base + total parcel kilograms
+× rate/kg`, rounded HALF_UP to the entity currency's minor unit. At 1 kg, the
+local ParcelCo Saver quote is EUR 3.45 and LocalCourier Ground is EUR 5.05.
+The selected quote, currency and formula remain visible on shipment detail after
+packing and dispatch. Quotes are indicative local estimates only: they do not
+add a Sales charge, payable, payment or journal.
+
+`FF-TRACKING-02`: shipment search matches tracking number before applying its
+requested page, and the entity-scoped shipment detail route renders tracking
+events and the selected quote even when the shipment is not on the first list
+page. `FulfillmentServiceTest.splitShipmentRetainsFreightQuoteAndOffPageTracking`
+commits the two-reservation partial shipment, verifies the exact quote, exercises
+tracking denial/exact retry/changed-payload rejection, then reads the older
+shipment from page two by tracking number and renders its detail page.
+
 ## Retry field boundaries and exception notes
 
 FUL-IDEM-03: shipment destinations and carrier evidence compare each normalized
@@ -120,6 +142,7 @@ and retry tests cannot leave return records for later test methods.
 | FF-WAVE-VALID-01 | Null/duplicate/oversized/missing reservation selections roll back; exact retries, short/over picks and partial-wave cancellation preserve active reservations | waveSelectionAndPickingBoundariesPreserveReservations |
 | FF-PACK-VALID-01 | 0.4 + 0.6 units split across parcels; remove/correct/repack, quote weight retries, overpack refusal and frozen packing preserve stock | parcelContentCorrectionAndRateWeightRetriesPreservePhysicalStock |
 | FF-TRACK-VALID-01 | Manual exception resolution, invalid/missing delivery proof, exact delivery retries preserve one physical issue | manualExceptionAndDeliveryValidationPreserveShipmentIssue |
+| FF-FREIGHT-01 / FF-TRACKING-02 | Exact selected quote remains visible after dispatch; split reservations preserve remaining quantity; tracking search finds an older shipment off-page | splitShipmentRetainsFreightQuoteAndOffPageTracking |
 | FF-RETURN-VALID-02 | Malformed return payloads, immutable inspection and changed disposition retries preserve original issue genealogy; 0.25 restock restores EUR 5.00 | returnPayloadInspectionAndDispositionBoundariesPreserveGenealogy |
 
 These methods use committed service transactions and disposable contexts so rollback,
