@@ -109,7 +109,11 @@ public class JdbcDemoDataService implements DemoDataService {
             }
             return run;
         }
-        int scale = profile == DemoProfile.SMALL ? 1 : 10;
+        int scale = switch (profile) {
+            case SMALL -> 1;
+            case STANDARD -> 10;
+            case LARGE -> 50;
+        };
         LocalDate minimumQuoteValidity = LocalDate.now(clock).plusDays(30);
         List<DemoScenario> scenarios = new ArrayList<>();
         for (int entityIndex = 0; entityIndex < 3; entityIndex++) {
