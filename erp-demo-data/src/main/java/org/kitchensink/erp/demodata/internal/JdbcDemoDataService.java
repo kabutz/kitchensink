@@ -23,6 +23,7 @@ import org.kitchensink.erp.inventory.api.*;
 import org.kitchensink.erp.procurement.api.*;
 import org.kitchensink.erp.quotations.api.*;
 import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.demodata.api.*;
@@ -34,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** DEMO-01/02: one serialized transaction owns the manifest and joins public business commands. */
 public class JdbcDemoDataService implements DemoDataService {
-    private static final String VERSION = "master-and-scenarios-v8";
+    private static final String VERSION = "master-and-scenarios-v9";
     private static final Duration SEED_LOCK_WAIT_LIMIT = Duration.ofMinutes(10);
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactionTemplate;
@@ -47,6 +48,7 @@ public class JdbcDemoDataService implements DemoDataService {
     private final QuotationService quotations;
     private final SalesService sales;
     private final ProjectsService projects;
+    private final WorkforceService workforce;
     private final Clock clock;
 
     /** Captures transaction-aware persistence and public business services. */
@@ -54,11 +56,11 @@ public class JdbcDemoDataService implements DemoDataService {
                               PlatformService platform, CrmService crm,
                               CatalogService catalog, PricingService pricing,
                               InventoryService inventory, ProcurementService procurement, QuotationService quotations,
-                              SalesService sales, ProjectsService projects, Clock clock) {
+                              SalesService sales, ProjectsService projects, WorkforceService workforce, Clock clock) {
         this.jdbc = jdbc; this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.platform = platform; this.crm = crm; this.catalog = catalog;
         this.pricing = pricing; this.inventory = inventory; this.procurement = procurement; this.quotations = quotations;
-        this.sales = sales; this.projects = projects;
+        this.sales = sales; this.projects = projects; this.workforce = workforce;
         this.clock = clock;
     }
 
@@ -151,6 +153,14 @@ public class JdbcDemoDataService implements DemoDataService {
         platform.createLegalEntity(actor, codes[index], names[index], currencies[index]);
         long entity = platform.legalEntities(actor).stream().filter(e -> e.code().equals(codes[index]))
                 .findFirst().orElseThrow().id();
+        long operationsTeam = workforce.createTeam(actor, entity, "DEMO-TEAM-OPERATIONS",
+                "Fictional Kitchen Operations");
+        for (int n = 0; n < 10 * scale; n++) {
+            String employeeSuffix = String.format(java.util.Locale.ROOT, "%05d", n + 1);
+            workforce.createEmployee(actor, entity, operationsTeam, "DEMO-EMP-" + employeeSuffix,
+                    "Fictional employee " + employeeSuffix,
+                    BigDecimal.valueOf(18L + n % 7).setScale(4), 25);
+        }
         if (catalog.searchUnits(actor, entity, "EA", 0, 100).entries().stream().noneMatch(u -> u.code().equals("EA"))) {
             catalog.createUnit(actor, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
         }
@@ -296,6 +306,9 @@ public class JdbcDemoDataService implements DemoDataService {
             scenario(scenarios, entity, "Customer sales-order draft", "DEMO-SO-001 is a priced one-sink DRAFT; it is not submitted, reserved, fulfilled, invoiced, or posted.", "/sales/orders/" + salesOrder);
             scenario(scenarios, entity, "Sales order awaiting credit review", "DEMO-SO-CREDIT-001 is ON_HOLD because CRM credit is UNASSESSED; it has no reservation or posting.", "/sales/orders/" + creditReviewOrder);
             scenario(scenarios, entity, "Customer showroom planning project", "DEMO-PROJECT-001 is ACTIVE with two PLANNED tasks and a 1,500.00 functional-currency budget ceiling; no work, billing, cost, invoice, or journal is recorded.", "/projects/" + scenarioProject);
+            scenario(scenarios, entity, "Fictional employee directory", (10 * scale)
+                    + " active fictional employees belong to DEMO-TEAM-OPERATIONS; no timesheets or payroll runs are recorded.",
+                    "/workforce");
             scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
             scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
             scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
