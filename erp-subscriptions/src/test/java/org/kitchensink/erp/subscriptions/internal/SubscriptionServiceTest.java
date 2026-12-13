@@ -183,6 +183,7 @@ class SubscriptionServiceTest {
         LocalDate startsOn = TODAY.minusMonths(2).withDayOfMonth(1);
         long contractId = subscriptions.createContract(ADMIN, 1, "SUB-METER-CONTRACT",
                 accountId, planId, startsOn);
+        assertEquals(startsOn, subscriptions.currentPeriodStart(VIEWER, 1, contractId));
         var usage = subscriptions.recordUsage(ADMIN, 1, contractId, startsOn,
                 "meter-1", bd("12"), TODAY);
         assertEquals(0, usage.quantity()
@@ -338,7 +339,8 @@ class SubscriptionServiceTest {
         subscriptions.cancelContract(ADMIN, 1, startContract, januaryFirst, "End on start");
         assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, januaryFirst));
         List<SubscriptionBillingPreview> startPreviews =
-                subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-START-DAY", 0, 10).entries();
+                subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-START-DAY", 0, 10)
+                        .entries();
         assertEquals(januaryFirst, startPreviews.getFirst().periodStart());
         assertEquals(januaryFirst, startPreviews.getFirst().periodEnd());
         assertEquals("1.00", startPreviews.getFirst().amount().toPlainString());
@@ -360,13 +362,19 @@ class SubscriptionServiceTest {
         assertEquals(List.of(
                         decemberFirst,
                         januaryFirst),
-                renewalPreviews.stream().map(SubscriptionBillingPreview::periodStart).toList());
+                renewalPreviews.stream()
+                        .map(SubscriptionBillingPreview::periodStart)
+                        .toList());
         assertEquals(List.of(
                         LocalDate.of(2025, 12, 31),
                         januaryFirst),
-                renewalPreviews.stream().map(SubscriptionBillingPreview::periodEnd).toList());
+                renewalPreviews.stream()
+                        .map(SubscriptionBillingPreview::periodEnd)
+                        .toList());
         assertEquals(List.of("31.00", "1.00"),
-                renewalPreviews.stream().map(preview -> preview.amount().toPlainString()).toList());
+                renewalPreviews.stream()
+                        .map(preview -> preview.amount().toPlainString())
+                        .toList());
         assertEquals(0, subscriptions.previewRenewals(ADMIN, 1, januaryFirst));
     }
 
@@ -409,7 +417,8 @@ class SubscriptionServiceTest {
         assertEquals(1, subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-MID-CYCLE", 0, 10)
                 .total());
         assertEquals(1, subscriptions.history(VIEWER, 1, contractId).stream()
-                .filter(event -> event.eventType().equals("CANCELLATION_EFFECTIVE"))
+                .filter(event -> event.eventType()
+                        .equals("CANCELLATION_EFFECTIVE"))
                 .count());
     }
 

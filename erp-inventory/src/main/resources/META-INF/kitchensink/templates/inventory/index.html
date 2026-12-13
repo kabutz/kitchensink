@@ -125,6 +125,22 @@
     </form>
   </section>
 
+  <section class="mb-4" id="operation-items">
+    <h2>Operation SKU choices</h2>
+    <p>Search or page through active Catalog items to choose an item in the stock operation forms below.</p>
+    <form method="get" th:action="@{/inventory}">
+      <label for="skuText">SKU code or product name</label>
+      <input class="form-control" id="skuText" name="skuText" maxlength="100" th:value="${skuText}">
+      <button class="btn btn-primary mt-2" type="submit">Search operation items</button>
+    </form>
+    <p th:if="${#lists.isEmpty(skus)}">No matching active items. Change the search to choose an item.</p>
+    <nav aria-label="Operation item pages">
+      <a th:if="${skuPage > 0}" th:href="@{/inventory(skuText=${skuText},skuPage=${skuPage - 1})} + '#operation-items'">Previous items</a>
+      <span th:text="${'Page ' + (skuPage + 1)}"></span>
+      <a th:if="${skuChoices.hasNext()}" th:href="@{/inventory(skuText=${skuText},skuPage=${skuPage + 1})} + '#operation-items'">Next items</a>
+    </nav>
+  </section>
+
   <section class="mb-4">
     <h2>Receive stock</h2>
     <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/receipts}">
@@ -175,6 +191,7 @@
 
   <section class="mb-4">
     <h2>Reservations</h2>
+    <p><a th:href="@{/inventory/reservations}">Search all reservations and history</a></p>
     <ul><li th:each="reservation : ${reservations}">
       <a th:href="@{/inventory/reservations/{id}(id=${reservation.id()})}"
          th:text="${reservation.reference() + ' - ' + reservation.sku() + ' ' + reservation.quantity() + ' ' + reservation.unitCode()}"></a>
@@ -334,12 +351,14 @@
   </section>
 
   <section class="mb-4">
-    <h2>Customer return</h2>
+    <h2 id="customer-return">Customer return</h2>
     <p>Returns reference a posted issue movement and its line number. Restockable returns restore the captured FIFO cost.</p>
+    <p>Find an issued line in <a th:href="@{/inventory/movements}">movement history</a> to select its return source.</p>
+    <p th:if="${returnSource != null}" th:text="${'Return source: ' + returnSource.reference() + ' · line ' + returnLineNumber}"></p>
     <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/returns}">
       <label for="returnReference">Return reference</label><input class="form-control" id="returnReference" name="reference" maxlength="20" required>
-      <label for="returnMovement">Issue movement ID</label><input class="form-control" id="returnMovement" name="issueMovementId" type="number" min="1" required>
-      <label for="returnLine">Issue line number</label><input class="form-control" id="returnLine" name="issueLineNumber" type="number" min="1" required>
+      <label for="returnMovement">Issue movement ID</label><input class="form-control" id="returnMovement" name="issueMovementId" type="number" min="1" th:value="${returnMovementId}" required>
+      <label for="returnLine">Issue line number</label><input class="form-control" id="returnLine" name="issueLineNumber" type="number" min="1" th:value="${returnLineNumber}" required>
       <label for="returnBin">Destination bin</label><select class="form-select" id="returnBin" name="destinationBinId" required>
         <option th:each="bin : ${bins}" th:if="${bin.active()}" th:value="${bin.id()}" th:text="${bin.warehouseCode() + '/' + bin.code()}"></option>
       </select>

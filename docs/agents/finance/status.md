@@ -19,18 +19,27 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | Issue #80 is based on `origin/master` at `1520560`, pushed to `origin`, and submitted as PR #279; issue #80 is `status:review`. Worktree is clean. |
+| Branch sync | Issue #80 was originally based on `origin/master` at `1520560` and submitted as PR #279; issue #80 is `status:review`. |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | QA-0002 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at tested source `e61a34d`, included in the current integrated revision |
-| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass. Issue #80 reversal-date and fiscal-close controls are verified and submitted as PR #279; the financial reference flow remains absent, and Workflow registration/graph review plus the Logistics UI handoff remain outstanding. PR #272 review recommendations need coordinated follow-up on issue #79. |
+| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass. Issue #80 reversal-date and fiscal-close controls are verified and submitted as PR #279; the financial reference flow remains absent, and Workflow registration/graph review plus the Logistics UI handoff remain outstanding. PR #272 for issue #79 is merged. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
+
+## Prior assignment: issue #79
+
+- **State:** Implementation and verification complete; commit `1473b54` was merged in [PR #272](https://github.com/kabutz/kitchensink/pull/272), and issue #79 is closed.
+- **Scope:** Complete regression coverage and public API/module documentation for source-batch replay, conflict, entity, authorization, boundary, concurrency, and transaction rollback behavior. The existing atomic posting implementation was retained; no posting behavior or migration changed.
+- **Changed files:** Accounting batch regression tests, Accounting API Javadocs, `erp-accounting/README.md`, this status, the Finance handoff, and `docs/implementation-status.md`.
+- **Focused verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -pl erp-accounting -am verify -B` passed 29 Accounting and 4 Foundation tests; the batch test class passed 8/8.
+- **Packaged verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -pl erp-acceptance-tests -am verify -B` passed all 13 packaged `DistributionIT` tests.
+- **Full verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 437 Surefire and 13 Failsafe tests, with 0 failures, errors, or skips. At verification, this branch was eight commits behind `origin/master` at `1520560`; those changes do not require synchronization for this bounded issue.
 
 ## Module inventory
 
 | Module | State | Evidence / notes |
 | --- | --- | --- |
-| accounting (05) | **PARTIAL** | Chart, journals, mappings, reports, periods, reversals, recurring accruals, consolidation and persistent atomic posting batches are implemented. 28 module tests pass; module coverage `86.7%` line / `85.6%` branch; internal package `96.3%` / `88.5%`. Migration `V05003`; coverage floors pass; cross-module financial acceptance remains open. |
+| accounting (05) | **PARTIAL** | Chart, journals, mappings, reports, periods, reversals, recurring accruals, consolidation and persistent atomic posting batches are implemented. On the separate issue #80 snapshot, 28 module tests pass and module coverage is `86.7%` line / `85.6%` branch; internal package `96.3%` / `88.5%`. On the issue #79 snapshot, 29 Accounting tests pass; coverage was not re-measured. Migration `V05003`; cross-module financial acceptance remains open. |
 | receivables (11) | **PARTIAL** | Invoice/credit/debit/write-off, payment/allocation/refund, aging, collections, statements, dunning, pro forma, posting preview and print are implemented. 21 tests pass; module coverage `83.8%` line / `79.9%` branch; internal `95.0%` / `85.5%`. Coverage floors pass; migrations through `V11005`. |
 | payables (12) | **PARTIAL** | Supplier invoices, three-way match, tolerances, approvals, credits, payments/allocation, schedules, aging, disputes, proposals, expenses and statements are implemented. 32 tests pass; module coverage `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. Coverage floors pass; migrations through `V12003`. |
 | treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 17 tests pass in the current full-reactor verification; previously measured module coverage is `84.4%` line / `82.0%` branch, internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`. Migrations through `V13002`. |
@@ -85,7 +94,7 @@ AI-generated educational example. Not production software.
 14. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`cd206c3`).
 15. ~~Accounting posting batches~~ DONE (`9bfc0dc`): V05003 persists batch identity and ordered journal links; batch source retries are payload-idempotent, child journals post all-or-nothing, and the ledger UI supports posting, search and detail.
 16. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned module coverage floors pass; the Integration-owned financial acceptance scenario remains open. QA-0001 and QA-0002 are independently verified and closed in the QA record.
-17. Issue #80 — fiscal-close rejection and late-period reversal controls — implemented in `befcdab` and submitted as PR #279; issue #80 is `status:review`. Coordinate issue #79 reactivation before resuming the three PR #272 review recommendations.
+17. Issue #80 — fiscal-close rejection and late-period reversal controls — implemented in `befcdab` and submitted as PR #279; issue #80 is `status:review`. Issue #79 was merged via PR #272.
 
 ## Payables gap-fill evidence
 
@@ -163,7 +172,8 @@ AI-generated educational example. Not production software.
 
 ## Next action
 
-1. No unblocked assigned-module implementation slice remains; Finance stays **PARTIAL** until Workflow and Integration deliver and verify the real public-API financial flow. Current Integration status still marks Workflow/Reporting proposals unaccepted and unregistered.
-2. Core to review Workflow graph/registration; Logistics to route shipment confirmation through Workflow; Integration to implement and verify shipment COGS plus the remaining receipt-to-cash/return acceptance cases.
-3. Keep the current contract marked proposed until Core/Logistics reviews, implementation, and atomic rollback tests complete. Finance's conditional approval is recorded above.
-4. QA-0001 and QA-0002 are independently verified in `docs/qa-findings.md`. Packaged acceptance and the full reactor passed at `f238226`. No Finance-side fiscal-period documentation issue remains.
+1. PR #279 is in review; issue #79 was merged via PR #272.
+2. Finance stays **PARTIAL** until Workflow and Integration deliver and verify the real public-API financial flow. Current Integration status still marks Workflow/Reporting proposals unaccepted and unregistered.
+3. Core to review Workflow graph/registration; Logistics to route shipment confirmation through Workflow; Integration to implement and verify shipment COGS plus the remaining receipt-to-cash/return acceptance cases.
+4. Keep the batch consumer contract marked proposed until reviewed and merged. The separate Workflow contract remains proposed pending Core/Logistics reviews, implementation, and atomic rollback tests.
+5. QA-0001 and QA-0002 are independently verified in `docs/qa-findings.md`. The issue #79 packaged acceptance and full reactor passed as recorded above. No Finance-side fiscal-period documentation issue remains.
