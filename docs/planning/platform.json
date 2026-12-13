@@ -1,0 +1,274 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/01-*.md",
+  "epic": {
+    "id": "KS-01",
+    "title": "Platform"
+  },
+  "features": [
+    {
+      "id": "KS-01-F1",
+      "title": "Administration and identity",
+      "spec_refs": [
+        "specs/01-*.md"
+      ]
+    },
+    {
+      "id": "KS-01-F2",
+      "title": "Entity operations",
+      "spec_refs": [
+        "specs/01-*.md"
+      ]
+    },
+    {
+      "id": "KS-01-F3",
+      "title": "Runtime and documentation",
+      "spec_refs": [
+        "specs/01-*.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing public contracts and migration history",
+      "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
+    ],
+    "completion": [
+      "Run focused and packaged verification",
+      "Update implementation status and module documentation"
+    ],
+    "exclusions": [
+      "No application behavior outside this specification",
+      "No unrelated refactoring or pattern-led redesign"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-01-001",
+      "feature": "KS-01-F1",
+      "title": "Complete background job scheduling and retry controls",
+      "spec_refs": [
+        "specs/01-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Complete background job scheduling and retry controls",
+      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "requirements": [
+        "Complete complete background job scheduling and retry controls without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:platform"
+      ],
+      "files": [
+        "erp-platform/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for complete background job scheduling and retry controls is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Complete background job scheduling and retry controls: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 180,
+        "tests": 320,
+        "docs": 35
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-01-002",
+      "feature": "KS-01-F1",
+      "title": "Add paged staff and organization administration",
+      "spec_refs": [
+        "specs/01-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Add paged staff and organization administration",
+      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "requirements": [
+        "Complete add paged staff and organization administration without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:platform"
+      ],
+      "files": [
+        "erp-platform/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for add paged staff and organization administration is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Add paged staff and organization administration: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 220,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-01-003",
+      "feature": "KS-01-F2",
+      "title": "Complete configuration snapshot rollback and comparison",
+      "spec_refs": [
+        "specs/01-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Complete configuration snapshot rollback and comparison",
+      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "requirements": [
+        "Complete complete configuration snapshot rollback and comparison without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:platform"
+      ],
+      "files": [
+        "erp-platform/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for complete configuration snapshot rollback and comparison is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Complete configuration snapshot rollback and comparison: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 400,
+        "docs": 55
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-01-004",
+      "feature": "KS-01-F3",
+      "title": "Finish packaged platform upgrade and restart evidence",
+      "spec_refs": [
+        "specs/01-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Finish packaged platform upgrade and restart evidence",
+      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "requirements": [
+        "Complete finish packaged platform upgrade and restart evidence without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:platform"
+      ],
+      "files": [
+        "erp-platform/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for finish packaged platform upgrade and restart evidence is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Finish packaged platform upgrade and restart evidence: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 300,
+        "tests": 440,
+        "docs": 25
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}

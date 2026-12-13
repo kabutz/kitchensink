@@ -1,0 +1,274 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/10-*.md",
+  "epic": {
+    "id": "KS-10",
+    "title": "Fulfillment"
+  },
+  "features": [
+    {
+      "id": "KS-10-F1",
+      "title": "Shipment lifecycle",
+      "spec_refs": [
+        "specs/10-*.md"
+      ]
+    },
+    {
+      "id": "KS-10-F2",
+      "title": "Return lifecycle",
+      "spec_refs": [
+        "specs/10-*.md"
+      ]
+    },
+    {
+      "id": "KS-10-F3",
+      "title": "Fulfillment evidence",
+      "spec_refs": [
+        "specs/10-*.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing public contracts and migration history",
+      "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
+    ],
+    "completion": [
+      "Run focused and packaged verification",
+      "Update implementation status and module documentation"
+    ],
+    "exclusions": [
+      "No application behavior outside this specification",
+      "No unrelated refactoring or pattern-led redesign"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-10-001",
+      "feature": "KS-10-F1",
+      "title": "Complete shipment document lifecycle and cancellation controls",
+      "spec_refs": [
+        "specs/10-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Complete shipment document lifecycle and cancellation controls",
+      "assessment": "Fulfillment has registered module, migration, public service, implementation and partial UI. Shipment/return orchestration and owner acceptance remain incomplete.",
+      "requirements": [
+        "Complete complete shipment document lifecycle and cancellation controls without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:fulfillment"
+      ],
+      "files": [
+        "erp-fulfillment/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for complete shipment document lifecycle and cancellation controls is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Complete shipment document lifecycle and cancellation controls: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 180,
+        "tests": 320,
+        "docs": 35
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-10-002",
+      "feature": "KS-10-F1",
+      "title": "Add return inspection, quarantine and refund handoff",
+      "spec_refs": [
+        "specs/10-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Add return inspection, quarantine and refund handoff",
+      "assessment": "Fulfillment has registered module, migration, public service, implementation and partial UI. Shipment/return orchestration and owner acceptance remain incomplete.",
+      "requirements": [
+        "Complete add return inspection, quarantine and refund handoff without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:fulfillment"
+      ],
+      "files": [
+        "erp-fulfillment/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for add return inspection, quarantine and refund handoff is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Add return inspection, quarantine and refund handoff: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 220,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-10-003",
+      "feature": "KS-10-F2",
+      "title": "Finish freight, partial shipment and off-page fulfillment tracking",
+      "spec_refs": [
+        "specs/10-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Finish freight, partial shipment and off-page fulfillment tracking",
+      "assessment": "Fulfillment has registered module, migration, public service, implementation and partial UI. Shipment/return orchestration and owner acceptance remain incomplete.",
+      "requirements": [
+        "Complete finish freight, partial shipment and off-page fulfillment tracking without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:fulfillment"
+      ],
+      "files": [
+        "erp-fulfillment/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for finish freight, partial shipment and off-page fulfillment tracking is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Finish freight, partial shipment and off-page fulfillment tracking: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 400,
+        "docs": 55
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-10-004",
+      "feature": "KS-10-F3",
+      "title": "Verify fulfillment HTTP and restart persistence",
+      "spec_refs": [
+        "specs/10-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Verify fulfillment HTTP and restart persistence",
+      "assessment": "Fulfillment has registered module, migration, public service, implementation and partial UI. Shipment/return orchestration and owner acceptance remain incomplete.",
+      "requirements": [
+        "Complete verify fulfillment http and restart persistence without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "05",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:fulfillment"
+      ],
+      "files": [
+        "erp-fulfillment/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for verify fulfillment http and restart persistence is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Verify fulfillment HTTP and restart persistence: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 300,
+        "tests": 440,
+        "docs": 25
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}

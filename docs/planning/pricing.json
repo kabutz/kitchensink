@@ -1,0 +1,274 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "spec": "specs/04-*.md",
+  "epic": {
+    "id": "KS-04",
+    "title": "Pricing"
+  },
+  "features": [
+    {
+      "id": "KS-04-F1",
+      "title": "Price and promotion",
+      "spec_refs": [
+        "specs/04-*.md"
+      ]
+    },
+    {
+      "id": "KS-04-F2",
+      "title": "Tax and FX",
+      "spec_refs": [
+        "specs/04-*.md"
+      ]
+    },
+    {
+      "id": "KS-04-F3",
+      "title": "Quote simulation",
+      "spec_refs": [
+        "specs/04-*.md"
+      ]
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "preserve": [
+      "Existing public contracts and migration history",
+      "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
+    ],
+    "completion": [
+      "Run focused and packaged verification",
+      "Update implementation status and module documentation"
+    ],
+    "exclusions": [
+      "No application behavior outside this specification",
+      "No unrelated refactoring or pattern-led redesign"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-04-001",
+      "feature": "KS-04-F1",
+      "title": "Complete promotion coupon stacking and expiration edge cases",
+      "spec_refs": [
+        "specs/04-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Complete promotion coupon stacking and expiration edge cases",
+      "assessment": "Pricing books, tiers, contract prices, promotions, tax, FX, shipping and quote simulation are implemented. Bundle standalone pricing and downstream quote persistence remain boundaries.",
+      "requirements": [
+        "Complete complete promotion coupon stacking and expiration edge cases without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:pricing"
+      ],
+      "files": [
+        "erp-pricing/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for complete promotion coupon stacking and expiration edge cases is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Complete promotion coupon stacking and expiration edge cases: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 180,
+        "tests": 320,
+        "docs": 35
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-04-002",
+      "feature": "KS-04-F1",
+      "title": "Add entity-currency and FX observation replay validation",
+      "spec_refs": [
+        "specs/04-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Add entity-currency and FX observation replay validation",
+      "assessment": "Pricing books, tiers, contract prices, promotions, tax, FX, shipping and quote simulation are implemented. Bundle standalone pricing and downstream quote persistence remain boundaries.",
+      "requirements": [
+        "Complete add entity-currency and fx observation replay validation without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:pricing"
+      ],
+      "files": [
+        "erp-pricing/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for add entity-currency and fx observation replay validation is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Add entity-currency and FX observation replay validation: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 220,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-04-003",
+      "feature": "KS-04-F2",
+      "title": "Finish pricing public-contract drift tests",
+      "spec_refs": [
+        "specs/04-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Finish pricing public-contract drift tests",
+      "assessment": "Pricing books, tiers, contract prices, promotions, tax, FX, shipping and quote simulation are implemented. Bundle standalone pricing and downstream quote persistence remain boundaries.",
+      "requirements": [
+        "Complete finish pricing public-contract drift tests without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:pricing"
+      ],
+      "files": [
+        "erp-pricing/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for finish pricing public-contract drift tests is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Finish pricing public-contract drift tests: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 400,
+        "docs": 55
+      },
+      "depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-04-004",
+      "feature": "KS-04-F3",
+      "title": "Verify packaged pricing upgrade and restart behavior",
+      "spec_refs": [
+        "specs/04-*.md",
+        "specs/00-architecture.md",
+        "docs/implementation-status.md"
+      ],
+      "objective": "Verify packaged pricing upgrade and restart behavior",
+      "assessment": "Pricing books, tiers, contract prices, promotions, tax, FX, shipping and quote simulation are implemented. Bundle standalone pricing and downstream quote persistence remain boundaries.",
+      "requirements": [
+        "Complete verify packaged pricing upgrade and restart behavior without bypassing module ownership",
+        "Preserve existing public APIs and observable behavior",
+        "Add exact monetary, state, entity, retry and permission regressions",
+        "Update Javadoc, module documentation and the implementation status"
+      ],
+      "preserve": [
+        "Existing public contracts and module boundaries",
+        "Existing file-based H2 migration history",
+        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+      ],
+      "exclude": [
+        "Cross-module architectural redesign",
+        "Invented production accounting or security guarantees",
+        "Unrelated refactoring or framework replacement"
+      ],
+      "role": "01",
+      "coordination": [
+        "Coordinate with the owning module agent through public APIs"
+      ],
+      "modules": [
+        "module:pricing"
+      ],
+      "files": [
+        "erp-pricing/src/main/java"
+      ],
+      "acceptance": [
+        "Observable behavior for verify packaged pricing upgrade and restart behavior is implemented and persisted",
+        "Valid, invalid, duplicate, entity and permission cases are covered",
+        "Focused tests and applicable packaged/restart verification pass"
+      ],
+      "regressions": [
+        "Verify packaged pricing upgrade and restart behavior: positive, negative, duplicate and boundary behavior",
+        "Entity isolation and persistence reload",
+        "Viewer/role denial and failure recovery"
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 300,
+        "tests": 440,
+        "docs": 25
+      },
+      "depends_on": [],
+      "gates": []
+    }
+  ]
+}
