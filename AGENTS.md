@@ -4,32 +4,35 @@
 
 These instructions apply to all AI coding agents working on KitchenSink ERP, including Copilot, Codex, Grok and Junie.
 
-Before beginning any work:
-
-- Read `specs/agents/00-shared-contract.md`.
-- Read the role-specific specification assigned by the project owner.
-- Read the relevant original functional and architectural specifications.
-- Determine your assigned role from your explicit assignment and worktree, not from the current issue branch name.
+Before beginning work, read `specs/agents/00-shared-contract.md`, the role specification assigned by the project owner, the relevant original functional and architectural specifications and applicable repository instructions. Determine your role from the explicit standing assignment and permanent worktree, not the current issue branch name.
 
 GitHub Issues are the authoritative source of implementation assignments. The original functional specifications define business requirements, not permission to implement entire subsystems autonomously.
 
-These instructions supersede all previous instructions that conflict with this policy.
+The project owner authorizes automatic assignment through `scripts/assign-issue.sh`. A successful dispatcher claim is explicit authorization for that individual issue. This policy supersedes conflicting older scheduling, assignment and branch rules. The planning agent has the separate standing mandate in section 11.
 
-## 2. Mandatory issue-driven development
+## 2. Automatic issue-driven development
 
-- Work on exactly one explicitly assigned leaf GitHub issue or linked pull request review at a time.
-- Do not self-assign issues.
-- Do not begin implementation without an explicit assignment.
-- Read the complete issue, acceptance criteria, dependencies and referenced specifications before implementation.
-- Verify that prerequisite functionality has been integrated into master.
-- Implement only the functionality authorized by the assigned issue.
-- Do not expand the scope of an issue independently.
-- Report newly discovered requirements, defects, ambiguities and blockers through GitHub.
-- Do not implement unsolicited changes.
-- Stop after submitting your pull request, completing your assigned review or reporting a blocker.
-- Do not begin another task without explicit assignment.
+Each implementation role may have **at most one issue in active implementation (`status:in-progress`)** at a time. Any number of genuinely submitted issues in `status:review` may remain open while the agent works on a different, independent issue. A review does not block dispatch. A blocked issue is not active implementation once work is safely checkpointed and the status is recorded.
 
-If no issue has been assigned, do not modify application code.
+When a role is idle, check for existing active work and pending review corrections, then run the authorized dispatcher from the repository root in your own worktree:
+
+```bash
+./scripts/assign-issue.sh <role> --next
+```
+
+Replace `<role>` with `core`, `ui`, `junie-qa`, `finance`, `logistics`, `manufacturing`, `operations` or `integration`. The owner may also dispatch a specific issue with `./scripts/assign-issue.sh <role> <number>`; a dry run is not an assignment. The dispatcher is the sole routine claim mechanism. Never independently change a ready issue to in-progress, or race another session to claim it. Use one live implementation session per role, and the same shared local Git repository for dispatch; the lock is not distributed.
+
+For each successful assignment:
+
+1. Read the issue, acceptance criteria, comments, referenced specifications and dependency relationships. Check the current master revision and open PRs, including your own outstanding PRs.
+2. Verify prerequisite functionality is integrated in master, ownership is clear, and the issue does not depend on or materially conflict with unmerged work. The Ready label is not sufficient proof.
+3. Create or resume the issue's branch, implement only the authorized scope, test and document it, and submit a PR or assigned review evidence as applicable.
+4. After the PR has been published, linked to the issue and the status changed to `status:review`, confirm a clean worktree and request another independent ready issue. Do not wait for the previous PR to merge. Never build the next issue on the unmerged PR branch.
+5. Continue through the dispatcher until no independent ready work remains, a safety or permissions problem occurs, or the owner requests a pause.
+
+If the dispatcher reports an existing in-progress issue, inspect and resume that issue rather than claiming another. If no ready issue exists, report that the role is idle and end the session; do not busy-poll or invent work. If an issue is blocked, record the reason, preserve all work, notify Planning and use `status:blocked` when safe to release the active slot. If assignment/status updates fail or are uncertain, stop and reconcile them before claiming another issue.
+
+Report discovered defects, requirements, ambiguity and scope changes via GitHub. Do not implement unsolicited changes. No application edits without a valid assignment. A linked PR review is a bounded task and does not authorize implementation changes.
 
 ## 3. Issue size and complexity
 
@@ -45,42 +48,19 @@ Production code includes Java, SQL, HTML, CSS, JavaScript and application config
 
 ## 4. Mandatory Git branch and worktree policy
 
-Each agent operates in its own dedicated Git worktree.
-
-Worktree directories are permanent, but implementation branches are specific to individual GitHub issues.
-
-For each new independent implementation issue, create a branch from the latest verified `origin/master`, using the naming convention:
+Each agent operates in its own dedicated Git worktree. Worktree directories are permanent; implementation branches are issue-specific. For each new independent issue, fetch and branch from the latest verified `origin/master` (or an owner-designated verified commit):
 
 `issue/<number>-<short-description>`
 
-For example:
+For example, `issue/134-stock-reservation-expiry`. Resume the existing branch when returning to an issue. Do not reuse the previous issue branch or base a new issue on an outstanding PR. Preserve legacy `feature/*` work until the owner reconciles it with the backlog. Planning uses its dedicated `feature/planning` branch for planning documents and tools; review-only checkouts need not create an implementation branch.
 
-`issue/134-stock-reservation-expiry`
+Before switching branches, committing, merging or pushing, verify the repository, role, worktree, current branch and target. Before dispatching or switching, preserve all previous work, ensure its PR or checkpoint is published when applicable, stop builds or processes that edit the checkout, and ensure the worktree is clean. Do not discard work to satisfy this condition.
 
-Preserve existing `feature/*` branches and their committed work until the project owner has reconciled their contents with the issue backlog.
-
-The following rules are mandatory:
-
-- Commit changes regularly to your assigned issue branch.
-- Push exclusively to the corresponding remote issue branch.
-- Explicitly specify the destination branch when pushing.
-- Never commit directly to master.
-- Never push directly to master.
-- Never merge your own branch or pull request into master.
-- Never force-push.
-- Never rewrite published commit history.
-- Never switch to another agent's branch or modify another agent's worktree.
-- Never delete branches or worktrees without explicit authorization.
-- Never discard existing committed or uncommitted work without explicit authorization.
-- Preserve existing commit history.
-- Synchronize with master at safe development checkpoints.
-- Run the appropriate tests before publishing changes.
-
-Before switching branches, committing, merging or pushing, verify that you are operating in the correct worktree and on the correct branch.
-
-Do not reuse an unrelated issue branch for a new assignment.
-
-Before switching to a new issue, ensure that previous work has been safely committed and published, and that your working directory is clean.
+- Commit regularly, stage only relevant paths, and explicitly push only the corresponding authorized remote branch. The dispatcher authorizes issue-only pushes and PR creation.
+- Never commit or push directly to master, merge your own PR, force-push, rewrite published history, switch to another agent's branch or modify another agent's worktree.
+- Never delete branches/worktrees or discard committed or uncommitted changes without explicit authorization. Do not commit credentials, databases, generated reports or local IDE settings.
+- Synchronize from verified master at safe checkpoints; merge into your own branch only according to the owner's policy. Never merge unrelated feature or issue branches to obtain missing functionality.
+- Run applicable tests before publishing changes. Keep the previous PR branch intact and available for review corrections.
 
 Integration into master is exclusively the responsibility of the project owner.
 
@@ -144,35 +124,26 @@ Every implementation issue must include appropriate behavioral regression tests.
 
 Compilation alone does not establish that an issue has been completed.
 
-## 8. Pull request and completion policy
+## 8. Pull request, review and continuation policy
 
 Before submitting an implementation pull request:
 
-1. Verify every acceptance criterion in the assigned GitHub issue.
-2. Execute the appropriate unit and integration tests.
-3. Review the complete Git diff.
-4. Remove unintended or unrelated changes.
-5. Record actual production and test code changes.
-6. Commit all relevant implementation, tests and documentation.
-7. Push the assigned issue branch.
-8. Create a pull request targeting master.
-9. Link the pull request to the assigned issue using the appropriate GitHub closing keyword.
-10. Report acceptance evidence, test results, limitations and outstanding concerns.
-11. Mark the work as ready for review.
+1. Verify all issue acceptance criteria; run appropriate unit and integration verification.
+2. Review the complete diff; remove unintended changes without losing prior work. Record production/test/documentation additions and deletions separately.
+3. Commit all relevant implementation, tests and documentation; push only the issue branch.
+4. Create or update a PR targeting master, link the issue, and use `Closes #<number>` only if the PR fully resolves the issue. Partial work or known-failing QA reproductions must use a non-closing reference.
+5. Report acceptance evidence, exact commands and results, limitations, affected contracts and the commit SHA. Link the PR in the issue and transition `status:in-progress` to `status:review` only after successful submission and applicable verification. Do not mark draft or incomplete work ready to evade the active slot.
+6. Confirm the branch is safely published and the worktree clean. Request the next independent ready issue through the dispatcher, even if prior PRs have not been merged.
 
-Do not manually close an implementation issue simply because a pull request has been submitted.
+Never approve or merge your own PR. Do not manually close an implementation issue simply because a PR was submitted; closure normally follows verified merge into master. A completed review-only task may be resolved through the owner/reviewer process without an unnecessary PR.
 
-The issue should normally be closed when its verified pull request is merged into master.
-
-Never approve or merge your own pull request.
-
-After submitting the pull request, stop and await further instructions. If review changes are requested, resume work on the same issue branch.
+Review corrections: monitor outstanding PRs at safe checkpoints and before requesting more work. If a reviewer requests changes while another issue is in progress, do not edit both branches concurrently. Finish the active issue or coordinate a safe published checkpoint and status change with Planning/the owner. Resume the original issue branch after coordinating its transition from review to in-progress, ensuring the role has no other in-progress issue; re-run tests, update the same PR, return the issue to review, then request further work. Prioritize requested corrections over new assignments when idle. Do not close or abandon existing PRs merely to free capacity.
 
 ## 9. Independent quality assurance
 
 Quality assurance must remain independent of application implementation.
 
-QA agents may investigate assigned issues, review pull requests, add independent regression tests and verify defect corrections.
+QA agents may investigate dispatched issues, review assigned pull requests, add independent regression tests and verify defect corrections. A review-only task records findings and tested SHAs in GitHub and does not require a separate implementation PR. Keep known-failing reproductions on isolated branches or draft PRs with non-closing references; coordinate their fixes before integration.
 
 - Record confirmed defects with reproducible evidence.
 - Reference the exact implementation commit being tested.
@@ -207,49 +178,20 @@ Do not merge all feature branches indiscriminately.
 
 Do not bypass required verification or branch protection rules.
 
-## 11. Agent coordination
+## 11. Agent coordination and planning mandate
 
-GitHub Issues and pull requests are the primary communication and progress-tracking mechanisms.
+GitHub Issues and pull requests are the primary communication and progress-tracking mechanisms. Record progress, dependencies, blockers, contract proposals, scope changes, test evidence, review findings, defects and integration readiness there. Do not assume another agent has access to your conversation or local uncommitted changes.
 
-Use them to record:
+The planning agent has a permanent owner-authorized assignment to maintain the backlog in `kitchensink-planning` on `feature/planning`. It may analyze committed code and branches, publish approved planning work packages, classify issues, maintain dependency relationships, split oversized tasks and update readiness. It may edit planning documentation and tools and publish its own planning branch; it must not implement application code or merge master. The one-active-implementation-issue rule does not apply to this standing planning assignment.
 
-- Implementation progress.
-- Dependency requirements.
-- Blockers.
-- Contract proposals.
-- Scope changes.
-- Test evidence.
-- Review findings.
-- Defect reports.
-- Integration readiness.
+Planning keeps a buffer of independent ready issues where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. Coordinate updates to dispatch-sensitive labels and review reactivation with the dispatcher using the same local serialization mechanism or an owner-controlled pause; do not overwrite active claims.
 
-Do not assume that another agent has access to your conversation or local uncommitted changes.
-
-Communicate through explicit, persistent records.
-
-The planning agent maintains the backlog, decomposes oversized issues and coordinates dependencies. Implementation agents must not independently authorize additional work.
+Implementation agents claim work only through `scripts/assign-issue.sh`; the planner does not need to manually distribute every issue. QA and Integration may receive bounded review assignments through owner-approved coordination. The owner alone merges into master.
 
 ## 12. Instruction precedence
 
-This policy supersedes all previous instructions permitting:
+This policy supersedes older instructions permitting direct development on master, unrestricted subsystem implementation, automatic continuation through module queues without a dispatcher claim, independent manual claims, uncontrolled scope expansion, indiscriminate merging, or automatic approval/merging of an agent's own work. It also supersedes older instructions requiring a manual assignment for every task, stopping permanently after a submitted PR, or waiting for previous issues to close before obtaining independent work.
 
-- Direct development on master.
-- Unrestricted autonomous subsystem implementation.
-- Automatic continuation through module queues.
-- Implementation without an assigned GitHub issue.
-- Uncontrolled expansion of task scope.
-- Indiscriminate merging of feature branches.
-- Automatic approval or merging of an agent's own work.
+Apply the same rules in `AGENTS.md`, `.github/copilot-instructions.md`, `.junie/AGENTS.md` if present, nested instructions, role specifications, dispatcher-generated prompts and agent startup prompts. Original business requirements, architecture, educational purpose, testing standards and release gates remain in force.
 
-Apply these rules consistently across:
-
-- `AGENTS.md`
-- `.github/copilot-instructions.md`
-- `.junie/AGENTS.md`, if present
-- Nested agent instruction files
-- Role-specific specifications
-- Agent startup prompts
-
-Original business requirements, architectural constraints, testing standards and release gates remain in force.
-
-**One issue. One branch. One pull request. One verified deliverable.**
+**One active implementation issue per role. One branch and PR per issue. Independent new work may proceed while earlier PRs are under review. Only the owner merges master.**
