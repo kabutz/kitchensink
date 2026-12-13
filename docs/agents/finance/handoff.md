@@ -15,7 +15,7 @@ AI-generated educational example. Not production software.
 - Reviewer requested a Sales-sourced invoice posting regression covering rollback of billing allocations, invoiced quantities, and Sales history on final audit failure, followed by exactly-once retry. Issue #127 was reactivated after #128 was submitted for review and no Finance issue remained in progress.
 - Added the regression to `ReceivablesReplayBoundaryTest`; it verifies invoice/journal/history/audit rollback, unchanged Sales invoiced quantity and billing candidate on failure, and one Sales history/allocation effect after retry. The same Sales allocation key is replayed to verify no duplicate effect.
 - Verification after the correction: targeted `ReceivablesReplayBoundaryTest` passed 4/4; Java 25 `./mvnw clean verify -B` passed **479 Surefire + 14 Failsafe tests**, 0 failures/errors/skips. JaCoCo remains 84.2% line / 80.3% branch for Receivables and 95.5% / 85.9% for `internal`.
-- Review-correction commit: `b82066f`; status/handoff commit: `6d63006`. Both are pushed to PR #284's existing branch; issue #127 remains in progress until returned to review.
+- Review-correction commit: `b82066f`; status/handoff commits are pushed to PR #284's existing branch. Verification evidence was posted to the PR, and issue #127 has been returned to `status:review`.
 
 ## Previous issue #80 checkpoint
 
