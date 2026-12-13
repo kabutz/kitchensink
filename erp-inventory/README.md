@@ -307,3 +307,20 @@ under the same reference. Existing quantity precision, costs and retry IDs remai
 These tests use real public services, disposable migrated databases and MVC, not
 alternate production implementations. Test counts refer to test methods; each
 matrix asserts multiple named business boundaries. No new schema or journal path.
+
+INV-RANGE-01/02: scalar quantities (including converted base/count/reorder values)
+and base-unit costs fit the existing six-decimal columns: maximum
+9,999,999,999,999.999999. Captured layer/movement-line values after the existing
+HALF_UP cent rounding fit at most 99,999,999,999,999,999.99. Out-of-range values
+produce business validation errors rather than SQL overflow; exact maxima remain
+valid when derived values also fit. Nothing is truncated or re-keyed. Aggregate
+valuation may exceed one line's bound. Existing cumulative bin-capacity protection
+and transactional rollback remain; no schema or rounding change.
+
+Tests exercise one-past scalar bounds, converted overflow, maximum zero-cost stock,
+count/reorder/reservation/issue paths, later-line posting failure with no earlier
+stock/layer/event/audit residue, and correction/retry. Numeric example: 10,000 EA ×
+9,999,999,999,999.999999 = 99,999,999,999,999,999.99, exactly the maximum captured
+value; full depletion conserves that value. At 10,001 EA the captured value does
+not fit and the entire posting rejects. The real receipt form tests scalar and
+posting overflow feedback with an unchanged DRAFT and no physical effects.

@@ -2,10 +2,13 @@
 package org.kitchensink.erp.fulfillment.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,6 +23,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -47,12 +52,13 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 
 /** Exercises pick, pack, atomic ship, carrier recovery and quarantined return use cases. */
 @SpringBootTest(classes = FulfillmentTestApplication.class, properties = {
-        "spring.datasource.url=jdbc:h2:mem:fulfillment_service;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:fulfillment_service;DB_CLOSE_DELAY=0",
         "spring.datasource.username=sa",
         "spring.aop.proxy-target-class=false",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
@@ -350,6 +356,98 @@ class FulfillmentServiceTest {
         assertEquals(1, fulfillment.shipmentStockEffects(VIEWER, 1, shipment).size());
     }
 
+    /** FF-RANGE-01: every measurement enforces its own column bound and allows exact-bound reference recovery. */
+    @ParameterizedTest(name = "{0} parcel bound")
+    @ValueSource(strings = {"weight", "length", "width", "height"})
+    void parcelMeasurementsRejectOverflowAndAcceptExactBoundary(String field) {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-PAR-W-" + suffix, orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = fulfillment.createShipment(ADMIN, 1, "FF-PAR-S-" + suffix, wave,
+                "Receiving", "Example Street", "Example City", "12345", "GB");
+        var original = fulfillment.shipment(VIEWER, 1, shipment);
+        var stock = stockBalance();
+        int auditBefore = platform.audit(ADMIN).size();
+        BigDecimal over = new BigDecimal(field.equals("weight") ? "1000000000" : "10000000000");
+        BigDecimal weight = field.equals("weight") ? over : BigDecimal.ONE;
+        BigDecimal length = field.equals("length") ? over : new BigDecimal("30");
+        BigDecimal width = field.equals("width") ? over : new BigDecimal("20");
+        BigDecimal height = field.equals("height") ? over : new BigDecimal("15");
+        String ref = "FF-PAR-P-" + suffix;
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createParcel(ADMIN, 1, shipment,
+                ref, "Carton", weight, length, width, height));
+        for (BigDecimal invalid : java.util.Arrays.asList(null, BigDecimal.ZERO, new BigDecimal("-1"),
+                new BigDecimal(field.equals("weight") ? "1.0001" : "1.001"))) {
+            assertThrows(IllegalArgumentException.class, () -> fulfillment.createParcel(ADMIN, 1, shipment, ref, "Carton",
+                    field.equals("weight") ? invalid : BigDecimal.ONE,
+                    field.equals("length") ? invalid : new BigDecimal("30"),
+                    field.equals("width") ? invalid : new BigDecimal("20"),
+                    field.equals("height") ? invalid : new BigDecimal("15")));
+        }
+        assertEquals(original, fulfillment.shipment(VIEWER, 1, shipment));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(stock, stockBalance());
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).isEmpty());
+        BigDecimal maximum = new BigDecimal(field.equals("weight") ? "999999999.999" : "9999999999.99");
+        long parcel = fulfillment.createParcel(ADMIN, 1, shipment, ref, "Carton",
+                field.equals("weight") ? maximum : BigDecimal.ONE,
+                field.equals("length") ? maximum : new BigDecimal("30"),
+                field.equals("width") ? maximum : new BigDecimal("20"),
+                field.equals("height") ? maximum : new BigDecimal("15"));
+        var snapshot = fulfillment.shipment(VIEWER, 1, shipment);
+        assertEquals(1, snapshot.parcels().size());
+        var stored = snapshot.parcels().getFirst();
+        assertEquals(parcel, stored.id());
+        BigDecimal measured = switch (field) {
+            case "weight" -> stored.weightKg();
+            case "length" -> stored.lengthCm();
+            case "width" -> stored.widthCm();
+            case "height" -> stored.heightCm();
+            default -> throw new AssertionError("Unknown measurement fixture");
+        };
+        assertEquals(maximum, measured);
+        assertEquals(original.history(), snapshot.history());
+        assertEquals(stock, stockBalance());
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createParcel(ADMIN, 1, shipment, ref,
+                "Carton", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE));
+        assertEquals(snapshot, fulfillment.shipment(VIEWER, 1, shipment));
+    }
+
+    /** FF-RANGE-01: actual parcel forms show range errors and preserve the request reference for correction. */
+    @Test
+    void parcelRangeFormRejectsOverflowAndAcceptsMinimumMeasurements() throws Exception {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-PFORM-W-" + suffix, orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = fulfillment.createShipment(ADMIN, 1, "FF-PFORM-S-" + suffix, wave,
+                "Receiving", "Example Street", "Example City", "12345", "GB");
+        var original = fulfillment.shipment(VIEWER, 1, shipment);
+        var stock = stockBalance();
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", "admin");
+        session.setAttribute("entityId", 1L);
+        String ref = "FF-PFORM-P-" + suffix;
+        for (String[] values : List.of(new String[]{"1000000000", "1"}, new String[]{"1", "10000000000"})) {
+            mvc.perform(post("/fulfillment/shipments/" + shipment + "/parcels").session(session)
+                            .param("reference", ref).param("packaging", "Carton").param("weightKg", values[0])
+                            .param("lengthCm", values[1]).param("widthCm", "1").param("heightCm", "1"))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString("no greater than")));
+        }
+        assertEquals(original, fulfillment.shipment(VIEWER, 1, shipment));
+        mvc.perform(post("/fulfillment/shipments/" + shipment + "/parcels").session(session)
+                        .param("reference", ref).param("packaging", "Carton").param("weightKg", "0.001")
+                        .param("lengthCm", "0.01").param("widthCm", "0.01").param("heightCm", "0.01"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        var parcel = fulfillment.shipment(VIEWER, 1, shipment).parcels().getFirst();
+        assertEquals(new BigDecimal("0.001"), parcel.weightKg());
+        assertEquals(new BigDecimal("0.01"), parcel.heightCm());
+        assertEquals(stock, stockBalance());
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).isEmpty());
+        mvc.perform(get("/fulfillment/shipments/" + shipment).session(session))
+                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("0.001")));
+    }
+
     /** Covers approved partial return receipts, quarantine, damage disposition and restock. */
     @Test
     void approvedReturnQuarantineInspectionAndDisposition() {
@@ -515,6 +613,7 @@ class FulfillmentServiceTest {
     /** A later reservation failure rolls back earlier Inventory issue and Sales reconciliation. */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
     void shipmentConfirmationRollsBackWhenALaterReservationIsNoLongerActive() {
         long waveId = fulfillment.createPickWave(ADMIN, 1, "FF-ROLLBACK-WAVE-" + suffix, orderId,
                 List.of(firstReservationId, secondReservationId));
@@ -568,6 +667,369 @@ class FulfillmentServiceTest {
                         .inventoryReservationId()).status());
         assertNotEquals(0, fulfillment.searchPickWaves(VIEWER, 1, "FF-CANCEL", null, 0, 10).total());
     }
+
+    /** FF-RETURN-VALID-01: malformed null payloads reject with a business error and preserve retry eligibility. */
+    @ParameterizedTest
+    @ValueSource(strings = {"LIST", "LINE"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void returnNullPayloadsRejectAtomicallyAndAllowCorrectedReference(String invalid) {
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-NULL-W-" + suffix, orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        long shipment = openPackedShipment(wave, "FF-NULL-S-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        long authorization = sales.requestReturn(ADMIN, 1, orderId, "FF-NULL-A-" + suffix,
+                "FF-NULL-SOURCE-" + suffix, "Unused component", List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        var approved = sales.returnAuthorization(ADMIN, 1, authorization);
+        var stock = stockBalance();
+        var shipmentEffects = fulfillment.shipmentStockEffects(VIEWER, 1, shipment);
+        int audit = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        String reference = "FF-NULL-R-" + suffix;
+        List<ReturnLineRequest> payload = invalid.equals("LIST") ? null : java.util.Collections.singletonList(null);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.receiveReturn(ADMIN, 1, reference, authorization, payload));
+        assertEquals(approved, sales.returnAuthorization(ADMIN, 1, authorization));
+        assertEquals(stock, stockBalance());
+        assertEquals(shipmentEffects, fulfillment.shipmentStockEffects(VIEWER, 1, shipment));
+        assertEquals(0, fulfillment.searchReturns(VIEWER, 1, reference, null, 0, 10).total());
+        assertEquals(audit, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        long returned = fulfillment.receiveReturn(ADMIN, 1, reference, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        assertEquals(returned, fulfillment.receiveReturn(ADMIN, 1, reference, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.250000")))));
+        assertEquals("QUARANTINED", fulfillment.returnDocument(VIEWER, 1, returned).status());
+        assertEquals(stock, stockBalance());
+        assertTrue(fulfillment.returnStockEffects(VIEWER, 1, returned).isEmpty());
+    }
+
+    /** FF-WAVE-VALID-01: invalid selections and partial picks never change stock or release reservations. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void waveSelectionAndPickingBoundariesPreserveReservations() {
+        var stock = stockBalance();
+        for (List<Long> ids : java.util.Arrays.<List<Long>>asList(null, List.of(),
+                java.util.Collections.singletonList(null), List.of(0L), List.of(-1L),
+                List.of(firstReservationId, firstReservationId),
+                java.util.stream.LongStream.range(1, 27).boxed().toList(), List.of(firstReservationId, Long.MAX_VALUE))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> fulfillment.createPickWave(ADMIN, 1, "FF-WBOUND-" + suffix, orderId, ids));
+        }
+        assertEquals(0, fulfillment.searchPickWaves(VIEWER, 1, "FF-WBOUND-" + suffix, null, 0, 100).total());
+        assertEquals(stock, stockBalance());
+        for (String ref : java.util.Arrays.asList(null, " ", "X".repeat(41), "bad ref")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> fulfillment.createPickWave(ADMIN, 1, ref, orderId, List.of(firstReservationId)));
+        }
+        long draftOrder = sales.createOrder(ADMIN, 1, "FF-WDRAFT-" + suffix, accountId, priceBookId, DATE,
+                "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createPickWave(ADMIN, 1,
+                "FF-WDRAFT-" + suffix, draftOrder, List.of(firstReservationId)));
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-WBOUND-" + suffix, orderId,
+                List.of(secondReservationId, firstReservationId));
+        assertEquals(wave, fulfillment.createPickWave(ADMIN, 1, "FF-WBOUND-" + suffix, orderId,
+                List.of(firstReservationId, secondReservationId)));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createPickWave(ADMIN, 1,
+                "FF-WBOUND-" + suffix, orderId, List.of(firstReservationId)));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createPickWave(ADMIN, 1,
+                "FF-WBOUND-OTHER-" + suffix, orderId, List.of(firstReservationId)));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createShipment(ADMIN, 1,
+                "FF-WBOUND-S-" + suffix, wave, "Recipient", "Street", "City", "123", "DE"));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        var released = fulfillment.pickWave(VIEWER, 1, wave);
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        assertEquals(released, fulfillment.pickWave(VIEWER, 1, wave));
+        for (BigDecimal quantity : java.util.Arrays.asList(null, BigDecimal.ZERO, new BigDecimal("-1"),
+                new BigDecimal("0.0000001"), new BigDecimal("10000000000000"), new BigDecimal("0.5"), BigDecimal.TEN)) {
+            assertThrows(IllegalArgumentException.class, () -> fulfillment.recordPick(ADMIN, 1, wave, 1, quantity));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.recordPick(ADMIN, 1, wave, 99, BigDecimal.ONE));
+        assertEquals(released, fulfillment.pickWave(VIEWER, 1, wave));
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        assertEquals(PickWaveStatus.OPEN, fulfillment.pickWave(VIEWER, 1, wave).status());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, 1, wave, "Goods already picked"));
+        fulfillment.recordPick(ADMIN, 1, wave, 2, BigDecimal.ONE);
+        assertEquals(PickWaveStatus.PICKED, fulfillment.pickWave(VIEWER, 1, wave).status());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, 1, wave, "Goods already picked"));
+        assertEquals(stock, stockBalance());
+        assertTrue(sales.reservations(VIEWER, 1, orderId).stream().allMatch(row -> row.status().equals("ACTIVE")));
+    }
+
+    /** FF-PACK-VALID-01: split parcel contents reconcile exactly, corrections precede immutable packing. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void parcelContentCorrectionAndRateWeightRetriesPreservePhysicalStock() {
+        long wave = pickedFirstWave("FF-PBOUND-W-");
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createShipment(ADMIN, 1,
+                "FF-PBOUND-S-" + suffix, wave, "Recipient", "Street", "City", "123", "1D"));
+        long shipment = fulfillment.createShipment(ADMIN, 1, "FF-PBOUND-S-" + suffix, wave,
+                "Recipient", "Street", "City", "123", "DE");
+        var stock = stockBalance();
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.packingSlip(VIEWER, 1, shipment));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.markPacked(ADMIN, 1, shipment));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.simulateRates(ADMIN, 1, shipment, "FF-PBOUND-RATE-" + suffix));
+        long first = fulfillment.createParcel(ADMIN, 1, shipment, "FF-PBOUND-P1-" + suffix, "Carton",
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        long second = fulfillment.createParcel(ADMIN, 1, shipment, "FF-PBOUND-P2-" + suffix, "Carton",
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        var initialRates = fulfillment.simulateRates(ADMIN, 1, shipment, "FF-PBOUND-RATE-" + suffix);
+        assertEquals(new BigDecimal("4.40"), initialRates.getFirst().amount());
+        long third = fulfillment.createParcel(ADMIN, 1, shipment, "FF-PBOUND-P3-" + suffix, "Carton",
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.simulateRates(ADMIN, 1, shipment, "FF-PBOUND-RATE-" + suffix));
+        var rates = fulfillment.simulateRates(ADMIN, 1, shipment, "FF-PBOUND-NEW-" + suffix);
+        assertEquals(new BigDecimal("5.35"), rates.getFirst().amount());
+        fulfillment.addParcelLine(ADMIN, 1, shipment, first, 1, new BigDecimal("0.4"));
+        fulfillment.addParcelLine(ADMIN, 1, shipment, second, 1, new BigDecimal("0.6"));
+        var allocated = fulfillment.shipment(VIEWER, 1, shipment);
+        for (Runnable action : List.<Runnable>of(
+                () -> fulfillment.addParcelLine(ADMIN, 1, shipment, first, 1, new BigDecimal("0.5")),
+                () -> fulfillment.addParcelLine(ADMIN, 1, shipment, third, 1, new BigDecimal("0.1")),
+                () -> fulfillment.addParcelLine(ADMIN, 1, shipment, Long.MAX_VALUE, 1, BigDecimal.ONE),
+                () -> fulfillment.addParcelLine(ADMIN, 1, shipment, third, 99, BigDecimal.ONE))) {
+            assertThrows(IllegalArgumentException.class, action::run);
+        }
+        assertEquals(allocated, fulfillment.shipment(VIEWER, 1, shipment));
+        fulfillment.selectRate(ADMIN, 1, shipment, rates.getFirst().id());
+        fulfillment.removeParcelLine(ADMIN, 1, shipment, first, 1);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.removeParcelLine(ADMIN, 1, shipment, first, 1));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.markPacked(ADMIN, 1, shipment));
+        fulfillment.addParcelLine(ADMIN, 1, shipment, first, 1, new BigDecimal("0.4"));
+        fulfillment.markPacked(ADMIN, 1, shipment);
+        var packed = fulfillment.packingSlip(VIEWER, 1, shipment);
+        fulfillment.markPacked(ADMIN, 1, shipment);
+        for (Runnable action : List.<Runnable>of(
+                () -> fulfillment.removeParcelLine(ADMIN, 1, shipment, first, 1),
+                () -> fulfillment.addParcelLine(ADMIN, 1, shipment, first, 1, new BigDecimal("0.4")),
+                () -> fulfillment.simulateRates(ADMIN, 1, shipment, "FF-FROZEN-" + suffix),
+                () -> fulfillment.selectRate(ADMIN, 1, shipment, initialRates.getFirst().id()))) {
+            assertThrows(IllegalArgumentException.class, action::run);
+        }
+        assertEquals(packed, fulfillment.packingSlip(VIEWER, 1, shipment));
+        assertEquals(stock, stockBalance());
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).isEmpty());
+    }
+
+    /** FF-TRACK-VALID-01: manual exceptions and tracking validation never reissue stock. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void manualExceptionAndDeliveryValidationPreserveShipmentIssue() {
+        long wave = pickedFirstWave("FF-TBOUND-W-");
+        long shipment = openPackedShipment(wave, "FF-TBOUND-S-" + suffix);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.openException(ADMIN, 1, shipment, "ADDRESS", "Carrier query"));
+        assertThrows(SecurityException.class, () -> fulfillment.confirmShipment(null, 1, shipment));
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        fulfillment.dispatchShipment(ADMIN, 1, shipment);
+        var stock = stockBalance();
+        var effects = fulfillment.shipmentStockEffects(VIEWER, 1, shipment);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.openException(ADMIN, 1, shipment, "bad type", "Carrier query"));
+        long exception = fulfillment.openException(ADMIN, 1, shipment, " address ", "Carrier query");
+        var waiting = fulfillment.shipment(VIEWER, 1, shipment);
+        assertEquals("EXCEPTION", waiting.status());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.resolveException(ADMIN, 1, exception, null, "Missing decision"));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.CLOSE, " "));
+        assertEquals(waiting, fulfillment.shipment(VIEWER, 1, shipment));
+        fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.CLOSE, "Address confirmed");
+        Instant at = DATE.atStartOfDay().toInstant(ZoneOffset.UTC);
+        fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TMOVE-" + suffix,
+                TrackingEventType.IN_TRANSIT, at, "Moving through carrier depot", null, null);
+        fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TEXCEPTION-" + suffix,
+                TrackingEventType.EXCEPTION, at.plusSeconds(1), "Carrier inspection", null, null);
+        long carrierException = fulfillment.searchExceptions(VIEWER, 1, true, 0, 10).entries().getFirst().id();
+        fulfillment.resolveException(ADMIN, 1, carrierException, ExceptionResolution.REDELIVER, "Inspection complete");
+        var resolved = fulfillment.shipment(VIEWER, 1, shipment);
+        fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.CLOSE, "Address confirmed");
+        assertEquals(resolved, fulfillment.shipment(VIEWER, 1, shipment));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.resolveException(ADMIN, 1, exception, ExceptionResolution.REDELIVER, "Address confirmed"));
+        for (Runnable action : List.<Runnable>of(
+                () -> fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TBAD-" + suffix, null, at, "Event", null, null),
+                () -> fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TBAD-" + suffix, TrackingEventType.IN_TRANSIT, null, "Event", null, null),
+                () -> fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TBAD-" + suffix, TrackingEventType.DELIVERED, at, "Event", null, "POD"),
+                () -> fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TBAD-" + suffix, TrackingEventType.DELIVERED, at, "Event", "Recipient", null),
+                () -> fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TBAD-" + suffix, TrackingEventType.IN_TRANSIT, at, "Event", "X".repeat(121), null))) {
+            assertThrows(IllegalArgumentException.class, action::run);
+        }
+        assertEquals(resolved, fulfillment.shipment(VIEWER, 1, shipment));
+        long delivered = fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TGOOD-" + suffix,
+                TrackingEventType.DELIVERED, at, "Delivery complete", "Receiving", "POD");
+        assertEquals(delivered, fulfillment.recordTrackingEvent(ADMIN, 1, shipment, "FF-TGOOD-" + suffix,
+                TrackingEventType.DELIVERED, at, "Delivery complete", "Receiving", "POD"));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.openException(ADMIN, 1, shipment, "ADDRESS", "Already delivered"));
+        assertEquals("DELIVERED", fulfillment.shipment(VIEWER, 1, shipment).status());
+        assertEquals(stock, stockBalance());
+        assertEquals(effects, fulfillment.shipmentStockEffects(VIEWER, 1, shipment));
+    }
+
+    /** FF-RETURN-VALID-02: malformed quantities and closed inspections cannot alter physical genealogy. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void returnPayloadInspectionAndDispositionBoundariesPreserveGenealogy() {
+        long wave = pickedFirstWave("FF-RBOUND-W-");
+        long shipment = openPackedShipment(wave, "FF-RBOUND-S-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        long authorization = sales.requestReturn(ADMIN, 1, orderId, "FF-RBOUND-A-" + suffix,
+                "FF-RBOUND-KEY-" + suffix, "Unused component", List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        var stock = stockBalance();
+        var valid = new ReturnLineRequest(1, new BigDecimal("0.25"));
+        String reference = "FF-RBOUND-R-" + suffix;
+        for (List<ReturnLineRequest> payload : List.of(List.<ReturnLineRequest>of(), List.of(valid, valid),
+                List.of(new ReturnLineRequest(0, BigDecimal.ONE)), List.of(new ReturnLineRequest(2, BigDecimal.ONE)),
+                List.of(new ReturnLineRequest(1, new BigDecimal("1.01"))),
+                java.util.stream.IntStream.range(1, 27).mapToObj(n -> new ReturnLineRequest(n, BigDecimal.ONE)).toList())) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> fulfillment.receiveReturn(ADMIN, 1, reference, authorization, payload));
+        }
+        assertEquals(0, fulfillment.searchReturns(VIEWER, 1, reference, null, 0, 100).total());
+        long returned = fulfillment.receiveReturn(ADMIN, 1, reference, authorization, List.of(valid));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.receiveReturn(ADMIN, 1, reference,
+                authorization, List.of(new ReturnLineRequest(1, new BigDecimal("0.5")))));
+        var quarantine = fulfillment.returnDocument(VIEWER, 1, returned);
+        for (ReturnCondition condition : java.util.Arrays.asList(null, ReturnCondition.PENDING)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> fulfillment.inspectReturnLine(ADMIN, 1, returned, 1, condition, "Inspection"));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.inspectReturnLine(ADMIN, 1, returned, 99, ReturnCondition.RESTOCKABLE, "Inspection"));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.postReturnDisposition(ADMIN, 1, returned, binId, null));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.postReturnDisposition(ADMIN, 1, returned, binId, DATE));
+        assertEquals(quarantine, fulfillment.returnDocument(VIEWER, 1, returned));
+        fulfillment.inspectReturnLine(ADMIN, 1, returned, 1, ReturnCondition.RESTOCKABLE, "Sealed box");
+        var inspected = fulfillment.returnDocument(VIEWER, 1, returned);
+        fulfillment.inspectReturnLine(ADMIN, 1, returned, 1, ReturnCondition.RESTOCKABLE, "Sealed box");
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.inspectReturnLine(ADMIN, 1, returned, 1, ReturnCondition.DAMAGED, "Sealed box"));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.inspectReturnLine(ADMIN, 1, returned, 1, ReturnCondition.RESTOCKABLE, "Changed notes"));
+        assertEquals(inspected, fulfillment.returnDocument(VIEWER, 1, returned));
+        assertEquals(stock, stockBalance());
+        fulfillment.postReturnDisposition(ADMIN, 1, returned, binId, DATE);
+        var effects = fulfillment.returnStockEffects(VIEWER, 1, returned);
+        assertEquals(new BigDecimal("0.250000"), effects.getFirst().stockQuantityChange());
+        assertEquals(new BigDecimal("5.00"), effects.getFirst().stockValueChange());
+        assertEquals(fulfillment.shipmentStockEffects(VIEWER, 1, shipment).getFirst().inventoryMovementId(),
+                effects.getFirst().sourceIssueMovementId());
+        fulfillment.postReturnDisposition(ADMIN, 1, returned, binId, DATE);
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.postReturnDisposition(ADMIN, 1, returned, binId, DATE.plusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.postReturnDisposition(ADMIN, 1, returned, Long.MAX_VALUE, DATE));
+        assertEquals(effects, fulfillment.returnStockEffects(VIEWER, 1, returned));
+        assertEquals(stock.onHand().add(new BigDecimal("0.250000")), stockBalance().onHand());
+    }
+
+    /** Fully picks one reserved unit without issuing stock, for public packing/tracking/return tests. */
+    private long pickedFirstWave(String prefix) {
+        long wave = fulfillment.createPickWave(ADMIN, 1, prefix + suffix, orderId, List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        return wave;
+    }
+
+    /** FF-READ-VALID-01: each public result family handles exact page arithmetic and entity-scoped snapshots. */
+    @ParameterizedTest
+    @ValueSource(strings = {"WAVES", "SHIPMENTS", "RETURNS", "EXCEPTIONS"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void publicReadBoundsAndMaximumOffsetNeverInventAnotherPage(String family) {
+        long wave = pickedFirstWave("FF-READ-W-");
+        long secondWave = fulfillment.createPickWave(ADMIN, 1, "FF-READ-W2-" + suffix, orderId, List.of(secondReservationId));
+        long shipment = openPackedShipment(wave, "FF-READ-S-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+        fulfillment.dispatchShipment(ADMIN, 1, shipment);
+        fulfillment.openException(ADMIN, 1, shipment, "ADDRESS", "Checking destination");
+        long authorization = sales.requestReturn(ADMIN, 1, orderId, "FF-READ-A-" + suffix,
+                "FF-READ-KEY-" + suffix, "Unused component", List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        long returned = fulfillment.receiveReturn(ADMIN, 1, "FF-READ-R-" + suffix, authorization,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        String otherCode = "FF-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other fulfillment books", "GBP");
+        long other = platform.legalEntities(ADMIN).stream().filter(e -> e.code().equals(otherCode))
+                .findFirst().orElseThrow().id();
+        platform.setViewerEntityAccess(ADMIN, other, false);
+        java.util.function.Function<FulfillmentSearchInput, org.kitchensink.erp.fulfillment.api.FulfillmentPage<?>> search = switch (family) {
+            case "WAVES" -> f -> fulfillment.searchPickWaves(f.actor(), f.entityId(), f.text(), null, f.page(), f.size());
+            case "SHIPMENTS" -> f -> fulfillment.searchShipments(f.actor(), f.entityId(), f.text(), null, f.page(), f.size());
+            case "RETURNS" -> f -> fulfillment.searchReturns(f.actor(), f.entityId(), f.text(), null, f.page(), f.size());
+            case "EXCEPTIONS" -> f -> fulfillment.searchExceptions(f.actor(), f.entityId(), false, f.page(), f.size());
+            default -> throw new IllegalArgumentException("Unknown test family");
+        };
+        long expected = family.equals("WAVES") ? 2 : 1;
+        var first = search.apply(new FulfillmentSearchInput(VIEWER, 1, null, 0, 1));
+        assertEquals(expected, first.total());
+        assertEquals(1, first.entries().size());
+        assertEquals(expected > 1, first.hasNext());
+        assertThrows(UnsupportedOperationException.class, () -> first.entries().clear());
+        var afterLast = search.apply(new FulfillmentSearchInput(ADMIN, 1, "", (int) expected, 1));
+        assertEquals(expected, afterLast.total());
+        assertTrue(afterLast.entries().isEmpty());
+        assertFalse(afterLast.hasNext());
+        var maximum = search.apply(new FulfillmentSearchInput(ADMIN, 1, "", Integer.MAX_VALUE, 1));
+        assertEquals(expected, maximum.total());
+        assertTrue(maximum.entries().isEmpty());
+        assertFalse(maximum.hasNext());
+        for (FulfillmentSearchInput input : List.of(new FulfillmentSearchInput(ADMIN, 1, "", -1, 1),
+                new FulfillmentSearchInput(ADMIN, 1, "", 0, 0), new FulfillmentSearchInput(ADMIN, 1, "", 0, 101),
+                new FulfillmentSearchInput(ADMIN, 1, "", Integer.MAX_VALUE, 100))) {
+            assertThrows(IllegalArgumentException.class, () -> search.apply(input));
+        }
+        if (!family.equals("EXCEPTIONS")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> search.apply(new FulfillmentSearchInput(ADMIN, 1, "X".repeat(81), 0, 100)));
+            for (String text : List.of("%", "_", "X".repeat(80))) {
+                assertEquals(0, search.apply(new FulfillmentSearchInput(ADMIN, 1, text, 0, 100)).total());
+            }
+        }
+        assertEquals(0, search.apply(new FulfillmentSearchInput(ADMIN, other, "", 0, 100)).total());
+        assertThrows(SecurityException.class,
+                () -> search.apply(new FulfillmentSearchInput(VIEWER, other, "", 0, 10)));
+        assertThrows(SecurityException.class,
+                () -> search.apply(new FulfillmentSearchInput(null, 1, "", 0, 10)));
+        assertEquals(List.of(fulfillment.pickWave(VIEWER, 1, secondWave)),
+                fulfillment.searchPickWaves(VIEWER, 1, "FF-READ", PickWaveStatus.DRAFT, 0, 10).entries());
+        assertEquals(List.of(fulfillment.shipment(VIEWER, 1, shipment)),
+                fulfillment.searchShipments(VIEWER, 1, "FF-READ", ShipmentStatus.EXCEPTION, 0, 10).entries());
+        assertEquals(List.of(fulfillment.returnDocument(VIEWER, 1, returned)),
+                fulfillment.searchReturns(VIEWER, 1, "FF-READ", "QUARANTINED", 0, 10).entries());
+        for (java.util.function.LongConsumer read : List.<java.util.function.LongConsumer>of(
+                entity -> fulfillment.pickWave(ADMIN, entity, wave),
+                entity -> fulfillment.shipment(ADMIN, entity, shipment),
+                entity -> fulfillment.packingSlip(ADMIN, entity, shipment),
+                entity -> fulfillment.returnDocument(ADMIN, entity, returned),
+                entity -> fulfillment.shipmentStockEffects(ADMIN, entity, shipment),
+                entity -> fulfillment.returnStockEffects(ADMIN, entity, returned))) {
+            assertThrows(IllegalArgumentException.class, () -> read.accept(other));
+        }
+        var snapshot = fulfillment.shipment(VIEWER, 1, shipment);
+        assertThrows(UnsupportedOperationException.class, snapshot.history()::clear);
+        assertThrows(UnsupportedOperationException.class, snapshot.parcels()::clear);
+        assertEquals(new BigDecimal("1.000000"), fulfillment.shipmentStockEffects(VIEWER, 1, shipment)
+                .getFirst().quantity());
+        assertTrue(fulfillment.returnStockEffects(VIEWER, 1, returned).isEmpty());
+    }
+
+    /** Test-only common filters keep assertions at the four public search contracts. */
+    private record FulfillmentSearchInput(Actor actor, long entityId, String text, int page, int size) {}
 
     private long openPackedShipment(long waveId, String reference) {
         long shipmentId = fulfillment.createShipment(ADMIN, 1, reference, waveId, "Receiving desk",

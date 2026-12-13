@@ -86,3 +86,60 @@ classification immutability, exact retries, actual detail-page rendering and
 separate dispositions: restock at original 20.00/unit restores 5.00; damage restores
 zero. Shipment effects remain unchanged. These are physical results pending the
 existing Workflow/Finance accounting integration.
+
+FF-RANGE-01: parcel measurements must fit the existing weight/dimension columns.
+Gross weight is positive through 999,999,999.999 kg with exact three-place precision;
+length/width/height are positive through 9,999,999,999.99 cm with exact two-place
+precision. Over-range, nonpositive and excess nonzero fractional digits reject as
+business validation errors before insertion/audit. No truncation, carrier call,
+stock effect, schema expansion or journal is introduced. Measurement acceptance
+alone does not waive later rate-result representability.
+
+Four independent public-command cases verify each maximum, one-past, positivity/
+precision and failed-reference recovery; full shipment snapshots, stock and history
+remain unchanged on failure. The actual parcel form tests overflow feedback, then
+accepts minimum representable measurements (0.001 kg / 0.01 cm) with the same
+reference and renders the real stored parcel. Existing entity/state/uniqueness rules
+and packing/confirmation ownership remain unchanged.
+
+## Return payload validation
+
+FF-RETURN-VALID-01: an approved Sales authorization still requires 1–25 valid,
+distinct return lines. Null list or null line rejects as a business validation
+error before quarantine/history/audit/stock effects. A corrected payload can reuse
+the reference; exact normalized retries return the same receipt. Parametrized
+service tests verify both malformed cases, unchanged stock/issue/authorization,
+zero residue and valid 0.25-unit quarantined receipt recovery. No financial posting.
+The disposable service-test database closes with its context, so committed rollback
+and retry tests cannot leave return records for later test methods.
+
+## Public warehouse operation boundary tests
+
+| Rules | Verified behavior | Test |
+| --- | --- | --- |
+| FF-WAVE-VALID-01 | Null/duplicate/oversized/missing reservation selections roll back; exact retries, short/over picks and partial-wave cancellation preserve active reservations | waveSelectionAndPickingBoundariesPreserveReservations |
+| FF-PACK-VALID-01 | 0.4 + 0.6 units split across parcels; remove/correct/repack, quote weight retries, overpack refusal and frozen packing preserve stock | parcelContentCorrectionAndRateWeightRetriesPreservePhysicalStock |
+| FF-TRACK-VALID-01 | Manual exception resolution, invalid/missing delivery proof, exact delivery retries preserve one physical issue | manualExceptionAndDeliveryValidationPreserveShipmentIssue |
+| FF-RETURN-VALID-02 | Malformed return payloads, immutable inspection and changed disposition retries preserve original issue genealogy; 0.25 restock restores EUR 5.00 | returnPayloadInspectionAndDispositionBoundariesPreserveGenealogy |
+
+These methods use committed service transactions and disposable contexts so rollback,
+retry and physical conservation are observable through public reads. Carrier rates
+are local simulation. Packing and tracking do not consume stock; confirmation does.
+Return disposition records physical effects; financial orchestration remains pending.
+
+## Public paging and entity read bounds
+
+FF-READ-VALID-01: wave, shipment, return and exception searches accept a nonnegative
+page with offset `page × size` no greater than Integer.MAX_VALUE and size 1–100.
+Next-page detection uses `(page + 1L) × size < total`; page Integer.MAX_VALUE at
+size 1 returns an empty page with hasNext=false. Text searches remain literal and
+accept up to 80 characters (null means no text filter); exception search has no
+text filter. Existing ordering and lifecycle filters are unchanged.
+
+Four independent public API cases cover real document counts, ordinary and maximum
+offsets, rejected oversized offsets, literal filters, revoked-viewer entity access,
+immutable detail/history/effect reads, and original shipment trace while returns
+remain quarantined. Additional eligibility cases reject a draft Sales order,
+invalid country/exception codes and changed return-receipt retry; normal transit
+and carrier exception resolution preserve the original issue. No stock or journal
+behavior is changed by the paging correction.

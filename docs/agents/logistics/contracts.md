@@ -178,3 +178,84 @@ Real service/form tests verify failure/recovery, stock/cost/retry preservation a
 public boundary/isolation matrices. Combined exact bbb83d6 clean verify passed
 386 tests with zero failures/errors/skips, DistributionIT 13. Inventory service
 coverage 95.41% lines/85.79% branches; whole financial integration remains pending.
+
+## Scalar and parcel persistence bounds
+
+External status: PROPOSED pending owner review. Local implementation
+053806cf391ac1943bd7f5c4cf637ca4081d1b5c (Inventory) and
+52c44340a5621ab53ca4995e2f303e117b31f650 (Fulfillment). Signatures, DTO shapes,
+entity scope, role checks and REQUIRED transaction ownership are unchanged.
+See inventory-numeric-range-proposal.md and parcel-numeric-range-proposal.md.
+
+Inventory input/converted quantities and nonnegative base-unit costs have maximum
+9999999999999.999999 at existing six-place precision; rounded captured line/layer
+value maximum 99999999999999999.99 at existing HALF_UP cents. An oversized derived
+value rolls the entire posting back, including previous lines. Aggregate valuation
+is not limited to one captured line. Existing cumulative bin-capacity constraints
+and rollback remain. Stable movement/line and reservation IDs are unchanged;
+no journal or new idempotency key semantics.
+
+FulfillmentService.createParcel retains positive exact measurements: weight maximum
+999999999.999 kg (three places), each dimension maximum 9999999999.99 cm (two).
+Invalid fields raise IllegalArgumentException before parcel/audit effects; exact
+maxima remain valid. Failed references remain reusable; successful duplicate parcel
+references retain their existing rejection behavior. No rounding, stock movement,
+carrier network call, schema expansion or registration required. Later derived
+values/rates must independently fit their own result representation.
+
+Combined immutable Java 25 clean verify at 52c4434 passed 406/0/0/0, including
+13 packaged acceptance tests. Service/form maximum, one-past, positivity/precision,
+transaction rollback/recovery and unchanged physical evidence are verified. No
+external acceptance, full scope completion or coupled financial E2E is claimed.
+
+## Procurement catalog collision and dated approval FX
+
+External status: PROPOSED pending owner review. Local implementations
+42ea2f1043de141267f0457da2c7896ef72a8e05 (catalog collision) and
+1dae9e745e208985c3983924dfc47d39aedc495e (dated FX). No public signature/DTO,
+module edge, transaction ownership or schema changes.
+
+`org.kitchensink.erp.procurement.api.ProcurementService.setSupplierCatalogItem`
+retains the supplier/SKU ID on replacement. A normalized item-code collision with
+another SKU under the same entity/supplier raises IllegalArgumentException on
+both insert and update; either failure preserves snapshots and audit. The same
+item code under another supplier remains valid. No idempotency is added to catalog
+creation beyond the existing replaceable supplier/SKU identity.
+
+`ProcurementService.submitRequisition(Actor,long,long)` and
+`submitPurchaseOrder(Actor,long,long)` select the latest explicit source/functional
+FX rate on/before submission date or PO order date, respectively, across Pricing's
+supported public pages. At USD 100, rates 0.90000000 / 0.80000000 capture EUR 90.00 /
+80.00. Missing dated FX preserves drafts; explicit observations permit recovery.
+Subsequent observations do not recalculate approval snapshots. Existing requisition
+rounding is preserved; the README / PC-005 discrepancy is recorded for owner
+resolution in handoff. Pricing page ceiling still applies; a targeted as-of read
+for larger histories requires its owner, not private table access. No journals.
+
+## Fulfillment return input and exact paging
+
+External status: PROPOSED pending owner review. Local implementations
+ee83b24b7e9892e7e0ffb0ec84c94e5db80767d4 (return input) and
+347bfde769a0e015809d40cd817005127c21c3a7 (paging/read matrix). Existing signatures,
+entity/role checks, REQUIRED transactions, source IDs and physical policies remain.
+
+`org.kitchensink.erp.fulfillment.api.FulfillmentService.receiveReturn(Actor,long,
+String,long,List<ReturnLineRequest>) -> long` rejects null list/line as
+IllegalArgumentException before receipt/quarantine/history/audit/stock effects.
+The failed reference remains available for a corrected approved partial receipt;
+exact normalized retries retain the original ID. Quarantine does not add available
+stock. Inventory remains the physical disposition owner; no journal is written.
+
+`FulfillmentService.searchPickWaves`, `searchShipments`, `searchReturns` and
+`searchExceptions` retain existing nonnegative page/size validation (size 1–100,
+page × size at most signed-int max). hasNext uses `(page + 1L) × size < total`;
+maximum accepted offset returns an empty page with hasNext=false. Search text,
+ordering, lifecycle filtering and read permissions are unchanged. No migration,
+registration, new retry identity or consumer update is required.
+
+Public real database/service/form tests cover failure/recovery, no changed effects,
+source genealogy, all search families and cross-entity immutable reads. Inventory,
+Procurement and Fulfillment measured service/module coverage floors are met in the
+combined 347bfde pin. Coverage does not establish financial integration or external
+contract acceptance. Coupled receipt/COGS/return journal E2E remains Integration's
+pending workflow, with Core reservation and Finance receipt-value contracts needed.

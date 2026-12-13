@@ -268,25 +268,25 @@ public class JdbcProcurementService implements ProcurementService {
                 + "WHERE entity_id = ? AND supplier_id = ? AND sku_id = ?",
                 (rs, row) -> rs.getLong(1), entityId, supplierId, skuId);
         long id;
-        if (existing.isEmpty()) {
-            try {
+        try {
+            if (existing.isEmpty()) {
                 id = insertId("INSERT INTO procurement_supplier_catalog "
                                     + "(entity_id, supplier_id, supplier_name, sku_id, sku_code, description, "
                                     + "supplier_item_code, unit_code, unit_price, currency, lead_days, created_by) "
                                     + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             entityId, supplierId, supplier.name(), skuId, sku.sku(), sku.name(),
                             supplierCode, unit, price, moneyCode, leadDays, actor.id());
-            } catch (DuplicateKeyException ex) {
-                throw new IllegalArgumentException("Supplier item code is already in use.", ex);
-            }
-        } else {
-            id = existing.getFirst();
-            jdbc.update("UPDATE procurement_supplier_catalog SET supplier_name = ?, sku_code = ?, "
+            } else {
+                id = existing.getFirst();
+                jdbc.update("UPDATE procurement_supplier_catalog SET supplier_name = ?, sku_code = ?, "
                             + "description = ?, supplier_item_code = ?, unit_code = ?, unit_price = ?, "
                             + "currency = ?, lead_days = ?, created_by = ? "
                             + "WHERE entity_id = ? AND id = ?",
-                    supplier.name(), sku.sku(), sku.name(), supplierCode, unit, price, moneyCode,
-                    leadDays, actor.id(), entityId, id);
+                        supplier.name(), sku.sku(), sku.name(), supplierCode, unit, price, moneyCode,
+                        leadDays, actor.id(), entityId, id);
+            }
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Supplier item code is already in use.", ex);
         }
         audit(actor, "Supplier catalog item saved for " + sku.sku() + " at " + supplier.reference());
         return id;
@@ -1421,16 +1421,28 @@ public class JdbcProcurementService implements ProcurementService {
         catalog.convertQuantity(actor, entityId, BigDecimal.ONE, unitCode, sku.unitCode());
     }
 
+    /** Selects dated approval FX across Pricing's supported public result pages. */
     private BigDecimal fxRate(Actor actor, long entityId, String source, String target, LocalDate asOf) {
         if (source.equals(target)) {
             return BigDecimal.ONE.setScale(8);
         }
-        List<PricingFxRate> rates = pricing.searchFxRates(actor, entityId, source, target, 0, 100).entries();
-        return rates.stream().filter(rate -> !rate.asOf().isAfter(asOf))
-                .max(java.util.Comparator.comparing(PricingFxRate::asOf))
-                .map(PricingFxRate::rate)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "No explicit " + source + " to " + target + " FX observation exists on or before " + asOf + "."));
+        PricingFxRate selected = null;
+        for (int page = 0; ; page++) {
+            var observations = pricing.searchFxRates(actor, entityId, source, target, page, 100);
+            for (PricingFxRate rate : observations.entries()) {
+                if (!rate.asOf().isAfter(asOf) && (selected == null || rate.asOf().isAfter(selected.asOf()))) {
+                    selected = rate;
+                }
+            }
+            if (!observations.hasNext()) {
+                break;
+            }
+        }
+        if (selected == null) {
+            throw new IllegalArgumentException(
+                    "No explicit " + source + " to " + target + " FX observation exists on or before " + asOf + ".");
+        }
+        return selected.rate();
     }
 
     private BigDecimal approvalLimit(long entityId) {

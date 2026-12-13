@@ -33,7 +33,7 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param text literal search text
      * @param status optional lifecycle filter
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return matching wave page
      */
@@ -94,7 +94,7 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param text literal search text
      * @param status optional shipment state
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return matching shipments
      */
@@ -107,10 +107,10 @@ public interface FulfillmentService {
      * @param shipmentId shipment identifier
      * @param reference parcel reference, unique in the entity
      * @param packaging packaging type
-     * @param weightKg positive gross weight in kilograms
-     * @param lengthCm positive outside length in centimetres
-     * @param widthCm positive outside width in centimetres
-     * @param heightCm positive outside height in centimetres
+     * @param weightKg positive gross weight, up to 999999999.999 kg with exact three-place precision
+     * @param lengthCm positive outside length, up to 9999999999.99 cm with exact two-place precision
+     * @param widthCm positive outside width, up to 9999999999.99 cm with exact two-place precision
+     * @param heightCm positive outside height, up to 9999999999.99 cm with exact two-place precision
      * @return parcel identifier
      */
     long createParcel(Actor actor, long entityId, long shipmentId, String reference, String packaging,
@@ -224,7 +224,7 @@ public interface FulfillmentService {
      * @param actor current persona
      * @param entityId owning legal entity
      * @param openOnly whether to include only open exceptions
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return exception page
      */
@@ -264,6 +264,7 @@ public interface FulfillmentService {
      * @param reference unique receipt reference
      * @param salesReturnId approved Sales return authorization
      * @param lines quantities received against its authorized Sales lines
+     * @throws IllegalArgumentException if the line list or any line is null, or its payload is invalid
      * @return return receipt identifier
      */
     long receiveReturn(Actor actor, long entityId, String reference, long salesReturnId,
@@ -282,7 +283,7 @@ public interface FulfillmentService {
      * @param entityId owning legal entity
      * @param text literal reference or Sales authorization search
      * @param status optional return lifecycle filter
-     * @param page zero-based page
+     * @param page nonnegative zero-based page whose offset (page × size) fits a signed int
      * @param size bounded page size
      * @return matching receipt page
      */

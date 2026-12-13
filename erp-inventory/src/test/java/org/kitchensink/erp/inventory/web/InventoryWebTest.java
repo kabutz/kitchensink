@@ -45,6 +45,43 @@ class InventoryWebTest {
     @Autowired PlatformService platform;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    /** INV-RANGE-01/02: scalar and derived overflow are actionable form errors with unchanged draft/stock evidence. */
+    @Test
+    void oversizedReceiptValuesShowValidationErrorsWithoutPhysicalEffects() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "WEB-RANGE", "Range entity", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(e -> e.code().equals("WEB-RANGE"))
+                .findFirst().orElseThrow().id();
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        catalog.createFamily(admin, entity, "WEB-RANGE-F", "Range family");
+        catalog.createCategory(admin, entity, "WEB-RANGE-C", "Range category", null);
+        long sku = catalog.createProduct(admin, entity, "WEB-RANGE-SKU", "Range product", "WEB-RANGE-F",
+                "WEB-RANGE-C", "EA", TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "WEB-RANGE-WH", "Range warehouse", null);
+        long bin = inventory.createBin(admin, entity, warehouse, "WEB-RANGE-BIN", "Range bin");
+        MockHttpSession session = session("admin");
+        session.setAttribute("entityId", entity);
+        for (String[] values : java.util.List.of(new String[]{"10000000000000", "1"}, new String[]{"1", "10000000000000"})) {
+            mvc.perform(post("/inventory/receipts").session(session).param("reference", "WEB-RANGE-RCV")
+                            .param("binId", Long.toString(bin)).param("date", "2030-06-15")
+                            .param("description", "Range form").param("skuId", Long.toString(sku))
+                            .param("quantity", values[0]).param("unitCode", "EA").param("unitCost", values[1]))
+                    .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        }
+        assertTrue(inventory.searchReceipts(admin, entity, "WEB-RANGE-RCV", null, 0, 10).entries().isEmpty());
+        long receipt = inventory.createReceipt(admin, entity, "WEB-RANGE-VALUE", bin, java.time.LocalDate.of(2030, 6, 15),
+                "Derived value overflow", java.util.List.of(new org.kitchensink.erp.inventory.api.StockItemRequest(
+                        sku, new BigDecimal("10001"), "EA", new BigDecimal("9999999999999.999999"), null, null,
+                        java.util.List.of(), "Range")));
+        mvc.perform(post("/inventory/receipts/" + receipt + "/post").session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString("line value exceeds")));
+        assertEquals("DRAFT", inventory.receipt(admin, entity, receipt).status());
+        assertTrue(inventory.searchStock(admin, entity, "", null, null, 0, 10).entries().isEmpty());
+        assertTrue(inventory.searchMovements(admin, entity, "WEB-RANGE", 0, 10).entries().isEmpty());
+    }
+
     /** INV-VALID-01: serialized quantity mismatch is a form error, and the same reference can recover. */
     @Test
     void fractionalSerialReceiptShowsValidationErrorAndAcceptsCorrectedQuantity() throws Exception {

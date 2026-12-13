@@ -2,7 +2,140 @@
 
 AI-generated educational example. Not production software.
 
-## Current verified checkpoint — 2026-12-12 21:50 Europe/Athens
+## Current verified checkpoint — 2026-12-13 00:36 Europe/Athens
+
+Assigned worktree kitchensink-logistics / branch feature/logistics; continuation
+base f2382269aadcb5656a9a85ef3f14d1228908b425. Verified source
+347bfde769a0e015809d40cd817005127c21c3a7. Inventory, Procurement and Fulfillment
+remain PARTIAL for whole-scope acceptance; implemented validation/operation/read
+slices READY_FOR_REVIEW. All three measured module/business coverage floors met.
+Coupled physical/journal E2E remains BLOCKED on Core/Finance/Integration contracts.
+
+Owned implementation/review order since base:
+
+1. 053806c Inventory scalar/converted quantity, base-unit cost and captured-value bounds.
+2. 52c4434 parcel measurement persistence bounds; 9d756c4 records combined evidence.
+3. 42ea2f1 supplier catalog update code collisions return friendly errors atomically.
+4. 6e0786c Procurement supplier/document/input/search/permission/immutable read matrix.
+5. 1dae9e7 dated approval FX selection across supported public Pricing pages.
+6. ee83b24 null return payload business validation and disposable context lifetime.
+7. 4b340ef reservation-safe picking, split parcel correction, exceptions and return genealogy matrix.
+8. 347bfde exact long page arithmetic and all four Fulfillment public read families.
+
+Public signatures, DTO identities, quantity precision, existing rounding, stock
+ownership and journal boundaries unchanged. New proposals remain PROPOSED until
+external owner acceptance. Failed physical/receiving inputs preserve transactional
+effects; corrected references/retries and original issue genealogy are verified.
+Supplier-catalog replacement retains its ID. FX capture preserves existing submission/
+order dates and approval snapshots. Fulfillment packing/tracking never reissues stock.
+
+Exact source archived via git archive to
+/var/folders/lh/tf5dfyms2nzb48m0n_qm2lwm0000gn/T/kitchensink-logistics-347bfde-m62usda7.
+Explicit Java 25 `./mvnw clean verify` PASS 2026-12-13 00:36:31 Europe/Athens:
+426 tests, zero failures/errors/skips. Inventory 64, Procurement 28, Fulfillment 25,
+DistributionIT 13. All XML reports identify JVM 25.0.4.1. Packaged named-module,
+real HTTP and restart persistence acceptance passed. Log
+/tmp/logistics-pinned-347bfde-verify.log. This is a local immutable feature-source
+verification; owner integration/release validation on its final merged source remains.
+
+Clean full-pin coverage:
+
+| Module | Module lines | Module branches | Business service lines | Business service branches |
+| --- | --- | --- | --- | --- |
+| Inventory | 1368/1489 (91.87%) | 537/627 (85.65%) | 1212/1270 (95.43%) | 527/613 (85.97%) |
+| Procurement | 1063/1196 (88.88%) | 354/423 (83.69%) | 962/989 (97.27%) | 349/397 (87.91%) |
+| Fulfillment | 967/1063 (90.97%) | 309/380 (81.32%) | 813/837 (97.13%) | 304/350 (86.86%) |
+
+Final same-source `./mvnw -pl erp-inventory,erp-procurement,erp-fulfillment -am
+verify javadoc:javadoc` PASS at 2026-12-13 00:38:23 Europe/Athens: 181/0/0/0.
+Log /tmp/logistics-pinned-347bfde-owned-verify-javadoc.log. The preceding standalone
+javadoc:javadoc invocation failed dependency resolution because reactor artifacts
+were not packaged in that invocation (log /tmp/logistics-pinned-347bfde-javadoc.log).
+Corrected by running the lifecycle and Javadoc together, without shared artifact
+installation, skipped tests or dependency changes. Earlier focused verification/
+Javadoc and baseline defect evidence are recorded in the continuation sections below. Existing missing-tag warnings remain; no tests, doclint,
+module checks or coverage thresholds disabled. Owner baseline Boot 4.2.0 / JaCoCo
+0.8.16 untouched; tests explicitly use Java 25, not a 26/27 compatibility claim.
+
+Changed files are confined to the three owned modules and docs/agents/logistics.
+No POM/module descriptor, migration, shared presentation, Accounting, Sales,
+Workflow, Integration or demo-data file changed. No standalone server, developer DB
+reset, shared snapshot install, branch sync/merge/switch or push issued. Test databases
+are disposable; full acceptance subprocesses completed. UI evidence is real MVC/HTTP,
+not manual browser/responsive inspection. The older committed Fulfillment rollback
+test now closes its context too, preventing fixtures leaking into later read tests.
+
+Next owner actions: review proposals/commits and integrate through the owner process;
+resolve dated partial reserve/release/consume and immutable Sales reservation ownership;
+agree receipt-time price/FX/landed-cost snapshots and Finance matching/source references;
+complete atomic receipt/COGS/return workflow and real-API numerical journal E2E.
+Core/Integration still own migration ordering/upgrade from the previous integration
+revision. No upgrade proof is claimed here. The requisition rounding discrepancy
+(README vs PC-005/current calculation) is recorded in handoff without changing policy.
+Pricing's public page ceiling remains; a targeted as-of contract for larger histories
+requires its owner. Preserve existing physical-only/pending-accounting labels.
+
+## Previous verified checkpoint — 2026-12-12 23:59 Europe/Athens
+
+Assigned worktree/branch reverified at clean continuation base
+f2382269aadcb5656a9a85ef3f14d1228908b425. Implementation commits 053806c
+(Inventory scalar/captured-value bounds) and 52c4434 (parcel measurement bounds).
+Inventory PARTIAL, numeric validation slice READY_FOR_REVIEW and measured coverage
+floors met. Procurement/Fulfillment PARTIAL; parcel slice READY_FOR_REVIEW, broader
+branch coverage below targets. Coupled journal E2E BLOCKED on owner contracts.
+
+INV-RANGE-01/02 now reject quantities/base-unit costs outside existing DECIMAL(19,6)
+and rounded captured values outside DECIMAL(19,2) with business validation errors.
+Tests cover exact maxima, converted overflow, multiple-line transaction rollback,
+full FIFO depletion, cancelled-draft correction/retry, counts/reorder/reservations
+and actual form errors. Existing cumulative-capacity constraint rollback remains
+unchanged and tested. FF-RANGE-01 independently validates each parcel field against
+existing DECIMAL(12,3) kg / DECIMAL(12,2) cm bounds; exact maxima, minimum measurements,
+precision/positivity, duplicate references and real form correction are tested.
+No quantity precision, rounding, migration, consumer signature or journal changes.
+
+Exact source 52c44340a5621ab53ca4995e2f303e117b31f650, archived via git archive to
+/tmp/kitchensink-logistics-52c4434-c_v5lwp9. Explicit Java 25 `./mvnw clean verify`
+PASS at 2026-12-12 23:59:52 Europe/Athens: 406 tests, zero failures/errors/skips.
+Inventory 64, Procurement 18, Fulfillment 15, DistributionIT 13. All report XMLs
+identify JVM 25.0.4.1. Packaged named-module/real HTTP/restart persistence acceptance
+passed. Log /tmp/logistics-pinned-52c4434-verify.log. Owner baseline Boot 4.2.0 /
+JaCoCo 0.8.16 untouched; no Java 26/27 verification claim.
+
+Focused Inventory `./mvnw -pl erp-inventory -am clean verify javadoc:javadoc`
+PASS 82/0/0/0 at 23:47:44, log /tmp/logistics-inventory-range-clean-verify.log.
+Focused Fulfillment `./mvnw -pl erp-fulfillment -am verify javadoc:javadoc`
+PASS 143/0/0/0 at 23:53:12, log /tmp/logistics-parcel-range-verify.log. Both use
+JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home. Existing
+missing-tag Javadoc warnings remain; no checks disabled or thresholds weakened.
+Baseline expected red regressions: Inventory 3/3/0/0 and parcel fields 4/4/0/0,
+logs /tmp/logistics-inventory-range-before.log and /tmp/logistics-parcel-range-before.log.
+Both leaked SQL overflow where tests expected IllegalArgumentException.
+
+Clean-pin coverage (module line/branch; business service line/branch):
+
+| Module | Module lines | Module branches | Service lines | Service branches |
+| --- | --- | --- | --- | --- |
+| Inventory | 1368/1489 (91.87%) | 537/627 (85.65%) | 1212/1270 (95.43%) | 527/613 (85.97%) |
+| Procurement | 999/1189 (84.02%) | 253/413 (61.26%) | 905/982 (92.16%) | 250/387 (64.60%) |
+| Fulfillment | 906/1061 (85.39%) | 246/378 (65.08%) | 752/835 (90.06%) | 241/348 (69.25%) |
+
+No POM/module descriptor, shared presentation, migration, Accounting, Sales, Workflow,
+Integration or demo-data file changed. No standalone server, persistent DB reset,
+shared snapshot install, branch sync/merge/switch or push issued. Test databases
+are disposable; packaged subprocesses completed. UI evidence is real MVC/HTTP,
+not manual browser/responsive inspection. Proposals remain PROPOSED externally;
+local implementation and verification do not imply owner acceptance.
+
+Next ready work: Procurement/Fulfillment public-command/state/read matrices and
+business branch targets. Core agreement still needed on dated partial consume/release
+and immutable Sales reservation ownership. Finance/Core/Integration receipt-time
+price/FX/landed-cost snapshot and migration upgrade policy remain dependencies.
+Integration owns coupled physical/journal orchestration and real-API numerical E2E.
+Preserve physical-only pending-accounting labels and do not infer historical prices
+from subsequently amended purchase orders.
+
+## Previous verified checkpoint — 2026-12-12 21:50 Europe/Athens
 
 Assigned worktree/branch reverified clean at continuation base
 cdfbef63b319c4534b5c09179186686308833931. Implementation commit bbb83d6 fixes
@@ -775,3 +908,164 @@ Inventory service coverage 1206/1264 lines (95.41%), 519/605 branches (85.79%),
 meeting focused business floors. Confirm clean full-pin measurements before final
 handoff. Existing missing-tag Javadoc warnings remain. No schema, wiring, journal,
 Sales, Workflow, demo-data or other-owner source changed.
+
+## Numeric range continuation — base f238226
+
+Verified clean assigned Logistics worktree/branch at
+f2382269aadcb5656a9a85ef3f14d1228908b425. Earlier implementation preserved.
+Inventory PARTIAL (coverage floors met), Procurement/Fulfillment PARTIAL; financial
+orchestration contracts remain pending. Owner baseline expands Java support to
+25–27 with Java 25 still default; this assignment continues testing Java 25 without
+changing shared versions/instructions. New proposal inventory-numeric-range-
+proposal.md precedes scalar/derived value overflow regressions. No owner sync/merge
+issued. Demo data remains owned by Integration and is not edited.
+
+INV-RANGE-01/02 final Java 25 `./mvnw -pl erp-inventory -am clean verify
+javadoc:javadoc` PASS at 2026-12-12 23:47:44 Europe/Athens. Log
+/tmp/logistics-inventory-range-clean-verify.log. Includes exact quantity/cost/value
+bounds, conversion overflow, multi-line atomic rollback, corrected maximum value
+and full depletion, actual form errors, and the existing cumulative bin-capacity
+rollback test (its SQL-constraint behavior is intentionally unchanged). No source
+outside Inventory and Logistics notes changed; no check disabled. Shared JaCoCo
+0.8.16 came from owner baseline, not a local version edit. Existing missing-tag
+Javadoc warnings remain. Parcel range proposal is pending as the next owned slice.
+
+Inventory range committed as 053806c; clean focused verify/Javadoc PASS 82/0/0/0.
+Inventory service coverage 95.43%/85.97%, module 91.87%/85.65% line/branch.
+
+FF-RANGE-01 parcel proposal precedes the next correction. Four independent
+weight/dimension regressions reproduced 4/4/0/0 on baseline, all leaked SQL
+DataIntegrityViolationException instead of business validation. Log
+/tmp/logistics-parcel-range-before.log. Correction reuses the existing exact-decimal
+helper with explicit weight/dimension maxima; no schema/rounding/signature change.
+Tests cover each maximum, overflow, positivity/precision, unchanged snapshots/
+audit/stock, reference correction and actual parcel form rendering. Focused verify
+is running; final result below supersedes pending. Owner baseline pins Boot 4.2.0,
+JaCoCo 0.8.16; these are not Logistics version changes. Runtime remains Java 25.
+
+FF-RANGE-01 Java 25 `./mvnw -pl erp-fulfillment -am verify javadoc:javadoc`
+PASS at 2026-12-12 23:53:12 Europe/Athens: 143/0/0/0 total, including Fulfillment
+15 (13 service/parameterized/MVC cases, 1 controller, 1 separate QA) and Inventory
+64. Log /tmp/logistics-parcel-range-verify.log. All four measurement maxima and
+independent rejection paths, minimum form recovery and unchanged stock/history are
+included. Existing Javadoc missing-tag warnings remain. No test/module/coverage/
+doclint check disabled. Combined immutable full-reactor proof follows the commit.
+
+## Supplier catalog collision continuation — 2026-12-13 00:05 Europe/Athens
+
+PROC-CAT-01 / PC-004: proposal supplier-catalog-collision-proposal.md precedes
+correction to unchanged setSupplierCatalogItem. Baseline real DB test reproduced
+1 test / 1 failure / 0 errors/skips: update leaked DuplicateKeyException instead
+of the business validation error already used for insert. Log
+/tmp/logistics-procurement-catalog-before.log. Both writes now share the same
+collision translation. Tests cover normalized code, different-supplier scope,
+insert/update collisions, no changed snapshots/audit/stock, same-ID correction and
+real POST error/correction. No schema/rounding/signature or journal changes.
+
+Java 25 `./mvnw -pl erp-procurement -am verify javadoc:javadoc` PASS at
+2026-12-13 00:05:22 Europe/Athens: 130/0/0/0 total, Procurement 20. Log
+/tmp/logistics-procurement-catalog-verify.log. Existing Javadoc warnings remain;
+no checks disabled. Public Javadoc/README clarify the tested existing uniqueness
+policy. No full combined-reactor proof of this latest slice yet. Financial E2E and
+coverage limits remain. Rounding inconsistency recorded for owner decision in
+handoff; existing requisition calculation is preserved.
+
+## Procurement public boundary matrix — 2026-12-13 00:13 Europe/Athens
+
+PC-001–015: added six public database matrices for supplier control/contract terminal
+history, supplier/catalog eligibility and field bounds, policy/rating calculations,
+malformed/100-line documents, cancelled requisitions, RFQ/bid eligibility, all seven
+search families and immutable entity-scoped reads. Mutations use real committed
+service transactions in disposable contexts, not an outer test transaction. The
+partial receipt/return scenario preserves received 2 / returned 1 and no physical
+movements. README records feature-to-rule-to-test traceability; no production
+behavior change in this matrix slice.
+
+Java 25 `./mvnw -pl erp-procurement -am clean verify javadoc:javadoc` PASS at
+2026-12-13 00:13:59 Europe/Athens: 136/0/0/0, Procurement 26. Log
+/tmp/logistics-procurement-boundaries-clean-verify.log. Coverage: Procurement module
+1056/1189 lines (88.81%), 345/413 branches (83.54%); JdbcProcurementService
+955/982 lines (97.25%), 340/387 branches (87.86%), meeting both module/business
+floors in this focused pin. Existing Javadoc warnings remain. Early new-test build
+needed explicit generic types for null-containing fixture lists; first search run
+incorrectly assumed newly created entities deny the default viewer. Fixed the test
+by revoking membership through Platform before denial assertions; no access policy
+changed. Combined full-reactor proof follows the commit, not assumed from older pins.
+
+## Procurement dated FX continuation — 2026-12-13 00:17 Europe/Athens
+
+PROC-FX-01 / PC-005/010: proposal procurement-fx-history-proposal.md precedes
+correction to approval FX lookup. Both requisition/PO submission now read supported
+Pricing result pages and select the latest explicit rate on/before their existing
+dates. Same-currency handling, original rounding, snapshots, schema and journals
+unchanged. Baseline two tests: 2/0/2/0, log /tmp/logistics-procurement-fx-before.log;
+101 newer observations hid eligible historical rates and even explicit correction
+could not recover. Tests cover exact-date selection, EUR 90/80 captured amounts,
+missing-rate no-effects, recovery and later observations preserving approval values.
+One corrected-run fixture tried replacing an immutable Pricing pair/date; moved the
+later observation to a distinct date, without changing Pricing behavior.
+
+Java 25 `./mvnw -pl erp-procurement -am clean verify javadoc:javadoc` PASS at
+2026-12-13 00:17:50 Europe/Athens: 138/0/0/0, Procurement 28. Log
+/tmp/logistics-procurement-fx-clean-verify.log. Module 1063/1196 lines (88.88%),
+354/423 branches (83.69%); service 962/989 lines (97.27%), 349/397 branches
+(87.91%). Existing Javadoc warnings remain. Public documentation clarifies date/
+snapshot semantics. Pricing's own page ceiling remains; a targeted as-of read for
+larger histories needs the Pricing owner. No unbounded-history claim or private
+Pricing table access. Combined full proof follows the commit; financial E2E pending.
+
+## Fulfillment null return payload — 2026-12-13 00:22 Europe/Athens
+
+FF-RETURN-VALID-01 proposal return-payload-validation-proposal.md precedes correction
+to unchanged receiveReturn. Baseline two public-command cases failed (2/2/0/0):
+List.copyOf threw NullPointerException before the intended business validation.
+Log /tmp/logistics-fulfillment-null-return-before.log. Null list now rejects
+explicitly; copied input permits the existing null-line validation to run. No
+schema, identity/hash, quantity rounding, authorization or disposition change.
+Tests confirm unchanged approval/stock/issue effects/audit and 0.25-unit corrected
+same-reference receipt/replay into quarantine. Test DB_CLOSE_DELAY changed from -1
+to 0 so dirty contexts release their disposable DB; the first combined run exposed
+two committed return fixtures leaking into an older total-count assertion. No
+production or persistent developer DB touched. Initial fixture import corrected.
+
+Java 25 `./mvnw -pl erp-fulfillment -am verify javadoc:javadoc` PASS at
+2026-12-13 00:22:45 Europe/Athens: 145/0/0/0, Fulfillment 17. Log
+/tmp/logistics-fulfillment-null-return-verify.log. Existing Javadoc warnings remain;
+no checks disabled. Follow-up ready: Fulfillment public operation/read matrix and
+combined full-reactor pin. Broader financial integration remains pending.
+
+## Fulfillment operation matrix — 2026-12-13 00:26 Europe/Athens
+
+Four real public transaction matrices cover reservation selections/partial picks,
+split 0.4 + 0.6 parcel contents/correction/frozen packing, manual exception/delivery
+validation, and return payload/inspection/disposition genealogy. No production
+behavior changes in this test slice. README contains rule-to-test traceability.
+Java 25 `./mvnw -pl erp-fulfillment -am clean verify javadoc:javadoc` PASS at
+00:26:05: 149/0/0/0, Fulfillment 21. Log
+/tmp/logistics-fulfillment-boundaries-clean-verify.log. Module 962/1063 lines
+(90.50%), 295/380 branches (77.63%); service 808/837 lines (96.54%), 290/350
+branches (82.86%). Business branch floor still unmet. Next ready work: public
+Fulfillment paging/entity read bounds and final combined pin. Financial E2E pending.
+
+## Fulfillment paging/read correction — 2026-12-13 00:31 Europe/Athens
+
+FF-READ-VALID-01 proposal fulfillment-page-arithmetic-proposal.md precedes four-line
+correction: widen page before adding 1 in every search hasNext formula. Existing
+page/offset policy and filters unchanged. Baseline four independent real API cases
+failed 4/4/0/0 (false expected, true returned), log
+/tmp/logistics-fulfillment-page-before.log. Expanded public read matrix covers real
+counts/pages, maximum offset, invalid offsets/size/text, literal filters, entity
+access, immutable documents/history and original issue/empty quarantine effects.
+Additional draft-order/country/code/return-retry and carrier transit/exception cases
+preserve quantities and genealogy. No schema/consumer signature or journal changes.
+
+Java 25 `./mvnw -pl erp-fulfillment -am clean verify javadoc:javadoc` PASS at
+2026-12-13 00:31:04 Europe/Athens: 153/0/0/0, Fulfillment 25. Log
+/tmp/logistics-fulfillment-page-clean-verify.log. Module 967/1063 lines (90.97%),
+309/380 branches (81.32%); service 813/837 lines (97.13%), 304/350 branches
+(86.86%). Both module/business floors now met in this focused pin. A first combined
+read run counted an older committed rollback-test fixture; that existing non-outer-
+transaction test now dirties its context after completion, with DB_CLOSE_DELAY=0,
+so committed fixtures are actually isolated. Missing assertFalse import corrected
+before regression measurement. No checks disabled. Combined immutable full-reactor
+verification follows the commit; whole-scope financial E2E is still pending.

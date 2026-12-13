@@ -127,3 +127,48 @@ Database tests `maximumRfqClosureReasonPreservesBidHistoryAndRejectsOverflow` an
 `maximumAwardRationalePreservesDecisionAndPurchaseOrderEvidence` cover both bounds,
 all affected histories, one selected award, 10 EA at 10.0000 = 100.00 transferred
 to the PO, closure retries and zero stock movements. No financial posting is added.
+
+## Supplier catalog code correction
+
+PROC-CAT-01 / PC-004: supplier-item codes are unique within each entity/supplier.
+Insertion and replacement both reject a code belonging to another SKU with the
+same friendly validation message. Rejected changes preserve every existing item
+snapshot and audit history. Correcting the code updates the same supplier/SKU ID;
+the same code for a different supplier remains valid. No stock or journal changes.
+Service and actual form tests cover collision, unchanged state and correction.
+
+## Public boundary verification
+
+The database-backed `ProcurementServiceTest` matrix supplements PC-001–015:
+
+| Rules | Public behavior | Test |
+| --- | --- | --- |
+| PC-002/003 | Block/unblock no-ops, required reasons, contract dates and terminal transitions preserve history | supplierControlAndContractBoundariesPreserveHistory |
+| PC-001/004 | Supplier/catalog eligibility, compatible units, exact price precision, currency and lead-time bounds preserve live snapshots | supplierCatalogEligibilityAndInputBoundariesAreAtomic |
+| PC-005/014 | Policy/rating limits reject atomically; 1/1/1 and 5/5/5 observations average to 3.00 | settingsAndSupplierRatingBoundariesPreservePriorValues |
+| PC-005/006/010 | Malformed line sets leave no document/history; 100 lines are accepted; cancelled requisitions remain terminal | requisitionAndOrderInputBoundariesLeaveNoPartialDocuments |
+| PC-007/008/009 | Invitation counts, expired opening, complete matching bids, withdrawal and closed RFQ eligibility | rfqAndBidEligibilityPreserveUnchangedSnapshotsOnRejection |
+| PC-001/015 | All seven search families validate input/page bounds, literal text and entity access; immutable detail/history reads preserve quantities | publicSearchAndDocumentReadsPreserveEntityScopeAndImmutableSnapshots |
+
+Each matrix test uses real public CRM/Catalog/Pricing/Platform fixtures and committed
+service transactions against a disposable Flyway/H2 database. The test context is
+recreated between these methods; no developer data or foreign-table writes are
+used to manufacture eligibility. Viewer denial first revokes the default new-entity
+membership through Platform's public API. A partial receipt/return read scenario
+retains gross received 2 and returned 1, with no Inventory movement or journal.
+
+## Dated approval FX history
+
+PC-005/010 / PROC-FX-01: approval FX selection reads all supported pages from the
+public Pricing API, rather than only the newest 100 observations. It selects the
+latest source/functional-currency observation on or before requisition submission
+date or PO order date. At USD 100, a captured rate 0.90000000 yields EUR 90.00;
+a PO dated earlier at 0.80000000 captures EUR 80.00. Adding later observations
+does not recompute either approval snapshot. No inverse or default rate is invented.
+
+Tests create 101 newer observations ahead of eligible historical dates; exact-date
+selection, missing-rate rejection, unchanged draft/history/audit and explicit-rate
+recovery are verified through real Pricing APIs. Existing requisition/PO rounding
+is preserved. Pricing's public page ceiling still applies; an unbounded targeted
+as-of read for histories beyond that ceiling requires a Pricing owner contract.
+There is no direct Pricing table access or financial posting.

@@ -67,6 +67,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class JdbcFulfillmentService implements FulfillmentService {
     private static final BigDecimal MAX_QUANTITY = new BigDecimal("9999999999999.999999");
+    /** Existing DECIMAL(12,3) gross-weight storage bound in kilograms. */
+    private static final BigDecimal MAX_WEIGHT_KG = new BigDecimal("999999999.999");
+    /** Existing DECIMAL(12,2) outer-dimension storage bound in centimetres. */
+    private static final BigDecimal MAX_DIMENSION_CM = new BigDecimal("9999999999.99");
     private static final int MAX_PAGE_SIZE = 100;
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -197,7 +201,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         + "ORDER BY w.created_at DESC, w.id DESC LIMIT ? OFFSET ?",
                 Long.class, entityId, state, state, query, query, query, query, size, page * size);
         return new FulfillmentPage<>(ids.stream().map(id -> pickWave(actor, entityId, id)).toList(),
-                total, (long) (page + 1) * size < total);
+                total, (page + 1L) * size < total);
     }
 
     /** {@inheritDoc} */
@@ -357,10 +361,10 @@ public class JdbcFulfillmentService implements FulfillmentService {
         requireStatus(shipment.status(), "PACKING", "Parcels can only be changed before packing is frozen.");
         String ref = reference(reference, "parcel reference");
         String packageType = required(packaging, 60, "packaging type");
-        BigDecimal weight = positiveDecimal(weightKg, "parcel weight", 3);
-        BigDecimal length = positiveDecimal(lengthCm, "parcel length", 2);
-        BigDecimal width = positiveDecimal(widthCm, "parcel width", 2);
-        BigDecimal height = positiveDecimal(heightCm, "parcel height", 2);
+        BigDecimal weight = positiveDecimal(weightKg, "parcel weight", 3, MAX_WEIGHT_KG);
+        BigDecimal length = positiveDecimal(lengthCm, "parcel length", 2, MAX_DIMENSION_CM);
+        BigDecimal width = positiveDecimal(widthCm, "parcel width", 2, MAX_DIMENSION_CM);
+        BigDecimal height = positiveDecimal(heightCm, "parcel height", 2, MAX_DIMENSION_CM);
         try {
             long id = insertId("INSERT INTO fulfillment_parcel "
                             + "(entity_id, shipment_id, reference, packaging, weight_kg, length_cm, width_cm, height_cm) "
@@ -735,7 +739,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         rs.getString("detail"), rs.getString("status"), rs.getString("resolution"),
                         instant(rs, "opened_at"), instant(rs, "resolved_at")),
                 entityId, status, status, size, page * size);
-        return new FulfillmentPage<>(rows, total, (long) (page + 1) * size < total);
+        return new FulfillmentPage<>(rows, total, (page + 1L) * size < total);
     }
 
     /** {@inheritDoc} */
@@ -750,8 +754,11 @@ public class JdbcFulfillmentService implements FulfillmentService {
         if (authorization.status() != SalesReturnStatus.APPROVED) {
             throw new IllegalArgumentException("Only an approved Sales return can be physically received.");
         }
+        if (requestedLines == null) {
+            throw new IllegalArgumentException("Return receipt lines are required.");
+        }
         TreeMap<Integer, BigDecimal> quantities = new TreeMap<>();
-        for (ReturnLineRequest request : List.copyOf(requestedLines)) {
+        for (ReturnLineRequest request : new ArrayList<>(requestedLines)) {
             if (request == null || request.salesLineNumber() <= 0) {
                 throw new IllegalArgumentException("Return lines must identify an authorized Sales line.");
             }
@@ -866,7 +873,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         + "ORDER BY r.received_at DESC, r.id DESC LIMIT ? OFFSET ?",
                 Long.class, entityId, state, state, query, query, query, query, size, page * size);
         return new FulfillmentPage<>(ids.stream().map(id -> returnDocument(actor, entityId, id)).toList(),
-                total, (long) (page + 1) * size < total);
+                total, (page + 1L) * size < total);
     }
 
     /** {@inheritDoc} */
@@ -1138,7 +1145,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
                         + "ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?",
                 Long.class, entityId, state, state, query, query, query, query, query, query, query, size, page * size);
         return new FulfillmentPage<>(ids.stream().map(id -> shipment(actor, entityId, id)).toList(),
-                total, (long) (page + 1) * size < total);
+                total, (page + 1L) * size < total);
     }
 
     private List<ShippingRate> ratesByKey(Actor actor, long entityId, long shipmentId, String key) {
@@ -1441,9 +1448,18 @@ public class JdbcFulfillmentService implements FulfillmentService {
         }
     }
 
-    private static BigDecimal positiveDecimal(BigDecimal value, String field, int scale) {
-        if (value == null || value.signum() <= 0) {
-            throw new IllegalArgumentException("Invalid " + field + ".");
+    /**
+     * Validates one exact positive measurement against its existing storage precision/range.
+     * @param value supplied measurement
+     * @param field operator-facing measurement name
+     * @param scale supported decimal places, without rounding nonzero digits
+     * @param maximum largest representable value in the existing column
+     * @return the normalized exact measurement
+     * @throws IllegalArgumentException if positivity, range or precision fails
+     */
+    private static BigDecimal positiveDecimal(BigDecimal value, String field, int scale, BigDecimal maximum) {
+        if (value == null || value.signum() <= 0 || value.compareTo(maximum) > 0) {
+            throw new IllegalArgumentException(field + " must be positive and no greater than " + maximum + ".");
         }
         try {
             return value.setScale(scale, RoundingMode.UNNECESSARY);
