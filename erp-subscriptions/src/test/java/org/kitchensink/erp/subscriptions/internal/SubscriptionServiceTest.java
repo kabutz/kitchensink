@@ -7,6 +7,7 @@ import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionBillingPreview;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -316,6 +319,98 @@ class SubscriptionServiceTest {
                 accountId, firstPlan, TODAY.minusMonths(2).withDayOfMonth(1));
         assertThrows(IllegalArgumentException.class, () -> subscriptions.changePlan(
                 ADMIN, 1, overdue, secondPlan, TODAY.plusMonths(1), "Preview first"));
+    }
+
+    /**
+     * Checks the inclusive final service day for same-day and exact-renewal cancellations.
+     */
+    @Test
+    @Transactional
+    void cancellationIncludesStartDayAndRenewsIntoFinalDay() {
+        LocalDate januaryFirst = LocalDate.of(2026, 1, 1);
+        clock.setDate(januaryFirst);
+        long accountId = customer("SUB-TEST-BOUNDARY-CUSTOMER");
+
+        long startPlan = plan("SUB-BOUNDARY-START", "Start-day plan", "31.00",
+                "0", "0", "0");
+        long startContract = subscriptions.createContract(ADMIN, 1, "SUB-START-DAY",
+                accountId, startPlan, januaryFirst);
+        subscriptions.cancelContract(ADMIN, 1, startContract, januaryFirst, "End on start");
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, januaryFirst));
+        List<SubscriptionBillingPreview> startPreviews =
+                subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-START-DAY", 0, 10).entries();
+        assertEquals(januaryFirst, startPreviews.getFirst().periodStart());
+        assertEquals(januaryFirst, startPreviews.getFirst().periodEnd());
+        assertEquals("1.00", startPreviews.getFirst().amount().toPlainString());
+        assertEquals(0, subscriptions.previewRenewals(ADMIN, 1, januaryFirst));
+
+        LocalDate decemberFirst = LocalDate.of(2025, 12, 1);
+        clock.setDate(januaryFirst);
+        long renewalPlan = plan("SUB-BOUNDARY-RENEWAL", "Renewal-boundary plan", "31.00",
+                "0", "0", "0");
+        long renewalContract = subscriptions.createContract(ADMIN, 1, "SUB-RENEWAL-DAY",
+                accountId, renewalPlan, decemberFirst);
+        subscriptions.cancelContract(ADMIN, 1, renewalContract, januaryFirst, "End at renewal");
+        assertEquals(2, subscriptions.previewRenewals(ADMIN, 1, januaryFirst));
+        List<SubscriptionBillingPreview> renewalPreviews =
+                subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-RENEWAL-DAY", 0, 10)
+                        .entries().stream()
+                        .sorted(Comparator.comparing(SubscriptionBillingPreview::periodStart))
+                        .toList();
+        assertEquals(List.of(
+                        decemberFirst,
+                        januaryFirst),
+                renewalPreviews.stream().map(SubscriptionBillingPreview::periodStart).toList());
+        assertEquals(List.of(
+                        LocalDate.of(2025, 12, 31),
+                        januaryFirst),
+                renewalPreviews.stream().map(SubscriptionBillingPreview::periodEnd).toList());
+        assertEquals(List.of("31.00", "1.00"),
+                renewalPreviews.stream().map(preview -> preview.amount().toPlainString()).toList());
+        assertEquals(0, subscriptions.previewRenewals(ADMIN, 1, januaryFirst));
+    }
+
+    /**
+     * Checks that catch-up does not bill before cancellation and a retry changes no notice or period.
+     */
+    @Test
+    @Transactional
+    void scheduledMidCycleCancellationIsInclusiveAndRetrySafe() {
+        LocalDate januaryFirst = LocalDate.of(2026, 1, 1);
+        LocalDate januaryNinth = LocalDate.of(2026, 1, 9);
+        LocalDate januaryTenth = LocalDate.of(2026, 1, 10);
+        clock.setDate(januaryNinth);
+        long accountId = customer("SUB-TEST-MID-CYCLE-CUSTOMER");
+        long planId = plan("SUB-BOUNDARY-MID", "Mid-cycle plan", "31.00",
+                "0", "0", "0");
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-MID-CYCLE",
+                accountId, planId, januaryFirst);
+        subscriptions.cancelContract(ADMIN, 1, contractId, januaryTenth, "Scheduled tenth");
+
+        assertEquals(0, subscriptions.previewRenewals(ADMIN, 1, januaryNinth));
+        assertTrue(subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-MID-CYCLE", 0, 10)
+                .entries().isEmpty());
+
+        clock.setDate(januaryTenth);
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, januaryTenth));
+        SubscriptionBillingPreview preview =
+                subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-MID-CYCLE", 0, 10)
+                        .entries().getFirst();
+        assertEquals(januaryFirst, preview.periodStart());
+        assertEquals(januaryTenth, preview.periodEnd());
+        assertEquals("10.00", preview.amount().toPlainString());
+        assertEquals(SubscriptionContractStatus.CANCELLED,
+                subscriptions.contract(VIEWER, 1, contractId).status());
+
+        int noticesBeforeRetry = platform.inbox(ADMIN, 1).size();
+        subscriptions.cancelContract(ADMIN, 1, contractId, januaryTenth, "Scheduled tenth");
+        assertEquals(noticesBeforeRetry, platform.inbox(ADMIN, 1).size());
+        assertEquals(0, subscriptions.previewRenewals(ADMIN, 1, januaryTenth));
+        assertEquals(1, subscriptions.searchBillingPreviews(VIEWER, 1, "SUB-MID-CYCLE", 0, 10)
+                .total());
+        assertEquals(1, subscriptions.history(VIEWER, 1, contractId).stream()
+                .filter(event -> event.eventType().equals("CANCELLATION_EFFECTIVE"))
+                .count());
     }
 
     private long customer(String reference) {

@@ -343,7 +343,7 @@ public class JdbcSubscriptionService implements SubscriptionService {
         SubscriptionContract contract = lockContract(entityId, contractId);
         LocalDate today = LocalDate.now(clock);
         if (contract.status() == SubscriptionContractStatus.CANCELLED
-                || (contract.cancelledOn() != null && !today.isBefore(contract.cancelledOn()))) {
+                || (contract.cancelledOn() != null && today.isAfter(contract.cancelledOn()))) {
             throw new IllegalArgumentException("Usage cannot be recorded after the cancellation date");
         }
         if (periodStart == null) {
@@ -505,19 +505,22 @@ public class JdbcSubscriptionService implements SubscriptionService {
         LocalDate periodStart = latestPeriodStart(entityId, contract);
         LocalDate due = nextBoundary(contract, periodStart);
         while (periodStart.isBefore(throughDate.plusDays(1))
-                && (contract.cancelledOn() == null || periodStart.isBefore(contract.cancelledOn()))) {
-            boolean cancellationCutoff = contract.cancelledOn() != null
+                && (contract.cancelledOn() == null || !periodStart.isAfter(contract.cancelledOn()))) {
+            boolean cancellationInside = contract.cancelledOn() != null
+                    && !contract.cancelledOn().isBefore(periodStart)
                     && contract.cancelledOn().isBefore(due);
-            if (due.isAfter(throughDate) && (!cancellationCutoff
-                    || contract.cancelledOn().isAfter(throughDate))) {
-                break;
+            if (due.isAfter(throughDate)) {
+                if (!cancellationInside
+                        || contract.cancelledOn().isAfter(throughDate)) {
+                    break;
+                }
             }
-            LocalDate periodEnd = cancellationCutoff ? contract.cancelledOn() : due.minusDays(1);
+            LocalDate periodEnd = cancellationInside ? contract.cancelledOn() : due.minusDays(1);
             if (!hasPreview(entityId, contractId, periodStart)) {
                 created += createPreview(actor, entityId, contract, periodStart, periodEnd,
-                        cancellationCutoff ? contract.cancelledOn() : due);
+                        cancellationInside ? contract.cancelledOn() : due);
             }
-            if (cancellationCutoff) {
+            if (cancellationInside) {
                 break;
             }
             periodStart = due;
