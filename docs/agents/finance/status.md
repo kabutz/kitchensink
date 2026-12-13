@@ -11,10 +11,11 @@ AI-generated educational example. Not production software.
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
 | Base / audited source | `8dada80c9d0b5e0014827f9fc43a6dc02abe8700` |
 | Scope | Finance proposal in `docs/agents/finance/fixed-asset-posting-decision.md`; no runtime code or shared posting document changes |
+| Published checkpoint | Commit `7d33fef`; draft [PR #266](https://github.com/kabutz/kitchensink/pull/266) |
 | Verification | `git diff --check` passed; independent arithmetic checks passed for balanced examples 008–014. No application tests run (documentation-only decision). |
 | Current state | Finance accepts its proposal portion; Operations, Integration and Core acceptance was requested in [issue comment](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7676242420) and remains outstanding. The overall record is not approved/available. |
 | Blocker | Required cross-owner decisions are outstanding. `origin/master` advanced to `570aa58` after assignment; this branch is two commits behind. No merge was attempted. |
-| Next action | Preserve the proposal checkpoint and release the active slot as blocked while awaiting required owner decisions; resume only through the dispatcher/owner process. |
+| Next action | Keep PR #266 draft and the issue blocked pending owner decisions; resume only through the dispatcher/owner process. |
 
 ## Previously verified integrated-baseline checkpoint
 

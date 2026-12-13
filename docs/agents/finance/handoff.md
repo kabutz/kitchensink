@@ -128,6 +128,9 @@ AI-generated educational example. Not production software.
 - Finance proposal: `docs/agents/finance/fixed-asset-posting-decision.md` on
   `issue/29-ks-19-007-agree-the-fixed-asset-posting-map-and-ownership-of-acq`,
   based on audited `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`.
+- Published checkpoint: commit `7d33fef`, draft
+  [PR #266](https://github.com/kabutz/kitchensink/pull/266). Keep it draft;
+  it references #29 without closing it.
 - The proposal covers eligible same-entity AP expense-line capitalization,
   entity-mapped roles, source evidence, dimensions, periods, transaction
   ownership, disposal proceeds vs settlement, reversals, and independently
