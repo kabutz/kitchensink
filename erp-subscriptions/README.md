@@ -21,6 +21,7 @@ the focused module test suite; the packaged application route is
 | SUB-007 | The monthly charge is `max(monthly fee + max(usage - included units, 0) × fee per unit, minimum commitment)`. A partial cancellation multiplies by active inclusive days / actual scheduled cycle days, divides at 12 decimal places HALF_UP, then rounds once to the currency minor-unit scale HALF_UP. The cancelled date is included in service. A contract starting Jan 1 and cancelled Jan 1 previews EUR 1.00 for Jan 1-Jan 1; a Dec 1 start cancelled Jan 1 produces a Dec 1-Dec 31 EUR 31.00 period and a Jan 1-Jan 1 EUR 1.00 period. Example: EUR 31.00 for 10 of 31 active days previews EUR 10.00. |
 | SUB-008 | Renewal runs accept an inclusive date no later than today and catch up due periods chronologically. Contract locking, unique period constraints and stable usage keys protect retries. Only `PREVIEW` records are produced; no invoice, receivable or journal is posted. |
 | SUB-009 | Plans, contracts, usage, rate history, lifecycle events, previews, notices and searches are entity-scoped. Mutations require the local administrator persona; reads respect Platform entity access. |
+| SUB-010 | A new contract requires a same-entity, unmerged CRM account with a customer identifier. Customer-only and customer/supplier accounts are eligible; supplier-only, merged, missing and foreign accounts are rejected without contract or initial-rate side effects. Historical contracts remain readable, and exact reference replay returns the original ID after merge; changed terms still fail. |
 
 Contract states: `ACTIVE` → `CANCELLATION_SCHEDULED` → `CANCELLED`, or
 `ACTIVE` → `CANCELLED` for an effective-today cancellation. Scheduled
@@ -74,6 +75,7 @@ seeding business data into production migrations.
 | Catch-up retry, preview-only behavior and restart persistence | SUB-008 | Same scenario checks zero new previews on rerun and reloads the file database in a new JVM. |
 | Effective-dated upgrade and cancellation/proration retry | SUB-005, SUB-006, SUB-007 | Same scenario checks a too-early rate change, accepted boundary change, exact cancellation retry and calculated partial amount. |
 | Timeline, entity-accessible reads and mutation permission | SUB-006, SUB-009 | Same scenario renders usage/rate/history detail and verifies Viewer mutation denial. |
+| Customer eligibility and merge replay | SUB-010 | `SubscriptionCustomerEligibilityTest` verifies customer-only and dual accounts, rejects supplier-only/merged/missing/foreign accounts without side effects, and preserves exact retry after merge. |
 
 The remaining multi-currency conversion, additional concurrent duplicate
 request and broader entity-isolation cases are not claimed as covered by this
