@@ -34,6 +34,15 @@ invalid journal rolls back all batch and journal writes. This public command is
 the explicit entry point for import and scheduled posting jobs; the linked
 journal records remain the ledger's authoritative entries.
 
+| Rule | Invariant | Behavioral regression |
+| --- | --- | --- |
+| ACCT-BATCH-01 | Batch size is 1–100; child amounts are nonnegative exact cents. | `batchJournalCountBoundariesAreEnforced`, `invalidAmountsDoNotCreateBatchOrJournals` |
+| ACCT-BATCH-02 | Exact normalized retries return the persisted batch; changed batch/child content or order conflicts without new effects. | `batchPostingIsDurableIdempotentAndSearchable` |
+| ACCT-BATCH-03 | Batch identity, child journals and reads are scoped to one entity; foreign accounts cannot enter a batch. | `batchSourceAndReadsAreEntityScoped` |
+| ACCT-BATCH-04 | Concurrent exact requests serialize to one batch and one ordered set of child journals. | `concurrentExactRetriesCreateOneBatch` |
+| ACCT-BATCH-05 | A late invalid child or date outside the open period rolls back the batch, links, journals, lines, status history and audit events; the source is reusable after correction. | `invalidChildRollsBackEntireBatch`, `dateOutsideOpenPeriodRollsBackBatchAndAllowsCorrection` |
+| ACCT-BATCH-06 | Only administrators post; authorized viewers can query batches and pages. | `batchPostingIsDurableIdempotentAndSearchable` |
+
 ## Reports and worked example
 
 Trial balance totals only POSTED and REVERSED journal lines through the
@@ -94,9 +103,11 @@ This module simulates accounting for education and is not production software.
 `AccountingServiceTest` exercises posting, idempotency, reversal, reports,
 period close, concurrency, recurring accruals, entity/role boundaries,
 consolidation, and the worked reference scenario. `AccountingPostingBatchTest`
-verifies exact retries, pagination, authorization and transaction rollback
-after a later journal fails. `AccountingWebTest` covers rendered local pages
-and form/redirect behavior, including batch creation and detail. `DistributionIT`
+verifies canonical amount-scale retries, changed-payload conflicts, paging,
+1/100 count boundaries, concurrent replay, entity isolation, write
+authorization, database rereads, and late-child/period rejection rollback
+with corrected source recovery. `AccountingWebTest` covers rendered local pages and
+form/redirect behavior, including batch creation and detail. `DistributionIT`
 exercises the named-module distribution, role checks and persistence across
 restart.
 See `docs/business-rules.md` and `docs/implementation-status.md` for the

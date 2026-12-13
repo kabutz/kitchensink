@@ -43,11 +43,35 @@
 
   <section class="mb-4">
     <h2>Usage readings</h2>
+    <p><strong>Current unbilled period:</strong>
+      <span th:text="${currentPeriodStart}"></span></p>
     <form method="get" th:action="@{/subscriptions/contracts/{id}(id=${contract.id()})}" class="row g-2">
       <div class="col-auto"><label class="form-label" for="periodStart">Service period start</label>
         <input id="periodStart" class="form-control" type="date" name="periodStart" th:value="${periodStart}" required></div>
       <div class="col-auto align-self-end"><button class="btn btn-secondary">Load usage period</button></div>
     </form>
+    <form th:if="${actor.role().name() == 'ADMIN' and contract.status().name() != 'CANCELLED'}"
+          method="post" th:action="@{/subscriptions/usage}" class="row g-2 mt-2">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <input type="hidden" name="contractId" th:value="${contract.id()}">
+      <input type="hidden" name="periodStart" th:value="${currentPeriodStart}">
+      <div class="col-auto">
+        <label class="form-label" for="contextSourceKey">Stable source key</label>
+        <input id="contextSourceKey" class="form-control" name="sourceKey" maxlength="80" required>
+      </div>
+      <div class="col-auto">
+        <label class="form-label" for="contextQuantity">Usage quantity</label>
+        <input id="contextQuantity" class="form-control" name="quantity" type="number"
+               min="0" step="0.000001" required>
+      </div>
+      <div class="col-auto">
+        <label class="form-label" for="contextRecordedOn">Recorded on</label>
+        <input id="contextRecordedOn" class="form-control" name="recordedOn" type="date"
+               th:value="${#temporals.format(#temporals.createNow(), 'yyyy-MM-dd')}" required>
+      </div>
+      <div class="col-auto align-self-end"><button class="btn btn-primary">Record usage</button></div>
+    </form>
+    <p th:if="${actor.role().name() != 'ADMIN'}" class="text-muted">Usage entry is available only to an administrator for this entity.</p>
     <table class="table table-sm mt-2">
       <thead><tr><th>Source key</th><th>Quantity</th><th>Period start</th><th>Recorded on</th></tr></thead>
       <tbody><tr th:each="reading : ${usage}">

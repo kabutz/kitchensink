@@ -1,6 +1,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.subscriptions.internal;
 
+import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
@@ -179,8 +180,6 @@ public class JdbcSubscriptionService implements SubscriptionService {
             throw new IllegalArgumentException("Contract start date is required");
         }
         String normalizedReference = requiredText(reference, 40, "Contract reference").toUpperCase(Locale.ROOT);
-        crm.account(actor, entityId, accountId);
-        SubscriptionPlan plan = findPlan(entityId, planId);
         List<Long> existingContract = jdbc.queryForList(
                 "SELECT id FROM subscription_contract WHERE entity_id = ? AND reference = ?",
                 Long.class, entityId, normalizedReference);
@@ -192,6 +191,18 @@ public class JdbcSubscriptionService implements SubscriptionService {
             }
             throw new IllegalArgumentException("Contract reference already exists with different terms");
         }
+        CrmAccount account = crm.account(actor, entityId, accountId);
+        if (account.entityId() != entityId) {
+            throw new IllegalArgumentException("CRM account belongs to a different legal entity");
+        }
+        if (account.mergedIntoAccountId() != null) {
+            throw new IllegalArgumentException("Merged CRM accounts cannot start a subscription contract");
+        }
+        if (account.customerIdentifier() == null || account.customerIdentifier()
+                .isBlank()) {
+            throw new IllegalArgumentException("CRM account must have a customer identifier");
+        }
+        SubscriptionPlan plan = findPlan(entityId, planId);
         LocalDate nextBilling = anchoredDate(startsOn.plusMonths(1), startsOn.getDayOfMonth());
         long id;
         try {
@@ -228,6 +239,17 @@ public class JdbcSubscriptionService implements SubscriptionService {
     public SubscriptionContract contract(Actor actor, long entityId, long contractId) {
         platform.legalEntity(actor, entityId);
         return findContract(entityId, contractId);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public LocalDate currentPeriodStart(Actor actor, long entityId, long contractId) {
+        platform.legalEntity(actor, entityId);
+        SubscriptionContract contract = findContract(entityId, contractId);
+        return latestPeriodStart(entityId, contract);
     }
 
     /**
@@ -342,10 +364,6 @@ public class JdbcSubscriptionService implements SubscriptionService {
         platform.legalEntity(actor, entityId);
         SubscriptionContract contract = lockContract(entityId, contractId);
         LocalDate today = LocalDate.now(clock);
-        if (contract.status() == SubscriptionContractStatus.CANCELLED
-                || (contract.cancelledOn() != null && today.isAfter(contract.cancelledOn()))) {
-            throw new IllegalArgumentException("Usage cannot be recorded after the cancellation date");
-        }
         if (periodStart == null) {
             throw new IllegalArgumentException("Usage must belong to the current unbilled service period");
         }
@@ -373,6 +391,16 @@ public class JdbcSubscriptionService implements SubscriptionService {
             }
             return prior;
         }
+        if (contract.status() == SubscriptionContractStatus.CANCELLED
+                || (contract.cancelledOn() != null && today.isAfter(contract.cancelledOn()))) {
+            throw new IllegalArgumentException("Usage cannot be recorded after the cancellation date");
+        }
+        if (periodStart.isBefore(contract.startsOn())) {
+            throw new IllegalArgumentException("Usage cannot be recorded before the contract starts");
+        }
+        if (periodStart.isAfter(recordedOn)) {
+            throw new IllegalArgumentException("Usage cannot be recorded before its service period begins");
+        }
         if (hasPreview(entityId, contractId, periodStart)) {
             throw new IllegalArgumentException("Usage cannot change after a billing preview is created");
         }
@@ -380,11 +408,60 @@ public class JdbcSubscriptionService implements SubscriptionService {
         if (!periodStart.equals(expectedStart)) {
             throw new IllegalArgumentException("Usage must belong to the current unbilled service period");
         }
-        long id = insertId("""
-                INSERT INTO subscription_usage
-                (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, entityId, contractId, periodStart, normalizedKey, quantity, recordedOn, actor.id());
+        BigDecimal openCycleUsage = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(quantity), 0)
+                FROM subscription_usage
+                WHERE entity_id = ? AND contract_id = ? AND period_start = ?
+                """, BigDecimal.class, entityId, contractId, periodStart);
+        BigDecimal resultingUsage = openCycleUsage.add(quantity);
+        if (!decimalFits(resultingUsage, 19, 6)) {
+            throw new IllegalArgumentException("Usage total cannot be saved in the subscription usage range "
+                    + "for contract " + contract.reference() + " and period " + periodStart
+                    + "; correct the reading to a smaller quantity");
+        }
+        Rate rate = rateFor(entityId, contractId, periodStart);
+        BigDecimal usageCharge = resultingUsage.subtract(rate.includedUnits())
+                .max(ZERO)
+                .multiply(rate.feePerUnit());
+        BigDecimal resultingFullCharge = rate.monthlyFee()
+                .add(usageCharge)
+                .max(rate.minimumCommitment())
+                .setScale(Currency.getInstance(rate.currency()).getDefaultFractionDigits(), RoundingMode.HALF_UP);
+        if (!decimalFits(resultingFullCharge, 19, 4)) {
+            throw new IllegalArgumentException("Usage full charge exceeds DECIMAL(19,4) for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + "; correct the reading to a smaller quantity");
+        }
+        long id;
+        try {
+            id = insertId("""
+                    INSERT INTO subscription_usage
+                    (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, entityId, contractId, periodStart, normalizedKey, quantity, recordedOn, actor.id());
+        } catch (DuplicateKeyException collision) {
+            SubscriptionUsage prior = jdbc.query("""
+                                    SELECT id, period_start, source_key, quantity, recorded_on
+                                    FROM subscription_usage
+                                    WHERE entity_id = ? AND contract_id = ? AND source_key = ?
+                                    """, (rs, row) -> new SubscriptionUsage(rs.getLong("id"),
+                                    rs.getDate("period_start")
+                                            .toLocalDate(), rs.getString("source_key"),
+                                    rs.getBigDecimal("quantity"), rs.getDate("recorded_on")
+                                    .toLocalDate()),
+                            entityId, contractId, normalizedKey)
+                    .stream()
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Concurrent usage replay could not resolve the saved reading", collision));
+            if (!prior.periodStart().equals(periodStart) || prior.quantity()
+                    .compareTo(quantity) != 0
+                    || !prior.recordedOn().equals(recordedOn)) {
+                throw new IllegalArgumentException(
+                        "Usage source key was already used with a different payload", collision);
+            }
+            return prior;
+        }
         platform.recordAuditEvent(actor, "Subscription usage recorded for contract "
                 + contract.reference() + " period " + periodStart);
         return new SubscriptionUsage(id, periodStart, normalizedKey, quantity, recordedOn);
@@ -550,20 +627,37 @@ public class JdbcSubscriptionService implements SubscriptionService {
                 SELECT COALESCE(SUM(quantity), 0) FROM subscription_usage
                 WHERE entity_id = ? AND contract_id = ? AND period_start = ?
                 """, BigDecimal.class, entityId, contract.id(), periodStart);
+        if (!decimalFits(usage, 19, 6)) {
+            throw new IllegalArgumentException("Renewal preview cannot be saved: usage aggregate for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + " exceeds DECIMAL(19,6); owner-reviewed data recovery is required");
+        }
         BigDecimal usageCharge = usage.subtract(rate.includedUnits())
                 .max(ZERO)
                 .multiply(rate.feePerUnit());
         BigDecimal fullMonth = rate.monthlyFee()
                 .add(usageCharge)
                 .max(rate.minimumCommitment());
+        int currencyScale = Currency.getInstance(rate.currency())
+                .getDefaultFractionDigits();
+        BigDecimal fullCharge = fullMonth.setScale(currencyScale, RoundingMode.HALF_UP);
+        if (!decimalFits(fullCharge, 19, 4)) {
+            throw new IllegalArgumentException("Renewal preview cannot be saved: full charge for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + " exceeds DECIMAL(19,4); correct the usage or plan terms");
+        }
         // A partial cancellation uses the scheduled cycle's actual day count, not a fixed 30-day month.
         LocalDate scheduledDue = nextBoundary(contract, periodStart);
         long fullDays = ChronoUnit.DAYS.between(periodStart, scheduledDue);
         long activeDays = ChronoUnit.DAYS.between(periodStart, periodEnd) + 1;
         BigDecimal amount = fullMonth.multiply(BigDecimal.valueOf(activeDays))
                 .divide(BigDecimal.valueOf(fullDays), 12, RoundingMode.HALF_UP)
-                .setScale(Currency.getInstance(rate.currency())
-                        .getDefaultFractionDigits(), RoundingMode.HALF_UP);
+                .setScale(currencyScale, RoundingMode.HALF_UP);
+        if (!decimalFits(amount, 19, 4)) {
+            throw new IllegalArgumentException("Renewal preview cannot be saved: prorated charge for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + " exceeds DECIMAL(19,4); correct the usage or plan terms");
+        }
         jdbc.update("""
                         INSERT INTO subscription_billing_preview
                         (entity_id, contract_id, contract_reference_snapshot, period_start, period_end, due_on,
@@ -719,11 +813,18 @@ public class JdbcSubscriptionService implements SubscriptionService {
     }
 
     private static void requireDecimal(BigDecimal value, int precision, int scale, String label) {
-        BigDecimal normalized = value.stripTrailingZeros();
-        int integerDigits = Math.max(0, normalized.precision() - normalized.scale());
-        if (normalized.scale() > scale || integerDigits > precision - scale) {
+        if (!decimalFits(value, precision, scale)) {
             throw new IllegalArgumentException(label + " exceeds supported precision (" + precision + ", " + scale + ")");
         }
+    }
+
+    private static boolean decimalFits(BigDecimal value, int precision, int scale) {
+        if (value == null) {
+            return false;
+        }
+        BigDecimal normalized = value.stripTrailingZeros();
+        int integerDigits = Math.max(0, normalized.precision() - normalized.scale());
+        return normalized.scale() <= scale && integerDigits <= precision - scale;
     }
 
     private static void requireMoneyScale(BigDecimal value, String currency, String label) {

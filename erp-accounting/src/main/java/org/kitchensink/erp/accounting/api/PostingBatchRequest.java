@@ -5,13 +5,31 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Atomic group of balanced journals for one entity and posting date.
- * The batch source key makes the complete request idempotent.
+ * Atomic group of one through 100 balanced journals for one entity and posting date.
+ * The entity/source-type/source-reference key makes the complete ordered request
+ * idempotent; all payload values are normalized and validated before persistence.
+ *
+ * @param reference       unique readable batch reference within the entity
+ * @param sourceType      stable source event type
+ * @param sourceReference stable source event identifier
+ * @param journalDate     common posting date for every child journal
+ * @param description     user-visible batch description
+ * @param journals        ordered child journal requests; copied on construction
  */
 public record PostingBatchRequest(String reference, String sourceType, String sourceReference,
                                   LocalDate journalDate, String description,
                                   List<JournalPostingRequest> journals) {
-    /** Copies journals to prevent mutation after a batch request is created. */
+    /**
+     * Copies the ordered journal list to prevent mutation after request creation.
+     * Individual journal requests also copy their line lists.
+     *
+     * @param reference       unique readable batch reference within the entity
+     * @param sourceType      stable source event type
+     * @param sourceReference stable source event identifier
+     * @param journalDate     common posting date for every child journal
+     * @param description     user-visible batch description
+     * @param journals        ordered child journal requests
+     */
     public PostingBatchRequest {
         journals = List.copyOf(journals);
     }

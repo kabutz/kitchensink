@@ -195,3 +195,29 @@ This policy supersedes older instructions permitting direct development on maste
 Apply the same rules in `AGENTS.md`, `.github/copilot-instructions.md`, `.junie/AGENTS.md` if present, nested instructions, role specifications, dispatcher-generated prompts and agent startup prompts. Original business requirements, architecture, educational purpose, testing standards and release gates remain in force.
 
 **One active implementation issue per role. One branch and PR per issue. Independent new work may proceed while earlier PRs are under review. Only the owner merges master.**
+
+13. ## Automatic synchronization with master
+
+Agents are responsible for keeping their own worktrees synchronized.
+
+Before starting each newly assigned issue:
+
+1. Finish and safely publish any previous work.
+2. Verify that the working directory is clean.
+3. Execute `git fetch --prune origin`.
+4. Create the new issue branch directly from the latest `origin/master`.
+5. Read the latest repository instructions and assigned role specification.
+
+Do not create a new issue branch from a previous issue branch or an outdated home branch.
+
+The planning agent must regularly merge `origin/master` into `feature/planning` at safe development checkpoints.
+
+For an existing issue branch, synchronize with master only when necessary to resolve compatibility problems, satisfy integration requirements or address review feedback.
+
+Never rewrite published history or force-push.
+
+Do not modify another agent's worktree.
+
+Do not automatically update submitted pull requests merely because master has advanced.
+
+Run the appropriate tests after integrating changes from master.

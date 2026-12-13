@@ -2,9 +2,11 @@
 package org.kitchensink.erp.subscriptions.web;
 
 import jakarta.servlet.http.HttpSession;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
@@ -18,7 +20,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** Serves the local subscription plan, contract, usage and renewal workbench. */
+/**
+ * Serves the local subscription plan, contract, usage and renewal workbench.
+ */
 @Controller
 public class SubscriptionController {
     private final SubscriptionService subscriptions;
@@ -28,7 +32,7 @@ public class SubscriptionController {
      * Creates the workbench controller.
      *
      * @param subscriptions public subscription operations
-     * @param platform selected persona and entity access
+     * @param platform      selected persona and entity access
      */
     public SubscriptionController(SubscriptionService subscriptions, PlatformService platform) {
         this.subscriptions = subscriptions;
@@ -38,11 +42,11 @@ public class SubscriptionController {
     /**
      * Displays searchable plans, contracts and non-posting renewal previews.
      *
-     * @param text literal search text
-     * @param status optional contract lifecycle filter
-     * @param page zero-based page index
+     * @param text    literal search text
+     * @param status  optional contract lifecycle filter
+     * @param page    zero-based page index
      * @param session current local demo session
-     * @param model view model
+     * @param model   view model
      * @return subscription workbench view
      */
     @GetMapping("/subscriptions")
@@ -75,6 +79,8 @@ public class SubscriptionController {
                     subscriptions.searchBillingPreviews(actor, entityId, text, previewPage, size));
             model.addAttribute("notifications", platform.inbox(actor, entityId));
             model.addAttribute("today", LocalDate.now(ZoneOffset.UTC));
+            model.addAttribute("entityCurrency", platform.legalEntity(actor, entityId)
+                    .currency());
             return "subscriptions/index";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
@@ -86,10 +92,10 @@ public class SubscriptionController {
     /**
      * Displays a contract's immutable rates, usage readings and lifecycle timeline.
      *
-     * @param contractId contract identifier
+     * @param contractId  contract identifier
      * @param periodStart selected usage period, defaulting to contract start
-     * @param session current local demo session
-     * @param model view model
+     * @param session     current local demo session
+     * @param model       view model
      * @return contract timeline
      */
     @GetMapping("/subscriptions/contracts/{contractId}")
@@ -101,8 +107,10 @@ public class SubscriptionController {
             long entityId = entityId(session);
             var contract = subscriptions.contract(actor, entityId, contractId);
             LocalDate selectedPeriod = periodStart == null ? contract.startsOn() : periodStart;
+            LocalDate currentPeriod = subscriptions.currentPeriodStart(actor, entityId, contractId);
             model.addAttribute("actor", actor);
             model.addAttribute("contract", contract);
+            model.addAttribute("currentPeriodStart", currentPeriod);
             model.addAttribute("periodStart", selectedPeriod);
             model.addAttribute("usage", subscriptions.usage(actor, entityId, contractId, selectedPeriod));
             model.addAttribute("rates", subscriptions.rateHistory(actor, entityId, contractId));
@@ -115,16 +123,18 @@ public class SubscriptionController {
         }
     }
 
-    /** Creates an immutable plan.
-     * @param code plan code
-     * @param name display name
-     * @param monthlyFee recurring fee
-     * @param currency currency code
-     * @param includedUnits included monthly usage
-     * @param feePerUnit usage overage rate
+    /**
+     * Creates an immutable plan.
+     *
+     * @param code              plan code
+     * @param name              display name
+     * @param monthlyFee        recurring fee
+     * @param currency          currency code
+     * @param includedUnits     included monthly usage
+     * @param feePerUnit        usage overage rate
      * @param minimumCommitment minimum charge
-     * @param session current local session
-     * @param redirect flash-message target
+     * @param session           current local session
+     * @param redirect          flash-message target
      * @return redirect to workbench
      */
     @PostMapping("/subscriptions/plans")
@@ -138,13 +148,15 @@ public class SubscriptionController {
                         currency, includedUnits, feePerUnit, minimumCommitment));
     }
 
-    /** Starts a customer contract.
+    /**
+     * Starts a customer contract.
+     *
      * @param reference contract reference
      * @param accountId CRM account identifier
-     * @param planId selected subscription plan
-     * @param startsOn first service date
-     * @param session current local session
-     * @param redirect flash-message target
+     * @param planId    selected subscription plan
+     * @param startsOn  first service date
+     * @param session   current local session
+     * @param redirect  flash-message target
      * @return redirect to workbench
      */
     @PostMapping("/subscriptions/contracts")
@@ -156,14 +168,16 @@ public class SubscriptionController {
                         planId, startsOn));
     }
 
-    /** Enters a usage reading with a stable retry key.
-     * @param contractId contract identifier
+    /**
+     * Enters a usage reading with a stable retry key.
+     *
+     * @param contractId  contract identifier
      * @param periodStart exact service period start
-     * @param sourceKey unique usage source key
-     * @param quantity measured quantity
-     * @param recordedOn entry date
-     * @param session current local session
-     * @param redirect flash-message target
+     * @param sourceKey   unique usage source key
+     * @param quantity    measured quantity
+     * @param recordedOn  entry date
+     * @param session     current local session
+     * @param redirect    flash-message target
      * @return redirect to workbench
      */
     @PostMapping("/subscriptions/usage")
@@ -176,10 +190,12 @@ public class SubscriptionController {
                         sourceKey, quantity, recordedOn));
     }
 
-    /** Generates due renewal and cancellation previews without posting invoices.
+    /**
+     * Generates due renewal and cancellation previews without posting invoices.
+     *
      * @param throughDate inclusive catch-up date
-     * @param session current local session
-     * @param redirect flash-message target
+     * @param session     current local session
+     * @param redirect    flash-message target
      * @return redirect to workbench
      */
     @PostMapping("/subscriptions/renewals/preview")
@@ -195,13 +211,15 @@ public class SubscriptionController {
         return "redirect:/subscriptions";
     }
 
-    /** Schedules a non-retroactive plan change.
-     * @param contractId contract identifier
-     * @param planId new plan identifier
+    /**
+     * Schedules a non-retroactive plan change.
+     *
+     * @param contractId  contract identifier
+     * @param planId      new plan identifier
      * @param effectiveOn plan effective date
-     * @param reason decision reason
-     * @param session current local session
-     * @param redirect flash-message target
+     * @param reason      decision reason
+     * @param session     current local session
+     * @param redirect    flash-message target
      * @return redirect to workbench
      */
     @PostMapping("/subscriptions/contracts/plan")
@@ -212,12 +230,14 @@ public class SubscriptionController {
                 actor -> subscriptions.changePlan(actor, entityId(session), contractId, planId, effectiveOn, reason));
     }
 
-    /** Cancels an active contract at a future or current effective date.
-     * @param contractId contract identifier
+    /**
+     * Cancels an active contract at a future or current effective date.
+     *
+     * @param contractId  contract identifier
      * @param effectiveOn cancellation date
-     * @param reason cancellation reason
-     * @param session current local session
-     * @param redirect flash-message target
+     * @param reason      cancellation reason
+     * @param session     current local session
+     * @param redirect    flash-message target
      * @return redirect to workbench
      */
     @PostMapping("/subscriptions/contracts/cancel")

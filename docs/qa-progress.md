@@ -36,6 +36,7 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 - Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
 - Fulfillment: PARTIAL — existing service/controller suite plus new split-parcel conservation test passed; broader lifecycle and cross-module review remains.
 - App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests; the independent spec-26 audit still finds only partial or no packaged evidence for the ten required scenarios.
+- App/acceptance: PARTIAL — packaged replay audit now includes Accounting posting-batch source keys: exact retries return the same batch, conflicting payloads are rejected, invalid later journals roll back, and persisted batches survive restart. Broader spec-26 scenarios remain partial or not evidenced.
 
 ## Spec-26 acceptance audit
 
@@ -61,6 +62,25 @@ These are gaps in packaged spec-26 acceptance evidence; they do not assign
 defects or imply that unavailable functionality has been implemented. Integration
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
+
+## Accounting batch source-key replay checkpoint — 2026-12-13
+
+- Rule and contract: `specs/05-accounting.md` requires duplicate source
+  idempotency, period/entity segregation and atomic rollback.
+  `AccountingService.postBalancedBatch` and `PostingBatchRequest` require an
+  identical source key to return the persisted batch and reject changed content.
+- Packaged test:
+  `DistributionIT.accountingBatchSourceKeysReplayExactlyAndRollbackAcrossRestart`.
+- Baseline: master `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`.
+- Verified behavior: the first batch submission returns a batch location; an
+  identical HTTP retry returns the same location and persisted journal set;
+  changing the description under the same source key displays the conflict
+  message; a later invalid journal leaves no batch or journal rows; the exact
+  replay returns the original batch after server restart.
+- Verification: the targeted named-module acceptance command passed 1/1 with
+  0 failures, errors or skips.
+- Result: no Accounting source-key replay defect was observed. This test
+  complements the existing service-level batch idempotency and rollback suite.
 
 ## Regression tests and execution
 

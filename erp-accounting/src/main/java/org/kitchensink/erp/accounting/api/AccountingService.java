@@ -66,16 +66,50 @@ public interface AccountingService {
                              LocalDate date, String description, List<JournalLineRequest> lines);
 
     /**
-     * Posts a batch of balanced journals atomically for one entity and date.
-     * An identical retry of the batch source returns the persisted batch; changed
-     * batch content or any invalid journal rejects the whole transaction.
+     * Posts one through 100 balanced journals atomically for one entity and date.
+     * The entity, normalized source type, and normalized source reference form
+     * the batch idempotency key. A retry with the same normalized payload returns
+     * the persisted batch and ordered journal identifiers without adding effects;
+     * changing any batch or ordered child-journal field for that key is rejected.
+     * Any invalid child, closed period, or persistence failure rolls back the
+     * batch, child journals, status history, links, and audit events together.
+     *
+     * @param actor    administrator performing the posting
+     * @param entityId legal entity that owns the batch and every child journal
+     * @param request  immutable batch envelope and ordered journal requests
+     * @return the persisted batch and its ordered journal identifiers
+     * @throws IllegalArgumentException when the request is invalid, conflicts
+     *                                  with an existing reference/source, or any child cannot post
+     * @throws SecurityException        when the actor is not authorized to write
      */
     PostingBatch postBalancedBatch(Actor actor, long entityId, PostingBatchRequest request);
 
-    /** Reads one persisted posting batch and its ordered journal identifiers. */
+    /**
+     * Reads one persisted posting batch and its ordered journal identifiers.
+     * The identifier is resolved only within the requested entity.
+     *
+     * @param actor    persona allowed to read the entity's accounting records
+     * @param entityId owning legal entity
+     * @param batchId  posting batch identifier
+     * @return immutable persisted batch with journal identifiers in posting order
+     * @throws IllegalArgumentException when the batch does not belong to the entity
+     * @throws SecurityException        when the actor cannot access the entity
+     */
     PostingBatch postingBatch(Actor actor, long entityId, long batchId);
 
-    /** Searches posting batches by batch reference, source reference or description. */
+    /**
+     * Searches entity-owned batches by literal batch reference, source reference,
+     * or description, ordered by journal date and identifier descending.
+     *
+     * @param actor    persona allowed to read the entity's accounting records
+     * @param entityId owning legal entity
+     * @param text     literal search text
+     * @param page     zero-based page index
+     * @param size     requested page size, subject to accounting paging bounds
+     * @return matching persisted batches and whether another page exists
+     * @throws IllegalArgumentException when the search text or page bounds are invalid
+     * @throws SecurityException        when the actor cannot access the entity
+     */
     AccountingPage<PostingBatch> searchPostingBatches(Actor actor, long entityId, String text,
                                                        int page, int size);
 

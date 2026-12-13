@@ -4,21 +4,24 @@ package org.kitchensink.erp.subscriptions.api;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Public subscription plan, contract, usage and non-posting renewal operations. */
+/**
+ * Public subscription plan, contract, usage and non-posting renewal operations.
+ */
 public interface SubscriptionService {
     /**
      * Creates an immutable plan for one legal entity.
      *
-     * @param actor administrator
-     * @param entityId owning entity
-     * @param code entity-unique reference
-     * @param name display name
-     * @param monthlyFee non-negative recurring fee
-     * @param currency ISO currency
-     * @param includedUnits non-negative usage allowance
-     * @param feePerUnit non-negative overage rate
+     * @param actor             administrator
+     * @param entityId          owning entity
+     * @param code              entity-unique reference
+     * @param name              display name
+     * @param monthlyFee        non-negative recurring fee
+     * @param currency          ISO currency
+     * @param includedUnits     non-negative usage allowance
+     * @param feePerUnit        non-negative overage rate
      * @param minimumCommitment non-negative monthly minimum
      * @return persisted plan identifier; concurrent exact retries return the same identifier
      */
@@ -26,40 +29,56 @@ public interface SubscriptionService {
                     String currency, BigDecimal includedUnits, BigDecimal feePerUnit,
                     BigDecimal minimumCommitment);
 
-    /** Searches entity plans by literal code or name. */
+    /**
+     * Searches entity plans by literal code or name.
+     */
     SubscriptionPage<SubscriptionPlan> searchPlans(Actor actor, long entityId, String text, int page, int size);
 
     /**
      * Starts a customer contract with an immutable price snapshot.
      *
-     * @param actor administrator
-     * @param entityId owning entity
+     * @param actor     administrator
+     * @param entityId  owning entity
      * @param reference entity-unique contract reference
-     * @param accountId CRM customer
-     * @param planId subscription plan
-     * @param startsOn first service day; historical entry is allowed and audited for catch-up
+     * @param accountId eligible unmerged CRM customer account
+     * @param planId    subscription plan
+     * @param startsOn  first service day; historical entry is allowed and audited for catch-up
      * @return persisted contract ID; concurrent exact retries return the same identifier
      */
     long createContract(Actor actor, long entityId, String reference, long accountId,
                         long planId, LocalDate startsOn);
 
-    /** Reads one contract and its current immutable rate snapshot. */
+    /**
+     * Reads one contract and its current immutable rate snapshot.
+     */
     SubscriptionContract contract(Actor actor, long entityId, long contractId);
 
-    /** Searches contracts by literal reference, customer or plan and optional status. */
+    /**
+     * Reads the contract's actual current unbilled service period start.
+     *
+     * @param actor      persona with access to the entity
+     * @param entityId   owning entity
+     * @param contractId contract identifier
+     * @return period start that can receive a current usage reading
+     */
+    LocalDate currentPeriodStart(Actor actor, long entityId, long contractId);
+
+    /**
+     * Searches contracts by literal reference, customer or plan and optional status.
+     */
     SubscriptionPage<SubscriptionContract> searchContracts(Actor actor, long entityId, String text,
-                                                             SubscriptionContractStatus status,
-                                                             int page, int size);
+                                                           SubscriptionContractStatus status,
+                                                           int page, int size);
 
     /**
      * Schedules a plan change effective on or after the next billing boundary.
      *
-     * @param actor administrator
-     * @param entityId owning entity
-     * @param contractId contract to change
-     * @param newPlanId new immutable plan
+     * @param actor       administrator
+     * @param entityId    owning entity
+     * @param contractId  contract to change
+     * @param newPlanId   new immutable plan
      * @param effectiveOn effective date, no earlier than the next billing date
-     * @param reason nonblank explanation
+     * @param reason      nonblank explanation
      */
     void changePlan(Actor actor, long entityId, long contractId, long newPlanId,
                     LocalDate effectiveOn, String reason);
@@ -67,24 +86,24 @@ public interface SubscriptionService {
     /**
      * Cancels a contract at a non-retroactive effective date.
      *
-     * @param actor administrator
-     * @param entityId owning entity
-     * @param contractId contract to cancel
+     * @param actor       administrator
+     * @param entityId    owning entity
+     * @param contractId  contract to cancel
      * @param effectiveOn cancellation date, today or later
-     * @param reason nonblank explanation
+     * @param reason      nonblank explanation
      */
     void cancelContract(Actor actor, long entityId, long contractId, LocalDate effectiveOn, String reason);
 
     /**
      * Records usage with a stable retry key for an unbilled period.
      *
-     * @param actor administrator
-     * @param entityId owning entity
-     * @param contractId contract identifier
+     * @param actor       administrator
+     * @param entityId    owning entity
+     * @param contractId  contract identifier
      * @param periodStart exact service-period start
-     * @param sourceKey stable source identifier for idempotent retries
-     * @param quantity non-negative exact quantity
-     * @param recordedOn entry date
+     * @param sourceKey   stable source identifier for idempotent retries
+     * @param quantity    non-negative exact quantity
+     * @param recordedOn  entry date
      * @return existing or newly persisted usage row
      */
     SubscriptionUsage recordUsage(Actor actor, long entityId, long contractId, LocalDate periodStart,
@@ -93,23 +112,31 @@ public interface SubscriptionService {
     /**
      * Creates any due non-posting billing previews, processing missed periods chronologically.
      *
-     * @param actor administrator
-     * @param entityId owning entity
+     * @param actor       administrator
+     * @param entityId    owning entity
      * @param throughDate inclusive catch-up date
      * @return number of new previews created; existing previews are not duplicated
      */
     int previewRenewals(Actor actor, long entityId, LocalDate throughDate);
 
-    /** Reads an entity's immutable renewal previews newest first. */
+    /**
+     * Reads an entity's immutable renewal previews newest first.
+     */
     SubscriptionPage<SubscriptionBillingPreview> searchBillingPreviews(Actor actor, long entityId,
-                                                                         String text, int page, int size);
+                                                                       String text, int page, int size);
 
-    /** Reads usage readings for one contract and service period. */
+    /**
+     * Reads usage readings for one contract and service period.
+     */
     List<SubscriptionUsage> usage(Actor actor, long entityId, long contractId, LocalDate periodStart);
 
-    /** Reads immutable rate snapshots effective for a contract, oldest first. */
+    /**
+     * Reads immutable rate snapshots effective for a contract, oldest first.
+     */
     List<SubscriptionRateSnapshot> rateHistory(Actor actor, long entityId, long contractId);
 
-    /** Reads the append-only lifecycle timeline for a contract, newest first. */
+    /**
+     * Reads the append-only lifecycle timeline for a contract, newest first.
+     */
     List<SubscriptionHistoryEvent> history(Actor actor, long entityId, long contractId);
 }
