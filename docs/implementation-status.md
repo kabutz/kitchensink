@@ -48,6 +48,21 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
+### Payroll concurrent replay fix — 2026-12-13
+
+On `feature/workforce-payroll-idempotency`, `generatePayrollPreview` acquires
+the entity/month period lock before looking up the replay key. Concurrent
+identical submissions therefore return the same committed snapshot, while
+different keys and keys reused for another period retain their existing
+rejections. No schema, public API, or financial-posting behavior changed.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -q -pl erp-workforce -am -Dtest=WorkforceQaConcurrentPayrollIdempotencyTest,WorkforceServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`
+passed both selected suites (23 Workforce tests). The subsequent
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` passed
+423 Surefire tests and 13 packaged Failsafe tests, with zero failures,
+errors, or skips. QA-0003 is fixed in this branch; independent QA review
+and owner integration remain pending.
+
 ### Latest integrated clean verification — f238226
 
 `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify` was run

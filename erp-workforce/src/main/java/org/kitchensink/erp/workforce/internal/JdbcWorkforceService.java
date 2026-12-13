@@ -1074,6 +1074,7 @@ public class JdbcWorkforceService implements WorkforceService {
         LegalEntity entity = platform.legalEntity(actor, entityId);
         validateMonthlyPeriod(periodStartsOn, periodEndsOn);
         String key = idempotencyKey(idempotencyKey);
+        Long activeRunId = lockPayrollPeriod(entityId, periodStartsOn, periodEndsOn);
         List<WorkforcePayrollRun> byKey = jdbc.query("""
                 SELECT * FROM workforce_payroll_run WHERE entity_id = ? AND idempotency_key = ?
                 """, PAYROLL_ROW, entityId, key);
@@ -1084,7 +1085,6 @@ public class JdbcWorkforceService implements WorkforceService {
             }
             throw new IllegalArgumentException("Payroll idempotency key was reused for another period.");
         }
-        Long activeRunId = lockPayrollPeriod(entityId, periodStartsOn, periodEndsOn);
         if (activeRunId != null) {
             throw new IllegalStateException("A payroll preview already locks this entity pay period.");
         }
