@@ -16,7 +16,7 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft sales-sourced invoice from billable order quantities.
-     * Idempotent on entity + sourceKey for an identical payload.
+     * Idempotent on entity + sourceKey for an identical payload, including the reference.
      */
     long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
                             long salesOrderId, LocalDate invoiceDate,
@@ -24,7 +24,7 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
-     * Idempotent on entity + sourceKey for an identical payload.
+     * Idempotent on entity + sourceKey for an identical payload, including the reference.
      */
     long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                              long crmAccountId, String currency, LocalDate invoiceDate,
@@ -32,7 +32,8 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft pro forma invoice (same args as {@link #createManualInvoice}) with
-     * {@code proForma=true}. Idempotent on entity + sourceKey for an identical payload.
+     * {@code proForma=true}. Idempotent on entity + sourceKey for an identical payload,
+     * including the reference.
      * Cannot be posted until {@link #convertProForma}.
      */
     long createProFormaInvoice(Actor actor, long entityId, String reference, String sourceKey,
@@ -73,7 +74,8 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft credit note against a posted invoice; quantities cannot exceed remaining
-     * uncredited line capacity. Idempotent on entity + sourceKey.
+     * uncredited line capacity. Idempotent on entity + sourceKey for an identical payload,
+     * including the reference.
      */
     long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
                           long invoiceId, LocalDate creditDate,
@@ -161,26 +163,68 @@ public interface ReceivablesService {
     /** Reads append-only payment lifecycle events. */
     List<ReceivableHistory> paymentHistory(Actor actor, long entityId, long paymentId);
 
-    /** Open posted invoice balances bucketed by days past due as of a date. */
+    /**
+     * Buckets positive open balances for posted invoices as of a date. A due date on or after
+     * {@code asOf} is current; overdue buckets are 1–30, 31–60, 61–90, and over 90 days.
+     * @param actor selected local persona
+     * @param entityId owning entity
+     * @param asOf inclusive business date for aging
+     * @return all aging buckets in {@link AgingBucketCode} order, including empty buckets
+     * @throws IllegalArgumentException if the as-of date is null
+     * @throws SecurityException if the actor cannot read the entity
+     */
     List<AgingBucket> aging(Actor actor, long entityId, LocalDate asOf);
 
-    /** Posted invoices with open balance &gt; 0, overdue first. */
+    /**
+     * Searches posted invoices with a positive open balance, including invoices not yet due.
+     * Results are ordered by due date ascending, then invoice ID; pages are zero-based and bounded.
+     * @param actor selected local persona
+     * @param entityId owning entity
+     * @param text optional literal, case-insensitive reference or customer-name substring
+     * @param page zero-based page index
+     * @param size page size from 1 to 100
+     * @return one page of open posted invoices and whether another page exists
+     * @throws IllegalArgumentException for invalid paging
+     * @throws SecurityException if the actor cannot read the entity
+     */
     ReceivablesPage<ReceivableInvoice> collectionsQueue(Actor actor, long entityId, String text,
                                                         int page, int size);
 
     /**
-     * Non-posting dunning simulation: L1 from 1 day overdue, L2 from 30, L3 from 60.
-     * Does not persist; use {@link #runDunningSimulation} for an auditable snapshot.
+     * Simulates notices for posted invoices with a positive open balance that are overdue as of the date.
+     * L1 starts at 1 day overdue, L2 at 30, and L3 at 60. This does not persist or send notices.
+     * @param actor selected local persona
+     * @param entityId owning entity
+     * @param asOf inclusive business date for overdue calculation
+     * @return notices ordered by days overdue descending, then invoice reference
+     * @throws IllegalArgumentException if the as-of date is null
+     * @throws SecurityException if the actor cannot read the entity
      */
     List<DunningNotice> simulateDunning(Actor actor, long entityId, LocalDate asOf);
 
     /**
-     * Persists a dunning simulation run snapshot (non-posting, no outbound email).
-     * Idempotent on entity + sourceKey for the same as-of date.
+     * Persists an auditable, non-posting dunning snapshot; no outbound notice is sent.
+     * An entity + source-key retry on the same as-of date returns the original snapshot; a different
+     * date with that key is rejected.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param asOf inclusive business date for overdue calculation
+     * @param sourceKey entity-scoped idempotency key
+     * @return persisted run identifier
+     * @throws IllegalArgumentException for invalid date/key or a conflicting retry
+     * @throws SecurityException if the actor cannot write to the entity
      */
     long runDunningSimulation(Actor actor, long entityId, LocalDate asOf, String sourceKey);
 
-    /** Reads one persisted dunning simulation run with notices. */
+    /**
+     * Reads one entity-owned, persisted dunning simulation snapshot with its notices.
+     * @param actor selected local persona
+     * @param entityId owning entity
+     * @param runId persisted run identifier
+     * @return stored run and notices, unchanged by later invoice balance changes
+     * @throws IllegalArgumentException if the run is not in the entity
+     * @throws SecurityException if the actor cannot read the entity
+     */
     DunningRun dunningRun(Actor actor, long entityId, long runId);
 
     /** Customer statement for an inclusive date range. */

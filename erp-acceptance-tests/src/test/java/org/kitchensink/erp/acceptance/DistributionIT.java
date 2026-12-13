@@ -31,6 +31,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -331,6 +334,158 @@ class DistributionIT {
             assertEquals(200, persisted.statusCode());
             assertTrue(persisted.body().contains("SUB-ACCEPT-REF"));
             assertTrue(persisted.body().contains("36.00 EUR"));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
+     * Audits platform entity isolation, viewer membership, notification ownership and restart persistence.
+     * @throws Exception if the child process or HTTP exchange fails
+     */
+    @Test
+    void platformEntityIsolationPersistsAcrossRetryAndRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("platform-isolation-server.log");
+        Process server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/notifications"),
+                    "recipient=viewer&message=ENTITY-ONE-NOTICE&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity"),
+                    "code=QA-ENTITY-2&name=QA+Entity+Two&currency=EUR&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertTrue(dashboard.body().contains("QA Entity Two"));
+            assertEquals(302, post(client, base.resolve("/locations"),
+                    "code=QA2-LOC&name=QA2+Location&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/notifications"),
+                    "recipient=viewer&message=ENTITY-TWO-NOTICE&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> viewerDashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(viewerDashboard.body())).statusCode());
+            viewerDashboard = get(client, base);
+            assertTrue(viewerDashboard.body().contains("KitchenSink Europe Ltd. (EUR)"),
+                    viewerDashboard.body());
+            assertFalse(viewerDashboard.body().contains("QA Entity Two"),
+                    viewerDashboard.body());
+
+            HttpResponse<String> entityOneNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-ONE"));
+            assertTrue(entityOneNotifications.body().contains("ENTITY-ONE-NOTICE"), entityOneNotifications.body());
+            HttpResponse<String> entityTwoNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO"));
+            assertTrue(entityTwoNotifications.body().contains("No matching notifications."),
+                    entityTwoNotifications.body());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/viewer-access"),
+                    "allowed=true&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            viewerDashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(viewerDashboard.body())).statusCode());
+
+            viewerDashboard = get(client, base);
+            assertTrue(viewerDashboard.body().contains("QA Entity Two"),
+                    viewerDashboard.body());
+            assertTrue(viewerDashboard.body().contains("QA2LOC - QA2 Location"),
+                    viewerDashboard.body());
+            entityTwoNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO"));
+            assertTrue(entityTwoNotifications.body().contains("ENTITY-TWO-NOTICE"),
+                    entityTwoNotifications.body());
+            Matcher notificationId = Pattern.compile("name=\"id\" value=\"(\\d+)\"")
+                    .matcher(entityTwoNotifications.body());
+            assertTrue(notificationId.find(), entityTwoNotifications.body());
+            String id = notificationId.group(1);
+            for (int i = 0; i < 2; i++) {
+                assertEquals(302, post(client, base.resolve("/notifications/read"),
+                        "id=" + id + "&_csrf=" + csrf(entityTwoNotifications.body())).statusCode());
+            }
+            HttpResponse<String> readNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO&readStatus=READ"));
+            assertTrue(readNotifications.body().contains("ENTITY-TWO-NOTICE"),
+                    readNotifications.body());
+            assertTrue(readNotifications.body().contains("(read)"),
+                    readNotifications.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> restarted = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restarted.body())).statusCode());
+            restarted = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(restarted.body())).statusCode());
+            restarted = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(restarted.body())).statusCode());
+            HttpResponse<String> viewer = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(viewer.body())).statusCode());
+
+            viewer = get(client, base);
+            assertTrue(viewer.body().contains("QA Entity Two"),
+                    viewer.body());
+            HttpResponse<String> readNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO&readStatus=READ"));
+            assertTrue(readNotifications.body().contains("ENTITY-TWO-NOTICE"),
+                    readNotifications.body());
+            assertTrue(readNotifications.body().contains("(read)"),
+                    readNotifications.body());
+
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=1&_csrf=" + csrf(viewer.body())).statusCode());
+            HttpResponse<String> entityOne = get(client, base);
+            assertTrue(entityOne.body().contains("KitchenSink Europe Ltd."),
+                    entityOne.body());
+            assertFalse(entityOne.body().contains("QA Entity Two"),
+                    entityOne.body());
+            HttpResponse<String> entityOneNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-ONE"));
+            assertTrue(entityOneNotifications.body().contains("ENTITY-ONE-NOTICE"),
+                    entityOneNotifications.body());
+            HttpResponse<String> foreignNotifications =
+                    get(client, base.resolve("/notifications?text=ENTITY-TWO"));
+            assertTrue(foreignNotifications.body().contains("No matching notifications."),
+                    foreignNotifications.body());
         } finally {
             stop(server);
         }
@@ -1797,6 +1952,242 @@ class DistributionIT {
     }
 
     /**
+     * Audits Inventory reservation idempotency, release rollback and restart persistence.
+     * @throws Exception if the child process or HTTP exchange fails
+     */
+    @Test
+    void inventoryReservationRetriesAndReleaseRollbackPersistAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        HttpClient concurrentClient = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("inventory-reservation-server.log");
+        Process server = start(port, log);
+        String reservationPath;
+        String concurrentReservationPath;
+        String otherEntityReservationPath;
+        String otherEntityId;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> concurrentDashboard = awaitServer(concurrentClient, base, server);
+            assertEquals(302, post(concurrentClient, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(concurrentDashboard.body())).statusCode());
+
+            HttpResponse<String> catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=QA-RSV&name=Reservation+QA&_csrf=" + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=QA-RSV&name=Reservation+Category&_csrf=" + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=QA-RSV-1&name=Reservation+Part&familyCode=QA-RSV"
+                            + "&categoryCode=QA-RSV&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog?text=QA-RSV-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalog.body());
+            assertTrue(skuMatcher.find(), catalog.body());
+            String skuId = skuMatcher.group(1);
+            HttpResponse<String> sku = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(sku.body())).statusCode());
+
+            HttpResponse<String> inventory = get(client, base.resolve("/inventory"));
+            assertEquals(302, post(client, base.resolve("/inventory/warehouses"),
+                    "code=QA-RSV-WH&name=Reservation+Warehouse&_csrf="
+                            + csrf(inventory.body())).statusCode());
+            inventory = get(client, base.resolve("/inventory"));
+            String warehouseId = optionId(inventory.body(), "newBinWarehouse");
+            assertEquals(302, post(client, base.resolve("/inventory/bins"),
+                    "warehouseId=" + warehouseId + "&code=QA-RSV-BIN&name=Reservation+Bin&_csrf="
+                            + csrf(inventory.body())).statusCode());
+            inventory = get(client, base.resolve("/inventory"));
+            String binId = optionId(inventory.body(), "receiptBin");
+            HttpResponse<String> receipt = post(client, base.resolve("/inventory/receipts"),
+                    "reference=QA-RSV-RCV&binId=" + binId + "&date=2030-06-15"
+                            + "&description=Reservation+opening&skuId=" + skuId
+                            + "&quantity=4&unitCode=EA&unitCost=4&_csrf="
+                            + csrf(inventory.body()));
+            assertEquals(302, receipt.statusCode());
+            URI receiptUri = base.resolve(receipt.headers().firstValue("location").orElseThrow());
+            String receiptId = receiptUri.getPath().substring(receiptUri.getPath().lastIndexOf('/') + 1);
+            HttpResponse<String> receiptPage = get(client, receiptUri);
+            assertEquals(302, post(client, base.resolve("/inventory/receipts/" + receiptId + "/post"),
+                    "_csrf=" + csrf(receiptPage.body())).statusCode());
+
+            inventory = get(client, base.resolve("/inventory"));
+            HttpResponse<String> rejectedReservation = post(client, base.resolve("/inventory/reservations"),
+                    "reference=QA-RSV-FAIL&skuId=" + skuId + "&quantity=5&unitCode=EA"
+                            + "&date=2030-06-15&_csrf=" + csrf(inventory.body()));
+            assertEquals(302, rejectedReservation.statusCode());
+            assertEquals("/inventory", rejectedReservation.headers().firstValue("location").orElseThrow());
+            inventory = get(client, base.resolve("/inventory"));
+            HttpResponse<String> recoveredReservation = post(client, base.resolve("/inventory/reservations"),
+                    "reference=QA-RSV-FAIL&skuId=" + skuId + "&quantity=1&unitCode=EA"
+                            + "&date=2030-06-15&_csrf=" + csrf(inventory.body()));
+            assertEquals(302, recoveredReservation.statusCode());
+            String recoveredReservationPath = recoveredReservation.headers().firstValue("location").orElseThrow();
+            assertTrue(get(client, base.resolve(recoveredReservationPath)).body().contains("ACTIVE"));
+
+            inventory = get(client, base.resolve("/inventory"));
+            HttpResponse<String> reservation = post(client, base.resolve("/inventory/reservations"),
+                    "reference=QA-RSV-REF&skuId=" + skuId + "&quantity=1&unitCode=EA"
+                            + "&date=2030-06-15&_csrf=" + csrf(inventory.body()));
+            assertEquals(302, reservation.statusCode());
+            reservationPath = reservation.headers().firstValue("location").orElseThrow();
+
+            HttpResponse<String> exactRetry = post(client, base.resolve("/inventory/reservations"),
+                    "reference=QA-RSV-REF&skuId=" + skuId + "&quantity=1&unitCode=EA"
+                            + "&date=2030-06-15&_csrf="
+                            + csrf(get(client, base.resolve("/inventory")).body()));
+            assertEquals(302, exactRetry.statusCode());
+            assertEquals(reservationPath, exactRetry.headers().firstValue("location").orElseThrow());
+
+            String concurrentReservationBody = "reference=QA-RSV-CON&skuId=" + skuId
+                    + "&quantity=1&unitCode=EA&date=2030-06-15&_csrf=";
+            String firstConcurrentBody = concurrentReservationBody
+                    + csrf(get(client, base.resolve("/inventory")).body());
+            String secondConcurrentBody = concurrentReservationBody
+                    + csrf(get(concurrentClient, base.resolve("/inventory")).body());
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch startTogether = new CountDownLatch(1);
+            ExecutorService requests = Executors.newFixedThreadPool(2);
+            try {
+                Future<HttpResponse<String>> firstRequest = requests.submit(() -> postAfterBarrier(
+                        client, base.resolve("/inventory/reservations"), firstConcurrentBody, ready, startTogether));
+                Future<HttpResponse<String>> secondRequest = requests.submit(() -> postAfterBarrier(
+                        concurrentClient, base.resolve("/inventory/reservations"), secondConcurrentBody,
+                        ready, startTogether));
+                assertTrue(ready.await(5, TimeUnit.SECONDS), "both reservation retries should be ready");
+                startTogether.countDown();
+                HttpResponse<String> firstResponse = firstRequest.get(10, TimeUnit.SECONDS);
+                HttpResponse<String> secondResponse = secondRequest.get(10, TimeUnit.SECONDS);
+                assertEquals(302, firstResponse.statusCode());
+                assertEquals(302, secondResponse.statusCode());
+                concurrentReservationPath = firstResponse.headers().firstValue("location").orElseThrow();
+                assertEquals(concurrentReservationPath,
+                        secondResponse.headers().firstValue("location").orElseThrow());
+                assertTrue(get(client, base.resolve(concurrentReservationPath)).body().contains("ACTIVE"));
+            } finally {
+                startTogether.countDown();
+                requests.shutdownNow();
+                assertTrue(requests.awaitTermination(5, TimeUnit.SECONDS),
+                        "concurrent reservation requests should terminate");
+            }
+
+            HttpResponse<String> reservationPage = get(client, base.resolve(reservationPath));
+            assertTrue(reservationPage.body().contains("ACTIVE"), reservationPage.body());
+            assertEquals(302, post(client, base.resolve(reservationPath + "/release"),
+                    "reason=Demand+cancelled&_csrf=" + csrf(reservationPage.body())).statusCode());
+            reservationPage = get(client, base.resolve(reservationPath));
+            inventory = get(client, base.resolve("/inventory"));
+            assertEquals(302, post(client, base.resolve(reservationPath + "/release"),
+                    "reason=Demand+cancelled&_csrf=" + csrf(inventory.body())).statusCode());
+            reservationPage = get(client, base.resolve(reservationPath));
+            assertTrue(reservationPage.body().contains("RELEASED"), reservationPage.body());
+            assertEquals(302, post(client, base.resolve(reservationPath + "/fulfill"),
+                    "_csrf=" + csrf(inventory.body())).statusCode());
+            reservationPage = get(client, base.resolve(reservationPath));
+            assertTrue(reservationPage.body().contains("RELEASED"), reservationPage.body());
+
+            dashboard = get(client, base.resolve("/"));
+            assertEquals(302, post(client, base.resolve("/entity"),
+                    "code=QA-RSV-ENTITY&name=Reservation+Second+Entity&currency=USD&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base.resolve("/"));
+            otherEntityId = optionId(dashboard.body(), "ks-entity-choice", "QA-RSV-ENTITY");
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + otherEntityId + "&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=QA-RSV-F2&name=Second+Reservation+Family&_csrf=" + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=QA-RSV-C2&name=Second+Reservation+Category&_csrf=" + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf=" + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=QA-RSV-2&name=Second+Entity+Reservation+Part&familyCode=QA-RSV-F2"
+                            + "&categoryCode=QA-RSV-C2&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalog.body())).statusCode());
+            catalog = get(client, base.resolve("/catalog?text=QA-RSV-2"));
+            Matcher otherSkuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalog.body());
+            assertTrue(otherSkuMatcher.find(), catalog.body());
+            String otherSkuId = otherSkuMatcher.group(1);
+            HttpResponse<String> otherSku = get(client, base.resolve("/catalog/sku/" + otherSkuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + otherSkuId + "&status=ACTIVE&_csrf=" + csrf(otherSku.body())).statusCode());
+
+            inventory = get(client, base.resolve("/inventory"));
+            assertEquals(302, post(client, base.resolve("/inventory/warehouses"),
+                    "code=QA-RSV-WH&name=Second+Reservation+Warehouse&_csrf="
+                            + csrf(inventory.body())).statusCode());
+            inventory = get(client, base.resolve("/inventory"));
+            String otherWarehouseId = optionId(inventory.body(), "newBinWarehouse");
+            assertEquals(302, post(client, base.resolve("/inventory/bins"),
+                    "warehouseId=" + otherWarehouseId + "&code=QA-RSV-BIN&name=Second+Reservation+Bin&_csrf="
+                            + csrf(inventory.body())).statusCode());
+            inventory = get(client, base.resolve("/inventory"));
+            String otherBinId = optionId(inventory.body(), "receiptBin");
+            HttpResponse<String> otherReceipt = post(client, base.resolve("/inventory/receipts"),
+                    "reference=QA-RSV-RCV&binId=" + otherBinId + "&date=2030-06-15"
+                            + "&description=Second+entity+opening&skuId=" + otherSkuId
+                            + "&quantity=1&unitCode=EA&unitCost=4&_csrf=" + csrf(inventory.body()));
+            assertEquals(302, otherReceipt.statusCode());
+            String otherReceiptPath = otherReceipt.headers().firstValue("location").orElseThrow();
+            HttpResponse<String> otherReceiptPage = get(client, base.resolve(otherReceiptPath));
+            assertEquals(302, post(client, base.resolve(otherReceiptPath + "/post"),
+                    "_csrf=" + csrf(otherReceiptPage.body())).statusCode());
+            inventory = get(client, base.resolve("/inventory"));
+            HttpResponse<String> otherEntityReservation = post(client, base.resolve("/inventory/reservations"),
+                    "reference=QA-RSV-REF&skuId=" + otherSkuId + "&quantity=1&unitCode=EA"
+                            + "&date=2030-06-15&_csrf=" + csrf(inventory.body()));
+            assertEquals(302, otherEntityReservation.statusCode());
+            otherEntityReservationPath = otherEntityReservation.headers().firstValue("location").orElseThrow();
+            HttpResponse<String> otherEntityReservationPage = get(client, base.resolve(otherEntityReservationPath));
+            assertTrue(otherEntityReservationPage.body().contains("QA-RSV-2"), otherEntityReservationPage.body());
+            assertTrue(otherEntityReservationPage.body().contains("ACTIVE"), otherEntityReservationPage.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base.resolve("/"));
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + otherEntityId + "&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> otherEntityPersisted = get(client, base.resolve(otherEntityReservationPath));
+            assertTrue(otherEntityPersisted.body().contains("QA-RSV-2"), otherEntityPersisted.body());
+            assertTrue(otherEntityPersisted.body().contains("ACTIVE"), otherEntityPersisted.body());
+
+            awaitServer(concurrentClient, base, server);
+            HttpResponse<String> persisted = get(concurrentClient, base.resolve(reservationPath));
+            assertTrue(persisted.body().contains("RELEASED"), persisted.body());
+            assertTrue(persisted.body().contains("QA-RSV-1"), persisted.body());
+            assertTrue(get(concurrentClient, base.resolve(concurrentReservationPath)).body().contains("ACTIVE"));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Exercises supplier blocking, purchase approval, receipt, viewer denial and restart persistence.
      * @throws Exception if the module-path process or HTTP exchange fails
      */
@@ -2699,6 +3090,16 @@ class DistributionIT {
                 HttpResponse.BodyHandlers.ofString());
     }
 
+    private static HttpResponse<String> postAfterBarrier(HttpClient client, URI uri, String body,
+                                                           CountDownLatch ready, CountDownLatch start)
+            throws Exception {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent reservation start was not released.");
+        }
+        return post(client, uri, body);
+    }
+
     private static String csrf(String html) {
         Matcher matcher = CSRF.matcher(html);
         assertTrue(matcher.find(), "CSRF token missing");
@@ -2712,5 +3113,20 @@ class DistributionIT {
         Matcher option = Pattern.compile("value=\"(\\d+)\"").matcher(select.group(1));
         assertTrue(option.find(), "No option found in " + selectId);
         return option.group(1);
+    }
+
+    private static String optionId(String html, String selectId, String optionText) {
+        Matcher select = Pattern.compile("(?s)<select[^>]*id=\"" + Pattern.quote(selectId)
+                + "\"[^>]*>(.*?)</select>").matcher(html);
+        assertTrue(select.find(), "Select not found: " + selectId);
+        Matcher option = Pattern.compile("(?s)<option value=\"(\\d+)\"[^>]*>(.*?)</option>")
+                .matcher(select.group(1));
+        while (option.find()) {
+            if (option.group(2).contains(optionText)) {
+                return option.group(1);
+            }
+        }
+        fail("No option containing " + optionText + " in " + selectId);
+        return null;
     }
 }
