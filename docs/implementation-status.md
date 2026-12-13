@@ -619,3 +619,45 @@ targeted Accounting reversal and batch tests passed (13 tests). The full
 had one pagination assertion failure and `SubscriptionBillingRangeTest` had
 one unexpected usage-charge rejection. Subscription files match `origin/master`;
 later reactor modules, including packaged acceptance tests, were skipped.
+
+## Receivables aging and dunning edge cases — issue #128
+
+The Finance issue branch `issue/128-ks-11-002-finish-aging-dunning-and-collection-state-edge-cases`
+adds exact aging bucket and dunning threshold regressions, open-balance and
+settlement behavior, collection ordering/paging, persisted snapshot retry and
+entity boundaries, permission denial, and audit-failure rollback/recovery.
+Collection offset arithmetic now uses `long`, preventing valid large page
+indexes from overflowing. Public API signatures and migrations are unchanged.
+
+Java 25 `./mvnw -pl erp-receivables -am verify -B` passed; Receivables reports
+25 tests with no failures, errors or skips. JaCoCo 0.8.16 reports `84.1%` line /
+`80.4%` branch for the module and `95.4%` / `86.0%` for `internal`. The full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed on
+the issue branch: 478 Surefire tests and all 14 packaged `DistributionIT`
+tests, with no failures, errors or skips. This change is not integrated into
+master. The implementation is published as [PR #285](https://github.com/kabutz/kitchensink/pull/285),
+commit `89b48c5`.
+
+The existing `AgingBucket` contract has no currency breakdown or conversion.
+Mixed-currency aging totals therefore remain raw sums rather than functional
+currency exposure; resolving that requires a separately approved public
+contract.
+
+### PR #285 review follow-up — issue #128
+
+The reviewer identified three test gaps: the exact 30-day L2 threshold was not
+asserted before settlement; entity isolation ran when entity 1 had no eligible
+open invoice; and dunning recovery used an empty snapshot. The tests now cover
+the exact L2 boundary before settlement, query entity 2 while entity 1 has a
+posted overdue invoice, and verify that a populated run's run/notice rows and
+invoice balance roll back on audit failure. Retry persists exactly one notice
+with the original EUR 120.00 balance, and same-key retry returns that snapshot.
+
+The targeted Java 25 command passed all 3 tests in
+`ReceivablesAgingDunningEdgeTest` and `ReceivablesDunningRecoveryTest`, with no
+failures, errors or skips. The full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed
+478 Surefire and all 14 packaged `DistributionIT` tests, with no failures,
+errors or skips. JaCoCo reports 84.1% line / 80.4% branch for Receivables and
+95.4% / 86.0% for `internal`. Issue #128 is reactivated while the verified
+correction is prepared for PR #285.
