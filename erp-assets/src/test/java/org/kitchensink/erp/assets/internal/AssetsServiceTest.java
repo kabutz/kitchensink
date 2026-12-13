@@ -5,6 +5,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.AssetLedgerStatus;
@@ -109,6 +113,183 @@ class AssetsServiceTest {
                 LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "beyond-life"));
         assertEquals(AssetLedgerStatus.NOT_POSTED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
         assertEquals(12, assets.depreciationPreviews(ADMIN, entityId, assetId).size());
+    }
+
+    @Test
+    void revisionResidualCannotExceedEffectiveCarryingValueAndRejectedKeyCanBeReused() {
+        long entityId = newEntity();
+        long skuId = sku(entityId, TrackingPolicy.BULK);
+        long assetId = assets.registerAcquisition(ADMIN, entityId, reference("AST"), skuId, null,
+                reference("AP"), LocalDate.of(2028, 1, 1), new BigDecimal("1200.00"), BigDecimal.ZERO,
+                12, DepreciationMethod.STRAIGHT_LINE, null, null, "revision-carrying-" + UUID.randomUUID());
+        assets.activateAsset(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1), "Fictional activation");
+
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 1, 1), LocalDate.of(2028, 1, 31), "revision-carrying-jan");
+        assertEquals(new BigDecimal("100.00"), january.depreciationAmount());
+        var approvedJanuary = assets.approveDepreciationPreview(ADMIN, entityId, january.id());
+
+        String revisionKey = "revision-carrying-feb-" + UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> assets.reviseEstimates(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 2, 1), new BigDecimal("1150.00"), 12,
+                DepreciationMethod.STRAIGHT_LINE, null, "Residual exceeds carrying value", revisionKey));
+
+        var revision = assets.reviseEstimates(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                new BigDecimal("1100.00"), 12, DepreciationMethod.STRAIGHT_LINE, null,
+                "Corrected residual equals carrying value", revisionKey);
+        assertEquals(new BigDecimal("1100.00"), revision.residualValue());
+        var february = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 2, 1), LocalDate.of(2028, 2, 29), "revision-carrying-feb-preview");
+        assertEquals(new BigDecimal("0.00"), february.depreciationAmount());
+        assertEquals(new BigDecimal("1100.00"), february.closingCarryingValue());
+        assertEquals(approvedJanuary, assets.depreciationPreviews(ADMIN, entityId, assetId).getFirst());
+    }
+
+    @Test
+    void usefulLifeRevisionMustLeaveEffectiveMonthCalculable() {
+        long entityId = newEntity();
+        long assetId = inServiceAsset(entityId, LocalDate.of(2028, 1, 1), new BigDecimal("1200.00"),
+                new BigDecimal("100.00"), 12);
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 1, 1), LocalDate.of(2028, 1, 31), "life-boundary-jan");
+        assertEquals(new BigDecimal("91.67"), january.depreciationAmount());
+        var approvedJanuary = assets.approveDepreciationPreview(ADMIN, entityId, january.id());
+
+        String revisionKey = "life-boundary-feb-" + UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> assets.reviseEstimates(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 2, 1), new BigDecimal("100.00"), 1,
+                DepreciationMethod.STRAIGHT_LINE, null, "Life ends before effective month", revisionKey));
+
+        var revision = assets.reviseEstimates(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                new BigDecimal("100.00"), 2, DepreciationMethod.STRAIGHT_LINE, null,
+                "Corrected life leaves a final period", revisionKey);
+        assertEquals(2, revision.usefulLifeMonths());
+        var february = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 2, 1), LocalDate.of(2028, 2, 29), "life-boundary-feb-preview");
+        assertEquals(new BigDecimal("1008.33"), february.depreciationAmount());
+        assertEquals(new BigDecimal("100.00"), february.closingCarryingValue());
+        assertEquals(approvedJanuary, assets.depreciationPreviews(ADMIN, entityId, assetId).getFirst());
+    }
+
+    @Test
+    void unresolvedPeriodBlocksLaterEstimateAndImpairmentUntilApproved() {
+        long entityId = newEntity();
+        long assetId = inServiceAsset(entityId, LocalDate.of(2028, 1, 1), new BigDecimal("1200.00"),
+                BigDecimal.ZERO, 12);
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 1, 1), LocalDate.of(2028, 1, 31), "unresolved-jan-preview");
+        String revisionKey = "unresolved-revision-" + UUID.randomUUID();
+        IllegalStateException revisionBlocked = assertThrows(IllegalStateException.class,
+                () -> assets.reviseEstimates(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                        BigDecimal.ZERO, 12, DepreciationMethod.STRAIGHT_LINE, null,
+                        "Waiting for January", revisionKey));
+        assertTrue(revisionBlocked.getMessage().contains("2028-01"));
+
+        String impairmentKey = "unresolved-impairment-" + UUID.randomUUID();
+        String impairmentReference = reference("IMP");
+        IllegalStateException impairmentBlocked = assertThrows(IllegalStateException.class,
+                () -> assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                        new BigDecimal("10.00"), impairmentReference, "Waiting for January", impairmentKey));
+        assertTrue(impairmentBlocked.getMessage().contains("2028-01"));
+
+        assets.approveDepreciationPreview(ADMIN, entityId, january.id());
+        var revision = assets.reviseEstimates(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                BigDecimal.ZERO, 12, DepreciationMethod.STRAIGHT_LINE, null,
+                "January resolved", revisionKey);
+        var impairment = assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                new BigDecimal("10.00"), impairmentReference, "January resolved", impairmentKey);
+        assertEquals(LocalDate.of(2028, 2, 1), revision.effectiveOn());
+        assertEquals(new BigDecimal("10.00"), impairment.amount());
+    }
+
+    @Test
+    void revisionAndImpairmentRespectTheSameMonthCapacityInEitherOrder() {
+        long revisionFirstEntity = newEntity();
+        long revisionFirstAsset = inServiceAsset(revisionFirstEntity, LocalDate.of(2029, 1, 1),
+                new BigDecimal("1200.00"), BigDecimal.ZERO, 12);
+        var firstJanuary = assets.previewDepreciation(ADMIN, revisionFirstEntity, revisionFirstAsset,
+                LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "revision-first-jan");
+        assets.approveDepreciationPreview(ADMIN, revisionFirstEntity, firstJanuary.id());
+
+        assets.reviseEstimates(ADMIN, revisionFirstEntity, revisionFirstAsset, LocalDate.of(2029, 2, 1),
+                new BigDecimal("1050.00"), 12, DepreciationMethod.STRAIGHT_LINE, null,
+                "Reserve February residual", "revision-first-key");
+        String firstImpairmentKey = "revision-first-impairment-" + UUID.randomUUID();
+        String firstImpairmentReference = reference("IMP");
+        assertThrows(IllegalArgumentException.class, () -> assets.recordImpairment(ADMIN, revisionFirstEntity,
+                revisionFirstAsset, LocalDate.of(2029, 2, 1), new BigDecimal("100.00"),
+                firstImpairmentReference, "Exceeds remaining February capacity", firstImpairmentKey));
+        var firstImpairment = assets.recordImpairment(ADMIN, revisionFirstEntity, revisionFirstAsset,
+                LocalDate.of(2029, 2, 1), new BigDecimal("50.00"), firstImpairmentReference,
+                "Corrected February capacity", firstImpairmentKey);
+        assets.approveImpairmentPreview(ADMIN, revisionFirstEntity, firstImpairment.id());
+
+        long impairmentFirstEntity = newEntity();
+        long impairmentFirstAsset = inServiceAsset(impairmentFirstEntity, LocalDate.of(2029, 1, 1),
+                new BigDecimal("1200.00"), BigDecimal.ZERO, 12);
+        var secondJanuary = assets.previewDepreciation(ADMIN, impairmentFirstEntity, impairmentFirstAsset,
+                LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "impairment-first-jan");
+        assets.approveDepreciationPreview(ADMIN, impairmentFirstEntity, secondJanuary.id());
+
+        String secondRevisionKey = "impairment-first-revision-" + UUID.randomUUID();
+        String secondImpairmentReference = reference("IMP");
+        var secondImpairment = assets.recordImpairment(ADMIN, impairmentFirstEntity, impairmentFirstAsset,
+                LocalDate.of(2029, 2, 1), new BigDecimal("100.00"), secondImpairmentReference,
+                "Reserve February carrying value", "impairment-first-key");
+        assertThrows(IllegalArgumentException.class, () -> assets.reviseEstimates(ADMIN, impairmentFirstEntity,
+                impairmentFirstAsset, LocalDate.of(2029, 2, 1), new BigDecimal("1050.00"), 12,
+                DepreciationMethod.STRAIGHT_LINE, null, "Exceeds post-impairment carrying value", secondRevisionKey));
+        var secondRevision = assets.reviseEstimates(ADMIN, impairmentFirstEntity, impairmentFirstAsset,
+                LocalDate.of(2029, 2, 1), new BigDecimal("1000.00"), 12, DepreciationMethod.STRAIGHT_LINE,
+                null, "Corrected post-impairment residual", secondRevisionKey);
+        assertEquals(new BigDecimal("1000.00"), secondRevision.residualValue());
+        assets.approveImpairmentPreview(ADMIN, impairmentFirstEntity, secondImpairment.id());
+    }
+
+    @Test
+    void concurrentRevisionAndImpairmentCannotExceedEffectiveCarryingValue() throws Exception {
+        long entityId = newEntity();
+        long assetId = inServiceAsset(entityId, LocalDate.of(2029, 1, 1),
+                new BigDecimal("1200.00"), BigDecimal.ZERO, 12);
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "concurrent-timeline-jan");
+        assets.approveDepreciationPreview(ADMIN, entityId, january.id());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        String revisionKey = "concurrent-timeline-revision-" + UUID.randomUUID();
+        String impairmentKey = "concurrent-timeline-impairment-" + UUID.randomUUID();
+        String impairmentReference = reference("IMP");
+        try {
+            var revision = executor.submit(() -> {
+                start.await();
+                try {
+                    assets.reviseEstimates(ADMIN, entityId, assetId, LocalDate.of(2029, 2, 1),
+                            new BigDecimal("1050.00"), 12, DepreciationMethod.STRAIGHT_LINE, null,
+                            "Concurrent residual reservation", revisionKey);
+                    return true;
+                } catch (IllegalArgumentException ex) {
+                    return false;
+                }
+            });
+            var impairment = executor.submit(() -> {
+                start.await();
+                try {
+                    assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2029, 2, 1),
+                            new BigDecimal("100.00"), impairmentReference, "Concurrent capacity reservation",
+                            impairmentKey);
+                    return true;
+                } catch (IllegalArgumentException ex) {
+                    return false;
+                }
+            });
+            start.countDown();
+            assertTrue(revision.get(10, TimeUnit.SECONDS) ^ impairment.get(10, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(1, assets.estimateRevisions(ADMIN, entityId, assetId).size()
+                + assets.impairmentPreviews(ADMIN, entityId, assetId).size());
     }
 
     @Test
@@ -758,6 +939,16 @@ class AssetsServiceTest {
         assertEquals(2, afterDisposal.size());
         assertTrue(afterDisposal.stream().noneMatch(row -> row.costCenterId() != null
                 && row.costCenterId() == secondCostCenter));
+    }
+
+    private long inServiceAsset(long entityId, LocalDate inServiceOn, BigDecimal costAmount,
+                                BigDecimal residualValue, int usefulLifeMonths) {
+        long skuId = sku(entityId, TrackingPolicy.BULK);
+        long assetId = assets.registerAcquisition(ADMIN, entityId, reference("AST"), skuId, null,
+                reference("AP"), inServiceOn, costAmount, residualValue, usefulLifeMonths,
+                DepreciationMethod.STRAIGHT_LINE, null, null, "timeline-asset-" + UUID.randomUUID());
+        assets.activateAsset(ADMIN, entityId, assetId, inServiceOn, "Fictional timeline activation");
+        return assetId;
     }
 
     private long newEntity() {

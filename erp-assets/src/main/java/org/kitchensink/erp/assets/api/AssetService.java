@@ -90,13 +90,14 @@ public interface AssetService {
     DepreciationPreview approveDepreciationPreview(Actor actor, long entityId, long previewId);
 
     /**
-     * Changes residual/useful-life/method estimates prospectively without editing prior previews.
+     * Changes estimates prospectively without editing prior previews; the proposed terms must preserve a calculable
+     * next period and fit the effective carrying value after same-month impairment previews.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId IN_SERVICE asset
-     * @param effectiveOn first effective day of a month after the last approved preview
-     * @param residualValue exact revised residual no higher than cost
-     * @param usefulLifeMonths revised useful life from 1 to 600 months
+     * @param effectiveOn first day of the next uncalculated month after all earlier depreciation periods are approved
+     * @param residualValue exact revised residual no higher than effective carrying value after same-month impairments
+     * @param usefulLifeMonths revised total useful life from 1 to 600 months, including the effective month
      * @param method revised depreciation method
      * @param decliningAnnualRate revised annual percentage, null for straight-line
      * @param reason revision rationale
@@ -124,12 +125,12 @@ public interface AssetService {
                                 LocalDate transferredOn, String reason, String idempotencyKey);
 
     /**
-     * Records a bounded non-posting impairment estimate.
+     * Records a bounded non-posting impairment estimate after validating the known effective-month carrying value.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId IN_SERVICE asset
-     * @param effectiveOn first day of an open month before any depreciation preview
-     * @param amount positive exact impairment within carrying value less residual
+     * @param effectiveOn first day of the next uncalculated month after all earlier depreciation periods are approved
+     * @param amount positive exact impairment within carrying value less residual and existing same-month impairments
      * @param reference entity-unique impairment reference
      * @param reason impairment rationale
      * @param idempotencyKey exact request replay key
@@ -140,7 +141,7 @@ public interface AssetService {
                                             String reference, String reason, String idempotencyKey);
 
     /**
-     * Accepts an impairment estimate for future register calculations; no journal is posted.
+     * Revalidates and accepts an impairment estimate for future register calculations; no journal is posted.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param impairmentId impairment preview to accept

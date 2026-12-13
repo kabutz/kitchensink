@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -35,7 +36,10 @@ public class InventoryController {
         this.catalog = catalog;
     }
 
-    /** Shows entity-scoped warehouse balances and the inventory operations. */
+    /**
+     * Shows entity-scoped warehouse balances and independently paged Catalog choices.
+     * Optional return-source fields select an existing issued line without changing stock.
+     */
     @GetMapping("/inventory")
     public String home(@RequestParam(defaultValue = "") String text,
                        @RequestParam(required = false) Long warehouseId,
@@ -48,6 +52,10 @@ public class InventoryController {
                        @RequestParam(defaultValue = "0") int receiptPage,
                        @RequestParam(defaultValue = "0") int transferPage,
                        @RequestParam(defaultValue = "0") int countPage,
+                       @RequestParam(defaultValue = "") String skuText,
+                       @RequestParam(defaultValue = "0") int skuPage,
+                       @RequestParam(required = false) Long returnMovementId,
+                       @RequestParam(required = false) Integer returnLineNumber,
                        HttpSession session, Model model) {
         try {
             Actor actor = actor(session);
@@ -68,8 +76,25 @@ public class InventoryController {
             model.addAttribute("warehouses", inventory.warehouses(actor, entityId));
             model.addAttribute("bins", inventory.bins(actor, entityId));
             model.addAttribute("locations", platform.locations(actor, entityId));
-            model.addAttribute("skus", catalog.searchSkus(actor, entityId, "", null, null,
-                    CatalogLifecycle.ACTIVE, null, 0, 100).entries());
+            var skuChoices = catalog.searchSkus(actor, entityId, skuText, null, null,
+                    CatalogLifecycle.ACTIVE, null, skuPage, 100);
+            model.addAttribute("skuText", skuText);
+            model.addAttribute("skuPage", skuPage);
+            model.addAttribute("skuChoices", skuChoices);
+            model.addAttribute("skus", skuChoices.entries());
+            if (returnMovementId != null || returnLineNumber != null) {
+                if (returnMovementId == null || returnLineNumber == null) {
+                    throw new IllegalArgumentException("Select both an issue movement and its line number.");
+                }
+                var source = inventory.movement(actor, entityId, returnMovementId);
+                if ((!"ISSUE".equals(source.sourceType()) && !"RESERVATION".equals(source.sourceType()))
+                        || source.lines().stream().noneMatch(line -> line.lineNumber() == returnLineNumber)) {
+                    throw new IllegalArgumentException("Select a line from an issued stock movement.");
+                }
+                model.addAttribute("returnSource", source);
+                model.addAttribute("returnMovementId", returnMovementId);
+                model.addAttribute("returnLineNumber", returnLineNumber);
+            }
             model.addAttribute("stock", inventory.searchStock(actor, entityId, text, warehouseId,
                     binId, page, 20));
             model.addAttribute("lots", inventory.searchLots(actor, entityId, "", 0, 10).entries());
@@ -192,6 +217,27 @@ public class InventoryController {
         return create(() -> inventory.reserve(actor(session), entityId(session), reference, skuId,
                 quantity, unitCode, date, lotCode, serialCode), "Stock reserved.", redirect,
                 "/inventory/reservations/");
+    }
+
+    /** Searches all reservation states using the existing entity-scoped read and page bounds. */
+    @GetMapping("/inventory/reservations")
+    public String reservations(@RequestParam(defaultValue = "") String text,
+                               @RequestParam(defaultValue = "") String status,
+                               @RequestParam(defaultValue = "0") int page,
+                               HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            model.addAttribute("reservations", inventory.searchReservations(actor, entityId(session), text, status, page, 10));
+            model.addAttribute("actor", actor);
+            model.addAttribute("text", text);
+            model.addAttribute("status", status.toUpperCase(Locale.ROOT));
+            model.addAttribute("page", page);
+            return "inventory/reservations";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
     }
 
     /** Shows a reservation and its protected batch/bin allocations. */

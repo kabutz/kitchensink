@@ -324,3 +324,33 @@ stock/layer/event/audit residue, and correction/retry. Numeric example: 10,000 E
 value; full depletion conserves that value. At 10,001 EA the captured value does
 not fit and the entire posting rejects. The real receipt form tests scalar and
 posting overflow feedback with an unchanged DRAFT and no physical effects.
+
+## KS-06-002: inventory operations beyond the first page
+
+INV-UI-01: use **Operation SKU choices** on Inventory to search active Catalog
+items or page through groups of 100. The selection applies to the receipt, issue,
+reservation, transfer and adjustment forms. `skuText`/`skuPage` use Catalog's public
+search and bounds; ordinary Inventory stock/document searches remain independent.
+No item after the first page is silently omitted from the operator workflow.
+
+INV-UI-02: **Search all reservations and history** opens `/inventory/reservations`.
+Search reference/SKU/product, filter All/ACTIVE/RELEASED/FULFILLED and page by ten.
+Open a row to inspect allocations and use existing release/fulfil commands. Reads
+require selected-entity access; writes retain their administrator checks and exact
+retry behavior. Releasing one of twelve reserved units leaves on-hand 20 / reserved
+11; fulfilling another leaves on-hand 19 / reserved 10 / available 9.
+
+INV-UI-03: **Record return** on an ISSUE/RESERVATION movement line, including later
+history pages, selects its stable movement/line on the existing return form.
+The read rejects foreign/missing/non-issued sources, invalid lines and incomplete
+source pairs. Enter quantity, date, destination, disposition and reason; posting
+rechecks the remaining allowance. Manual source entry and all existing POSTs remain.
+For 30 units at EUR 4.00, 21 one-unit issues leave 9 units / EUR 36.00. Returning
+0.5 resalable units restores EUR 2.00, leaving 9.5 / EUR 38.00; an exact retry
+adds nothing, while changed retries, overreturns and viewer writes reject.
+
+`InventoryOffPageWebTest` verifies all three rules against real public APIs,
+committed transactions and isolated Flyway/H2 databases: >100 SKUs, >10 reservations,
+>20 issues, filters/limits, source scope, role denial, escaping, correction/retries
+and exact stock/FIFO values. No lifecycle, service signature, migration, journal,
+accounting eligibility or shared presentation change is introduced.
