@@ -4,7 +4,7 @@ AI-generated educational example. Not production software.
 
 ## Issue-driven checkpoint — KS-07-002 / #96
 
-Issue #96 is tracked on branch
+Issue #96 is `status:blocked` on branch
 `issue/96-ks-07-002-add-supplier-receipt-return-reversal-and-retry-safegua`; PR
 [#290](https://github.com/kabutz/kitchensink/pull/290) remains open. The slice
 adds an immutable, entity-scoped supplier-return reversal with an independent
