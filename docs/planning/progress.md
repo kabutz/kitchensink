@@ -2,13 +2,13 @@
 
 AI-generated educational example. Not production software.
 
-Live GitHub verification: master `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`; 258 permanent issue mappings through issue #262.
+Live GitHub verification: master `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`; 261 permanent issue mappings through issue #265.
 
 ## Published modules
 
 | Specs | Work packages | State |
 |---|---:|---|
-| 19 Fixed Assets | 14 leaves, 1 epic, 4 features | Published #18–#33 |
+| 19 Fixed Assets | 14 leaves, 1 epic, 4 features | Published #18–#33 and #263–#265 |
 | 20 Subscriptions | 10 leaves, 1 epic, 3 features | Published #1–#14 |
 Remaining functional specifications 00–18, 21–27 and 30 were audited and published in the issue range #35–#255, plus the independent QA backlog #256–#262.
 
@@ -31,6 +31,6 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Combined graph: 30 manifests, 142 leaves, acyclic in the planning publisher check.
 - Publisher unit suite: 10 tests passing.
-- 258 permanent ID mappings in `issue-mapping.json`.
+- 261 permanent ID mappings in `issue-mapping.json`.
 - Fixed Assets native dependencies and Subscriptions mappings remain preserved.
 - Next work is dispatcher-driven; the planning agent no longer assigns or implements issues.
