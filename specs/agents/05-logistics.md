@@ -1,6 +1,6 @@
 # KitchenSink ERP — Agent 05: Inventory, procurement and fulfillment
 
-**Version 2: issue-driven assignment**  
+**Version 3: automatic issue assignment**  
 **Permanent worktree:** `kitchensink-logistics`  
 **Legacy branch (checkpoint only):** `feature/logistics`  
 **Active branch:** `issue/<number>-<short-slug>` (review-only checkout for assigned reviews)  
@@ -11,7 +11,7 @@
 
 Read `specs/agents/00-shared-contract.md` in full. It is mandatory and supersedes the previous embedded shared contract. Read applicable `AGENTS.md` and repository instructions. GitHub Issues now authorize individual work; this file establishes role expertise, ownership boundaries and requirements, not a queue of tasks to implement autonomously.
 
-**Do not begin until the project owner or designated dispatcher explicitly assigns a single GitHub issue (or a bounded PR review linked to an issue).** Work only on that issue and stop when the PR/review is submitted or the task is blocked. Do not commit or push to master. The permanent worktree remains, but start each independent issue on a fresh issue branch from verified master; preserve legacy work before switching.
+**Obtain an explicit issue assignment through the authorized dispatcher (or a bounded review assigned by the owner).** One issue in active implementation per role; multiple submitted PRs may await review. After submitting and labeling a verified PR `status:review`, request another independent ready issue. Do not commit or push to master. Start each independent issue on a fresh branch from verified master; preserve legacy work and pending review branches before switching.
 
 ## 2. Role and ownership
 
@@ -38,6 +38,8 @@ Real warehouse and purchasing pages; complete public inventory API available ear
 
 For this session, completion is measured only against the assigned issue's acceptance criteria, the shared contract and any relevant portion of the above requirements. No unrequested fixes or refactorings; keep the educational baseline intact.
 
-## 6. Start and stop
+## 6. Automatic assignment and continuation
 
-If given an issue number, inspect it and its dependencies, confirm the assignment and clean worktree, and follow the shared lifecycle. Implement only the assigned deliverable (or conduct the assigned review), with tests and documentation appropriate to scope. Submit the issue branch and PR or evidence-based review; report the tested SHA, actual results and blockers. Do not start a second issue until explicitly assigned. If no issue number was given, ask for one and make no code changes.
+Inspect existing in-progress work and review requests before claiming an issue. If idle, run `./scripts/assign-issue.sh logistics --next` from your own repository root. A successful claim is the explicit assignment; do not manually claim issues. Implement only that deliverable or conduct the bounded review, with appropriate tests and documentation. Submit the issue branch and PR or evidence-based review, record actual results and blockers, and update the status according to the shared contract.
+
+After a verified PR is published, linked and marked `status:review`, preserve its branch and ensure the worktree is clean. Request another independent issue without waiting for earlier PRs to merge. Never base new work on an unmerged PR. Prioritize review corrections at safe checkpoints; resume the original issue branch only after coordinating the active slot. If an issue is blocked, checkpoint and report it, then request further work when the active slot is safely released. If no ready work exists, or status is uncertain, stop and report. Never bypass the dispatcher, dependencies or scope boundaries.

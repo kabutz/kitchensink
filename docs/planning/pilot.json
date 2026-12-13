@@ -1,0 +1,149 @@
+{
+  "repository": "kabutz/kitchensink",
+  "baseline": "638676db9925e285ce373eb72cf2cbd2dabd4360",
+  "spec": "specs/20-subscriptions.md (functional requirements, mandatory tests, operator experience and completion gate)",
+  "epic": {"id": "KS-20", "title": "Complete the Subscriptions workbench and preview handoff"},
+  "features": [
+    {"id": "KS-20-F1", "title": "Customer contracts and effective-dated terms"},
+    {"id": "KS-20-F2", "title": "Metering, renewal amounts and recovery"},
+    {"id": "KS-20-F3", "title": "Operator workbench and consumer handoff"}
+  ],
+  "shared": {
+    "baseline_dependencies": "On audited master: CRM account read, Platform entity/role/audit/inbox, V20001, subscription API and registered named-module runtime. Recheck actual merged behavior at dispatch; no issue is assigned or Ready.",
+    "preserve": "Retain immutable plans, rates and PREVIEW rows, local-only notices, historical catch-up, original month-end anchor, entity and persona boundaries, exact money, V20001 and existing regression tests. No stock, invoice, payment or journal writes in Subscriptions.",
+    "completion": "Use Java 25/Spring Boot/Maven/JPMS, explicit SQL, Flyway/file H2 and local Thymeleaf/Bootstrap. Document rule IDs, public contracts, worked examples and test traceability where changed. Preserve module and packaged regression/coverage gates; verify fresh and prior-data behavior for any persistence change. Coordinate shared files before assignment.",
+    "exclusions": "No shared-shell redesign, framework change, pattern refactoring, outbound messaging, autonomous scheduling or unrelated feature work."
+  },
+  "leaves": [
+    {
+      "id": "KS-20-001", "feature": "KS-20-F1", "title": "Start contracts only for eligible CRM customers",
+      "spec_refs": "Prompt 20 customer contracts, SUB-001/002/009; prompt 11 customer invoicing boundary.",
+      "objective": "Prevent new contracts that can never be billed to their designated counterparty.",
+      "assessment": "createContract checks crm.account existence and scope, not customerIdentifier or mergedIntoAccountId. AR rejects both supplier-only and merged accounts.",
+      "requirements": "For a new reference require a same-entity, unmerged account carrying a customer identifier. Return an operator-readable reason without creating a contract, initial rate, history or audit. Do not silently switch to a merge target.",
+      "loc": {"production": 45, "tests": 110, "docs": 12}, "depends_on": [], "gates": [],
+      "modules": ["erp-subscriptions"], "files": ["JdbcSubscriptionService.java (createContract)", "SubscriptionService.java", "new SubscriptionCustomerEligibilityTest.java", "erp-subscriptions/README.md"],
+      "acceptance": ["Customer-only and dual customer/supplier accounts can start a contract; supplier-only, merged, missing and foreign accounts cannot.", "A historical contract remains readable. An exact create retry still returns its original ID if the customer subsequently merges; changed terms still fail."],
+      "regressions": ["Real CRM/H2 fixtures for both valid account types, merge before/after creation and cross-entity IDs; compare history/rate counts on rejection and retry.", "Keep both existing concurrent create tests and the packaged CRM-to-contract path."],
+      "preserve": "No retroactive data cleanup; no change to valid plan/reference replay.", "exclude": "Changing CRM merge behavior or implementing invoice creation.",
+      "priority": "P1", "role": "01 Core/commercial", "coordination": "Core service/API and module README overlap other Core leaves; serialize edits."
+    },
+    {
+      "id": "KS-20-002", "feature": "KS-20-F1", "title": "Prorate an upgrade or downgrade from its effective service day",
+      "spec_refs": "Prompt 20 upgrades/downgrades and effective dates; prompt 26 mid-cycle upgrade/proration; SUB-003/005/007.",
+      "objective": "Never promise a rate on a day on which billing cannot apply it.",
+      "assessment": "changePlan accepts any date >= nextBillingDate; rateFor selects only at period start. An April 15 change on a first-of-month schedule is displayed as effective April 15 but April is billed at the old rate. Retry checks also run after the overdue/status guards.",
+      "requirements": "Bill each effective rate for its active days in an unpreviewed cycle. Keep advance scheduling and its too-early guard; make an explicit, non-retroactive mid-cycle amendment available for the current unbilled cycle. Proposed meter policy (period totals only): compute each rate's full-cycle charge including allowance/minimum from the period total, weight it by that rate's active days over the actual cycle days, sum and round once. Show the effective date, old/new terms and reason. Recognize an identical accepted request on late replay without admitting new backdated changes. Never rewrite a saved preview.",
+      "loc": {"production": 430, "tests": 310, "docs": 45}, "depends_on": ["KS-20-003", "KS-20-007"], "gates": ["Owner accepts the metered allowance/minimum allocation policy for mid-cycle changes and the treatment of pre-existing off-anchor snapshots in unpreviewed periods; spec 26 requires actual proration, not boundary-only scheduling."],
+      "modules": ["erp-subscriptions", "erp-acceptance-tests"], "files": ["JdbcSubscriptionService.java (changePlan/createPreview)", "SubscriptionService.java and SubscriptionController.java", "templates/subscriptions/{index,contract}.html", "new SubscriptionEffectiveRateTest.java", "DistributionIT.java (subscription journey)", "erp-subscriptions/README.md"],
+      "acceptance": ["With no overage/minimum, an April 16 change from EUR 30 to 60 on a first-of-month schedule previews April at EUR 45.00 (15 days at each rate), May at EUR 60.00. A downgrade in the opposite direction yields EUR 45.00. If cancelled April 20 inclusive, the same upgrade previews EUR 25.00.", "With 12 units and the old/new monthly terms EUR 20 + 2 per unit above 10 (minimum 30) / EUR 40 + 3 per unit above 10 (minimum 0), the 15/15 split gives EUR 38.00, not two full charges. An exact replay adds no event; a conflicting amendment cannot overwrite the original."],
+      "regressions": ["Fixed clocks; upgrade/downgrade on and between anchors, leap-year day counts, late replay, conflicting concurrent changes, cancellation on an amendment day, single final currency rounding.", "Load an existing off-anchor rate plus a saved preview: saved amount/ID never changes. Retain the packaged rejection for a too-early advance-scheduling request; demonstrate the new month-end meter/amend/renew/cancel/retry journey in the named distribution without generating an invoice."],
+      "preserve": "Currency guard, original snapshot, advance-schedule contract and posted history (no preview restatement).", "exclude": "Editing plan prices in place, historical rebilling, invoice adjustments.",
+      "priority": "P1", "role": "01 Core/commercial", "coordination": "Shares service, API/docs or detail page with 001, 003, 004, 005, 006 and 008."
+    },
+    {
+      "id": "KS-20-003", "feature": "KS-20-F1", "title": "Include the last service day when cancellation falls on a cycle boundary",
+      "spec_refs": "Prompt 20 cancellation before/after period and proration; SUB-003/006/007/008.",
+      "objective": "Account for the same final service day regardless of when catch-up runs.",
+      "assessment": "previewContract uses periodStart.isBefore(cancelledOn) while createPreview counts active days inclusively. Cancellation on the start date yields no preview; cancellation exactly at renewal closes the prior cycle but omits the final day.",
+      "requirements": "Apply the documented inclusive service-day convention consistently at start, renewal and ordinary mid-cycle dates. All paths, including catch-up after scheduled cancellation, must terminate. Keep one row per period and one lifecycle transition/notice; no service after the effective date.",
+      "loc": {"production": 60, "tests": 155, "docs": 18}, "depends_on": [], "gates": [],
+      "modules": ["erp-subscriptions"], "files": ["JdbcSubscriptionService.java (previewContract/createPreview)", "new SubscriptionCancellationBoundaryTest.java", "erp-subscriptions/README.md"],
+      "acceptance": ["A EUR 31 plan starting and ending Jan 1 yields Jan 1-1 at EUR 1.00. Starting Dec 1 and ending Jan 1 yields Dec at EUR 31.00 plus that EUR 1.00; repeated runs add zero rows.", "The same contract cancelled Jan 10 still bills EUR 10.00 for Jan 1-10. An as-of run before the cancellation does not bill the final day early; exact cancellation retry adds no notice."],
+      "regressions": ["Fixed clock; start day, day before/on/after renewal, leap/short month, immediate vs scheduled, run in one pass vs two; assert periods, amounts, statuses, audit/notice counts."],
+      "preserve": "No retroactive cancellation and no rewriting already-issued previews.", "exclude": "Cash credits, active-day meter-entry policy, customer notification delivery.",
+      "priority": "P1", "role": "01 Core/commercial", "coordination": "Shares renewal logic with 006/007; do not interleave service edits even if graph roots are independent."
+    },
+    {
+      "id": "KS-20-004", "feature": "KS-20-F2", "title": "Distinguish replaying a meter reading from adding new usage",
+      "spec_refs": "Prompt 20 duplicate usage, effective dates, rollback; SUB-002/004/006.",
+      "objective": "A late retry must not change a closed contract, and metering must not start before service.",
+      "assessment": "recordUsage rejects cancellation before it checks the saved source key. Conversely a future-start contract can accept a new reading today for its future period: latestPeriodStart equals startsOn and only the recorded date has an upper bound.",
+      "requirements": "After authorization and payload validation, replay a matching stored reading in every contract state; reject changed payloads. New keys must refer to a service period that has begun and is still open; retain late entry for a past unpreviewed period. Distinguish entry date from service period.",
+      "loc": {"production": 60, "tests": 140, "docs": 16}, "depends_on": [], "gates": [],
+      "modules": ["erp-subscriptions"], "files": ["JdbcSubscriptionService.java (recordUsage)", "new SubscriptionMeterReplayTest.java", "erp-subscriptions/README.md"],
+      "acceptance": ["A committed meter reading retried after cancellation returns the same ID; a changed quantity or a new key does not change quantity, audit or existing previews.", "A contract starting tomorrow cannot receive a reading today. A historical open cycle can still be entered today; entry before service starts is not accepted."],
+      "regressions": ["Pending/active/scheduled/cancelled and previewed cycles, same key with changed date/period/quantity, two simultaneous identical readings, foreign entity and viewer writes."],
+      "preserve": "Six-decimal quantities, actual entry date and tested historical late-entry behavior.", "exclude": "Editing or reversing a committed reading; accepting new usage on a cancelled contract.",
+      "priority": "P1", "role": "01 Core/commercial", "coordination": "Same command as 007; sequence their edits even though no functional dependency is required."
+    },
+    {
+      "id": "KS-20-005", "feature": "KS-20-F3", "title": "Let operators browse every contract and enter usage in context",
+      "spec_refs": "Prompt 20 filtering, paging, contract timeline and usage entry; prompt 30 accessible lists/forms.",
+      "objective": "A viewer can find a contract on the next page; a meter operator can enter usage without guessing the contract ID or unbilled period.",
+      "assessment": "index.html nests Contract pages inside an active administrator row. A viewer or a list of cancelled contracts has no paging controls. Usage asks for IDs and a period claimed to be shown above; the table actually shows start and next billing, not the current unbilled start.",
+      "requirements": "Provide one contract pager outside row actions, preserving all filters and independent page indices. From the selected contract expose the current unbilled service period and contextual usage entry; keep selectable historical detail and visible errors. Use accessible labels/empty states and the selected entity's currency for plan entry rather than hardcoded EUR.",
+      "loc": {"production": 175, "tests": 190, "docs": 20}, "depends_on": [], "gates": [],
+      "modules": ["erp-subscriptions"], "files": ["SubscriptionController.java", "SubscriptionService.java and JdbcSubscriptionService.java (period read)", "templates/subscriptions/{index,contract}.html", "new SubscriptionWorkbenchMvcTest.java", "erp-subscriptions/README.md"],
+      "acceptance": ["As Viewer, follow Next then Previous with page-size 1 and two cancelled contracts; the selected filter and both other list positions survive. Exactly one pager is offered and no write forms appear.", "After two renewals the timeline shows the actual unbilled start, accepts a current reading for the selected contract, and can still display older readings. An invalid entry reports why; rejected writes have no effect.", "A non-EUR entity's plan form defaults to its own currency; disabled/no-choice forms give a useful next step. Forms are labeled and usable with keyboard/mobile layout."],
+      "regressions": ["Rendered MVC/HTTP links followed for empty, mixed and terminal-only results, wrong entity/role, CSRF, lost filter, off-page plan options, post/redirect/get, and exact reading on reload."],
+      "preserve": "Existing routes/form submissions, historical timeline, plan search and preview paging.", "exclude": "Shared shell, CRM account management, new meter pricing rules.",
+      "priority": "P1", "role": "01 Core/commercial (02 UI review)", "coordination": "Reserve both module templates/controller; do not assign 002/006 UI work concurrently."
+    },
+    {
+      "id": "KS-20-006", "feature": "KS-20-F3", "title": "Show which contracts are due before generating previews",
+      "spec_refs": "Prompt 20 renewal queue, billing schedules and eligibility; SUB-003/006/008/009.",
+      "objective": "An operator can check what an as-of run would process without advancing any contract.",
+      "assessment": "The renewal queue currently has only a POST and a list of past previews. No public read enumerates due, missed or final service periods before a run.",
+      "requirements": "Offer a read-only entity-scoped, searchable, paged list by as-of date with contract reference, oldest unpreviewed period, due/final date and due-period count. Use the same eligibility semantics as generation. Link to the contract; separate expected periods from persisted PREVIEW rows.",
+      "loc": {"production": 300, "tests": 230, "docs": 28}, "depends_on": ["KS-20-003"], "gates": [],
+      "modules": ["erp-subscriptions"], "files": ["SubscriptionService.java and subscription API read DTOs", "JdbcSubscriptionService.java", "SubscriptionController.java", "templates/subscriptions/index.html", "new SubscriptionDueQueueTest.java"],
+      "acceptance": ["For a Jan 31 start and Apr 1 as-of in a leap year the queue shows two due cycles (Feb 29 and Mar 31); the run creates two and a fresh queue read omits them.", "A cancellation due before the regular date appears only when due, including a one-day final cycle. A read creates no previews, advances no dates, emits no notices and is available to viewers."],
+      "regressions": ["Compare read vs subsequent run on unchanged data: missed, future and cancellation dates; stale page rechecked at execution, literal search, foreign entity, stable paging, viewer POST denial."],
+      "preserve": "Inclusive as-of, no future generation, immutable historical preview search and batch idempotency.", "exclude": "Invoice eligibility/posting, background jobs, forecast beyond the chosen cutoff.",
+      "priority": "P2", "role": "01 Core/commercial", "coordination": "Service/API/UI overlap 005 and 008; use separately named tests and a Core/UI handoff."
+    },
+    {
+      "id": "KS-20-007", "feature": "KS-20-F2", "title": "Reject meter totals that cannot be saved as a renewal preview",
+      "spec_refs": "Prompt 20 exact usage, failure handling and recovery; SUB-004/007/008; V20001.",
+      "objective": "One legal input sequence must not permanently stop catch-up for every contract in the entity.",
+      "assessment": "Individual quantities fit DECIMAL(19,6), but createPreview inserts their sum and calculated charge into DECIMAL(19,6) / DECIMAL(19,4) without a result-range check. Two individually valid readings can exceed the stored range. Previewing all contracts shares one transaction.",
+      "requirements": "Reject a new reading that would make its open cycle's total units or full charge unrepresentable, with a correctable business error. Preserve replay of an already accepted reading. Existing unrepresentable data must be reported with the contract/period before any partial results commit; document an owner-reviewed recovery path rather than silently dropping, clipping or deleting usage.",
+      "loc": {"production": 120, "tests": 155, "docs": 22}, "depends_on": [], "gates": [],
+      "modules": ["erp-subscriptions"], "files": ["JdbcSubscriptionService.java (recordUsage/createPreview)", "new SubscriptionBillingRangeTest.java", "erp-subscriptions/README.md"],
+      "acceptance": ["A fee-zero contract with 9999999999999.999999 units accepts the last representable total but adding 0.000001 more is rejected without a new row/audit. A unit-price product overflowing DECIMAL(19,4) is also rejected.", "Correct the rejected input and rerun: the valid period is generated once. A pre-existing out-of-range aggregate fails clearly and atomically; other contracts are not reported as successfully advanced."],
+      "regressions": ["Exact quantity/amount ceiling and one unit beyond, concurrent individually valid readings exceeding the combined limit, existing bad aggregate loaded via test fixture, whole-batch rollback of preview/history/notification and correction of a rejected input."],
+      "preserve": "No widening or rewriting applied schema; do not constrain all contracts to smaller arbitrary maxima.", "exclude": "A general-purpose monetary framework, administrator data-repair tooling.",
+      "priority": "P1", "role": "01 Core/commercial", "coordination": "Exclusive access to meter/charge calculation changes in 003/004."
+    },
+    {
+      "id": "KS-20-008", "feature": "KS-20-F3", "title": "Resolve a renewal preview to a stable billing source",
+      "spec_refs": "Prompt 20 billing eligibility and safe intermediate integration; prompts 11/23 and spec 00 financial ownership.",
+      "objective": "Give an authorized consumer one unambiguous immutable source period; do not mistake a preview for an invoice.",
+      "assessment": "searchBillingPreviews returns immutable totals but only via text/page lookup. The contract contains the customer ID. There is no agreed by-ID billing handoff, tax policy, history of consumption or registered Workflow module.",
+      "requirements": "Propose and, only after consumer sign-off, provide a read by entity and persisted preview ID returning customer/contract reference, dates, currency, amount and stable source key suitable for AR's 60-character limit. Distinguish a source being available from its tax/customer eligibility and downstream consumption. Do not infer tax country/category, or claim a preview was invoiced.",
+      "loc": {"production": 135, "tests": 135, "docs": 45}, "depends_on": ["KS-20-001", "KS-20-003"], "gates": ["Core, Finance and Integration accept source ID, money/tax semantics and owner of period-to-invoice linkage. No accepted subscription-specific handoff on audited master."],
+      "modules": ["erp-subscriptions"], "files": ["SubscriptionService.java and billing source DTO", "JdbcSubscriptionService.java (preview read)", "new SubscriptionBillingSourceTest.java", "erp-subscriptions/README.md"],
+      "acceptance": ["Read a EUR 36.00 persisted preview by ID twice after a later rate change: same source key, amount, dates, customer and currency; two different periods have distinct keys.", "Wrong entity/unknown ID cannot resolve; no writes to any module, no lower-to-Workflow/AR dependency. A consumer can tell it has a PREVIEW, not a financial posting or a guarantee of collectability."],
+      "regressions": ["Lookup after cancellation and persisted reload, history with old rates, two periods/entities, missing source and read permissions; named-module API visibility."],
+      "preserve": "Existing preview rows/search and non-posting semantics even when no consumer is installed.", "exclude": "Registering Workflow, AR drafts, journal postings, tax defaults or a second posted-status path.",
+      "priority": "P1", "role": "01 Core/commercial (04 Finance and 08 Integration review)", "coordination": "Reserve public API with consumers; do not edit their modules or shared app wiring."
+    },
+    {
+      "id": "KS-20-009", "feature": "KS-20-F2", "title": "Prove charge floors and exactly-once renewal recovery",
+      "spec_refs": "Prompt 20 minimum commitments, failed run/recovery, concurrency and feature-to-rule matrix; SUB-007/008/009.",
+      "objective": "Detect plausible billing regressions that existing high line coverage would miss.",
+      "assessment": "The formula includes a floor, contract locking and a shared transaction. Existing price assertions focus on EUR 36 overage, zero-minimum fixtures and dates. The concurrency tests race plan/contract creation, not renewals.",
+      "requirements": "Add independent black-box regression cases for the existing behavior using a deterministic clock, real migrations/transactions and bounded concurrency. Exercise a rollback after calculation and retry. Record rule/test mapping; report unexpected failures rather than patching application logic.",
+      "loc": {"production": 0, "tests": 215, "docs": 18}, "depends_on": [], "gates": [],
+      "modules": ["erp-subscriptions"], "files": ["new SubscriptionsQaRenewalRecoveryTest.java", "new SubscriptionsQaChargeFloorTest.java", "QA evidence in issue/PR and module traceability handoff"],
+      "acceptance": ["At EUR 20 base, 10 included, EUR 2/unit and EUR 30 minimum, 11 units cost 30 and 16 cost 32. For 10 of 31 days at the minimum expect 9.68, not a minimum reapplied after proration.", "Roll back a real preview transaction; no preview/date advance/notice survives. Retrying commits one of each. Two concurrent same-entity runs for one due cycle create exactly one period and one renewal notice."],
+      "regressions": ["Below/equal/above minimum and minor-unit half-up tie, authorized viewer read and denied write, rollback and transaction replay, count persisted events and verify amount/period after reload."],
+      "preserve": "Keep all application sources unchanged; independent QA records a defect separately if the observed result disagrees.", "exclude": "Coverage padding, test doubles for billing, known-failing reproductions merged alone.",
+      "priority": "P1", "role": "03 independent QA", "coordination": "New QA test files only; safe alongside one Core issue, using separate worktree/database. Core owns shared README edits."
+    },
+    {
+      "id": "KS-20-010", "feature": "KS-20-F3", "title": "Supply an opt-in repeatable subscription teaching scenario",
+      "spec_refs": "Prompt 20 meaningful scenario fixtures, operator experience; prompt 25 repeatable sample ownership.",
+      "objective": "An instructor can demonstrate one meter-to-preview journey without hand-entering every record or polluting the default database.",
+      "assessment": "DistributionIT constructs a realistic scenario in a disposable DB. The opt-in demo loader does not create subscription history; V20001 is schema only.",
+      "requirements": "Add one explicit opt-in scenario using public APIs, isolated fictional customer, metered plan, one contract, one reading and an exact non-posting preview. Coordinate with Integration's seed profile; never run an entity-wide renewal against unrelated user contracts in order to seed samples. Supply a documented isolated scenario/fixture if the shared profile cannot guarantee that isolation.",
+      "loc": {"production": 175, "tests": 135, "docs": 30}, "depends_on": [], "gates": ["Integration approves demo profile/entity isolation and Core approves any new demo module dependency/JPMS proof."],
+      "modules": ["erp-demo-data", "erp-subscriptions"], "files": ["erp-demo-data/pom.xml and module-info.java if required", "erp-demo-data seed loader and demo guide", "new demo scenario test", "KitchenSinkApplication.java only with Core handoff"],
+      "acceptance": ["With default startup no subscription sample exists. Explicit sample load yields a documented EUR 36.00 preview (31 base, 10 included, 12 used at 2.50); loading again or restarting adds no extra period/notice.", "An operator can locate the sample timeline and reading; pre-existing non-sample contracts remain unchanged. No invoice or ledger effects are generated."],
+      "regressions": ["Explicit opt-in vs ordinary launch, two loads and file-H2 restart, unrelated contract isolation, transactional failure/retry, named-module launch if dependency graph changes."],
+      "preserve": "Existing demo profile/replay semantics, no seed rows in application migrations.", "exclude": "Rebuilding the demo profile, general scale data, financial seed events.",
+      "priority": "P3", "role": "08 Integration/demo-data (01 Core handoff)", "coordination": "One bounded prompt-20 fixture, not decomposition of prompt 25; reserve loader, module wiring and shared acceptance harness before dispatch."
+    }
+  ]
+}
