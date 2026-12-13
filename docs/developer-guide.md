@@ -1,0 +1,199 @@
+# Developer guide
+
+AI-generated educational example. Not production software.
+
+This guide is the repository-level navigation and setup reference. Feature
+behavior belongs to the owning module's README and functional specification;
+this guide does not replace those contracts. Start with the
+[architecture](architecture.md), [module dependency overview](module-dependencies.md),
+[data ownership guide](data-ownership.md),
+[business rules](business-rules.md), and the [acceptance matrix](acceptance-matrix.md).
+
+## Set up the development environment
+
+Use the Maven wrapper and a supported JDK. The project compiles for Java 25
+without preview features; the root enforcer currently accepts JDK 25–27. The
+verified local environment for this documentation work is macOS 26.7.3 on
+Apple silicon with Amazon Corretto 25.0.4.1 and Maven Wrapper 3.9.11. The
+repository includes Windows launch and reset scripts, but Windows execution is
+not claimed here.
+
+```sh
+./mvnw -B -pl erp-app -am package
+```
+
+In IntelliJ IDEA, open the repository root as a Maven project, select JDK 25
+for the project and Maven importer, then reload the Maven reactor. An IDE
+incremental build is convenient, but does not replace Maven module-path and
+Failsafe verification.
+
+## Repository and module map
+
+The root `pom.xml` registers 23 reactor modules, including `erp-app` (the
+composition root) and `erp-acceptance-tests`. Each business module owns its
+public API, implementation, persistence, web layer, migrations, tests and
+README. Read the corresponding guide before changing that module.
+
+| Module | Module guide |
+| --- | --- |
+| `erp-foundation` | [README](../erp-foundation/README.md) |
+| `erp-platform` | [README](../erp-platform/README.md) |
+| `erp-crm` | [README](../erp-crm/README.md) |
+| `erp-catalog` | [README](../erp-catalog/README.md) |
+| `erp-pricing` | [README](../erp-pricing/README.md) |
+| `erp-projects` | [README](../erp-projects/README.md) |
+| `erp-accounting` | [README](../erp-accounting/README.md) |
+| `erp-workforce` | [README](../erp-workforce/README.md) |
+| `erp-assets` | [README](../erp-assets/README.md) |
+| `erp-inventory` | [README](../erp-inventory/README.md) |
+| `erp-procurement` | [README](../erp-procurement/README.md) |
+| `erp-quotations` | [README](../erp-quotations/README.md) |
+| `erp-sales` | [README](../erp-sales/README.md) |
+| `erp-fulfillment` | [README](../erp-fulfillment/README.md) |
+| `erp-receivables` | [README](../erp-receivables/README.md) |
+| `erp-payables` | [README](../erp-payables/README.md) |
+| `erp-treasury` | [README](../erp-treasury/README.md) |
+| `erp-risk` | [README](../erp-risk/README.md) |
+| `erp-subscriptions` | [README](../erp-subscriptions/README.md) |
+| `erp-storefront` | [README](../erp-storefront/README.md) |
+| `erp-demo-data` | [README](../erp-demo-data/README.md) |
+| `erp-acceptance-tests` | [README](../erp-acceptance-tests/README.md) |
+| `erp-manufacturing` | [README](../erp-manufacturing/README.md) — standalone, not registered in the reactor |
+| `erp-quality` | [README](../erp-quality/README.md) — standalone, not registered in the reactor |
+| `erp-service` | [README](../erp-service/README.md) — standalone, not registered in the reactor |
+
+The `erp-app` source module has no separate README; its composition and
+runtime boundary are described below and in `erp-app/pom.xml` and
+`erp-app/src/main/java/module-info.java`. Do not register the three standalone
+modules or add root/app dependencies without a Core-owned issue and an
+approved migration-upgrade plan.
+
+## Maven reactor and JPMS runtime
+
+Maven dependency declarations and `module-info.java` `requires` clauses must
+agree. Modules export only their public `api` packages; consumers must not
+import another module's `internal`, `web`, or persistence package. The root
+`pom.xml` and module descriptor are the build/runtime declarations. Use
+`docs/module-dependencies.md` as an overview; if it differs from a module POM
+or descriptor, do not infer a new edge—ask Core to reconcile the graph.
+
+`erp-app` explicitly imports feature configuration and checks first-party
+module names and dependency boundaries at startup. The canonical distribution
+contains ordinary jars under `erp-app/target/distribution/lib` and launches on
+the module path. Use the supplied launchers rather than treating an IDE
+classpath run as JPMS verification:
+
+```sh
+./scripts/run.sh
+```
+
+The runtime uses `--add-modules ALL-MODULE-PATH` for automatic third-party
+modules. This does not open first-party modules. Spring reflection access is
+granted through narrow `opens` declarations in the relevant descriptors; do
+not add `open module`, broad `ALL-UNNAMED`, or blanket exports to work around a
+module error. Jars use the namespaced `META-INF/kitchensink/` resources so
+Flyway and template lookups work in the flat distribution.
+
+## Ownership and cross-module boundaries
+
+- `foundation` owns shared value contracts. `platform` owns organizations,
+  legal entities, local personas, audit and platform services.
+- Each feature module owns its tables and migrations. Use its exported public
+  service API for reads and commands; never write a foreign module's tables.
+- `accounting` alone owns journals; `inventory` alone owns physical quantities
+  and cost layers. Workflows that need both must coordinate public APIs in one
+  transaction and use stable source IDs; do not create duplicate posting paths.
+- `erp-app` is the composition root. Do not make a lower-level module depend
+  on the app or on acceptance tests. `workflow` and `reporting` remain
+  unregistered proposals; previews must be labeled as non-posting.
+- Module owners approve changes to their POM, descriptor, API, controllers,
+  templates, migration, tests and module README. Core owns the root reactor,
+  app wiring, architecture records and global status. Integration owns the
+  acceptance module and its role documentation; use an issue/handoff for
+  cross-owner changes.
+
+For schema ownership and current table responsibilities, consult
+[`docs/data-ownership.md`](data-ownership.md) and the
+[data dictionary](data-dictionary.md). Migration files belong under
+`src/main/resources/META-INF/kitchensink/<module>/db/migration/` in the
+module's reserved `Vxx001`–`Vxx999` range. Applied migrations are immutable.
+Coordinate discovery and test both fresh-database and previous-integrated
+database paths before changing ordering. Never use Flyway `repair`, baseline,
+or `outOfOrder` to conceal a failure.
+
+## Business data conventions
+
+- Use `BigDecimal` for monetary and quantity values; money always carries an
+  explicit ISO currency and follows the module's documented rounding boundary.
+  Never use binary floating-point for money.
+- Use `LocalDate` for business dates, UTC `Instant` for event timestamps, and
+  an injected `Clock` for time-dependent behavior. Render dates using the
+  entity's timezone where applicable.
+- Validate entity ownership on every command and query. Use deterministic
+  fixtures, stable references, idempotency keys, prepared SQL and safe sort
+  allowlists.
+- Model lifecycle transitions explicitly. Posted financial and stock events
+  are immutable; correct them through referenced reversals or compensating
+  records. Keep transactions atomic when effects are coupled.
+
+These are educational examples, not jurisdictional accounting, tax, payroll,
+legal or security advice. Do not use real personal data, credentials, bank
+details or live service endpoints.
+
+## Tests and verification
+
+Run the smallest useful reactor slice while developing, and use `verify` for
+integration tests configured through Failsafe:
+
+```sh
+./mvnw -B -pl erp-sales -am verify
+./mvnw -B -pl erp-acceptance-tests -am verify
+./mvnw -B javadoc:aggregate
+```
+
+`erp-acceptance-tests` packages and launches the named-module distribution
+against isolated temporary data, then exercises HTTP/session/CSRF behavior and
+restart persistence. See its [module README](../erp-acceptance-tests/README.md)
+and [`docs/acceptance-matrix.md`](acceptance-matrix.md). The root release gate
+is `./mvnw -B clean verify`; run it unfiltered and retain all failures/skips in
+the report. The latest Java 25 root run timed out in
+`DistributionIT.pricingQuotePersistsAcrossRestart` after a long Storefront
+scenario; the isolated retry passed but the full gate remains failed. Do not
+use `-DskipTests` or rely on compilation alone.
+
+Tests must not access the default `data/kitchensink` database. Use the existing
+isolated H2/Flyway test wiring, fixed clocks and independent temporary database
+names. Cover observable positive/negative paths, authorization, entity
+isolation, rollback, persistence, idempotency and concurrency as applicable.
+After edits, review the complete diff and run `git diff --check`.
+
+Existing integration points worth extending rather than duplicating:
+
+| Behavior | Existing regression coverage |
+| --- | --- |
+| Demo seed authorization, invalid parameters, rollback, exact retry and scenario routes | `erp-demo-data/src/test/java/org/kitchensink/erp/demodata/internal/DemoDataServiceTest.java` |
+| Standard profile volume and curated records | `erp-demo-data/src/test/java/org/kitchensink/erp/demodata/internal/DemoDataStandardProfileTest.java` |
+| Packaged JPMS startup, HTTP/CSRF flows and restart persistence | `erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java` |
+
+Use the owning feature module's tests for monetary calculations, state
+transitions, entity isolation and retry behavior. The list above is a navigation
+aid, not a claim that every end-to-end business workflow is complete.
+
+## Javadoc and documentation
+
+The root build pins `maven-javadoc-plugin`; run `./mvnw -B javadoc:aggregate`
+for the aggregate output. On this source revision the goal exits nonzero:
+`erp-risk/.../RiskService.java:116` has an unclosed inline Javadoc tag in a
+sensitivity formula, and the 100 warnings are mainly missing `@param` tags in
+CRM API records. Javac also warns that `spring.expression` is not declared in
+the `erp-quotations` and `erp-sales` module descriptors. These are owning-module
+follow-ups, not reasons to weaken doclint; aggregate Javadoc is not verified.
+Keep Javadocs useful: describe parameters,
+returns, exceptions, units, state invariants, side effects and transaction
+semantics rather than repeating method names. New Java source needs the project
+AI-provenance comment and module-level `package-info.java` where appropriate.
+
+Use each module's README for its local behavior and business rules. This guide
+is an index, not authority to change module-owned documentation. Release and
+acceptance claims belong in their assigned issue and approved Integration
+handoff; do not update Core-owned global status without explicit ownership.

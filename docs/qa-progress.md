@@ -8,12 +8,12 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 - Latest passing QA test: `StorefrontQaCrossEntityCustomerIsolationTest` was added against source snapshot `42d70cf7935059f734d07a1c6eee4fc7e9f66684` in test-only commit `4561a40a5a1f5d75e052f77da323ab614e08d9f1`. The intentional failing Workforce reproduction remains separate in commit `5b6b87fa4b75a567d5f002c769c0d5fd929bd4d2`.
 - Architecture, Accounting, Treasury, Inventory, Catalog, CRM, Payables, Receivables, Assets, Risk, Subscriptions, Quality, Projects, Workforce, Storefront, Fulfillment, Procurement and end-to-end specifications, Copilot instructions, implementation status and module availability were reviewed; behavioral QA remains partial, not exhaustive.
 - Pre-continuation clean Java 25 reactor baseline: 156 tests (145 Surefire, 11 Failsafe), 0 failures, 0 errors and 0 skips across 14 modules. Its aggregate JaCoCo report covers app, Platform and Foundation only (1433/1492 lines, 675/777 branches); functional-module service reports are tracked separately below.
-- Three confirmed behavioral findings are recorded: `QA-0001` (Treasury) and `QA-0002` (Accounting) are VERIFIED; `QA-0003` (Workforce) is OPEN. No suspected defects. QT-010 remains a separate specification ambiguity below.
+- Four confirmed behavioral findings are recorded: `QA-0001` (Treasury) and `QA-0002` (Accounting) are VERIFIED; `QA-0003` (Workforce) and `QA-0004` (Platform) are OPEN. No suspected defects. QT-010 remains a separate specification ambiguity below.
 
 ## Modules
 
 - Foundation: PARTIAL — the `Actor` contract was inspected and exercised through app/platform tests; no module-local Foundation tests exist.
-- Platform: PARTIAL — 57 documented rules were mapped to app database, concurrency, web and packaged tests; focused review may still reveal gaps.
+- Platform: PARTIAL — 57 documented rules were mapped to app database, concurrency, web and packaged tests. The KS-QA-001 packaged audit found `QA-0004`: creating a legal entity automatically inserts Viewer membership, bypassing the intended grant boundary.
 - Accounting: PARTIAL — prior financial boundary tests plus independent mixed-entity journal rejection, closed-period reversal rollback, inactive-account reversal (`QA-0002`), consolidation half-cent rounding and scale-equivalent idempotent retry tests pass; broad ledger and multi-entity behavior review remains incomplete.
 - Treasury: PARTIAL — the independent cash-credit reconciliation regression verified Treasury fix `e7e4950`; same-currency transfer book-balance conservation and retry behavior now have independent coverage, while broader bank, matching and transfer behavior remains unreviewed.
 - Inventory: PARTIAL — prior FIFO, cost, concurrency and lifecycle coverage plus the independent multi-line issue rollback test pass; other boundary and cross-module cases remain unreviewed.
@@ -35,6 +35,7 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 - Service: PARTIAL — standalone verification passed 41 tests using current dependencies installed in an isolated module repository; the module is not registered in the root POM or canonical application, and parts/billing/dispatch integrations remain documented blockers.
 - Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
 - Fulfillment: PARTIAL — existing service/controller suite plus new split-parcel conservation test passed; broader lifecycle and cross-module review remains.
+- App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests. The independent QA audits now add passing packaged Accounting source-key replay and Inventory reservation/release/restart coverage; the broader spec-26 audit still finds only partial or no evidence for several scenarios.
 - App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests; the independent spec-26 audit still finds only partial or no packaged evidence for the ten required scenarios.
 - App/acceptance: PARTIAL — packaged replay audit now includes Accounting posting-batch source keys: exact retries return the same batch, conflicting payloads are rejected, invalid later journals roll back, and persisted batches survive restart. Broader spec-26 scenarios remain partial or not evidenced.
 
@@ -56,13 +57,71 @@ acceptance evidence only, not behavioral defects or implementation status.
 | 7. Fixed assets and payroll | NOT EVIDENCED — no packaged asset depreciation/disposal or workforce expense/payroll flow was found. |
 | 8. FX, intercompany and close | PARTIAL — `accountingJournalPostsAndPersistsAcrossRestart` posts a simple balanced journal and checks a report. FX settlement, intercompany elimination, late-posting close rejection and reversal are not represented in that flow. |
 | 9. Concurrency and atomic rollback | PARTIAL — separate Inventory and Sales service tests cover stock concurrency, but no packaged multi-module race, simultaneous invoice/job retry, or injected inventory-to-journal rollback scenario was found. |
-| 10. Seed, restart and operator experience | PARTIAL — packaged HTTP flows use CSRF/session cookies, temporary file H2, named-module launch and restarts, and check a Bootstrap CSS asset; no explicit normal/large seed-repeat reconciliation, accessibility assertion or Windows/Unix launcher verification was found. |
+| 10. Seed, restart and operator experience | PARTIAL — packaged HTTP flows use CSRF/session cookies, temporary file H2, named-module launch and restarts, and check a Bootstrap CSS asset. `platformEntityIsolationPersistsAcrossRetryAndRestart` adds a failing packaged entity-membership, notification/location and restart-persistence reproducer (`QA-0004`). No explicit normal/large seed-repeat reconciliation, accessibility assertion or Windows/Unix launcher verification was found. |
 
 These are gaps in packaged spec-26 acceptance evidence; they do not assign
 defects or imply that unavailable functionality has been implemented. Integration
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
 
+## Packaged restart and migration checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 10 requires repeatable
+  restart/persistence evidence from the packaged application with a temporary
+  file H2 database.
+- Reproduction:
+  `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+  erp-acceptance-tests -am
+  -Dit.test=DistributionIT#localWorkflowPersistsAcrossRestart verify`.
+- Verified behavior: the named-module distribution starts with the temporary
+  file database, applies its migrations, persists organization/persona/entity,
+  audit, notification and configuration workflows, stops and restarts the JVM,
+  then reads persisted data through the HTTP application.
+- Exact baseline: `152056036abd471bf5231df28bdcd1a4af021001`.
+- Result: 1 test, 0 failures, 0 errors, 0 skips; the dependency-reactor
+  acceptance run passed. No migration defect or application-change requirement
+  was observed.
+
+## Cross-module Procurement, Sales and Fulfillment concurrency checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 9 requires concurrent
+  stock competition, duplicate posting/retry and injected rollback evidence.
+  Procurement, Sales and Fulfillment own their separate transaction and retry
+  boundaries; this review verifies existing module tests rather than changing
+  application logic.
+- Evidence:
+  - Procurement `ProcurementServiceTest.concurrentPartialReceiptRetriesPreserveOrderedReceivedReturnedQuantities`
+    passed 1/1.
+  - Sales `SalesConcurrencyTest` passed 2/2.
+  - Fulfillment
+    `FulfillmentServiceTest.shipmentConfirmationRollsBackWhenALaterReservationIsNoLongerActive`
+    passed 1/1.
+- Tested baseline: master
+  `152056036abd471bf5231df28bdcd1a4af021001`.
+- Commands used the Java 25 Maven reactor with each target module and an exact
+  test selector. The runs were sequential after stale parallel build targets
+  were removed by clean rebuilds.
+- Result: no Procurement, Sales or Fulfillment concurrency defect was observed
+  in these targeted paths. The broader scenario 9 cross-module race and
+  inventory-to-journal failure injection remain not evidenced in packaged
+  acceptance.
+## Inventory reservation and release checkpoint — 2026-12-13
+
+- Rule and contract: `specs/06-inventory.md` requires no overselling, atomic
+  reservation/release behavior and persisted replay boundaries.
+  `InventoryService.reserve` returns an exact repeated active reservation,
+  while release retries preserve one terminal state and released reservations
+  cannot be fulfilled.
+- Packaged test:
+  `DistributionIT.inventoryReservationRetriesAndReleaseRollbackPersistAcrossRestart`.
+- Baseline: master `152056036abd471bf5231df28bdcd1a4af021001`.
+- Verified behavior: receipt of 4 bulk units, rejection of a 5-unit
+  reservation, recovery through an exact 1-unit reservation, exact reservation
+  retry, identical release retry, release-to-fulfill rejection and restart
+  persistence of the `RELEASED` state.
+- Verification: isolated named-module acceptance rerun passed 1/1 with 0
+  failures, errors or skips.
+- Result: no Inventory reservation or release defect was observed.
 ## Accounting batch source-key replay checkpoint — 2026-12-13
 
 - Rule and contract: `specs/05-accounting.md` requires duplicate source
@@ -277,7 +336,7 @@ or Maven coverage configuration.
 
 ## Findings and assistance
 
-- Confirmed findings: 3 (`QA-0001` Treasury VERIFIED, `QA-0002` Accounting VERIFIED, `QA-0003` Workforce OPEN); suspected defects: 0. Passing QA test commits `909de54`, `e09c425`, `d83b824`, `78fe12d`, `d232f12`, `3a978fc`, `eca20df`, `e93b7b6`, `90d2fb0`, `8afebe9`, `6b4d144`, `932c0c6`, `28103e1`, `8f6ca92`, `a50e458`, `c10ec15`, `be8a9ef`, `e6bf044`, `21d67ae` and `4561a40` add Fulfillment parcel-boundary, Accounting entity-isolation, Inventory issue-rollback, Accounting closed-period reversal rollback, consolidation half-cent rounding, scale-equivalent idempotency, Pricing volume-tier boundary, Accounting leap-day reporting, Procurement entity-isolation, Treasury same-currency conservation/retry, CRM cross-entity merge isolation, Catalog cross-entity relationship isolation, Payables duplicate-proposal-execution, Receivables leap-day statement, Assets concurrent-depreciation idempotency, Risk inverse-FX conversion, Subscriptions leap-year billing, Quality one-unit census, Projects customer entity isolation and Storefront customer entity isolation coverage. Intentional failing reproduction commit `5b6b87f` contains only the Workforce concurrent payroll retry test; preserve it with or after an owner fix, not as a green release candidate. Treasury and Accounting regression commits `1b70af4` and `00743fd` each failed against their original baseline and now pass with fixes at `2d5349b` and `e61a34d`.
+- Confirmed findings: 4 (`QA-0001` Treasury VERIFIED, `QA-0002` Accounting VERIFIED, `QA-0003` Workforce OPEN, `QA-0004` Platform OPEN); suspected defects: 0. Passing QA test commits `909de54`, `e09c425`, `d83b824`, `78fe12d`, `d232f12`, `3a978fc`, `eca20df`, `e93b7b6`, `90d2fb0`, `8afebe9`, `6b4d144`, `932c0c6`, `28103e1`, `8f6ca92`, `a50e458`, `c10ec15`, `be8a9ef`, `e6bf044`, `21d67ae` and `4561a40` add Fulfillment parcel-boundary, Accounting entity-isolation, Inventory issue-rollback, Accounting closed-period reversal rollback, consolidation half-cent rounding, scale-equivalent idempotency, Pricing volume-tier boundary, Accounting leap-day reporting, Procurement entity-isolation, Treasury same-currency conservation/retry, CRM cross-entity merge isolation, Catalog cross-entity relationship isolation, Payables duplicate-proposal-execution, Receivables leap-day statement, Assets concurrent-depreciation idempotency, Risk inverse-FX conversion, Subscriptions leap-year billing, Quality one-unit census, Projects customer entity isolation and Storefront customer entity isolation coverage. Intentional failing reproduction commits `5b6b87f` and `35cc305` contain only the Workforce and Platform entity-isolation reproductions; preserve them with or after owner fixes, not as green release candidates. Treasury and Accounting regression commits `1b70af4` and `00743fd` each failed against their original baseline and now pass with fixes at `2d5349b` and `e61a34d`.
 - Owner follow-up: Treasury fix and independent verification are complete. Integration should publish/maintain `docs/acceptance-matrix.md` using the independent crosswalk above and reconcile the stale Fulfillment backlog entry in `docs/implementation-status.md`; QA did not edit either Integration-owned artifact. The packaged coverage gate still does not enforce the business-logic targets for every functional module.
 
 ## Outstanding specification ambiguity

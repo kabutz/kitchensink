@@ -2,8 +2,8 @@
 
 AI-generated QA record maintained by Junie Lite.
 
-As of 2026-12-12, Treasury finding `QA-0001` and Accounting finding `QA-0002`
-are VERIFIED; Workforce finding `QA-0003` is OPEN. The Treasury regression was
+As of 2026-12-13, Treasury finding `QA-0001` and Accounting finding `QA-0002`
+are VERIFIED; Workforce finding `QA-0003` and Platform finding `QA-0004` are OPEN. The Treasury regression was
 added against source baseline
 `cfb790c5c021e6d06169b5b7dafe52e522794b13` in test commit `1b70af4`; Treasury
 fixed it in `e7e49503fb8ec7b38ae6a941d893989da7f09125`, independently verified
@@ -14,6 +14,10 @@ revision `e61a34dfb7c98ec43986397cac3313c0c63e1b5d`. Existing Accounting,
 Inventory and Fulfillment improvements remain passing; earlier Java 25
 clean-reactor and Acceptance results are recorded in `qa-progress.md`. QA made
 no business-logic, schema, API, POM or coverage-gate changes.
+
+The current master audit also found `QA-0004` as OPEN. It is reproduced in the
+packaged acceptance suite against source
+`570aa58594d96fae84fe41213b2bc33c3bcbe3ed`.
 
 ## QA-0001 — Treasury reconciliation omits credit cash balances
 
@@ -84,3 +88,40 @@ no business-logic, schema, API, POM or coverage-gate changes.
 - Evidence/test: `WorkforceQaConcurrentPayrollIdempotencyTest.concurrentRequestsWithSameKeyReturnTheSamePayrollRun`, test-only commit `5b6b87f`. Two targeted runs each executed 1 test with 1 assertion failure, 0 errors and 0 skips; the assertion reports the rejected same-key calls and their lock exception. Fixtures and requests were valid; failures occurred after one preview was created, not during setup. Existing `WorkforceServiceTest` passed 20/20 in `erp-workforce -am verify` with 0 failures, errors or skips. The full root `verify` passed before adding this deliberate reproduction.
 - Business impact: an administrator submitting an equivalent payroll preview concurrently can see an error from one request despite a valid preview being created by the other. The simulation does not post payroll, initiate payment or create a journal, so the reproduced impact is limited to command reliability; duplicate financial effects were not observed.
 - Fix/verification: `feature/workforce-payroll-idempotency` moves the payroll-period lock before the idempotency lookup. The targeted concurrent regression and all 22 `WorkforceServiceTest` tests passed; root `clean verify` passed 423 Surefire and 13 packaged Failsafe tests, with zero failures, errors, or skips. Independent QA rerun and owner integration remain pending; see `docs/implementation-status.md` for exact commands.
+
+## QA-0004 — New legal entities automatically grant Viewer access
+
+- Severity: High — an explicitly viewer-restricted entity can become readable and selectable without an administrator grant.
+- Confidence: Confirmed.
+- Module/owner: Platform / Core and commercial module owner.
+- Status: OPEN.
+- Base commit: `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`.
+- Spec/rule: `specs/01-platform.md` actor/entity scope and `PlatformService`
+  document viewer membership: viewers initially have access only to the default
+  entity, and administrator grants control additional entity access.
+- Relevant source: `JdbcPlatformService.createLegalEntity` creates the entity,
+  then inserts a viewer membership for every created entity:
+  `INSERT INTO persona_entity_membership (persona_id, entity_id) SELECT 'viewer', id FROM legal_entity WHERE code = ?`.
+- Expected: creating entity 2 must leave the default Viewer unable to select or
+  read entity 2 until the administrator grants access.
+- Actual: entity creation automatically inserts Viewer membership, so
+  `entity/select` succeeds for entity 2 and the platform workspace exposes the
+  entity name and entity-owned location and notification data.
+- Reproduction:
+  `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+  erp-acceptance-tests -am
+  -Dit.test=DistributionIT#platformEntityIsolationPersistsAcrossRetryAndRestart
+  verify`.
+- Evidence/test:
+  `DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`,
+  test-only commit `35cc305`. The targeted packaged run executed 1 test and
+  failed at the denied-selection assertion: entity 2 remained selected and
+  visible to the Viewer. The run did not expose a setup or CSRF failure.
+- Business impact: unauthorized or unintended Viewer access crosses legal-entity
+  boundaries, potentially exposing entity configuration and recipient
+  notifications. It also makes viewer-access revocation and membership controls
+  inconsistent with the public contract.
+- Suggested correction: create new entities without a Viewer membership except
+  for the default entity, and preserve that default membership invariant during
+  membership changes. Verify denied selection and entity-owned reads remain
+  isolated while explicit grants work.
