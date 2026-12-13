@@ -293,9 +293,9 @@ class CrmServiceTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentDuplicateMergeRetriesAreIdempotent() throws Exception {
-        long source = crm.createAccount(ADMIN, 1, "CRM-RACE-SOURCE", "Concurrent Kitchens",
+        long source = crm.createAccount(ADMIN, 1, "CRM-RACE-SOURCE", "CRM Race Replay",
                 AccountType.ORGANIZATION, null, null, null);
-        long target = crm.createAccount(ADMIN, 1, "CRM-RACE-TARGET", "Concurrent Kitchens",
+        long target = crm.createAccount(ADMIN, 1, "CRM-RACE-TARGET", "CRM Race Replay",
                 AccountType.ORGANIZATION, null, null, null);
         long contact = crm.createContact(ADMIN, 1, source, "Concurrent Contact", "Buyer",
                 "concurrent@example.invalid", "", false);
@@ -338,11 +338,11 @@ class CrmServiceTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentCompetingMergeTargetsHaveSingleWinner() throws Exception {
-        long source = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-SOURCE", "Competing Kitchens",
+        long source = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-SOURCE", "CRM Race Conflict",
                 AccountType.ORGANIZATION, null, null, null);
-        long firstTarget = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-ONE", "Competing Kitchens",
+        long firstTarget = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-ONE", "CRM Race Conflict",
                 AccountType.ORGANIZATION, null, null, null);
-        long secondTarget = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-TWO", "Competing Kitchens",
+        long secondTarget = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-TWO", "CRM Race Conflict",
                 AccountType.ORGANIZATION, null, null, null);
         long contact = crm.createContact(ADMIN, 1, source, "Competing Contact", "Buyer",
                 "competing@example.invalid", "", false);
