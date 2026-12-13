@@ -6,9 +6,10 @@ AI-generated educational example. Not production software.
 
 - Branch: `issue/80-ks-05-002-finish-fiscal-close-and-late-period-reversal`, based on `origin/master` at `1520560`.
 - Implementation commit: `befcdab2f513665a06f4b7a6da3465f980e14d87`; no migration or public API signature change.
+- Published as PR #279 (`Closes #80`); issue #80 is `status:review`, and the issue branch is pushed and clean.
 - Reversals dated before their original journal are rejected. New reversal effects must use an open period; later-open-period corrections and identical retries after a subsequent close remain supported.
 - Java 25 `clean verify` passed: **455 tests across 22 aggregate reports, 0 failures, 0 errors, 0 skipped**, including all 13 packaged `DistributionIT` tests. Accounting is at `86.7%` line / `85.6%` branch and `internal` at `96.3%` / `88.5%`.
-- The issue branch is not yet published. After PR #80 is linked and marked for review, coordinate the transition of issue #79 from review to in-progress before applying the three automated-review recommendations on PR #272.
+- Issue #79 remains `status:review` on PR #272, whose automated review has three recommendations: assert retry monetary values, compare persistence counts around conflicts, and cover closed-period batch rollback. No changes were made to #79; the owner/Planning transition request is recorded in issue comment `#7677757766`.
 - No standalone server was started on port `8083`; verification used acceptance-managed temporary databases and ephemeral ports.
 
 ## Prior integrated baseline (2026-12-12)

@@ -572,7 +572,8 @@ Accounting now rejects a reversal date earlier than its original journal.
 Reversals dated in a closed period are rejected without changing the original;
 a later open period can still carry the correction, and an exact retry remains
 idempotent if that reversal period is subsequently closed. No migration or
-public API signature changed. This issue branch has not yet been merged.
+public API signature changed. PR #279 is open and issue #80 is now
+`status:review`; the branch has not yet been merged.
 
 Verification on `issue/80-ks-05-002-finish-fiscal-close-and-late-period-reversal`
 at `befcdab2f513665a06f4b7a6da3465f980e14d87`:

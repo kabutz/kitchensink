@@ -19,10 +19,10 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | Issue #80 is based on `origin/master` at `1520560`; issue commit `befcdab` is local and not yet published. |
+| Branch sync | Issue #80 is based on `origin/master` at `1520560`, pushed to `origin`, and submitted as PR #279; issue #80 is `status:review`. Worktree is clean. |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | QA-0002 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at tested source `e61a34d`, included in the current integrated revision |
-| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass. Issue #80 reversal-date and fiscal-close controls are implemented and verified on `befcdab`; the financial reference flow remains absent, and Workflow registration/graph review plus the Logistics UI handoff remain outstanding. PR #272 review recommendations still need coordinated follow-up after #80 is submitted. |
+| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass. Issue #80 reversal-date and fiscal-close controls are verified and submitted as PR #279; the financial reference flow remains absent, and Workflow registration/graph review plus the Logistics UI handoff remain outstanding. PR #272 review recommendations need coordinated follow-up on issue #79. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
 
@@ -85,7 +85,7 @@ AI-generated educational example. Not production software.
 14. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`cd206c3`).
 15. ~~Accounting posting batches~~ DONE (`9bfc0dc`): V05003 persists batch identity and ordered journal links; batch source retries are payload-idempotent, child journals post all-or-nothing, and the ledger UI supports posting, search and detail.
 16. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: all five assigned module coverage floors pass; the Integration-owned financial acceptance scenario remains open. QA-0001 and QA-0002 are independently verified and closed in the QA record.
-17. Issue #80 — fiscal-close rejection and late-period reversal controls — implemented in `befcdab`; the backdated-reversal guard and five regression scenarios pass. Publish the issue branch and PR, then coordinate the requested PR #272 review follow-up.
+17. Issue #80 — fiscal-close rejection and late-period reversal controls — implemented in `befcdab` and submitted as PR #279; issue #80 is `status:review`. Coordinate issue #79 reactivation before resuming the three PR #272 review recommendations.
 
 ## Payables gap-fill evidence
 
