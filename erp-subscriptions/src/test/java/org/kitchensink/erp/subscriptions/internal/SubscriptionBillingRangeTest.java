@@ -177,9 +177,20 @@ class SubscriptionBillingRangeTest {
                     .stream()
                     .filter(Boolean::booleanValue)
                     .count());
+            assertEquals(1, count("SELECT COUNT(*) FROM subscription_usage "
+                    + "WHERE entity_id = 1 AND contract_id = ?", contractId));
+        } finally {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbc.update("DELETE FROM subscription_usage WHERE entity_id = 1 AND contract_id = ?",
+                        contractId);
+                jdbc.update("DELETE FROM subscription_history WHERE entity_id = 1 AND contract_id = ?",
+                        contractId);
+                jdbc.update("DELETE FROM subscription_contract_rate WHERE entity_id = 1 AND contract_id = ?",
+                        contractId);
+                jdbc.update("DELETE FROM subscription_contract WHERE entity_id = 1 AND id = ?",
+                        contractId);
+            });
         }
-        assertEquals(1, count("SELECT COUNT(*) FROM subscription_usage "
-                + "WHERE entity_id = 1 AND contract_id = ?", contractId));
     }
 
     private long contract(String reference, String monthlyFee, String includedUnits,
