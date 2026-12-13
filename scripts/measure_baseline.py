@@ -369,9 +369,19 @@ def parse_h2_shell_output(output: str) -> Dict[str, int]:
 def database_metrics(root: Path, database_name: str) -> Dict[str, int]:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", database_name):
         raise MeasurementError("database name must use only letters, digits, underscores, and hyphens")
-    database_path = root / "erp-app" / "target" / database_name
-    if not Path(str(database_path) + ".mv.db").is_file():
+    target_directory = (root / "erp-app" / "target").resolve()
+    try:
+        target_directory.relative_to(root.resolve())
+    except ValueError as error:
+        raise MeasurementError("erp-app/target resolves outside this worktree") from error
+    database_path = target_directory / database_name
+    database_file = Path(str(database_path) + ".mv.db")
+    if not database_file.is_file():
         raise MeasurementError("H2 database does not exist under erp-app/target: {}".format(database_name))
+    try:
+        database_file.resolve().relative_to(target_directory)
+    except ValueError as error:
+        raise MeasurementError("H2 database file resolves outside erp-app/target") from error
     jars = sorted((root / "erp-app" / "target" / "distribution" / "lib").glob("h2-*.jar"))
     if len(jars) != 1:
         raise MeasurementError("expected one packaged H2 jar; run the distribution build first")
