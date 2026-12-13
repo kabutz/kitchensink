@@ -23,7 +23,7 @@ is not a production security boundary or an ERP feature baseline.
 | platform | Prompt 01 remains PARTIAL. The local identity, entity, audit, hierarchy, notification, location, fiscal calendar, number series, configuration snapshot/readiness, monitored job-history and attachment workflows are implemented and covered by database/MVC and packaged restart checks. Remaining staff, stock and financial orchestration stays at owning-module boundaries; background scheduling and other job types are not implemented. |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Eleven service/database and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
-| pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
+| pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Twelve service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 695/712 lines (97.6%) and 281/324 branches (86.7%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
 | accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, atomic idempotent multi-journal posting batches, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Its single-module journal posting uses the Platform fiscal-period guard. Batch posting/search is implemented with V05003, but its additive consumer contract remains PROPOSED pending review. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
 | app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP |
@@ -47,6 +47,43 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Pricing promotion/coupon boundaries — issue #71 — 2026-12-13
+
+The test-first exact-tie case exposed an inaccurate quote trace: the non-stackable
+promotion correctly won, but the result claimed the coupon was smaller. The
+service now reports a tie separately; promotion and coupon amounts and winner
+selection are unchanged. New regressions verify that priority outranks a lower
+code and larger discount, inclusive date endpoints, ignored out-of-period
+automatic promotions, rejection of out-of-range coupons, fixed EUR 1.00
+allocation as EUR 0.33 / 0.33 / 0.34, and promotion retention for an exact
+EUR 2.00 non-stackable tie. Updated the `PricingService` Javadoc, Pricing README
+and PR-004/PR-005 evidence. No schema,
+migration or public method signature changed.
+
+Before the trace correction,
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+-Dtest=PricingServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` ran 11
+tests with the expected single tie-trace failure. After the correction, the
+same command passed all 11 tests. Full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+verify` passed; the Pricing module had 13 tests, 0 failures, errors or skips.
+The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#pricingQuotePersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module reactor
+and passed the selected restart test (1/1). Javadoc generation with
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+javadoc:javadoc` succeeded with 100 existing missing-parameter warnings across
+API records.
+
+The repository-wide `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B
+clean verify` remains blocked by the unrelated
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+failure at `DistributionIT.java:392` (16 acceptance tests, 1 failure, 0 errors
+or skips). All other 23 reactor modules, including Pricing, succeeded; no
+Platform or acceptance-test code was changed.
 
 ### Receivables invoice/credit replay boundaries — issue #127 — 2026-12-13
 

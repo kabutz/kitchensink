@@ -115,6 +115,9 @@ public interface PricingService {
 
     /**
      * Simulates item prices, promotions, coupon allocation, tax, shipping and optional FX conversion.
+     * Promotion and coupon date ranges include both endpoints; a supplied coupon outside its active range is rejected.
+     * At most one matching automatic promotion applies per line, ordered by priority descending, then code and ID ascending.
+     * For non-stackable discounts, the larger line discount wins and ties favor the promotion.
      * Does not persist a quote, reserve inventory, or post a financial event.
      */
     PricingQuoteResult simulate(Actor actor, long entityId, PricingQuoteRequest request);

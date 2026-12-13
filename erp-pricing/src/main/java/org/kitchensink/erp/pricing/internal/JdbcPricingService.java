@@ -739,7 +739,9 @@ public class JdbcPricingService implements PricingService {
                 appliedPromo = promoAmount;
                 appliedCoupon = moneyZero();
                 if (couponAmount.signum() > 0) {
-                    draft.trace().add("Non-stackable promotion excluded the smaller coupon discount.");
+                    draft.trace().add(promoAmount.compareTo(couponAmount) == 0
+                            ? "Non-stackable promotion and coupon discounts tied; promotion wins."
+                            : "Non-stackable promotion excluded the smaller coupon discount.");
                 }
             } else {
                 appliedPromo = moneyZero();
