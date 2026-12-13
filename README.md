@@ -4,43 +4,63 @@ AI-generated educational example. Not production software. This independent
 case study is not endorsed by Apache OFBiz. The organization and data are
 fictional. The repository owner has not yet selected a license for this work.
 
-The walking skeleton and first CRM slice implement a local persona selector,
-organization rename and audit trail, plus entity-scoped accounts, contacts,
-addresses and account merge; this is **not** a complete ERP. The personas are
-not authentication, and accounting, tax and other policies are not production
-ready. See [implementation status](docs/implementation-status.md),
-[architecture](docs/architecture.md), the [business rules and test
-matrix](docs/business-rules.md), [data ownership](docs/data-ownership.md) and
-the [data dictionary](docs/data-dictionary.md).
+The repository is a large educational ERP baseline with local workflows across
+multiple business domains, but cross-functional posting, reconciliation and
+other release requirements remain incomplete. It is **not** a complete or
+production ERP. Personas are selectable teaching examples, not authentication;
+accounting, tax, payroll and other policies are illustrative. See the
+[implementation status](docs/implementation-status.md),
+[acceptance matrix](docs/acceptance-matrix.md), [architecture](docs/architecture.md),
+[business rules](docs/business-rules.md), [data ownership](docs/data-ownership.md)
+and the [data dictionary](docs/data-dictionary.md).
 
 ## Build and run
 
 Select a JDK from 25 through 27, then execute:
 
 ```sh
-./mvnw clean verify
+./mvnw -B -pl erp-app -am package
 ./scripts/run.sh
 ```
 
 The application targets Java 25 bytecode without preview features. The Maven
-runtime guard accepts JDKs 25 through 27.
+runtime guard accepts JDKs 25 through 27. The default launcher runs the
+packaged JPMS distribution and binds to loopback; a classpath-only IDE launch
+does not verify the canonical module path.
 
-On Windows use `mvnw.cmd clean verify` and `scripts\run.cmd`. The application
-listens on `http://127.0.0.1:8080/`; pass `--server.port=8081` to the launch
+On Windows use `mvnw.cmd -B -pl erp-app -am package` and `scripts\run.cmd`.
+The application listens on `http://127.0.0.1:8080/`; pass `--server.port=8081` to the launch
 script to change the port. The distribution is assembled at
 `erp-app/target/distribution/` and its own `scripts/` directory can be used
 independently. It contains ordinary module jars and bundled Bootstrap 5.3.8;
 its license is in `scripts/BOOTSTRAP-LICENSE.txt`. Dependency licenses must be
 reviewed before redistribution.
 
+For the full release gate, run `./mvnw -B clean verify` (Windows:
+`mvnw.cmd -B clean verify`). On revision `1520560`, the latest Java 25 root run
+took 25:09 and 12/13 packaged tests passed; the remaining
+`DistributionIT.pricingQuotePersistsAcrossRestart` timed out after the
+preceding Storefront scenario. Its isolated retry passed, but the full gate
+remains failed. See the [acceptance matrix](docs/acceptance-matrix.md). The
+local `package` command above is for launching the app, not a release
+verification.
+
 The app stores its H2 file in the repository's `data/` directory when run from
 the build; a separately relocated distribution stores it in its own `data/`
-directory. Stop the
-app before resetting: `./scripts/reset-demo.sh --confirm` (Windows:
-`scripts\reset-demo.cmd --confirm`). Reset only targets the default demo
-database, not a separately configured datasource. Maven clean does not remove
-the repository's `data/` directory. Only one application instance may use the
-same database file.
+directory. Ordinary startup does not seed demo data. For an explicit local
+dataset, choose the `admin` persona, open `/demo-data`, choose Small or Standard,
+and submit the form. Small creates 1,200 SKUs, 800 customers and 60 suppliers;
+Standard creates 12,000 SKUs, 8,000 customers and 600 suppliers. Both have
+curated examples, not full financial history; see the
+[Demo Data module guide](erp-demo-data/README.md).
+
+Stop the app before backing up or resetting its database. The guarded reset is
+`./scripts/reset-demo.sh --confirm` (Windows: `scripts\reset-demo.cmd --confirm`);
+it targets the resolved default demo database, not a separately configured
+datasource. Maven clean does not remove the repository's `data/` directory.
+Only one application instance may use the same H2 file. See the detailed
+[operator guide](docs/operator-guide.md) for seed, backup, restore and recovery
+instructions.
 
 All write forms use CSRF protection; authorization is deliberately only a
 local role check. Exposing the server on a network is unsafe. The server
@@ -48,4 +68,12 @@ logs a warning if `server.address` is changed from the loopback default.
 
 Spring Boot 4.2.0, Java 25, Maven Wrapper 3.9.11, H2 2.5.252,
 Flyway 12.11.0 and JaCoCo 0.8.16 are used. Build and tests may download
-dependencies; the running application requires no external services.
+dependencies; the running application requires no external services. For
+Maven reactor and JPMS boundaries, module ownership, test commands, migrations
+and Javadoc, see the [developer guide](docs/developer-guide.md). Business
+workflows and screens are covered by the [user guide](docs/user-guide.md).
+
+This repository and its launcher were exercised on macOS 26.7.3 / Apple
+silicon with Amazon Corretto 25.0.4.1 and Maven 3.9.11. Windows launch commands
+are provided, but Windows runtime verification is not claimed by this
+documentation update.

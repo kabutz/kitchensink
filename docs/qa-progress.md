@@ -35,6 +35,7 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 - Service: PARTIAL — standalone verification passed 41 tests using current dependencies installed in an isolated module repository; the module is not registered in the root POM or canonical application, and parts/billing/dispatch integrations remain documented blockers.
 - Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
 - Fulfillment: PARTIAL — existing service/controller suite plus new split-parcel conservation test passed; broader lifecycle and cross-module review remains.
+- App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests. The independent QA audits now add passing packaged Accounting source-key replay and Inventory reservation/release/restart coverage; the broader spec-26 audit still finds only partial or no evidence for several scenarios.
 - App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests; the independent spec-26 audit still finds only partial or no packaged evidence for the ten required scenarios.
 - App/acceptance: PARTIAL — packaged replay audit now includes Accounting posting-batch source keys: exact retries return the same batch, conflicting payloads are rejected, invalid later journals roll back, and persisted batches survive restart. Broader spec-26 scenarios remain partial or not evidenced.
 
@@ -63,6 +64,64 @@ defects or imply that unavailable functionality has been implemented. Integratio
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
 
+## Packaged restart and migration checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 10 requires repeatable
+  restart/persistence evidence from the packaged application with a temporary
+  file H2 database.
+- Reproduction:
+  `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+  erp-acceptance-tests -am
+  -Dit.test=DistributionIT#localWorkflowPersistsAcrossRestart verify`.
+- Verified behavior: the named-module distribution starts with the temporary
+  file database, applies its migrations, persists organization/persona/entity,
+  audit, notification and configuration workflows, stops and restarts the JVM,
+  then reads persisted data through the HTTP application.
+- Exact baseline: `152056036abd471bf5231df28bdcd1a4af021001`.
+- Result: 1 test, 0 failures, 0 errors, 0 skips; the dependency-reactor
+  acceptance run passed. No migration defect or application-change requirement
+  was observed.
+
+## Cross-module Procurement, Sales and Fulfillment concurrency checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 9 requires concurrent
+  stock competition, duplicate posting/retry and injected rollback evidence.
+  Procurement, Sales and Fulfillment own their separate transaction and retry
+  boundaries; this review verifies existing module tests rather than changing
+  application logic.
+- Evidence:
+  - Procurement `ProcurementServiceTest.concurrentPartialReceiptRetriesPreserveOrderedReceivedReturnedQuantities`
+    passed 1/1.
+  - Sales `SalesConcurrencyTest` passed 2/2.
+  - Fulfillment
+    `FulfillmentServiceTest.shipmentConfirmationRollsBackWhenALaterReservationIsNoLongerActive`
+    passed 1/1.
+- Tested baseline: master
+  `152056036abd471bf5231df28bdcd1a4af021001`.
+- Commands used the Java 25 Maven reactor with each target module and an exact
+  test selector. The runs were sequential after stale parallel build targets
+  were removed by clean rebuilds.
+- Result: no Procurement, Sales or Fulfillment concurrency defect was observed
+  in these targeted paths. The broader scenario 9 cross-module race and
+  inventory-to-journal failure injection remain not evidenced in packaged
+  acceptance.
+## Inventory reservation and release checkpoint — 2026-12-13
+
+- Rule and contract: `specs/06-inventory.md` requires no overselling, atomic
+  reservation/release behavior and persisted replay boundaries.
+  `InventoryService.reserve` returns an exact repeated active reservation,
+  while release retries preserve one terminal state and released reservations
+  cannot be fulfilled.
+- Packaged test:
+  `DistributionIT.inventoryReservationRetriesAndReleaseRollbackPersistAcrossRestart`.
+- Baseline: master `152056036abd471bf5231df28bdcd1a4af021001`.
+- Verified behavior: receipt of 4 bulk units, rejection of a 5-unit
+  reservation, recovery through an exact 1-unit reservation, exact reservation
+  retry, identical release retry, release-to-fulfill rejection and restart
+  persistence of the `RELEASED` state.
+- Verification: isolated named-module acceptance rerun passed 1/1 with 0
+  failures, errors or skips.
+- Result: no Inventory reservation or release defect was observed.
 ## Accounting batch source-key replay checkpoint — 2026-12-13
 
 - Rule and contract: `specs/05-accounting.md` requires duplicate source
