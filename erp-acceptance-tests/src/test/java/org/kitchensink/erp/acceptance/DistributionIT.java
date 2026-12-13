@@ -1949,7 +1949,7 @@ class DistributionIT {
     }
 
     /**
-     * Exercises supplier blocking, purchase approval, receipt, viewer denial and restart persistence.
+     * Exercises supplier blocking, purchase approval, return reversal, viewer denial and restart persistence.
      * @throws Exception if the module-path process or HTTP exchange fails
      */
     @Test
@@ -1964,6 +1964,7 @@ class DistributionIT {
         Path log = temporary.resolve("procurement-server.log");
         Process server = start(port, log);
         String orderId;
+        String receiptId;
         try {
             HttpResponse<String> dashboard = awaitServer(client, base, server);
             assertTrue(dashboard.body().contains("Procurement and suppliers"));
@@ -2051,6 +2052,28 @@ class DistributionIT {
             assertTrue(orderPage.body().contains("RECEIVED"));
             assertTrue(orderPage.body().contains("3.000000"));
 
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
+            Matcher receiptMatcher = Pattern.compile("href=\"/procurement/receipts/(\\d+)\"")
+                    .matcher(procurementPage.body());
+            assertTrue(receiptMatcher.find(), procurementPage.body());
+            receiptId = receiptMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/procurement/receipts/" + receiptId + "/returns"),
+                    "lineNumber=1&reference=PROC-RETURN-1&quantity=1&returnedOn=2030-06-17"
+                            + "&reason=Entered+in+error&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-1"));
+            Matcher returnMatcher = Pattern.compile("action=\"/procurement/returns/(\\d+)/reverse\"")
+                    .matcher(procurementPage.body());
+            assertTrue(returnMatcher.find(), procurementPage.body());
+            String returnId = returnMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/procurement/returns/" + returnId + "/reverse"),
+                    "reference=PROC-RETURN-REV-1&reversedOn=2030-06-18&reason=Entered+in+error&_csrf="
+                            + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
+            assertTrue(procurementPage.body().contains("REVERSED"));
+            assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body()
+                    .contains("0.000000"));
+
             dashboard = get(client, base);
             assertEquals(302, post(client, base.resolve("/persona"),
                     "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
@@ -2069,11 +2092,26 @@ class DistributionIT {
 
         server = start(port, log);
         try {
-            awaitServer(client, base, server);
+            HttpResponse<String> restartedDashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restartedDashboard.body())).statusCode());
             HttpResponse<String> procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
             assertEquals(200, procurementPage.statusCode());
             assertTrue(procurementPage.body().contains("PROC-RCV-1"));
             assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body().contains("RECEIVED"));
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
+            assertTrue(procurementPage.body().contains("REVERSED"));
+            assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body()
+                    .contains("0.000000"));
+            assertEquals(302, post(client, base.resolve("/procurement/receipts/" + receiptId + "/returns"),
+                    "lineNumber=1&reference=PROC-RETURN-RETRY-1&quantity=3&returnedOn=2030-06-19"
+                            + "&reason=Replacement+return&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-RETRY-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-RETRY-1"));
+            assertTrue(procurementPage.body().contains("RECORDED"));
+            assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body()
+                    .contains("3.000000"));
         } finally {
             stop(server);
         }

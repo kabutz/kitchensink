@@ -64,7 +64,10 @@ with record-component documentation warnings. The root `clean verify` had 14/15
 packaged acceptance tests pass, with one unrelated Platform entity-selection
 failure at `DistributionIT.java:389`; the isolated rerun reproduced it. Full
 root Javadoc generation stops on an unrelated unterminated inline tag in
-`erp-risk/.../RiskService.java:116`.
+`erp-risk/.../RiskService.java:116`. The targeted packaged restart command
+`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-acceptance-tests -am -Dit.test=DistributionIT#procurementReceiptPersistsAcrossRestart verify`
+passed (1/1), including HTTP reversal, persisted `REVERSED` status and restored
+replacement-return allowance after restart.
 
 ### Receivables invoice/credit replay boundaries — issue #127 — 2026-12-13
 

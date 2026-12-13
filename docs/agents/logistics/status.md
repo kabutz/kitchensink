@@ -15,7 +15,10 @@ remains PARTIAL and physical/journal effects remain with Workflow.
 `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-procurement -am clean verify javadoc:javadoc`
 passed: Procurement 30/30 module tests (26 service, 3 controller, 1
 entity-isolation) and focused Javadocs generated with record-component
-documentation warnings. Root
+documentation warnings. The targeted packaged test
+`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-acceptance-tests -am -Dit.test=DistributionIT#procurementReceiptPersistsAcrossRestart verify`
+passed 1/1, including HTTP reversal, persisted `REVERSED` status and restored
+replacement-return allowance after restart. Root
 `clean verify` reached DistributionIT (14/15 pass) but its unrelated Platform
 viewer/entity-selection assertion fails at `DistributionIT.java:389`; the single
 test rerun reproduces the failure. Root-wide Javadoc stops at an unrelated

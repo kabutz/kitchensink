@@ -96,8 +96,9 @@ The schema is in `V07001__procurement_sourcing_and_orders.sql` and
 
 The packaged acceptance scenario creates deterministic fictional CRM supplier
 and Catalog SKU fixtures, then exercises blocking, an approved and amended
-purchase order, receipt, viewer denial and persistence across restart. The
-coordinated sample dataset shared by business modules is part of prompt 25.
+purchase order, receipt, supplier-return reversal, viewer denial and restored
+return allowance across restart. The coordinated sample dataset shared by
+business modules is part of prompt 25.
 
 Vendor returns use entity/reference as a durable retry key (PROC-IDEM-02). An exact
 normalized receipt/line/quantity/date/reason retry returns the original record ID,
@@ -121,6 +122,8 @@ the reversal reference/reason; replacement returns use the restored net
 receipt-line allowance. `ProcurementServiceTest.supplierReturnReversalRestoresAllowanceAndPreservesOriginalRecord`
 and `concurrentSupplierReturnReversalRetriesPreserveOneEventAndQuantity` cover
 ordinary and concurrent retries and verify no Inventory movement.
+`DistributionIT.procurementReceiptPersistsAcrossRestart` exercises the HTTP
+route and verifies the reversal and replacement allowance after packaged restart.
 
 PROC-IDEM-03: exact receipt source-key replay compares the original normalized
 order/reference/date/line snapshots even after Catalog retirement or PO closure.
