@@ -370,7 +370,7 @@ public class JdbcAssetService implements AssetService {
         } else if (estimates.method() == DepreciationMethod.STRAIGHT_LINE) {
             monthlyBase = depreciableNow.divide(BigDecimal.valueOf(remainingMonths), 10, RoundingMode.HALF_UP);
         } else {
-            monthlyBase = opening.subtract(priorImpairment).subtract(currentImpairment)
+            monthlyBase = opening.subtract(currentImpairment)
                     .multiply(estimates.decliningAnnualRate())
                     .divide(new BigDecimal("1200"), 10, RoundingMode.HALF_UP);
         }
