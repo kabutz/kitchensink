@@ -64,6 +64,24 @@ defects or imply that unavailable functionality has been implemented. Integratio
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
 
+## Packaged restart and migration checkpoint — 2026-12-13
+
+- Rule and contract: `specs/26-end-to-end.md` scenario 10 requires repeatable
+  restart/persistence evidence from the packaged application with a temporary
+  file H2 database.
+- Reproduction:
+  `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+  erp-acceptance-tests -am
+  -Dit.test=DistributionIT#localWorkflowPersistsAcrossRestart verify`.
+- Verified behavior: the named-module distribution starts with the temporary
+  file database, applies its migrations, persists organization/persona/entity,
+  audit, notification and configuration workflows, stops and restarts the JVM,
+  then reads persisted data through the HTTP application.
+- Exact baseline: `152056036abd471bf5231df28bdcd1a4af021001`.
+- Result: 1 test, 0 failures, 0 errors, 0 skips; the dependency-reactor
+  acceptance run passed. No migration defect or application-change requirement
+  was observed.
+
 ## Cross-module Procurement, Sales and Fulfillment concurrency checkpoint — 2026-12-13
 
 - Rule and contract: `specs/26-end-to-end.md` scenario 9 requires concurrent
