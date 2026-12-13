@@ -635,7 +635,8 @@ Java 25 `./mvnw -pl erp-receivables -am verify -B` passed; Receivables reports
 `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed on
 the issue branch: 478 Surefire tests and all 14 packaged `DistributionIT`
 tests, with no failures, errors or skips. This change is not integrated into
-master.
+master. The implementation is published as [PR #285](https://github.com/kabutz/kitchensink/pull/285),
+commit `89b48c5`.
 
 The existing `AgingBucket` contract has no currency breakdown or conversion.
 Mixed-currency aging totals therefore remain raw sums rather than functional

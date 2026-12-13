@@ -205,6 +205,7 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 ## Receivables issue #128 handoff
 
 - **Branch/base:** `issue/128-ks-11-002-finish-aging-dunning-and-collection-state-edge-cases`, based on verified `origin/master` commit `2ad233f0454c94566705e9cd3e0dbb32c3842ccc`.
+- **Publication:** [PR #285](https://github.com/kabutz/kitchensink/pull/285), implementation commit `89b48c5`.
 - **Contract changes:** None. Public API signatures, module dependencies and Flyway history are unchanged. Javadocs and `erp-receivables/README.md` now define aging inclusivity, bucket boundaries, collection ordering/paging, and immutable dunning snapshot/retry behavior.
 - **Behavior:** Aging and dunning tests cover day thresholds, exact amounts/counts, partial/full settlement, open-queue filtering, large page-offset arithmetic, entity scoping, source-key date conflicts, permission denial, persistence reload and late-audit rollback/recovery.
 - **Verification:** Java 25 Receivables reactor verification passed 25 Receivables tests with no failures, errors or skips. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 478 Surefire tests and all 14 packaged `DistributionIT` tests, with no failures, errors or skips.
