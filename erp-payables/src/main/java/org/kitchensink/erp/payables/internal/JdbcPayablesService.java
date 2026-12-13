@@ -152,7 +152,7 @@ public final class JdbcPayablesService implements PayablesService {
                 + nullSafe(line.receiptLineNumber())).toList());
         Long existing = existingInvoiceBySourceKey(entityId, key);
         if (existing != null) {
-            return requireIdenticalInvoicePayload(entityId, existing, hash);
+            return requireIdenticalInvoicePayload(entityId, existing, hash, ref);
         }
         CrmAccount supplier = supplierAccount(actor, entityId, supplierAccountId);
         if (procurement.supplierBlocked(actor, entityId, supplierAccountId)) {
@@ -544,10 +544,11 @@ public final class JdbcPayablesService implements PayablesService {
                         + "AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
         if (existing != null) {
-            String existingHash = jdbc.queryForObject(
-                    "SELECT payload_hash FROM payables_credit_note WHERE entity_id = ? AND id = ?",
-                    String.class, entityId, existing);
-            if (hash.equals(existingHash)) {
+            StoredPayload existingPayload = jdbc.queryForObject(
+                    "SELECT payload_hash, reference FROM payables_credit_note WHERE entity_id = ? AND id = ?",
+                    (rs, row) -> new StoredPayload(rs.getString("payload_hash"), rs.getString("reference")),
+                    entityId, existing);
+            if (hash.equals(existingPayload.hash()) && ref.equals(existingPayload.reference())) {
                 return existing;
             }
             throw new IllegalArgumentException(
@@ -1095,7 +1096,7 @@ public final class JdbcPayablesService implements PayablesService {
                 + decimal(line.netAmount()) + ":" + value(line.taxCategoryCode())).toList());
         Long existing = existingInvoiceBySourceKey(entityId, key);
         if (existing != null) {
-            return requireIdenticalInvoicePayload(entityId, existing, hash);
+            return requireIdenticalInvoicePayload(entityId, existing, hash, ref);
         }
         CrmAccount supplier = supplierAccount(actor, entityId, supplierId);
         if (procurement.supplierBlocked(actor, entityId, supplierId)) {
@@ -1733,11 +1734,12 @@ public final class JdbcPayablesService implements PayablesService {
                 (rs, row) -> rs.getLong(1), entityId, sourceKey).stream().findFirst().orElse(null);
     }
 
-    private long requireIdenticalInvoicePayload(long entityId, long existingId, String hash) {
-        String existingHash = jdbc.queryForObject(
-                "SELECT payload_hash FROM payables_invoice WHERE entity_id = ? AND id = ?",
-                String.class, entityId, existingId);
-        if (hash.equals(existingHash)) {
+    private long requireIdenticalInvoicePayload(long entityId, long existingId, String hash, String reference) {
+        StoredPayload existingPayload = jdbc.queryForObject(
+                "SELECT payload_hash, reference FROM payables_invoice WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new StoredPayload(rs.getString("payload_hash"), rs.getString("reference")),
+                entityId, existingId);
+        if (hash.equals(existingPayload.hash()) && reference.equals(existingPayload.reference())) {
             return existingId;
         }
         throw new IllegalArgumentException(
@@ -2005,4 +2007,6 @@ public final class JdbcPayablesService implements PayablesService {
                                    String description, BigDecimal quantity, BigDecimal unitPrice,
                                    String taxCategory, BigDecimal taxRate, boolean taxInclusive,
                                    LineAmounts amounts) {}
+
+    private record StoredPayload(String hash, String reference) {}
 }

@@ -20,6 +20,11 @@ Expense invoices skip accrual and post Dr EXPENSE / Dr INPUT_VAT / Cr AP.
 Drafts snapshot supplier, PO line SKU/description/unit/PO unit price and compute
 exclusive tax via Pricing. Match status starts `UNMATCHED`. Duplicate supplier
 invoice numbers per entity+supplier are rejected. `sourceKey` is idempotent.
+Supplier PO invoices, expense invoices and credit notes compare the complete normalized request,
+including the document reference: an exact retry returns the original document ID, while reusing
+the entity-scoped key with a changed reference or other payload value is rejected. Invoice and
+credit posting accept only their eligible states, so repeating a completed post cannot add another
+journal or subledger movement.
 
 `matchInvoice` compares invoice quantity to remaining unmatched received quantity
 (plus quantity-tolerance overage of PO ordered) and invoice unit price to PO unit

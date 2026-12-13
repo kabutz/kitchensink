@@ -143,6 +143,9 @@ class PayablesServiceTest {
         var posted = payables.invoice(VIEWER, 1, invoiceId);
         assertEquals(PayableInvoiceStatus.POSTED, posted.status());
         assertEquals(new BigDecimal("480.00"), posted.openBalance());
+        var balanceAfterInvoicePost = accounting.trialBalance(VIEWER, 1, DATE);
+        assertThrows(IllegalArgumentException.class, () -> payables.postInvoice(ADMIN, 1, invoiceId));
+        assertEquals(balanceAfterInvoicePost, accounting.trialBalance(VIEWER, 1, DATE));
         long payId = payables.recordPayment(ADMIN, 1, "AP-PAY-" + suffix, "AP-PAY-KEY-" + suffix,
                 supplierId, new BigDecimal("480.00"), "EUR", DATE);
         assertEquals(payId, payables.recordPayment(ADMIN, 1, "AP-PAY-" + suffix, "AP-PAY-KEY-" + suffix,
@@ -504,6 +507,8 @@ class PayablesServiceTest {
         assertEquals(creditId, payables.createCreditNote(ADMIN, 1, creditReference, creditSource,
                 invoiceId, DATE, creditLines));
         assertThrows(IllegalArgumentException.class, () -> payables.createCreditNote(ADMIN, 1,
+                creditReference + "-REPLAY", creditSource, invoiceId, DATE, creditLines));
+        assertThrows(IllegalArgumentException.class, () -> payables.createCreditNote(ADMIN, 1,
                 creditReference, creditSource, invoiceId, DATE,
                 List.of(new PayableCreditLineRequest(1, new BigDecimal("2")))));
         assertThrows(IllegalArgumentException.class, () -> payables.createCreditNote(ADMIN, 1,
@@ -521,7 +526,10 @@ class PayablesServiceTest {
 
         payables.postCreditNote(ADMIN, 1, creditId);
         assertEquals(new BigDecimal("96.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+        var balanceAfterCreditPost = accounting.trialBalance(VIEWER, 1, DATE);
         assertThrows(IllegalArgumentException.class, () -> payables.postCreditNote(ADMIN, 1, creditId));
+        assertEquals(balanceAfterCreditPost, accounting.trialBalance(VIEWER, 1, DATE));
+        assertEquals(new BigDecimal("96.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
         long remainderCredit = payables.createCreditNote(ADMIN, 1, "AP-CREDIT-REMAINDER-" + suffix,
                 "AP-CREDIT-REMAINDER-KEY-" + suffix, invoiceId, DATE,
                 List.of(new PayableCreditLineRequest(1, new BigDecimal("2"))));
@@ -638,6 +646,16 @@ class PayablesServiceTest {
                 "AP-ISO-KEY-" + suffix, supplierId, orderId, DATE, "SUP-ISO-" + suffix,
                 List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
                         new BigDecimal("40.00"), taxCategory, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 99999,
+                "AP-ISO-" + suffix, "AP-ISO-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ISO-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
+                        new BigDecimal("40.00"), taxCategory, null, null))));
+        assertThrows(SecurityException.class, () -> payables.createSupplierInvoice(VIEWER, 1,
+                "AP-ISO-" + suffix, "AP-ISO-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ISO-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
+                        new BigDecimal("40.00"), taxCategory, null, null))));
         assertThrows(IllegalArgumentException.class, () -> payables.invoice(VIEWER, 99999, invoiceId));
         assertEquals(0, payables.settings(VIEWER, 1).quantityTolerancePercent().compareTo(BigDecimal.ZERO));
     }
@@ -650,6 +668,11 @@ class PayablesServiceTest {
                 supplierId, orderId, DATE, "SUP-SRC-" + suffix,
                 List.of(new PayableInvoiceLineRequest(1, new BigDecimal("2"),
                         new BigDecimal("40.00"), taxCategory, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 1,
+                "AP-SRC-REPLAY-" + suffix, "AP-SRC-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-SRC-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("2"),
+                        new BigDecimal("40.00"), taxCategory, null, null))));
         assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 1,
                 "AP-SRC-OTHER-" + suffix, "AP-SRC-KEY-" + suffix, supplierId, orderId, DATE,
                 "SUP-SRC-OTHER-" + suffix,
@@ -861,6 +884,10 @@ class PayablesServiceTest {
         assertEquals(invoiceId, payables.createExpenseInvoice(ADMIN, 1, "AP-EXP-" + suffix,
                 "AP-EXP-KEY-" + suffix, supplierId, DATE, "SUP-EXP-" + suffix, "EUR",
                 "Office supplies",
+                List.of(new ExpenseLineRequest("Stationery pack", new BigDecimal("100.00"), taxCategory))));
+        assertThrows(IllegalArgumentException.class, () -> payables.createExpenseInvoice(ADMIN, 1,
+                "AP-EXP-REPLAY-" + suffix, "AP-EXP-KEY-" + suffix, supplierId, DATE,
+                "SUP-EXP-" + suffix, "EUR", "Office supplies",
                 List.of(new ExpenseLineRequest("Stationery pack", new BigDecimal("100.00"), taxCategory))));
         payables.submitForApproval(ADMIN, 1, invoiceId, null);
         payables.approve(ADMIN, 1, invoiceId, "Expense approved");
