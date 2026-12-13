@@ -85,6 +85,18 @@ cancelled generated draft is not automatically re-created. Platform fiscal
 period closure remains irreversible; the accounting close overlay may be
 reopened with a reason.
 
+### Fiscal close and reversals
+
+New journal postings and reversals must fall within both an open Platform fiscal
+period and an open accounting close overlay. Closing a period leaves previously
+posted journals intact; a journal in a closed period can be reversed in a later
+open period without reopening the original period. Reversal dates may equal or
+follow the original journal date but cannot precede it, so historical trial
+balances never show a correction before its source. Failed closed-period or
+backdated attempts leave the original journal and its history unchanged. An
+identical retry of a successful reversal returns the same journal even if its
+period has since been closed.
+
 Entity-scoped **account mappings** bind posting roles (`CASH`,
 `ACCOUNTS_RECEIVABLE`, `ACCOUNTS_PAYABLE`, `INVENTORY`, `RECEIPT_ACCRUAL`,
 `INPUT_VAT`, `OUTPUT_VAT`, `REVENUE`, `COGS`, `EXPENSE`) to active chart

@@ -591,3 +591,31 @@ Verification:
 The earlier V05002 validation failure is resolved for the default demo
 database by the user-requested reset. No migrations were ignored or run out of
 order, and no migration history was repaired or rewritten.
+
+## Issue #80 fiscal-close and reversal controls
+
+Accounting now rejects a reversal date earlier than its original journal.
+Reversals dated in a closed period are rejected without changing the original;
+a later open period can still carry the correction, and an exact retry remains
+idempotent if that reversal period is subsequently closed. No migration or
+public API signature changed. PR #279 is open and issue #80 is now
+`status:review`; the branch has not yet been merged.
+
+Verification on `issue/80-ks-05-002-finish-fiscal-close-and-late-period-reversal`
+at `befcdab2f513665a06f4b7a6da3465f980e14d87`:
+
+- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` —
+  **BUILD SUCCESS**, 455 tests across 22 aggregate reports, 0 failures,
+  0 errors, 0 skipped; all 13 packaged `DistributionIT` tests passed.
+- Accounting: 28 tests, `86.7%` line / `85.6%` branch; internal package
+  `96.3%` / `88.5%`. Aggregate app/platform/foundation coverage is
+  `95.4%` line / `79.1%` branch.
+- Focused Accounting Javadoc generation succeeded; warnings were reported in
+  unchanged API record documentation.
+
+After merging `origin/master` at `a48cbaf` into the issue branch, Java 25
+targeted Accounting reversal and batch tests passed (13 tests). The full
+`./mvnw clean verify -B` failed in `erp-subscriptions`: `SubscriptionServiceTest`
+had one pagination assertion failure and `SubscriptionBillingRangeTest` had
+one unexpected usage-charge rejection. Subscription files match `origin/master`;
+later reactor modules, including packaged acceptance tests, were skipped.

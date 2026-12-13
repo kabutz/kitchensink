@@ -2,14 +2,23 @@
 
 AI-generated educational example. Not production software.
 
-## Active issue checkpoint (2026-12-13) — #79
+## Current issue #80 checkpoint
 
-- Branch `issue/79-ks-05-001-complete-source-batch-posting-replay-and-rollback-boun`, created from `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`; at verification it was eight commits behind `origin/master` at `1520560`. Those changes do not require synchronization for this bounded issue.
-- Source-batch regression and documentation work is committed at `1473b54cc9bf952cfa3a1af1c18e4dfa58b46d6e` and published in [PR #272](https://github.com/kabutz/kitchensink/pull/272). Issue #79 is labeled `status:review`. The existing atomic implementation and V05003 migration were not changed.
+- Branch: `issue/80-ks-05-002-finish-fiscal-close-and-late-period-reversal`, originally based on `origin/master` at `1520560`.
+- Implementation commit: `befcdab2f513665a06f4b7a6da3465f980e14d87`; no migration or public API signature change.
+- Published as PR #279 (`Closes #80`); issue #80 is `status:review`.
+- Reversals dated before their original journal are rejected. New reversal effects must use an open period; later-open-period corrections and identical retries after a subsequent close remain supported.
+- Java 25 `clean verify` passed: **455 tests across 22 aggregate reports, 0 failures, 0 errors, 0 skipped**, including all 13 packaged `DistributionIT` tests. Accounting is at `86.7%` line / `85.6%` branch and `internal` at `96.3%` / `88.5%`.
+- Issue #79 was integrated via PR #272 and is closed.
+- No standalone server was started on port `8083`; verification used acceptance-managed temporary databases and ephemeral ports.
+
+## Prior issue checkpoint (2026-12-13) — #79
+
+- Branch `issue/79-ks-05-001-complete-source-batch-posting-replay-and-rollback-boun`, created from `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`; at verification it was eight commits behind `origin/master` at `1520560`.
+- Source-batch regression and documentation work is committed at `1473b54cc9bf952cfa3a1af1c18e4dfa58b46d6e` and merged in [PR #272](https://github.com/kabutz/kitchensink/pull/272). The existing atomic implementation and V05003 migration were not changed.
 - `AccountingPostingBatchTest`: 8/8 tests pass. Focused `erp-accounting -am verify`: 29 Accounting and 4 Foundation tests pass. Packaged verification: all 13 `DistributionIT` tests pass.
 - Full `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B`: 437 Surefire and 13 Failsafe tests pass, with 0 failures, errors, or skips.
 - The batch API remains **PROPOSED** for consumers until reviewed and merged. Accounting and overall Finance remain **PARTIAL**; this issue does not complete the cross-module financial acceptance flow.
-- Next: publish the status-only PR checkpoint and confirm the worktree is clean, then request another independent issue through the dispatcher.
 
 ## Previous integrated checkpoint (2026-12-12)
 

@@ -116,7 +116,25 @@ public interface AccountingService {
     /** Cancels an unposted draft; posted journals are never deleted or edited. */
     void cancelDraft(Actor actor, long entityId, long journalId, String reason);
 
-    /** Posts exact opposite lines and links the reversal to the original journal. */
+    /**
+     * Posts exact opposite lines and links the reversal to the original journal.
+     * A new reversal date must be on or after the original journal date and fall
+     * in an open Platform fiscal period and accounting close overlay. A journal
+     * in a closed period may be reversed in a later open period without reopening
+     * the original period. An identical retry returns the saved reversal.
+     *
+     * @param actor        administrator requesting the correction
+     * @param entityId     legal entity owning the original and reversal
+     * @param journalId    posted journal to reverse
+     * @param reference    unique journal reference for the reversal
+     * @param reversalDate effective date of the reversal
+     * @param reason       explanation included in the reversal and history
+     * @return the persisted reversal journal identifier, including on an identical retry
+     * @throws IllegalArgumentException when the original is not posted, the
+     *                                  reversal date is invalid or precedes the original,
+     *                                  or a new reversal's period is closed
+     * @throws SecurityException when the actor is not authorized to write
+     */
     long reverseJournal(Actor actor, long entityId, long journalId, String reference,
                         LocalDate reversalDate, String reason);
 
