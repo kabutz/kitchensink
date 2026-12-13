@@ -376,8 +376,8 @@ public class JdbcSubscriptionService implements SubscriptionService {
         if (periodStart.isBefore(contract.startsOn())) {
             throw new IllegalArgumentException("Usage cannot be recorded before the contract starts");
         }
-        if (periodStart.isAfter(today)) {
-            throw new IllegalArgumentException("Usage cannot be recorded for a future service period");
+        if (periodStart.isAfter(recordedOn)) {
+            throw new IllegalArgumentException("Usage cannot be recorded before its service period begins");
         }
         if (hasPreview(entityId, contractId, periodStart)) {
             throw new IllegalArgumentException("Usage cannot change after a billing preview is created");
