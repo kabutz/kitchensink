@@ -12,7 +12,10 @@ AI-generated educational example. Not production software.
 - The initial full `clean verify` stopped before Receivables in untouched `erp-subscriptions`, at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error). After merging verified master commit `2ad233f` (PR #283 fixes that test), `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed: **464 Surefire + 14 Failsafe tests**, 0 failures/errors/skips.
 - Current focused JaCoCo: Receivables **84.2% line / 80.3% branch**, `internal` **95.5% / 85.9%**. Both the module and business-logic coverage targets pass.
 - Submitted as [PR #284](https://github.com/kabutz/kitchensink/pull/284), head `6c097def743cfe538a184acbf0191baef21d8cf3`; linked in issue #127 and transitioned to `status:review`. GitHub reported no PR checks at publication; the PR is mergeable.
-- Implementation and assigned-scope verification are complete. Worktree is clean after publication.
+- Reviewer requested a Sales-sourced invoice posting regression covering rollback of billing allocations, invoiced quantities, and Sales history on final audit failure, followed by exactly-once retry. Issue #127 was reactivated after #128 was submitted for review and no Finance issue remained in progress.
+- Added the regression to `ReceivablesReplayBoundaryTest`; it verifies invoice/journal/history/audit rollback, unchanged Sales invoiced quantity and billing candidate on failure, and one Sales history/allocation effect after retry. The same Sales allocation key is replayed to verify no duplicate effect.
+- Verification after the correction: targeted `ReceivablesReplayBoundaryTest` passed 4/4; Java 25 `./mvnw clean verify -B` passed **479 Surefire + 14 Failsafe tests**, 0 failures/errors/skips. JaCoCo remains 84.2% line / 80.3% branch for Receivables and 95.5% / 85.9% for `internal`.
+- Review-correction commit: `b82066f`, awaiting push and PR #284 update.
 
 ## Previous issue #80 checkpoint
 

@@ -75,7 +75,19 @@ Failsafe tests**, 0 failures, errors or skips. Current focused JaCoCo
 measurement is **84.2% line / 80.3% branch** for Receivables and **95.5% /
 85.9%** for `internal`; both scopes meet the applicable line/branch targets.
 The verified work is submitted in [PR #284](https://github.com/kabutz/kitchensink/pull/284),
-linked to issue #127 (`status:review`).
+linked to issue #127. It was initially marked `status:review`, then reactivated
+after a PR review requested Sales-sourced invoice posting rollback coverage.
+
+The review regression now drives a real Sales order through shipped, draft
+invoice and failed final-audit posting. On failure it proves the invoice/journal
+and Sales billing quantity/history/audit effects all roll back; a successful
+retry records the Sales allocation once, and replaying its source key changes
+neither quantity nor history. The updated `ReceivablesReplayBoundaryTest` passes
+4/4. Java 25 `./mvnw clean verify -B` passes **479 Surefire + 14 Failsafe
+tests**, with no failures, errors or skips. JaCoCo reports 84.2% line / 80.3%
+branch for Receivables and 95.5% / 85.9% for `internal`. The correction is
+committed as `b82066f` on the existing PR branch; #127 remains in progress
+until PR #284 is updated and returned to review.
 
 ### Accounting source-batch replay and rollback — issue #79 — 2026-12-13
 
