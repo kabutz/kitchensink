@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Branch | `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries` |
 | Worktree | `/Users/heinz/git/kitchensink-finance` |
-| Verified source SHA | `59503df0821c4013e55b0d3502b9f872593cf0b9` (`origin/master` base; issue #127 changes and focused verification recorded below) |
+| Verified source SHA | `341974b0b39becd63830b8d1aac2706398e3476f` (issue #127 commit plus verified master synchronization; Java 25 clean verification passed) |
 | Receivables module SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Receivables wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` |
 | Payables module SHA | `ebcf7240dff0e5d9911fae44f2ffb48f3c550a29` (approval override, proposal payload idempotency, coverage) |
@@ -19,7 +19,7 @@ AI-generated educational example. Not production software.
 | Risk wiring SHA | `7109676964b1296d041fefececa06f43a5346aa6` (root/app; Core review) |
 | Operator UI polish SHA | `cd206c3e82451fc069103018e3221b36a0a2c0ce` |
 | QA-0001 fix SHA | e7e49503fb8ec7b38ae6a941d893989da7f09125 |
-| Branch sync | Issue #127 was dispatched from `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`. Issue #80 was merged in PR #279. |
+| Branch sync | Issue #127 was dispatched from `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, then synchronized with verified `origin/master` at `2ad233f` (includes PR #283). Issue #80 was merged in PR #279. |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | QA-0002 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at tested source `e61a34d`, included in the current integrated revision |
 | Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass, but the cross-module financial reference flow and Workflow registration/graph review remain open. Issue #127 is verified for its assigned replay/rollback scope; current Receivables JaCoCo reports 84.2% line / 80.3% branch overall and 95.5% / 85.9% in `internal`. PR #279 for issue #80 and PR #272 for issue #79 are merged. |
@@ -29,12 +29,12 @@ AI-generated educational example. Not production software.
 ## Current assignment: issue #127
 
 - **State:** Implementation and assigned-scope verification complete; final diff review and publication pending.
-- **Branch/base:** `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`.
+- **Branch/base:** `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source `341974b0b39becd63830b8d1aac2706398e3476f`.
 - **Scope:** Invoice and credit-note create retries with a matching entity/source key now additionally require the original reference to match. The check is separate from the persisted payload hash to preserve compatibility with existing stored hashes; no migration or public API signature changed.
 - **Regression coverage:** `ReceivablesReplayBoundaryTest` exercises rollback and exact retry recovery for invoice create, invoice post, and credit create/post; it checks persisted state/history/audit/journal effects, exact amounts, entity isolation, and Viewer write denial. `ReceivablesServiceTest.duplicateSourceKeyConflict` covers changed-reference rejection for a reused source key.
 - **Focused verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-receivables -am verify` passed **25 Receivables tests**, 0 failures/errors/skips.
 - **Packaged verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed the selected test and all **14 `DistributionIT` tests**.
-- **Full verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` stopped in untouched `erp-subscriptions` at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error); Receivables and downstream modules were skipped. No Finance code was changed by this failure.
+- **Full verification:** The first `clean verify` on the assigned base stopped in untouched `erp-subscriptions` at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error). After merging verified master commit `2ad233f` (PR #283 fixes the regression), `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed at `341974b`: **464 Surefire + 14 Failsafe tests**, 0 failures/errors/skips.
 - **Coverage:** Current focused JaCoCo report is **84.2% line / 80.3% branch** for Receivables and **95.5% / 85.9%** for `internal`; both module and business-logic targets pass.
 - **Next:** Review only the issue diff, commit and publish it, link the PR to #127, then update the issue/status and preserve a clean worktree before dispatching further work.
 

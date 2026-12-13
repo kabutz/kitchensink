@@ -4,12 +4,12 @@ AI-generated educational example. Not production software.
 
 ## Current issue #127 checkpoint
 
-- Branch: `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`.
+- Branch: `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source is `341974b0b39becd63830b8d1aac2706398e3476f`.
 - Scope: invoice and credit source-key retries require both the persisted payload hash and exact document reference to match. The reference comparison is separate from the hash to preserve compatibility with existing rows; no migration or public API signature changed.
 - `ReceivablesReplayBoundaryTest` adds create/post failure and exact-retry recovery coverage for invoice and credit paths, including persisted document/history/audit/journal invariants, amount totals, entity separation and Viewer restrictions. `ReceivablesServiceTest` covers changed-reference conflict.
 - Focused Java 25 verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-receivables -am verify` passed **25 Receivables tests**, 0 failures/errors/skips.
 - Packaged verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed the selected test and **14 `DistributionIT` tests**.
-- Required full `clean verify` stopped before Receivables in untouched `erp-subscriptions`, at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error); downstream modules were skipped.
+- The initial full `clean verify` stopped before Receivables in untouched `erp-subscriptions`, at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error). After merging verified master commit `2ad233f` (PR #283 fixes that test), `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed: **464 Surefire + 14 Failsafe tests**, 0 failures/errors/skips.
 - Current focused JaCoCo: Receivables **84.2% line / 80.3% branch**, `internal` **95.5% / 85.9%**. Both the module and business-logic coverage targets pass.
 - Implementation and assigned-scope verification are complete; final diff review and publication remain pending.
 

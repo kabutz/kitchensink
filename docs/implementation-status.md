@@ -65,12 +65,13 @@ The new tests verify committed reloads, exact EUR 300.00 net / EUR 60.00 VAT /
 EUR 360.00 invoice totals, EUR 120.00 credit totals, entity and Viewer
 boundaries, and rollback/retry of document, history, audit and ledger effects.
 
-The required
-`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B`
-did not reach Receivables: it stopped in untouched `erp-subscriptions` at
+The initial `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B`
+on the original base stopped in untouched `erp-subscriptions` at
 `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert`
-(23 tests, 0 failures, 1 error). Receivables and downstream modules were
-skipped by Maven; this is outside the issue diff. Current focused JaCoCo
+(23 tests, 0 failures, 1 error). After merging verified master commit
+`2ad233f` (including PR #283's fix for that test), the same command passed on
+`341974b0b39becd63830b8d1aac2706398e3476f`: **464 Surefire tests and 14
+Failsafe tests**, 0 failures, errors or skips. Current focused JaCoCo
 measurement is **84.2% line / 80.3% branch** for Receivables and **95.5% /
 85.9%** for `internal`; both scopes meet the applicable line/branch targets.
 
