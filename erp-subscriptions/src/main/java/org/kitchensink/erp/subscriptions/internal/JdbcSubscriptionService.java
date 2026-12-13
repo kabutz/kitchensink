@@ -391,6 +391,19 @@ public class JdbcSubscriptionService implements SubscriptionService {
                     + "for contract " + contract.reference() + " and period " + periodStart
                     + "; correct the reading to a smaller quantity");
         }
+        Rate rate = rateFor(entityId, contractId, periodStart);
+        BigDecimal usageCharge = resultingUsage.subtract(rate.includedUnits())
+                .max(ZERO)
+                .multiply(rate.feePerUnit());
+        BigDecimal resultingFullCharge = rate.monthlyFee()
+                .add(usageCharge)
+                .max(rate.minimumCommitment())
+                .setScale(Currency.getInstance(rate.currency()).getDefaultFractionDigits(), RoundingMode.HALF_UP);
+        if (!decimalFits(resultingFullCharge, 19, 4)) {
+            throw new IllegalArgumentException("Usage full charge exceeds DECIMAL(19,4) for contract "
+                    + contract.reference() + " and period " + periodStart
+                    + "; correct the reading to a smaller quantity");
+        }
         long id = insertId("""
                 INSERT INTO subscription_usage
                 (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
