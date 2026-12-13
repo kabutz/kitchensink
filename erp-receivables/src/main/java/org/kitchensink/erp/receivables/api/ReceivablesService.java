@@ -16,7 +16,7 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft sales-sourced invoice from billable order quantities.
-     * Idempotent on entity + sourceKey for an identical payload.
+     * Idempotent on entity + sourceKey for an identical payload, including the reference.
      */
     long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
                             long salesOrderId, LocalDate invoiceDate,
@@ -24,7 +24,7 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
-     * Idempotent on entity + sourceKey for an identical payload.
+     * Idempotent on entity + sourceKey for an identical payload, including the reference.
      */
     long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                              long crmAccountId, String currency, LocalDate invoiceDate,
@@ -32,7 +32,8 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft pro forma invoice (same args as {@link #createManualInvoice}) with
-     * {@code proForma=true}. Idempotent on entity + sourceKey for an identical payload.
+     * {@code proForma=true}. Idempotent on entity + sourceKey for an identical payload,
+     * including the reference.
      * Cannot be posted until {@link #convertProForma}.
      */
     long createProFormaInvoice(Actor actor, long entityId, String reference, String sourceKey,
@@ -73,7 +74,8 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft credit note against a posted invoice; quantities cannot exceed remaining
-     * uncredited line capacity. Idempotent on entity + sourceKey.
+     * uncredited line capacity. Idempotent on entity + sourceKey for an identical payload,
+     * including the reference.
      */
     long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
                           long invoiceId, LocalDate creditDate,
