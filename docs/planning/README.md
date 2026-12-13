@@ -1,0 +1,92 @@
+# Subscriptions pilot: published backlog
+
+AI-generated educational example. Not production software.
+
+**Published:** [Subscriptions epic #1](https://github.com/kabutz/kitchensink/issues/1) contains three feature issues and ten leaf work packages for prompt 20. The estimate is **1,500 production + 1,775 test + 254 documentation lines**. The first recommended assignment is the cancellation-boundary correction, not a rewrite of the billing service. Readiness is not assignment.
+
+The [implementation audit](subscriptions-audit.md) distinguishes working behavior, observed defects, missing capabilities and external dependencies. [pilot.json](pilot.json) contains the hierarchy, scope, estimates, acceptance examples, regressions, exclusions and coordination gates for every leaf. The pilot covers Subscriptions **through its preview handoff**, not implementation of Workflow, Receivables, or the remaining ERP modules.
+
+## Work breakdown and estimates
+
+IDs below omit the permanent `KS-20-` prefix. `KS-20` is the epic. F1, F2 and F3 are feature parents, not implementation assignments. Estimates are additions **plus** deletions, not final file sizes; production includes Java, SQL, templates and configuration. Do not count parent totals again.
+
+| Feature | Leaf | Observable result | Priority | Prod | Test | Docs | Prerequisite / decision |
+|---|---|---|---|---:|---:|---:|---|
+| F1 Contracts and terms | 001 | Only an eligible CRM customer can start a new contract | P1 | 45 | 110 | 12 | None |
+| F1 | 002 | A mid-cycle upgrade or downgrade changes the correct days' charges | P1 | 430 | 310 | 45 | 003, 007; allocation policy |
+| F1 | 003 | Cancellation on a boundary includes the last service day exactly once | P1 | 60 | 155 | 18 | None |
+| F2 Metering and renewals | 004 | A retry works after cancellation; new usage cannot predate service | P1 | 60 | 140 | 16 | None |
+| F2 | 007 | An excessive meter total is rejected before it breaks the renewal batch | P1 | 120 | 155 | 22 | None |
+| F2 | 009 | Independent tests establish the minimum charge, rollback and concurrent replay | P1 | 0 | 215 | 18 | None |
+| F3 Workbench and handoff | 005 | Viewers can page through all contracts; operators can meter the selected period | P1 | 175 | 190 | 20 | None |
+| F3 | 006 | Read which periods are due without running billing | P2 | 300 | 230 | 28 | 003 |
+| F3 | 008 | Resolve one immutable preview by ID for an authorized billing consumer | P1 | 135 | 135 | 45 | 001, 003; consumer agreement |
+| F3 | 010 | Load one repeatable, isolated, opt-in teaching scenario | P3 | 175 | 135 | 30 | Demo ownership/isolation agreement |
+| **Total** | | | | **1,500** | **1,775** | **254** | |
+
+Six implementation slices are in the usual 100–750 production LOC range; three smaller fixes do not justify padding; one issue is deliberately test-only. The largest is 430 production LOC. For staffing, allow roughly **12–20 contributor-days**: 3–5 for the mid-cycle calculation and its packaged test, 3–5 for the three smaller fixes and independent QA together, and 6–10 for the remaining five slices. This includes tests, documentation and review, not time waiting for approvals. It is a planning allowance, not measured throughput. The allocation policy, legacy-data treatment and consumer agreements are the largest uncertainties. Do not extrapolate ERP-wide effort from this relatively mature module.
+
+## Dependencies and dispatch
+
+Arrows mean **must be integrated into master before**, not "touches the same file." Isolated nodes also belong to the graph. The JSON is authoritative; `python3 docs/planning/publish.py --graph` renders all ten nodes and their edges. The validator rejects cycles, unknown prerequisites and duplicate IDs.
+
+```mermaid
+flowchart LR
+  I001["001 customer eligibility"] --> I008["008 billing source"]
+  I003["003 final service day"] --> I008
+  I003 --> I002["002 mid-cycle rates"]
+  I007["007 representable totals"] --> I002
+  I003 --> I006["006 due-period queue"]
+  I004["004 valid meter entry/replay"]
+  I005["005 usable contract list/entry"]
+  I009["009 independent billing QA"]
+  I010["010 opt-in fixture"]
+```
+
+**Immediately implementable candidates at the audited SHA, after owner approval and individual assignment:**
+
+| Dispatch order | Candidate | Reason / concurrency |
+|---|---|---|
+| First | **003 Core**, **009 independent QA** | 003 unlocks three leaves. QA can use separate test files, worktree and DB against existing rules; no shared source edit. |
+| Next | **007 Core**, then **001 Core** | 007 prevents one bad period from blocking all renewals; 001 prevents unusable customer contracts. Together with 003 these unblock the pricing and handoff work, subject to owner decisions. |
+| Then | **004 Core**, **005 Core with UI review** | Both can start independently on this baseline, but share the service or related API with higher-priority fixes. Do not give them to concurrent editors of those files. |
+
+**Do not dispatch yet:** 002 needs inclusive final-day and range behavior on master plus a reviewed rule for splitting allowance/minimum/usage across rates. 006 must match 003 for final-day eligibility. 008 needs 001 and 003 plus accepted source/tax semantics across Core, Finance and Integration. 010 is a graph root but needs an owner-approved isolated demo profile and wiring handoff. Approval gates are not fictitious GitHub issue numbers.
+
+Core owns the subscription service, API, templates and module README. Serialize edits there; UI reviews module templates, it does not take concurrent ownership. Reserve `DistributionIT.java` with Integration before extending the packaged journey. The demo loader and its dependency proof need Integration/Core coordination. There were no active GitHub issues/PRs at intake, which does **not** prove someone else's worktree is idle. The dispatcher must recheck the SHA, open work, approvals and integrated acceptance behavior before assigning **one** leaf. No dependency closes merely because a PR exists or an issue is closed.
+
+## Publication record — 2026-12-13
+
+Only prompt 20 had a reviewed manifest. Using the authenticated `gh` CLI, the publisher verified that Issues was enabled on `kabutz/kitchensink` and `master` still matched the audited revision. The initial open/closed inventory was empty and there were no open PRs.
+
+| Result | Verified on GitHub |
+|---|---|
+| Issues | 14 created, 0 reused initially: epic #1, features #2–#4, leaves #5–#14 |
+| Native hierarchy | 13 parent-child links, checked by reading back each child's parent |
+| Native prerequisites | 5: #12 blocked by #6; #13 by #5 and #6; #14 by #6 and #7 |
+| Labels and readiness | 18 labels created across module, priority, size, type and status. Five implementation leaves (#5–#9) and one test-only leaf (#10) ready; four leaves blocked. #11 has an owner gate rather than a prerequisite issue. All 14 unassigned. |
+| Verification | Batches of 4, 4, 4 and 2 verified against the manifest; no failures. A second live run reused all 14, creating zero issues, labels or relationships. |
+
+The permanent ID-to-number record is [issue-mapping.json](issue-mapping.json). Statuses above describe publication time; GitHub is authoritative after dispatch.
+
+## Running the publisher
+
+From the repository root, Python 3.9+ with standard library only:
+
+```sh
+python3 docs/planning/publish.py                     # offline: validate, list issues/labels, print review digest
+python3 docs/planning/publish.py --graph             # offline: full Mermaid graph
+python3 -B -m unittest discover -s docs/planning -p 'test_*.py'
+```
+
+After explicit owner approval of that exact manifest **and its proposed labels**, one designated publisher with `gh` authenticated to `github.com` and issue/label permissions may run:
+
+```sh
+python3 docs/planning/publish.py --apply APPROVED_SHA256_FROM_REVIEW
+```
+
+Recheck existing issues, PRs and outstanding branches first, including conceptually equivalent issues without a work-package marker. If master moved, re-audit, update the baseline on the planning branch and get fresh approval. Run only one publisher at a time across worktrees/machines: GitHub does not provide an atomic uniqueness constraint on a body marker.
+
+The script targets only `kabutz/kitchensink`. It reads paginated open **and closed** issues; every new issue gets a permanent body marker and module/priority/size/type/status labels. It creates parents before children and prerequisites before dependents, using database IDs (not issue numbers) for native relationships. New leaves with any outstanding prerequisite or approval gate start `status:blocked`; only leaves verified unblocked on the audited baseline start `status:ready`. Parents stay in backlog. For another approved module, pass `--manifest PATH` to validate and publish that exact manifest.
+
+The publisher checkpoints the mapping immediately after each creation and paces writes sequentially. On interruption, rerun with the same approved manifest: confirmed markers are adopted, missing relations are added, and closed or human-edited issues are not reopened, relabeled or overwritten. A conflicting marker or mapping, unsupported relation endpoint, moved master, rate limit or permission failure stops the run. For a rate limit, wait until GitHub's retry/reset time; for conflicting records, reconcile them before restarting rather than making replacement issues.

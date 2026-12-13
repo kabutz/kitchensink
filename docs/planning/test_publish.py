@@ -1,0 +1,136 @@
+"""AI-generated educational example. Not production software. Uses no GitHub credentials."""
+import copy
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from graphlib import CycleError
+from pathlib import Path
+
+import publish
+
+
+class FixtureGitHub:
+    def __init__(self, plan):
+        self.sha = plan["baseline"]
+        self.labels, self.rows, self.links, self.writes = [], [], {}, []
+        self.interrupt = False
+
+    def api(self, path, *, payload=None, pages=False):
+        path = path.split("?")[0]
+        if payload is None:
+            if not path:
+                return {"full_name": publish.REPO, "default_branch": "master", "has_issues": True}
+            if path == "branches/master":
+                return {"commit": {"sha": self.sha}}
+            if not pages:
+                _, num, *tail = path.split("/")
+                row = next(r for r in self.rows if r["number"] == int(num))
+                if tail == ["parent"]:
+                    parent = next(k.split("/")[1] for k, v in self.links.items()
+                                  if k.endswith("/sub_issues") and row in v)
+                    return self.api("issues/" + parent)
+                return {**row, "labels": [{"name": n} for n in row["labels"]], "assignees": []}
+            assert pages
+            if path == "issues":
+                return self.rows
+            if path == "labels":
+                return self.labels
+            return self.links.get(path, [])
+        self.writes.append((path, payload))
+        if path == "issues":
+            n = len(self.rows) + 1
+            row = {**payload, "number": n, "id": 1000 + n}
+            self.rows.append(row)
+            if self.interrupt:
+                self.interrupt = False
+                raise ConnectionError("response lost after server created issue")
+            return row
+        if path == "labels":
+            self.labels.append(payload)
+        else:
+            key = "sub_issue_id" if path.endswith("/sub_issues") else "issue_id"
+            row = next(r for r in self.rows if r["id"] == payload[key])
+            self.links.setdefault(path, []).append(row)
+        return {}
+
+
+class PublicationTest(unittest.TestCase):
+    def setUp(self):
+        self.plan = json.loads((publish.HERE / "pilot.json").read_text())
+        self.gh = FixtureGitHub(self.plan)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.mapping = Path(tmp.name) / "mapping.json"
+        self.mapping.write_text(json.dumps({"repository": publish.REPO, "issues": {}}))
+
+    def apply(self):
+        with redirect_stdout(io.StringIO()):
+            return publish.publish(self.plan, self.gh, self.mapping)
+
+    def test_graph_rejects_cycles_unknown_ids_and_oversize(self):
+        for field, value, error in [
+                ("depends_on", ["KS-20-001"], CycleError),
+                ("depends_on", ["other"], ValueError),
+                ("loc", {"production": 1001, "tests": 0, "docs": 0}, ValueError)]:
+            with self.subTest(field=field, value=value):
+                plan = copy.deepcopy(self.plan)
+                plan["leaves"][0][field] = value
+                with self.assertRaises(error):
+                    publish.validate(plan)
+
+    def test_restart_and_rerun_preserve_hierarchy_dependencies_labels_and_closed_work(self):
+        self.gh.interrupt = True
+        with self.assertRaises(ConnectionError):
+            counts = self.apply()
+            self.assertEqual((13, 1, 13, 5), tuple(counts[k] for k in (
+                "created", "reused", "parent_links_added", "dependencies_added")))
+        self.assertEqual({}, json.loads(self.mapping.read_text())["issues"])
+        self.apply()
+        mapping = json.loads(self.mapping.read_text())["issues"]
+        records = list(publish.issues(self.plan))
+        self.assertEqual(len(records), len(self.gh.rows))
+        for r in records:
+            number = mapping[r["id"]]
+            row = self.gh.rows[number - 1]
+            self.assertEqual(r["labels"], row["labels"])
+            if r["parent"]:
+                self.assertIn(row, self.gh.links[f"issues/{mapping[r['parent']]}/sub_issues"])
+            blockers = self.gh.links.get(f"issues/{number}/dependencies/blocked_by", [])
+            self.assertCountEqual([mapping[d] for d in r["deps"]], [i["number"] for i in blockers])
+        self.gh.rows[-1].update(state="closed", labels=["status:done"], title="Human-edited title")
+        self.gh.writes.clear()
+        self.apply()
+        self.assertEqual([], self.gh.writes)
+
+    def test_only_ungated_leaves_start_ready(self):
+        labels = {r["id"]: set(r["labels"]) for r in publish.issues(self.plan)}
+        ready = {i for i, tags in labels.items() if "status:ready" in tags}
+        self.assertEqual({"KS-20-" + n for n in ("001", "003", "004", "005", "007", "009")}, ready)
+        for i, tags in labels.items():
+            for prefix in ("status:", "type:", "priority:", "size:"):
+                self.assertEqual(1, sum(label.startswith(prefix) for label in tags), i)
+
+    def test_ambiguous_marker_missing_marker_or_stale_mapping_aborts_before_writes(self):
+        self.apply()
+        original = copy.deepcopy(self.gh.rows)
+        for change in ("duplicate", "missing", "remapped"):
+            with self.subTest(change=change):
+                self.gh.rows = copy.deepcopy(original)
+                if change == "duplicate":
+                    self.gh.rows.append({**original[0], "number": 1234})
+                elif change == "missing":
+                    self.gh.rows[0]["body"] = ""
+                else:
+                    self.gh.rows[0]["number"] += 500
+                self.gh.writes.clear()
+                with self.assertRaises(ValueError):
+                    self.apply()
+                self.assertEqual([], self.gh.writes)
+
+    def test_moved_master_fails_closed(self):
+        self.gh.sha = "b" * 40
+        with self.assertRaisesRegex(ValueError, "master moved"):
+            self.apply()
+        self.assertEqual([], self.gh.writes)
