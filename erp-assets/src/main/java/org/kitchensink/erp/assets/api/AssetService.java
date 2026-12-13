@@ -9,7 +9,8 @@ import org.kitchensink.erp.foundation.api.Actor;
 /** Public entity-scoped asset register and non-posting financial preview contract. */
 public interface AssetService {
     /**
-     * Registers a Catalog SKU acquisition draft; no capitalization journal is created.
+     * Registers a Catalog SKU acquisition draft; no capitalization journal is created. Exact retries compare the
+     * original acquisition terms and assignment, independent of later transfers or current Catalog/center status.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param reference entity-unique asset reference
@@ -22,9 +23,12 @@ public interface AssetService {
      * @param usefulLifeMonths useful life from 1 to 600 months
      * @param method straight-line or declining balance
      * @param decliningAnnualRate annual percent for declining balance, null for straight-line
-     * @param costCenterId optional active same-entity Accounting cost center
+     * @param costCenterId optional active same-entity Accounting cost center for new acquisitions; original value on
+     *                     replay
      * @param idempotencyKey exact-payload replay key
-     * @return new or existing DRAFT asset ID, always NOT_POSTED
+     * @return new or existing DRAFT asset ID, always NOT_POSTED; replay never resets the current assignment
+     * @throws IllegalArgumentException if terms are invalid, a new dependency is unavailable, or a replay changes
+     *                                  payload
      */
     long registerAcquisition(Actor actor, long entityId, String reference, long catalogSkuId,
                              String serialReference, String acquisitionReference, LocalDate acquiredOn,
@@ -111,15 +115,18 @@ public interface AssetService {
                                           String idempotencyKey);
 
     /**
-     * Transfers cost-center responsibility within the selected legal entity.
+     * Transfers cost-center responsibility within the selected legal entity. Dates cannot precede a later recorded
+     * transfer; same-day moves are ordered by persisted transfer ID.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId IN_SERVICE asset
      * @param targetCostCenterId active same-entity cost center, or null to unassign
-     * @param transferredOn non-future transfer date
+     * @param transferredOn non-future transfer date on/after service and no earlier than the latest recorded transfer
      * @param reason transfer rationale
      * @param idempotencyKey exact request replay key
      * @return immutable transfer record; no journal is posted
+     * @throws IllegalArgumentException if the request or target center is invalid
+     * @throws IllegalStateException if the asset cannot transfer or the date precedes a later recorded move
      */
     AssetTransfer transferAsset(Actor actor, long entityId, long assetId, Long targetCostCenterId,
                                 LocalDate transferredOn, String reason, String idempotencyKey);

@@ -14,6 +14,7 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.CostCenter;
 import org.kitchensink.erp.assets.api.Asset;
@@ -44,6 +45,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** JDBC asset register with deterministic, explicitly non-posting financial previews. */
 public class JdbcAssetService implements AssetService {
@@ -121,6 +124,8 @@ public class JdbcAssetService implements AssetService {
     private final CatalogService catalog;
     private final AccountingService accounting;
     private final Clock clock;
+    /** Serializes acquisition-key lookup and creation until the transaction completes within this JVM. */
+    private final ReentrantLock acquisitionRegistrationLock = new ReentrantLock();
 
     /** Creates the entity-scoped asset service. */
     public JdbcAssetService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
@@ -141,16 +146,9 @@ public class JdbcAssetService implements AssetService {
                                    Long costCenterId, String idempotencyKey) {
         requireAdministrator(actor);
         LegalEntity entity = platform.legalEntity(actor, entityId);
-        CatalogSku sku = catalog.sku(actor, entityId, catalogSkuId);
-        if (sku.lifecycle() != CatalogLifecycle.ACTIVE) {
-            throw new IllegalArgumentException("Select an active Catalog SKU for the asset register.");
-        }
         String assetReference = reference(reference);
         String serial = serialReference == null || serialReference.isBlank()
                 ? null : text(serialReference, 80, "Serial reference");
-        if (sku.trackingPolicy() == TrackingPolicy.SERIAL && serial == null) {
-            throw new IllegalArgumentException("Serialized Catalog SKUs require an asset serial reference.");
-        }
         String sourceReference = reference(acquisitionReference);
         if (acquiredOn == null || acquiredOn.isAfter(LocalDate.now(clock))) {
             throw new IllegalArgumentException("Acquisition date is required and cannot be in the future.");
@@ -165,8 +163,8 @@ public class JdbcAssetService implements AssetService {
         }
         DepreciationMethod selectedMethod = requireMethod(method);
         BigDecimal rate = rateFor(selectedMethod, decliningAnnualRate);
-        validateCostCenter(actor, entityId, costCenterId);
         String key = idempotencyKey(idempotencyKey);
+        lockAcquisitionRegistrationUntilTransactionCompletes();
         List<Asset> byKey = jdbc.query(ASSET_SELECT + " WHERE a.entity_id = ? AND a.idempotency_key = ?",
                 ASSET_ROW, entityId, key);
         if (!byKey.isEmpty()) {
@@ -178,11 +176,19 @@ public class JdbcAssetService implements AssetService {
                     && existing.residualValue().compareTo(residual) == 0
                     && existing.usefulLifeMonths() == usefulLifeMonths && existing.method() == selectedMethod
                     && Objects.equals(existing.decliningAnnualRate(), rate)
-                    && Objects.equals(existing.costCenterId(), costCenterId)) {
+                    && Objects.equals(originalAcquisitionCostCenter(entityId, existing), costCenterId)) {
                 return existing.id();
             }
             throw new IllegalArgumentException("Asset acquisition key was reused with a different payload.");
         }
+        CatalogSku sku = catalog.sku(actor, entityId, catalogSkuId);
+        if (sku.lifecycle() != CatalogLifecycle.ACTIVE) {
+            throw new IllegalArgumentException("Select an active Catalog SKU for the asset register.");
+        }
+        if (sku.trackingPolicy() == TrackingPolicy.SERIAL && serial == null) {
+            throw new IllegalArgumentException("Serialized Catalog SKUs require an asset serial reference.");
+        }
+        validateCostCenter(actor, entityId, costCenterId);
         if (exists("SELECT id FROM assets_asset WHERE entity_id = ? AND asset_reference = ?",
                 entityId, assetReference)) {
             throw new IllegalArgumentException("Asset reference already exists in this legal entity.");
@@ -531,6 +537,10 @@ public class JdbcAssetService implements AssetService {
             throw new IllegalArgumentException("Transfer date must be on or after service and not in the future.");
         }
         ensureOpenAssetPeriod(entityId, transferredOn.withDayOfMonth(1));
+        LocalDate latestTransferOn = latestTransferDate(entityId, assetId);
+        if (latestTransferOn != null && transferredOn.isBefore(latestTransferOn)) {
+            throw new IllegalStateException("Transfer date cannot precede a later recorded asset transfer.");
+        }
         validateCostCenter(actor, entityId, targetCostCenterId);
         if (Objects.equals(asset.costCenterId(), targetCostCenterId)) {
             throw new IllegalArgumentException("Asset already belongs to that cost center.");
@@ -1076,6 +1086,46 @@ public class JdbcAssetService implements AssetService {
 
     private boolean exists(String sql, Object... parameters) {
         return !jdbc.queryForList(sql, Long.class, parameters).isEmpty();
+    }
+
+    /** Holds the acquisition mutex until commit or rollback so retries observe the committed business key. */
+    private void lockAcquisitionRegistrationUntilTransactionCompletes() {
+        acquisitionRegistrationLock.lock();
+        try {
+            if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+                throw new IllegalStateException("Asset acquisition registration requires an active transaction.");
+            }
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    acquisitionRegistrationLock.unlock();
+                }
+            });
+        } catch (RuntimeException ex) {
+            acquisitionRegistrationLock.unlock();
+            throw ex;
+        }
+    }
+
+    /** Returns the initial assignment preserved by the first immutable transfer, or the acquisition assignment. */
+    private Long originalAcquisitionCostCenter(long entityId, Asset asset) {
+        List<Long> origins = jdbc.query("""
+                SELECT from_cost_center_id FROM assets_transfer WHERE entity_id = ? AND asset_id = ?
+                ORDER BY id LIMIT 1
+                """, (rs, row) -> rs.getObject("from_cost_center_id", Long.class), entityId, asset.id());
+        return origins.isEmpty() ? asset.costCenterId() : origins.getFirst();
+    }
+
+    /** Returns the latest effective date in an asset's transfer history. */
+    private LocalDate latestTransferDate(long entityId, long assetId) {
+        List<LocalDate> latest = jdbc.query("""
+                SELECT MAX(transferred_on) AS latest_transfer_on FROM assets_transfer
+                WHERE entity_id = ? AND asset_id = ?
+                """, (rs, row) -> {
+            java.sql.Date date = rs.getDate("latest_transfer_on");
+            return date == null ? null : date.toLocalDate();
+        }, entityId, assetId);
+        return latest.getFirst();
     }
 
     private BigDecimal sum(String sql, Object... parameters) {
