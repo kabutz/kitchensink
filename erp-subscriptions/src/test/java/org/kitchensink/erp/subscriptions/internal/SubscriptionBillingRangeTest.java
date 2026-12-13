@@ -87,16 +87,43 @@ class SubscriptionBillingRangeTest {
 
     @Test
     @Transactional
-    void overflowingFullChargeAndProratedChargeFailBeforePreviewInsert() {
+    void overflowingFullChargeIsRejectedAtUsageEntryBeforeSideEffects() {
         long contractId = contract("SUB-RANGE-OVERFLOW",
                 "0.00", "0", "999999999999999.99");
-        subscriptions.recordUsage(ADMIN, 1, contractId, START, "overflow-one",
-                new BigDecimal("10"), START);
+
+        IllegalArgumentException rejection = assertThrows(IllegalArgumentException.class,
+                () -> subscriptions.recordUsage(ADMIN, 1, contractId, START, "overflow-one",
+                        new BigDecimal("10"), START));
+        assertTrue(rejection.getMessage()
+                .contains("contract SUB-RANGE-OVERFLOW"));
+        assertTrue(rejection.getMessage().contains("period " + START));
+        assertEquals(0, count("SELECT COUNT(*) FROM subscription_usage "
+                + "WHERE entity_id = 1 AND contract_id = ?", contractId));
+        assertEquals(0, count("SELECT COUNT(*) FROM subscription_billing_preview "
+                + "WHERE entity_id = 1 AND contract_id = ?", contractId));
+        assertEquals(0, count("SELECT COUNT(*) FROM subscription_history "
+                        + "WHERE entity_id = 1 AND contract_id = ? AND event_type = 'PREVIEW_CREATED'",
+                contractId));
+        assertEquals(0, count("SELECT COUNT(*) FROM local_notification "
+                + "WHERE entity_id = 1 AND message LIKE 'Subscription renewal preview ready%'"));
+    }
+
+    @Test
+    @Transactional
+    void legacyPreviewFullChargeOverflowFailsClearlyWithoutPreviewSideEffects() {
+        long contractId = contract("SUB-RANGE-LEGACY-CHARGE",
+                "0.00", "0", "999999999999999.99");
+        jdbc.update("""
+                INSERT INTO subscription_usage
+                (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
+                VALUES (?, ?, ?, 'legacy-overflow', ?, ?, 'admin')
+                """, 1, contractId, START, new BigDecimal("10"), START);
 
         IllegalArgumentException rejection = assertThrows(IllegalArgumentException.class,
                 () -> subscriptions.previewRenewals(ADMIN, 1, DUE));
         assertTrue(rejection.getMessage()
-                .contains("SUB-RANGE-OVERFLOW"), () -> "Unexpected overflow error: " + rejection.getMessage());
+                .contains("contract SUB-RANGE-LEGACY-CHARGE"));
+        assertTrue(rejection.getMessage().contains("period " + START));
         assertEquals(0, count("SELECT COUNT(*) FROM subscription_billing_preview "
                 + "WHERE entity_id = 1 AND contract_id = ?", contractId));
         assertEquals(0, count("SELECT COUNT(*) FROM subscription_history "
