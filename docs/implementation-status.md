@@ -612,3 +612,10 @@ at `befcdab2f513665a06f4b7a6da3465f980e14d87`:
   `95.4%` line / `79.1%` branch.
 - Focused Accounting Javadoc generation succeeded; warnings were reported in
   unchanged API record documentation.
+
+After merging `origin/master` at `a48cbaf` into the issue branch, Java 25
+targeted Accounting reversal and batch tests passed (13 tests). The full
+`./mvnw clean verify -B` failed in `erp-subscriptions`: `SubscriptionServiceTest`
+had one pagination assertion failure and `SubscriptionBillingRangeTest` had
+one unexpected usage-charge rejection. Subscription files match `origin/master`;
+later reactor modules, including packaged acceptance tests, were skipped.
