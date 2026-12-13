@@ -48,6 +48,31 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
+### Accounting source-batch replay and rollback — issue #79 — 2026-12-13
+
+The Finance issue branch was created from `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`.
+On that source plus the issue #79 changes, the focused
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -pl erp-accounting -am verify -B`
+passed 29 Accounting tests and 4 Foundation tests, with no failures, errors,
+or skips. `AccountingPostingBatchTest` passed all 8 tests, including exact
+normalized replay, conflicting payload/order rejection, atomic rollback and
+source recovery, closed-period rejection, 1/100 batch boundaries, entity
+isolation, concurrent replay, invalid amounts, and viewer authorization.
+The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -pl erp-acceptance-tests -am verify -B`
+passed all 13 `DistributionIT` tests.
+
+The required
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B`
+also passed: **437 Surefire tests and 13 Failsafe tests**, 0 failures, errors,
+or skips. The packaged fresh-database scenario applied 45 registered
+migrations through V25001. This verifies the issue branch snapshot only; it
+does not change the accounting module's **PARTIAL** status or make its proposed
+batch consumer contract available. At verification, the branch was 8 commits
+behind `origin/master` (`152056036abd471bf5231df28bdcd1a4af021001`); its
+unrelated changes did not require synchronization for this bounded issue.
+Coverage was not re-measured for this issue.
+
 ### Payroll concurrent replay fix — 2026-12-13
 
 On `feature/workforce-payroll-idempotency`, `generatePayrollPreview` acquires

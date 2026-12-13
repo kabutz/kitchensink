@@ -2,7 +2,16 @@
 
 AI-generated educational example. Not production software.
 
-## Current checkpoint (2026-12-12)
+## Active issue checkpoint (2026-12-13) — #79
+
+- Branch `issue/79-ks-05-001-complete-source-batch-posting-replay-and-rollback-boun`, created from `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`; at verification it was eight commits behind `origin/master` at `1520560`. Those changes do not require synchronization for this bounded issue.
+- Source-batch regression and documentation work is complete and verified, pending commit/PR. The existing atomic implementation and V05003 migration were not changed.
+- `AccountingPostingBatchTest`: 8/8 tests pass. Focused `erp-accounting -am verify`: 29 Accounting and 4 Foundation tests pass. Packaged verification: all 13 `DistributionIT` tests pass.
+- Full `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B`: 437 Surefire and 13 Failsafe tests pass, with 0 failures, errors, or skips.
+- The batch API remains **PROPOSED** for consumers until reviewed and merged. Accounting and overall Finance remain **PARTIAL**; this issue does not complete the cross-module financial acceptance flow.
+- Next: publish the scoped issue PR, link it to #79, set `status:review`, then request another independent issue through the dispatcher.
+
+## Previous integrated checkpoint (2026-12-12)
 
 - Finance implementation commit `9bfc0dc` (`feat(accounting): add atomic posting batches`) and checkpoint commit `2b93791` are integrated in current source `f238226`; `feature/finance` is clean and equal to `origin/feature/finance` and `origin/master`.
 - On `f238226`, `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed across all 23 reactor projects: **397 tests, 0 failures, 0 errors, 0 skipped**, including all 13 packaged `DistributionIT` tests. The named-module acceptance suite applied Accounting migration `V05003`.
@@ -41,7 +50,7 @@ AI-generated educational example. Not production software.
 | Migration | `V05003__accounting_posting_batches.sql` (reserved Accounting range V05001–V05999) |
 | Semantics | One entity and journal date per batch; 1–100 balanced journals. Entity + batch source type + source reference is the batch idempotency key and covers the canonical payload. Exact retries return the saved batch; changed payloads reject. Each child also has a distinct entity-scoped journal source key and reference. Any invalid or closed-period child rolls back the batch, earlier journals, links and audit effects. A posted journal can belong to at most one batch. |
 | Queries / UI | `postingBatch`, `searchPostingBatches`; `/accounting` supports batch posting/search and `/accounting/batch/{id}` shows the linked immutable journals. |
-| Verification | `AccountingPostingBatchTest` covers exact retry, changed payload, paging, duplicate child source, authorization and late-child rollback; `AccountingWebTest` posts and renders a batch. Java 25 Accounting reactor: 24 tests pass. |
+| Verification | `AccountingPostingBatchTest` passes 8 tests covering normalized retry, changed payload/order, paging, duplicate child source, authorization, entity isolation, boundaries, concurrency, and child/period rollback with recovery; `AccountingWebTest` posts and renders a batch. Current Java 25 Accounting reactor: 29 tests pass (plus 4 Foundation tests). |
 | Availability | Implemented and committed at `9bfc0dc`; remain **PROPOSED** for consumers until reviewed and merged. The required runtime wiring is Accounting-local; no new module edge. |
 
 ### Shipment COGS Workflow proposal — Finance review
@@ -145,7 +154,7 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 
 ### Global docs
 
-- Do **not** edit `docs/implementation-status.md` / `docs/financial-postings.md` from this agent (Core/Integration owners). Module README + `docs/agents/finance/` carry local evidence.
+- `docs/financial-postings.md` remains Core/Integration-owned and is not edited by Finance. Issue #79 explicitly requires an implementation-status update, so `docs/implementation-status.md` received only a narrow verified-results entry; module README + `docs/agents/finance/` carry Finance-local evidence.
 - Reviewed `docs/financial-postings.md` at `1c59f69`: its statement that `JdbcAccountingService.postDraft` invokes the platform fiscal-period guard inside the posting transaction is consistent with the Accounting implementation. No global-document correction is requested.
 
 ## Proposed posting source keys (for Integration)
