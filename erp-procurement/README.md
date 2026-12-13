@@ -53,8 +53,14 @@ order of 10 permits at most 10.500000 units. Receipt headers, lines, order
 quantities, history and audit share one transaction. Returns are capped by
 the unreturned quantity on the specific receipt line and increment the
 order-line returned quantity; gross received quantity remains historical, and
-returned quantity does not reopen a cancelled or fulfilled commitment. These
-records do not post or reverse Inventory.
+returned quantity does not reopen a cancelled or fulfilled commitment. A
+recorded return may be reversed once using a separate entity-scoped reference.
+The immutable reversal event must be dated on or after the original return;
+exact retries return its original ID, while changed retries or a second
+reversal are rejected. Reversal atomically subtracts the original quantity
+from net returned quantity and allows a replacement return against the receipt
+line. It does not undo physical stock or write journals; those remain with
+Workflow.
 
 Landed cost is a dated explanatory estimate per order line, not a supplier
 price or ledger posting. Supplier ratings use
@@ -75,15 +81,15 @@ observations; they do not imply an external performance feed.
 | Purchase order | DRAFT → SUBMITTED → APPROVED or REJECTED → ACKNOWLEDGED → PARTIALLY_RECEIVED → RECEIVED | Order creation and supplier acknowledgment do not post stock or finance. |
 | Open order quantity | ACKNOWLEDGED/PARTIALLY_RECEIVED → RECEIVED or CANCELLED | Cancellation records the outstanding remainder; RECEIVED means all quantity is received or cancelled. |
 | Receipt | Recorded once; no edit/delete transition | Source-key retries must match the initial payload. Inventory posting is deferred to Workflow. |
-| Supplier return | Recorded once; no edit/delete transition | Return quantity is bounded by its receipt line; stock reversal is deferred to Workflow. |
+| Supplier return | Recorded once; no edit/delete transition; at most one separate reversal event | Reversal preserves the original, records its own unique entity reference and history, and restores net returned quantity once; physical stock and journal effects remain deferred to Workflow. |
 
 Only administrators mutate Procurement. Reads require access to the selected
 legal entity. Every mutation uses a local transaction and appends its Platform
 audit record in that transaction. Local personas are a teaching convenience,
 not production authentication.
 
-The schema is in `V07001__procurement_sourcing_and_orders.sql`. The
-feature-to-rule-to-test matrix is `PC-001` through `PC-015` in
+The schema is in `V07001__procurement_sourcing_and_orders.sql` and
+`V07002__supplier_return_reversals.sql`. The feature-to-rule-to-test matrix is `PC-001` through `PC-016` in
 `docs/business-rules.md`; see `docs/data-dictionary.md`,
 `docs/data-ownership.md`, `docs/module-dependencies.md`, and
 `docs/financial-postings.md` for ownership and integration boundaries.
@@ -103,6 +109,18 @@ PROC-RETURN-01 covers date/reason boundaries, rollback and recovery; concurrent
 whole-receipt returns, access/entity checks and cumulative reconciliation are tested
 against real Flyway/H2 data. Returns remain RECORDED purchasing records: stock,
 supplier credit notes and journals await Workflow; no physical reversal is implied.
+
+PROC-RETURN-REV-01/02: a Procurement-only reversal references one existing
+return, is limited to one reversal per return, and has an entity-scoped unique
+reference. Exact reference/return/date/reason retries return the same reversal
+ID without additional history, audit or quantity effects. Changed payloads,
+second reversals, dates before the original return, invalid reasons, missing or
+cross-entity returns, and non-administrator writes reject without partial
+effects. The search view reports the original record as `REVERSED` and matches
+the reversal reference/reason; replacement returns use the restored net
+receipt-line allowance. `ProcurementServiceTest.supplierReturnReversalRestoresAllowanceAndPreservesOriginalRecord`
+and `concurrentSupplierReturnReversalRetriesPreserveOneEventAndQuantity` cover
+ordinary and concurrent retries and verify no Inventory movement.
 
 PROC-IDEM-03: exact receipt source-key replay compares the original normalized
 order/reference/date/line snapshots even after Catalog retirement or PO closure.
@@ -139,7 +157,7 @@ Service and actual form tests cover collision, unchanged state and correction.
 
 ## Public boundary verification
 
-The database-backed `ProcurementServiceTest` matrix supplements PC-001–015:
+The database-backed `ProcurementServiceTest` matrix supplements PC-001–016:
 
 | Rules | Public behavior | Test |
 | --- | --- | --- |
@@ -149,6 +167,7 @@ The database-backed `ProcurementServiceTest` matrix supplements PC-001–015:
 | PC-005/006/010 | Malformed line sets leave no document/history; 100 lines are accepted; cancelled requisitions remain terminal | requisitionAndOrderInputBoundariesLeaveNoPartialDocuments |
 | PC-007/008/009 | Invitation counts, expired opening, complete matching bids, withdrawal and closed RFQ eligibility | rfqAndBidEligibilityPreserveUnchangedSnapshotsOnRejection |
 | PC-001/015 | All seven search families validate input/page bounds, literal text and entity access; immutable detail/history reads preserve quantities | publicSearchAndDocumentReadsPreserveEntityScopeAndImmutableSnapshots |
+| PC-014/016 | Return reversal boundaries, exact/concurrent retries, restored allowance, history/audit and no-stock effects | supplierReturnReversalRestoresAllowanceAndPreservesOriginalRecord, concurrentSupplierReturnReversalRetriesPreserveOneEventAndQuantity |
 
 Each matrix test uses real public CRM/Catalog/Pricing/Platform fixtures and committed
 service transactions against a disposable Flyway/H2 database. The test context is

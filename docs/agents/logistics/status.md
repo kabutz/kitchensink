@@ -2,6 +2,26 @@
 
 AI-generated educational example. Not production software.
 
+## Issue-driven checkpoint — KS-07-002 / #96
+
+Issue #96 remains the active logistics assignment on branch
+`issue/96-ks-07-002-add-supplier-receipt-return-reversal-and-retry-safegua`.
+It adds an immutable, entity-scoped supplier-return reversal with an independent
+reference, exact retry handling, original-return history, and one-time restoration
+of purchase-order returned quantity. Exact unit-price snapshots remain unchanged;
+the operation writes no Inventory movement or accounting journal. Procurement
+remains PARTIAL and physical/journal effects remain with Workflow.
+
+`JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-procurement -am clean verify javadoc:javadoc`
+passed: Procurement 30/30 module tests (26 service, 3 controller, 1
+entity-isolation) and focused Javadocs generated with record-component
+documentation warnings. Root
+`clean verify` reached DistributionIT (14/15 pass) but its unrelated Platform
+viewer/entity-selection assertion fails at `DistributionIT.java:389`; the single
+test rerun reproduces the failure. Root-wide Javadoc stops at an unrelated
+unterminated inline tag in `erp-risk/.../RiskService.java:116`. No PR or review
+status is claimed in this checkpoint.
+
 ## Issue-driven checkpoint — KS-06-002 / #88
 
 GitHub issue #88 is the live assignment/status; historical subsystem checkpoints
