@@ -51,7 +51,8 @@ is not a production security boundary or an ERP feature baseline.
 ### Accounting source-batch replay and rollback — issue #79 — 2026-12-13
 
 The Finance issue branch was created from `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`.
-On that source plus the issue #79 changes, the focused
+Issue #79 implementation commit `1473b54cc9bf952cfa3a1af1c18e4dfa58b46d6e`
+contains the verified source/test tree. On that source, the focused
 `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -pl erp-accounting -am verify -B`
 passed 29 Accounting tests and 4 Foundation tests, with no failures, errors,
 or skips. `AccountingPostingBatchTest` passed all 8 tests, including exact
