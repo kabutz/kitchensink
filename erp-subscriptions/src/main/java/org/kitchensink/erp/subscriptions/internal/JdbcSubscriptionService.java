@@ -342,10 +342,6 @@ public class JdbcSubscriptionService implements SubscriptionService {
         platform.legalEntity(actor, entityId);
         SubscriptionContract contract = lockContract(entityId, contractId);
         LocalDate today = LocalDate.now(clock);
-        if (contract.status() == SubscriptionContractStatus.CANCELLED
-                || (contract.cancelledOn() != null && today.isAfter(contract.cancelledOn()))) {
-            throw new IllegalArgumentException("Usage cannot be recorded after the cancellation date");
-        }
         if (periodStart == null) {
             throw new IllegalArgumentException("Usage must belong to the current unbilled service period");
         }
@@ -373,6 +369,16 @@ public class JdbcSubscriptionService implements SubscriptionService {
             }
             return prior;
         }
+        if (contract.status() == SubscriptionContractStatus.CANCELLED
+                || (contract.cancelledOn() != null && today.isAfter(contract.cancelledOn()))) {
+            throw new IllegalArgumentException("Usage cannot be recorded after the cancellation date");
+        }
+        if (periodStart.isBefore(contract.startsOn())) {
+            throw new IllegalArgumentException("Usage cannot be recorded before the contract starts");
+        }
+        if (periodStart.isAfter(today)) {
+            throw new IllegalArgumentException("Usage cannot be recorded for a future service period");
+        }
         if (hasPreview(entityId, contractId, periodStart)) {
             throw new IllegalArgumentException("Usage cannot change after a billing preview is created");
         }
@@ -380,11 +386,36 @@ public class JdbcSubscriptionService implements SubscriptionService {
         if (!periodStart.equals(expectedStart)) {
             throw new IllegalArgumentException("Usage must belong to the current unbilled service period");
         }
-        long id = insertId("""
-                INSERT INTO subscription_usage
-                (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, entityId, contractId, periodStart, normalizedKey, quantity, recordedOn, actor.id());
+        long id;
+        try {
+            id = insertId("""
+                    INSERT INTO subscription_usage
+                    (entity_id, contract_id, period_start, source_key, quantity, recorded_on, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, entityId, contractId, periodStart, normalizedKey, quantity, recordedOn, actor.id());
+        } catch (DuplicateKeyException collision) {
+            SubscriptionUsage prior = jdbc.query("""
+                                    SELECT id, period_start, source_key, quantity, recorded_on
+                                    FROM subscription_usage
+                                    WHERE entity_id = ? AND contract_id = ? AND source_key = ?
+                                    """, (rs, row) -> new SubscriptionUsage(rs.getLong("id"),
+                                    rs.getDate("period_start")
+                                            .toLocalDate(), rs.getString("source_key"),
+                                    rs.getBigDecimal("quantity"), rs.getDate("recorded_on")
+                                    .toLocalDate()),
+                            entityId, contractId, normalizedKey)
+                    .stream()
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Concurrent usage replay could not resolve the saved reading", collision));
+            if (!prior.periodStart().equals(periodStart) || prior.quantity()
+                    .compareTo(quantity) != 0
+                    || !prior.recordedOn().equals(recordedOn)) {
+                throw new IllegalArgumentException(
+                        "Usage source key was already used with a different payload", collision);
+            }
+            return prior;
+        }
         platform.recordAuditEvent(actor, "Subscription usage recorded for contract "
                 + contract.reference() + " period " + periodStart);
         return new SubscriptionUsage(id, periodStart, normalizedKey, quantity, recordedOn);
