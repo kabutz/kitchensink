@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# KitchenSink ERP: serialize local issue assignment and print an agent prompt.
+# Compatible with macOS Bash 3.2+. Requires git, gh (with api --slurp), jq.
+# All dispatchers must share this Git common directory and use this script.
+# This is not a distributed lock: do not assign issues concurrently elsewhere.
+set -euo pipefail
+
+REPO='kabutz/kitchensink'
+export GH_HOST=github.com
+
+usage() {
+    cat <<'HELP'
+Usage: ./scripts/assign-issue.sh ROLE ISSUE_NUMBER [--dry-run]
+       ./scripts/assign-issue.sh ROLE --next [--dry-run]
+Roles: core ui junie-qa finance logistics manufacturing operations integration
+--next: choose highest priority (p0 first), then lowest issue number.
+--dry-run: validate and print proposed assignment; do not change GitHub.
+Exit 3: no ready issue; exit 4: role already has work in progress.
+Submitted issues in status:review do not block new independent work.
+Run from any KitchenSink worktree. The owner and authorized role agents
+may use this dispatcher. Use one live implementation session per role.
+HELP
+}
+
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+info() { printf '%s\n' "$*" >&2; }
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+[[ $# -ge 2 && $# -le 3 ]] || { usage >&2; exit 2; }
+role=$1
+requested=$2
+dry_run=false
+if [[ $# -eq 3 ]]; then
+    [[ $3 == --dry-run ]] || die "Unknown option: $3"
+    dry_run=true
+fi
+case "$role" in
+    core)          spec=01-core-commercial.md ;;
+    ui)            spec=02-ui.md ;;
+    junie-qa)      spec=03-junie-qa.md ;;
+    finance)       spec=04-finance.md ;;
+    logistics)     spec=05-logistics.md ;;
+    manufacturing) spec=06-manufacturing.md ;;
+    operations)    spec=07-operations.md ;;
+    integration)   spec=08-integration.md ;;
+    *) die "Unknown role: $role" ;;
+esac
+[[ $requested == --next || $requested =~ ^[1-9][0-9]*$ ]] || die 'Supply a positive issue number or --next.'
+for cmd in git gh jq; do command -v "$cmd" >/dev/null || die "Missing command: $cmd"; done
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || die 'Run inside a KitchenSink Git worktree.'
+actual_repo=$(gh repo view --json nameWithOwner --jq '.nameWithOwner') || die 'Cannot determine repository; check gh auth status.'
+[[ $actual_repo == "$REPO" ]] || die "Expected $REPO, found $actual_repo."
+
+# mkdir is atomic on the local filesystem. All linked worktrees share this path.
+# Never remove somebody else's lock, including one left after a crash.
+lock="$common_dir/kitchensink-issue-dispatch.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+    die "Dispatcher lock unavailable: $lock. Retry later. Remove an empty stale lock only after confirming no dispatcher is running."
+fi
+trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+api() { gh api --hostname github.com "$@"; }
+# Use the REST listing rather than search indexing; paginate every page.
+role_issues=$(api --method GET --paginate --slurp "repos/$REPO/issues" \
+    -f state=open -f "labels=agent:$role" -f per_page=100 | jq -ce 'add // []')
+active=$(jq -r '.[] | select(.pull_request == null) |
+    select(any(.labels[]; .name == "status:in-progress")) |
+    "#\(.number) \(.title)"' <<< "$role_issues")
+if [[ -n $active ]]; then
+    info "Role $role already has open work in progress:"
+    info "$active"
+    exit 4
+fi
+# Existing reviews do not occupy the active implementation slot. List them so
+# the agent can check for review corrections and overlapping pending work.
+reviews=$(jq -r '.[] | select(.pull_request == null) |
+    select(any(.labels[]; .name == "status:review")) |
+    "#\(.number) \(.title)"' <<< "$role_issues")
+if [[ -n $reviews ]]; then
+    info "Role $role has pending reviews (non-blocking):"
+    info "$reviews"
+fi
+
+if [[ $requested == --next ]]; then
+    # A missing priority sorts last. Explicit assignment can override tie order.
+    number=$(jq -r '[.[] | select(.pull_request == null) |
+        select(([.labels[].name | select(startswith("agent:"))]) == ["agent:'"$role"'"]) |
+        select(([.labels[].name | select(startswith("status:"))]) == ["status:ready"]) |
+        select(all(.labels[]; .name != "type:epic" and .name != "type:feature")) |
+        select((.assignees // []) | length == 0) |
+        . + {rank: ([.labels[].name | select(test("^priority:p[0-3]$")) | .[-1:] | tonumber] | min // 4)}] |
+        sort_by(.rank, .number) | .[0].number // empty' <<< "$role_issues")
+    if [[ -z $number ]]; then info "No ready issue for $role."; exit 3; fi
+else
+    number=$requested
+fi
+
+endpoint="repos/$REPO/issues/$number"
+issue=$(api "$endpoint")
+# Validate the actual current issue, not just the previously retrieved list.
+jq -e --arg owner "agent:$role" '
+    .state == "open" and .pull_request == null and (.locked != true) and
+    ([.labels[].name | select(startswith("agent:"))] == [$owner]) and
+    ([.labels[].name | select(startswith("status:"))] == ["status:ready"]) and
+    all(.labels[]; .name != "type:epic" and .name != "type:feature") and
+    ((.assignees // []) | length == 0)
+' <<< "$issue" >/dev/null || die "#$number is not an open, unlocked, unassigned ready leaf owned solely by $role."
+
+children=$(api --paginate --slurp "$endpoint/sub_issues?per_page=100" | jq -ce 'add // []')
+[[ $(jq 'length' <<< "$children") -eq 0 ]] || die "#$number is a parent/tracking issue."
+blocked=$(api --paginate --slurp "$endpoint/dependencies/blocked_by?per_page=100" | jq -ce 'add // []')
+unresolved=$(jq -r '.[] | select(.state != "closed" or .state_reason != "completed") | "#\(.number) \(.title)"' <<< "$blocked")
+if [[ -n $unresolved ]]; then
+    info "$unresolved"
+    die "#$number has unresolved native GitHub dependencies. Ask Planning to reconcile its status."
+fi
+# Closed dependencies are necessary, not proof of integration. The planner owns
+# that semantic check; the implementing agent must verify the actual master.
+slug=$(jq -r '.title | ascii_downcase | gsub("[^a-z0-9]+"; "-") | .[0:65] | sub("^-+"; "") | sub("-+$"; "")' <<< "$issue")
+[[ -n $slug ]] || slug=task
+branch="issue/$number-$slug"
+title=$(jq -r '.title' <<< "$issue")
+url=$(jq -r '.html_url' <<< "$issue")
+
+print_prompt() {
+    cat <<PROMPT
+Read AGENTS.md, specs/agents/00-shared-contract.md and specs/agents/$spec.
+
+You are explicitly assigned GitHub issue #$number in $REPO ($url), role $role.
+Read the complete issue and comments: gh issue view $number --repo $REPO --comments.
+Confirm the assigned worktree, preserve prior work, and verify that it is clean.
+Fetch origin and verify all prerequisites are integrated into master. Check open
+PRs (including your own) for dependencies, overlapping files and review requests.
+If this issue relies on or materially conflicts with pending work, report it as
+blocked and coordinate a safe status change with Planning. Start from
+verified origin/master on branch $branch, or resume the existing branch for this
+issue after checking its history. Do not overwrite or reset existing work.
+Implement ONLY this issue and its acceptance criteria, including tests and
+Javadoc/documentation where applicable. Respect module ownership and the
+1,000 production LOC planning ceiling; report blockers or scope changes.
+Run the relevant Maven verification and record actual results and LOC changes.
+Commit and push only your issue branch. Submit a PR against master with
+Closes #$number (only for a PR that resolves the issue), and test evidence.
+Keep known-failing QA reproductions separate until their associated fix is ready.
+For a review-only assignment, report independent review evidence instead of
+creating an unnecessary PR. For blocked or already satisfied work, notify Planning.
+After a verified PR submission, link it and transition status:in-progress to
+status:review. Preserve its branch and confirm your worktree is clean. Request
+another independent issue using ./scripts/assign-issue.sh $role --next immediately;
+prior PRs may remain under review. Never base a new issue on an unmerged PR.
+One active implementation issue per role. Prioritize requested review fixes at
+safe checkpoints; coordinate reactivation of the original issue before editing.
+If blocked, checkpoint and report the blocker, then release the active slot
+safely with Planning. Stop if there is no ready work or status is uncertain.
+Never push, approve or merge your own work into master.
+PROMPT
+}
+
+info "Role: $role | Issue #$number: $title"
+info "Branch: $branch"
+if $dry_run; then
+    info 'DRY RUN: no GitHub changes made; do not start implementation from this preview.'
+    print_prompt
+    exit 0
+fi
+
+# One PATCH replaces the status while preserving the other current labels.
+# The shared local lock serializes cooperating callers; GitHub does not provide
+# a compare-and-swap on this update. Do not concurrently edit dispatch labels.
+payload=$(jq -c '{labels: ([.labels[].name | select(. != "status:ready")] + ["status:in-progress"])}' <<< "$issue")
+if ! result=$(printf '%s\n' "$payload" | api --method PATCH "$endpoint" --input -); then
+    die "Status update failed or outcome is uncertain; inspect #$number before retrying."
+fi
+jq -e --arg owner "agent:$role" '
+    .state == "open" and
+    ([.labels[].name | select(startswith("agent:"))] == [$owner]) and
+    ([.labels[].name | select(startswith("status:"))] == ["status:in-progress"])
+' <<< "$result" >/dev/null || die "Unexpected state after assignment; inspect #$number manually."
+if ! gh issue comment "$number" --repo "$REPO" --body \
+    "Assigned to the $role agent by the KitchenSink dispatcher. Issue branch: \`$branch\`." >&2; then
+    die "#$number is already marked in-progress. Assignment comment failed; add it manually and resume this issue rather than assigning another."
+fi
+info "Assigned #$number to $role. Follow the generated prompt (or pass it to the agent):"
+print_prompt
