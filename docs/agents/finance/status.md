@@ -180,10 +180,11 @@ AI-generated educational example. Not production software.
 
 ## Current assignment: issue #128 — aging, dunning and collections
 
-- **State:** Verified and submitted as [PR #285](https://github.com/kabutz/kitchensink/pull/285), commit `89b48c5`. This work is on `issue/128-ks-11-002-finish-aging-dunning-and-collection-state-edge-cases`, based on `origin/master` at `2ad233f0454c94566705e9cd3e0dbb32c3842ccc`.
-- **Scope:** Added exact aging and dunning boundary, open-balance, settlement, entity-scope, persisted-snapshot, retry, permission and late-audit rollback coverage. Collection page offsets now use `long` arithmetic to avoid overflow for large valid page indexes. No migration or public API signature changed.
-- **Module verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -pl erp-receivables -am verify -B` passed; Receivables reports 25 tests, 0 failures, 0 errors and 0 skipped.
+- **State:** Reactivated for the reviewer-requested test corrections on [PR #285](https://github.com/kabutz/kitchensink/pull/285); issue #128 is `status:in-progress` until the updated PR is published.
+- **Branch/base:** `issue/128-ks-11-002-finish-aging-dunning-and-collection-state-edge-cases`, based on `origin/master` at `2ad233f0454c94566705e9cd3e0dbb32c3842ccc`. Initial PR commit: `89b48c5`.
+- **Scope:** Original changes add `long` pagination offsets and age/settlement/entity/snapshot regressions. Review follow-up now asserts L2 exactly at 30 days before settlement, runs entity isolation with an open overdue invoice in entity 1, and exercises rollback/retry of a populated dunning run including its notice and EUR 120.00 balance. No migration or public API signature changed.
+- **Targeted verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -pl erp-receivables -am -Dtest=ReceivablesAgingDunningEdgeTest,ReceivablesDunningRecoveryTest -Dsurefire.failIfNoSpecifiedTests=false test -B` passed 3 tests, 0 failures, errors or skips.
 - **Full verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed: 478 Surefire tests and 14 packaged `DistributionIT` tests, with 0 failures, errors or skips.
 - **Coverage:** JaCoCo 0.8.16 reports Receivables `84.1%` line / `80.4%` branch; `internal` is `95.4%` / `86.0%`.
 - **Known limitation:** `AgingBucket` has no currency breakdown or conversion. Mixed-currency invoice amounts are still raw sums, not functional-currency exposure; this needs a separate approved contract.
-- **Next:** Transition #128 to review, confirm a clean worktree, then request the next assignment through the dispatcher.
+- **Next:** Publish the verified PR correction, return #128 to review, confirm a clean worktree, then request the next assignment through the dispatcher.

@@ -106,24 +106,23 @@ class ReceivablesAgingDunningEdgeTest {
                     postedInvoice("AR-EDGE-" + days + "-" + suffix, DATE.minusDays(days)));
         }
         allocate(invoicesByDaysOverdue.get(1), new BigDecimal("20.00"), "PARTIAL");
-        allocate(invoicesByDaysOverdue.get(30), INVOICE_GROSS, "SETTLED");
 
-        List<AgingBucket> aging = receivables.aging(VIEWER, 1, DATE);
-        assertBucket(aging, AgingBucketCode.CURRENT, "120.00", 1);
-        assertBucket(aging, AgingBucketCode.DAYS_1_30, "220.00", 2);
-        assertBucket(aging, AgingBucketCode.DAYS_31_60, "360.00", 3);
-        assertBucket(aging, AgingBucketCode.DAYS_61_90, "240.00", 2);
-        assertBucket(aging, AgingBucketCode.DAYS_90_PLUS, "120.00", 1);
+        List<AgingBucket> agingBeforeSettlement = receivables.aging(VIEWER, 1, DATE);
+        assertBucket(agingBeforeSettlement, AgingBucketCode.CURRENT, "120.00", 1);
+        assertBucket(agingBeforeSettlement, AgingBucketCode.DAYS_1_30, "340.00", 3);
+        assertBucket(agingBeforeSettlement, AgingBucketCode.DAYS_31_60, "360.00", 3);
+        assertBucket(agingBeforeSettlement, AgingBucketCode.DAYS_61_90, "240.00", 2);
+        assertBucket(agingBeforeSettlement, AgingBucketCode.DAYS_90_PLUS, "120.00", 1);
         assertThrows(IllegalArgumentException.class, () -> receivables.aging(VIEWER, 1, null));
 
         List<DunningNotice> notices = receivables.simulateDunning(VIEWER, 1, DATE);
         Map<Long, DunningNotice> noticeByInvoice = notices.stream()
                 .collect(Collectors.toMap(DunningNotice::invoiceId, notice -> notice));
-        assertEquals(8, notices.size());
+        assertEquals(9, notices.size());
         assertFalse(noticeByInvoice.containsKey(invoicesByDaysOverdue.get(0)));
-        assertFalse(noticeByInvoice.containsKey(invoicesByDaysOverdue.get(30)));
         assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(1), DunningLevel.L1, "100.00");
         assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(29), DunningLevel.L1, "120.00");
+        assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(30), DunningLevel.L2, "120.00");
         assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(31), DunningLevel.L2, "120.00");
         assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(59), DunningLevel.L2, "120.00");
         assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(60), DunningLevel.L3, "120.00");
@@ -131,6 +130,18 @@ class ReceivablesAgingDunningEdgeTest {
         assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(90), DunningLevel.L3, "120.00");
         assertNotice(noticeByInvoice, invoicesByDaysOverdue.get(91), DunningLevel.L3, "120.00");
         assertThrows(IllegalArgumentException.class, () -> receivables.simulateDunning(VIEWER, 1, null));
+
+        allocate(invoicesByDaysOverdue.get(30), INVOICE_GROSS, "SETTLED");
+        List<AgingBucket> agingAfterSettlement = receivables.aging(VIEWER, 1, DATE);
+        assertBucket(agingAfterSettlement, AgingBucketCode.CURRENT, "120.00", 1);
+        assertBucket(agingAfterSettlement, AgingBucketCode.DAYS_1_30, "220.00", 2);
+        assertBucket(agingAfterSettlement, AgingBucketCode.DAYS_31_60, "360.00", 3);
+        assertBucket(agingAfterSettlement, AgingBucketCode.DAYS_61_90, "240.00", 2);
+        assertBucket(agingAfterSettlement, AgingBucketCode.DAYS_90_PLUS, "120.00", 1);
+        List<DunningNotice> noticesAfterSettlement = receivables.simulateDunning(VIEWER, 1, DATE);
+        assertEquals(8, noticesAfterSettlement.size());
+        assertFalse(noticesAfterSettlement.stream()
+                .anyMatch(notice -> notice.invoiceId() == invoicesByDaysOverdue.get(30)));
 
         var firstPage = receivables.collectionsQueue(VIEWER, 1, "", 0, 2);
         assertEquals(9, firstPage.total());
@@ -191,6 +202,13 @@ class ReceivablesAgingDunningEdgeTest {
                 .size());
         assertThrows(IllegalArgumentException.class, () -> receivables.runDunningSimulation(
                 ADMIN, 1, DATE.plusDays(1), sourceKey));
+
+        long openInvoiceId = postedInvoice("AR-EDGE-OPEN-ENTITY-1-" + suffix, DATE.minusDays(1));
+        assertEquals(1, receivables.simulateDunning(VIEWER, 1, DATE).size());
+        assertEquals(openInvoiceId, receivables.collectionsQueue(VIEWER, 1, "", 0, 10)
+                .entries().getFirst().id());
+        assertEquals(1, receivables.aging(VIEWER, 1, DATE).stream()
+                .mapToInt(AgingBucket::invoiceCount).sum());
 
         String otherEntityCode = "AR-EDGE-ENTITY-" + suffix;
         platform.createLegalEntity(ADMIN, otherEntityCode, "AR edge entity " + suffix, "EUR");

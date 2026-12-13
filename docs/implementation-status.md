@@ -642,3 +642,22 @@ The existing `AgingBucket` contract has no currency breakdown or conversion.
 Mixed-currency aging totals therefore remain raw sums rather than functional
 currency exposure; resolving that requires a separately approved public
 contract.
+
+### PR #285 review follow-up — issue #128
+
+The reviewer identified three test gaps: the exact 30-day L2 threshold was not
+asserted before settlement; entity isolation ran when entity 1 had no eligible
+open invoice; and dunning recovery used an empty snapshot. The tests now cover
+the exact L2 boundary before settlement, query entity 2 while entity 1 has a
+posted overdue invoice, and verify that a populated run's run/notice rows and
+invoice balance roll back on audit failure. Retry persists exactly one notice
+with the original EUR 120.00 balance, and same-key retry returns that snapshot.
+
+The targeted Java 25 command passed all 3 tests in
+`ReceivablesAgingDunningEdgeTest` and `ReceivablesDunningRecoveryTest`, with no
+failures, errors or skips. The full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed
+478 Surefire and all 14 packaged `DistributionIT` tests, with no failures,
+errors or skips. JaCoCo reports 84.1% line / 80.4% branch for Receivables and
+95.4% / 86.0% for `internal`. Issue #128 is reactivated while the verified
+correction is prepared for PR #285.
