@@ -464,6 +464,7 @@ public class JdbcAssetService implements AssetService {
         if (latestPreview != null && !effectiveOn.isAfter(latestPreview)) {
             throw new IllegalArgumentException("Estimate changes must take effect after the last approved preview.");
         }
+        ensureNextCalculationMonth(entityId, asset, effectiveOn);
         if (exists("""
                 SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
                     AND period_starts_on >= ?
@@ -473,6 +474,22 @@ public class JdbcAssetService implements AssetService {
         if (exists("SELECT id FROM assets_estimate_revision WHERE entity_id = ? AND asset_id = ? AND effective_on = ?",
                 entityId, assetId, effectiveOn)) {
             throw new IllegalStateException("An estimate revision already exists for this effective month.");
+        }
+        BigDecimal carrying = carryingBefore(entityId, asset, effectiveOn);
+        BigDecimal sameMonthImpairment = sum("""
+                SELECT COALESCE(SUM(amount), CAST(0 AS DECIMAL(19, 2))) FROM assets_impairment_preview
+                WHERE entity_id = ? AND asset_id = ? AND effective_on = ?
+                """, entityId, assetId, effectiveOn);
+        BigDecimal carryingAfterImpairment = carrying.subtract(sameMonthImpairment);
+        if (carryingAfterImpairment.signum() < 0) {
+            throw new IllegalStateException("Scheduled impairments exceed effective carrying value.");
+        }
+        if (residual.compareTo(carryingAfterImpairment) > 0) {
+            throw new IllegalArgumentException("Residual value cannot exceed effective carrying value after impairments.");
+        }
+        LocalDate lifeEndsOn = asset.inServiceOn().withDayOfMonth(1).plusMonths(usefulLifeMonths);
+        if (!effectiveOn.isBefore(lifeEndsOn)) {
+            throw new IllegalArgumentException("Useful life must include the estimate revision effective month.");
         }
         Instant now = clock.instant();
         long revisionId = insert("""
@@ -571,6 +588,7 @@ public class JdbcAssetService implements AssetService {
                 """, entityId, assetId, effectiveOn)) {
             throw new IllegalStateException("Impairment must be entered before the effective month's depreciation preview.");
         }
+        ensureNextCalculationMonth(entityId, asset, effectiveOn);
         BigDecimal carrying = carryingBefore(entityId, asset, effectiveOn);
         BigDecimal residual = estimatesFor(entityId, asset, effectiveOn).residualValue();
         BigDecimal sameMonthImpairment = sum("""
@@ -602,16 +620,32 @@ public class JdbcAssetService implements AssetService {
     public AssetImpairmentPreview approveImpairmentPreview(Actor actor, long entityId, long impairmentId) {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
+        AssetImpairmentPreview existing = requireImpairment(entityId, impairmentId);
+        lockAsset(entityId, existing.assetId());
         AssetImpairmentPreview impairment = requireImpairment(entityId, impairmentId);
         if (impairment.status() == DepreciationPreviewStatus.APPROVED_PREVIEW) {
             return impairment;
         }
+        Asset asset = requireAsset(entityId, impairment.assetId());
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can approve impairment previews.");
+        }
         ensureOpenAssetPeriod(entityId, impairment.effectiveOn());
+        ensureNextCalculationMonth(entityId, asset, impairment.effectiveOn());
         if (exists("""
                 SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
                     AND period_starts_on = ?
                 """, entityId, impairment.assetId(), impairment.effectiveOn())) {
             throw new IllegalStateException("Depreciation exists for the impairment effective month.");
+        }
+        BigDecimal carrying = carryingBefore(entityId, asset, impairment.effectiveOn());
+        BigDecimal residual = estimatesFor(entityId, asset, impairment.effectiveOn()).residualValue();
+        BigDecimal sameMonthImpairments = sum("""
+                SELECT COALESCE(SUM(amount), CAST(0 AS DECIMAL(19, 2))) FROM assets_impairment_preview
+                WHERE entity_id = ? AND asset_id = ? AND effective_on = ?
+                """, entityId, asset.id(), impairment.effectiveOn());
+        if (sameMonthImpairments.compareTo(carrying.subtract(residual)) > 0) {
+            throw new IllegalStateException("The impairment timeline exceeds effective carrying value after revisions.");
         }
         Instant now = clock.instant();
         jdbc.update("UPDATE assets_impairment_preview SET status = 'APPROVED_PREVIEW' WHERE entity_id = ? AND id = ?",
@@ -967,6 +1001,15 @@ public class JdbcAssetService implements AssetService {
         }, entityId, assetId);
         LocalDate last = rows.getFirst();
         return last == null ? firstServiceMonth : last.plusMonths(1);
+    }
+
+    private void ensureNextCalculationMonth(long entityId, Asset asset, LocalDate effectiveOn) {
+        LocalDate firstServiceMonth = asset.inServiceOn().withDayOfMonth(1);
+        LocalDate nextExpected = nextExpectedPeriod(entityId, asset.id(), firstServiceMonth);
+        if (effectiveOn.isAfter(nextExpected)) {
+            throw new IllegalStateException("Resolve depreciation period " + nextExpected
+                    + " before accepting an estimate or impairment effective " + effectiveOn + ".");
+        }
     }
 
     private LocalDate latestApprovedDepreciationMonth(long entityId, long assetId) {
