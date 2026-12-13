@@ -2,7 +2,24 @@
 
 AI-generated educational example. Not production software.
 
-## Current issue checkpoint
+## Current issue checkpoint — issue #143
+
+| Field | Value |
+| --- | --- |
+| Issue | #143 / KS-13-001 — bank statement import and duplicate-line recovery |
+| Branch | `issue/143-ks-13-001-complete-bank-statement-import-and-duplicate-line-reco` |
+| Worktree | `/Users/heinz/git/kitchensink-finance` |
+| Base | `origin/master` `ffa77f94a8c7187b98ace8cd06ad25459cf08cdf`; no unmerged issue branch was used |
+| Implementation commit | `3c54f3e3d5f301b04c54b914e52ed542f5f3ebea` |
+| Published checkpoint | Draft [PR #291](https://github.com/kabutz/kitchensink/pull/291), linked to issue #143 |
+| Scope | Regression coverage and API/module documentation for transactional duplicate-line rejection and corrected re-import; no production logic, public signature or migration changes |
+| Focused verification | Java 25 `./mvnw -B -pl erp-treasury -am verify`: 18 Treasury tests, 0 failures/errors/skips; Javadoc and JPMS checks passed |
+| Coverage | Treasury `84.4%` line / `82.0%` branch; `internal` `96.7%` / `86.3%` |
+| Packaged verification | 15/16 `DistributionIT` tests passed. `platformEntityIsolationPersistsAcrossRetryAndRestart` fails at line 392: after viewer selects entity 2 before access is granted, the dashboard retains “QA Entity Two” and an unread notification badge. This is evidence of cross-entity context/metadata exposure; the test does not establish access to the notification message or root cause. No Platform/app code changed. |
+| Current state | Issue #143 is `status:blocked` pending Core/Platform triage of the packaged failure; PR #291 remains draft and references (does not close) #143. |
+| Other blocked work | Issue #135 remains separately `status:blocked` with draft [PR #289](https://github.com/kabutz/kitchensink/pull/289); its branch and changes are not included here. |
+
+## Prior blocked issue checkpoint — issue #29
 
 | Field | Value |
 | --- | --- |
@@ -37,13 +54,13 @@ AI-generated educational example. Not production software.
 | Branch sync | Issue #127 was dispatched from `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, then synchronized with verified `origin/master` at `2ad233f` (includes PR #283). Issue #80 was merged in PR #279. |
 | QA-0001 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at source `2d5349b` |
 | QA-0002 | **VERIFIED** by QA; `docs/qa-findings.md` records independent verification at tested source `e61a34d`, included in the current integrated revision |
-| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass, but the cross-module financial reference flow and Workflow registration/graph review remain open. PR #284 has a requested review correction for Sales-sourced invoice rollback; the correction is now implemented and verified on the reactivated issue branch. Current Receivables JaCoCo reports 84.2% line / 80.3% branch overall and 95.5% / 85.9% in `internal`. PR #279 for issue #80 and PR #272 for issue #79 are merged. |
+| Overall finance | **PARTIAL / NOT READY_FOR_REVIEW** — all five assigned module coverage gates pass, but the cross-module financial reference flow and Workflow registration/graph review remain open. PRs #284 (issue #127), #279 (issue #80) and #272 (issue #79) are merged. Issue #143 is blocked on the packaged Platform entity-selection failure; separate Issue #135 remains blocked. |
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
 
-## Current assignment: issue #127
+## Prior assignment: issue #127 — closed
 
-- **State:** Reviewer-requested correction implemented, verified and pushed to [PR #284](https://github.com/kabutz/kitchensink/pull/284); issue #127 has been returned to `status:review`.
+- **State:** [PR #284](https://github.com/kabutz/kitchensink/pull/284) merged on 2026-12-13 and issue #127 is closed.
 - **Branch/base:** `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source `341974b0b39becd63830b8d1aac2706398e3476f`.
 - **Scope:** Invoice and credit-note create retries with a matching entity/source key now additionally require the original reference to match. The check is separate from the persisted payload hash to preserve compatibility with existing stored hashes; no migration or public API signature changed.
 - **Regression coverage:** `ReceivablesReplayBoundaryTest` exercises rollback and exact retry recovery for invoice create, invoice post, and credit create/post; it checks persisted state/history/audit/journal effects, exact amounts, entity isolation, and Viewer write denial. The reviewer-requested Sales-sourced posting test now proves final-audit failure also rolls back Sales billing quantity, billing candidates, Sales history and ledger effects; retry records the allocation exactly once. `ReceivablesServiceTest.duplicateSourceKeyConflict` covers changed-reference rejection for a reused source key.
@@ -51,8 +68,8 @@ AI-generated educational example. Not production software.
 - **Packaged verification:** `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed the selected test and all **14 `DistributionIT` tests**.
 - **Full verification:** The first `clean verify` on the assigned base stopped in untouched `erp-subscriptions` at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error). After merging verified master commit `2ad233f` (PR #283 fixes the regression), the previous source passed with 464 Surefire + 14 Failsafe tests. With the review correction, `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed: **479 Surefire + 14 Failsafe tests**, 0 failures/errors/skips; the updated `ReceivablesReplayBoundaryTest` passes 4/4.
 - **Coverage:** Current focused JaCoCo report is **84.2% line / 80.3% branch** for Receivables and **95.5% / 85.9%** for `internal`; both module and business-logic targets pass.
-- **PR state:** Open at PR #284 with the reviewer-requested Sales-sourced rollback/retry coverage. Implementation is `b82066f`; status and handoff updates are pushed on the same branch.
-- **Next:** Confirm the worktree is clean and request the next assignment through `./scripts/assign-issue.sh finance --next`.
+- **PR state:** Merged; implementation and review correction remain recorded in PR #284.
+- **Next:** No further work is active on issue #127.
 
 ## Prior assignment: issue #79
 
@@ -70,7 +87,7 @@ AI-generated educational example. Not production software.
 | accounting (05) | **PARTIAL** | Chart, journals, mappings, reports, periods, reversals, recurring accruals, consolidation and persistent atomic posting batches are implemented. On the separate issue #80 snapshot, 28 module tests pass and module coverage is `86.7%` line / `85.6%` branch; internal package `96.3%` / `88.5%`. On the issue #79 snapshot, 29 Accounting tests pass; coverage was not re-measured. Migration `V05003`; cross-module financial acceptance remains open. |
 | receivables (11) | **PARTIAL** | Invoice/credit/debit/write-off, payment/allocation/refund, aging, collections, statements, dunning, pro forma, posting preview and print are implemented. Issue #127 focused verification passes 25 tests; current module coverage `84.2%` line / `80.3%` branch, internal `95.5%` / `85.9%`. Coverage targets pass; migrations through `V11005`. |
 | payables (12) | **PARTIAL** | Supplier invoices, three-way match, tolerances, approvals, credits, payments/allocation, schedules, aging, disputes, proposals, expenses and statements are implemented. 32 tests pass; module coverage `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. Coverage floors pass; migrations through `V12003`. |
-| treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 17 tests pass in the current full-reactor verification; previously measured module coverage is `84.4%` line / `82.0%` branch, internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`. Migrations through `V13002`. |
+| treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. Issue #143 adds duplicate-line rejection/recovery regression coverage; 18 Treasury tests pass. Module coverage is `84.4%` line / `82.0%` branch; `internal` is `96.7%` / `86.3%`. The packaged suite remains blocked by a Platform entity-selection assertion; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`. Migrations through `V13002`. |
 | risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. 16 tests pass; module coverage `81.8%` line / `83.1%` branch; internal `93.9%` / `85.2%`. Coverage floors pass; migration `V22001`. |
 
 ## Receivables gap-fill evidence
@@ -121,7 +138,7 @@ AI-generated educational example. Not production software.
 13. Synchronized code baseline: `feature/finance` contains `origin/master` (`71b5a90`) with 0 commits behind; the code baseline is 5 commits ahead.
 14. ~~Operator UI polish (treasury charges/batches + risk FX/obsolete)~~ DONE (`cd206c3`).
 15. ~~Accounting posting batches~~ DONE (`9bfc0dc`): V05003 persists batch identity and ordered journal links; batch source retries are payload-idempotent, child journals post all-or-nothing, and the ledger UI supports posting, search and detail.
-16. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: the Integration-owned financial acceptance scenario remains open; current Receivables line coverage is below target. QA-0001 and QA-0002 are independently verified and closed in the QA record.
+16. Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW**: the Integration-owned financial acceptance scenario remains open; all five assigned module coverage gates pass. QA-0001 and QA-0002 are independently verified and closed in the QA record. Issue #143 is blocked on the packaged Platform entity context failure; Issue #135 remains separately blocked.
 17. Issue #80 — fiscal-close rejection and late-period reversal controls — implemented in `befcdab` and merged via PR #279. Issue #79 was merged via PR #272.
 
 ## Payables gap-fill evidence

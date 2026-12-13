@@ -35,7 +35,7 @@ is not a production security boundary or an ERP feature baseline.
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and committed transaction rollback/recovery coverage without changing stored hash format or migrations. Focused verification passes 25 Receivables tests; current JaCoCo is 84.2% line / 80.3% branch for the module and 95.5% / 85.9% for `internal`. Shared Workflow acceptance remains open; see Finance handoff. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Receipt-accrual/stock coupling and complete Workflow acceptance remain open. See Finance handoff. |
-| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
+| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #143 adds duplicate-line rejection/recovery regression coverage; 18 Treasury tests pass. Packaged acceptance remains blocked by a Platform cross-entity context/metadata failure; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
@@ -47,6 +47,38 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Treasury statement duplicate-line recovery — issue #143 — 2026-12-13
+
+On `issue/143-ks-13-001-complete-bank-statement-import-and-duplicate-line-reco`,
+based directly on `origin/master` at `ffa77f94a8c7187b98ace8cd06ad25459cf08cdf`,
+commit `3c54f3e3d5f301b04c54b914e52ed542f5f3ebea` adds regression coverage and
+documents the existing Treasury import contract. There is no production logic,
+public API signature or migration change. The tests prove that duplicate
+`externalId`s within one CSV and against prior entity imports reject before
+header/line writes; corrected CSVs can reuse the same statement reference and
+source key. They also verify `IMPORTED` / `UNMATCHED` state and exact EUR 15.00
+and EUR 16.00 closing balances. Existing tests cover entity and Viewer boundaries.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-treasury -am verify`
+passed **18 Treasury tests**, 0 failures, errors or skips; Javadoc and JPMS
+verification passed. The focused targeted test
+`TreasuryServiceTest#duplicateLineImportCanBeCorrectedAndRetried` passes 1/1.
+JaCoCo reports **84.4% line / 82.0% branch** for Treasury and **96.7% / 86.3%**
+for `internal`.
+
+Packaged verification via
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am verify`
+passes 15/16 `DistributionIT` tests. The failure at
+`DistributionIT.java:392` occurs after a viewer without entity-2 access posts
+`/entity/select?id=2`; the dashboard still shows `QA Entity Two` and an unread
+notification badge instead of the default entity. This is cross-entity
+context/metadata exposure; access to the notification message and the root
+cause are not established. Evidence was reported in
+[issue #143](https://github.com/kabutz/kitchensink/issues/143#issuecomment-7681542737).
+No Platform/app code changed in this Finance issue. Draft [PR #291](https://github.com/kabutz/kitchensink/pull/291)
+references, but does not close, #143; the issue is `status:blocked` pending
+Core/Platform triage and packaged acceptance.
 
 ### Receivables invoice/credit replay boundaries — issue #127 — 2026-12-13
 
