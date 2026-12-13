@@ -152,7 +152,8 @@ public interface CatalogService {
     /**
      * Validates CSV rows or imports all valid rows atomically. Required header:
      * sku,name,familyCode,categoryCode,unitCode,trackingPolicy,barcode,attributes.
-     * Invalid imports never create any products.
+     * Invalid imports never create any products. A failure during any row write rolls back the entire batch,
+     * including its audit effects.
      */
     CatalogImportResult importCsv(Actor actor, long entityId, String csv, boolean dryRun);
 }

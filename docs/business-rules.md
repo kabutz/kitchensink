@@ -172,7 +172,7 @@ production CRM or a complete ERP module.
 | CAT-009 | Publications are entity-unique by code and start DRAFT. Drafts may include only active SKUs; duplicate inclusions fail. DRAFT may become ACTIVE or CLOSED; ACTIVE may become CLOSED; CLOSED is terminal. Activation requires at least one currently active included SKU. Same-state requests are no-ops; actual transitions append history and audit. | `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
 | CAT-010 | Publication detail returns included SKU records for draft review and closed historical inspection, even if an included SKU later becomes inactive. Channel search returns only SKUs included in an ACTIVE publication for that channel whose current SKU lifecycle is ACTIVE. | `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
 | CAT-011 | Images are stored in the database, not at a client-derived path. Filename paths are rejected; media types are PNG, JPEG, GIF or WebP; content is 1 byte to 1 MiB. Saving replaces the current image atomically; reads return defensive byte copies. | `CatalogServiceTest.localImageValidationAndReplacement`, `CatalogServiceTest.relationshipGraphAndImageBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
-| CAT-012 | CSV requires the exact eight-column header. Rows are validated before writes; dry-run creates nothing, and any invalid row prevents all product creation. A valid import creates draft products and audit history in one transaction. Quoted commas and doubled-quote syntax are supported. | `CatalogServiceTest.csvDryRunImportAndAtomicValidation`, `CatalogServiceTest.csvParsingAndValidationBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
+| CAT-012 | CSV requires the exact eight-column header. Rows are validated before writes; dry-run creates nothing, and any invalid row prevents all product creation. A valid import creates draft products and audit history in one transaction. A write-time constraint failure rolls back the full batch and its audit effects. Quoted commas and doubled-quote syntax are supported. | `CatalogServiceTest.csvDryRunImportAndAtomicValidation`, `CatalogServiceTest.csvParsingAndValidationBoundaries`, `CatalogServiceTest.csvLateDuplicateBarcodeRollsBackEveryRow`, `CatalogServiceTest.authorizationEntityScopeAndTransactionRollback`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
 | CAT-013 | Catalog text search uses case-insensitive literal substrings (`%` and `_` are ordinary characters) and stable code/SKU order. Search pages are zero-based, pages 0–1000, sizes 1–100; list/detail queries reject invalid filters and missing or cross-entity references. | `CatalogServiceTest.masterDataAndUnitConversion`, `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `CatalogServiceTest.skuSearchComparisonAndLifecycleBoundaries`, `CatalogWebTest.catalogScreensRenderFromPersistedData` |
 | CAT-014 | Catalog writes affect product-master data only. They do not reserve or move inventory, price products, create orders or invoices, or contact external channels. Those effects require their owning modules and the later workflow integration. | `CatalogServiceTest.publicationLifecycleAndChannelEligibility`, `DistributionIT.catalogPublicationPersistsAcrossRestart` |
 | CAT-015 | Active channel search optionally filters by exact family and category codes. Blank facets are ignored, nonblank codes normalize case-insensitively, and both filters are applied before bounded pagination. | `CatalogServiceTest.channelSearchFacetsFilterBeforePaging` |
@@ -196,7 +196,12 @@ creates and activates a SKU, includes it in a B2B publication, activates the
 publication, checks channel visibility, then restarts the packaged process and
 checks the persisted result. A failure scenario in the service tests submits a
 valid CSV row alongside an invalid SKU and confirms no product from the batch
-is written.
+is written. A separate CAT-012 scenario collides with an existing entity-wide
+barcode during a later row's packaging write and confirms that earlier and
+partial product, SKU, attribute, packaging, lifecycle-history and audit writes
+are all rolled back. It then retries the same SKU references with a corrected
+barcode and confirms both products persist; the entity-scope test also rejects
+an import using another entity's family/category and confirms no SKU appears.
 
 ### Pricing feature-to-rule-to-test index
 
