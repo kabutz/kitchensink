@@ -13,6 +13,13 @@ Java 25 focused verify/Javadoc passed 85/0/0/0 (Inventory 67), 2026-12-13 19:08:
 Europe/Athens, /tmp/issue-88-verify.log. Baseline new regressions failed 3/3/0/0,
 /tmp/issue-88-before.log. Packaged/restart verification and final SHA are reported
 on the issue/PR after this checkpoint. #87 remains blocked with no code changes.
+Full Java 25 `./mvnw clean verify` passed at 2026-12-13 19:25:00 Europe/Athens
+on source 15b1572de42a28870c8ecfc0314f0eb06a0c1fbd (implementation eb94bb6,
+owner-master sync 5494c87): 454/0/0/0, including 13 packaged JPMS/HTTP/restart
+acceptance cases. Log /tmp/issue-88-full-verify.log; all XMLs identify JVM 25.0.4.1.
+Inventory module line/branch 92.47%/86.63%; service 95.43%/86.62%. Final evidence
+changes after that pin are documentation only. No tests/checks disabled or artifacts
+installed to the shared Maven repository; no standalone application left running.
 
 ## Current verified checkpoint — 2026-12-13 00:36 Europe/Athens
 
