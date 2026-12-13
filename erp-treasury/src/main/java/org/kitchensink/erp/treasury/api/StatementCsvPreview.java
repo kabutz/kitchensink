@@ -5,8 +5,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Non-persisting CSV statement preview: balance check, parse issues and duplicate
- * {@code externalId} warnings against already-imported lines.
+ * Non-persisting CSV statement preview: balance and parse problems, plus duplicate
+ * {@code externalId}s within the CSV or against already-imported entity lines.
  */
 public record StatementCsvPreview(boolean balanced, BigDecimal opening, BigDecimal computedClosing,
                                   BigDecimal declaredClosing, BigDecimal lineSum, int lineCount,

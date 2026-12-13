@@ -39,6 +39,7 @@ import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
 import org.kitchensink.erp.treasury.api.StatementCsvPreview;
 import org.kitchensink.erp.treasury.api.StatementLineStatus;
+import org.kitchensink.erp.treasury.api.StatementStatus;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -157,6 +158,68 @@ class TreasuryServiceTest {
                 bookingDate,valueDate,amount,currency,counterparty,reference,externalId
                 2030-06-14,2030-06-15,10.00,EUR,Customer,PAY-3,EXT-D-%s
                 """.formatted(suffix), "STMT-KEY-BAD-" + suffix));
+    }
+
+    /** Duplicate-line rejection leaves statement keys reusable for a corrected CSV. */
+    @Test
+    void duplicateLineImportCanBeCorrectedAndRetried() {
+        String reference = "STMT-RECOVER-" + suffix;
+        String sourceKey = "STMT-RECOVER-KEY-" + suffix;
+        String duplicateCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,10.00,EUR,Customer,First,EXT-RECOVER-A-%s
+                2030-06-14,2030-06-15,5.00,EUR,Customer,Duplicate,EXT-RECOVER-A-%s
+                """.formatted(suffix, suffix);
+        assertThrows(IllegalArgumentException.class, () -> treasury.importStatement(ADMIN, 1, bankId,
+                reference, DATE, BigDecimal.ZERO, new BigDecimal("15.00"), duplicateCsv, sourceKey));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM treasury_statement "
+                + "WHERE entity_id = 1 AND source_key = ?", Integer.class, sourceKey));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM treasury_statement_line "
+                + "WHERE entity_id = 1 AND external_id = ?", Integer.class, "EXT-RECOVER-A-" + suffix));
+
+        String correctedCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,10.00,EUR,Customer,First,EXT-RECOVER-A-%s
+                2030-06-14,2030-06-15,5.00,EUR,Customer,Second,EXT-RECOVER-B-%s
+                """.formatted(suffix, suffix);
+        long firstStatementId = treasury.importStatement(ADMIN, 1, bankId, reference, DATE,
+                BigDecimal.ZERO, new BigDecimal("15.00"), correctedCsv, sourceKey);
+        var firstStatement = treasury.statement(VIEWER, 1, firstStatementId);
+        assertEquals(StatementStatus.IMPORTED, firstStatement.status());
+        assertEquals(2, firstStatement.lineCount());
+        assertEquals(StatementLineStatus.UNMATCHED, firstStatement.lines().getFirst().status());
+        assertEquals(new BigDecimal("10.00"), firstStatement.lines().getFirst().amount());
+        assertEquals(new BigDecimal("15.00"), firstStatement.closingBalance());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM treasury_statement "
+                + "WHERE entity_id = 1 AND source_key = ?", Integer.class, sourceKey));
+
+        String secondReference = "STMT-RECOVER-SECOND-" + suffix;
+        String secondSourceKey = "STMT-RECOVER-SECOND-KEY-" + suffix;
+        String existingDuplicateCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,2.00,EUR,Customer,New,EXT-RECOVER-C-%s
+                2030-06-14,2030-06-15,-1.00,EUR,Bank,Existing,EXT-RECOVER-A-%s
+                """.formatted(suffix, suffix);
+        assertThrows(IllegalArgumentException.class, () -> treasury.importStatement(ADMIN, 1, bankId,
+                secondReference, DATE, new BigDecimal("15.00"), new BigDecimal("16.00"),
+                existingDuplicateCsv, secondSourceKey));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM treasury_statement "
+                + "WHERE entity_id = 1 AND source_key = ?", Integer.class, secondSourceKey));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM treasury_statement_line "
+                + "WHERE entity_id = 1 AND external_id = ?", Integer.class, "EXT-RECOVER-C-" + suffix));
+
+        String correctedSecondCsv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-14,2030-06-15,2.00,EUR,Customer,New,EXT-RECOVER-C-%s
+                2030-06-14,2030-06-15,-1.00,EUR,Bank,Corrected,EXT-RECOVER-D-%s
+                """.formatted(suffix, suffix);
+        long secondStatementId = treasury.importStatement(ADMIN, 1, bankId, secondReference, DATE,
+                new BigDecimal("15.00"), new BigDecimal("16.00"), correctedSecondCsv, secondSourceKey);
+        var secondStatement = treasury.statement(VIEWER, 1, secondStatementId);
+        assertEquals(2, secondStatement.lineCount());
+        assertEquals(new BigDecimal("16.00"), secondStatement.closingBalance());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM treasury_statement_line "
+                + "WHERE entity_id = 1 AND external_id = ?", Integer.class, "EXT-RECOVER-C-" + suffix));
     }
 
     /** Bank accounts filter by lifecycle and inactive accounts cannot import statements. */

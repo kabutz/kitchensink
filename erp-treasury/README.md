@@ -20,11 +20,14 @@ CSV header (required):
 
 Amounts are signed (positive inflow, negative outflow). Validation:
 
-1. Duplicate `externalId` within the entity is rejected
-2. Duplicate statement `sourceKey` is rejected
+1. Duplicate `externalId` within one CSV or anywhere else in the entity is rejected
+2. Duplicate statement `sourceKey` or statement reference is rejected
 3. `opening + sum(amounts) == closing` at scale 2 (HALF_UP display; exact scale-2 inputs)
 
-Status after import: `IMPORTED`.
+Status after import: `IMPORTED`. Parsing, duplicate and balance validation precede header/line
+inserts. A rejected duplicate-line import leaves no statement rows or consumed reference/key, so a
+corrected CSV can be retried with the same metadata. A successfully imported source key or reference
+remains entity-unique.
 
 `previewStatementCsv` performs the same parse/balance/duplicate checks **without writing**.
 VIEWER may preview. Operator flow: POST `/treasury/statements/preview` →
