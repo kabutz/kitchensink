@@ -2,23 +2,30 @@
 
 AI-generated educational example. Not production software.
 
-## Current Core handoff — 4ab4f81
+## Current Core handoff — f238226
 
 - Assigned worktree/branch: `/Users/heinz/git/kitchensink-core` /
   `feature/core`. Verified source revision:
-  `4ab4f81508dd9f3a53c63cc968e1aa986322ee30`.
+  `f2382269aadcb5656a9a85ef3f14d1228908b425`, synchronized with
+  `origin/feature/core`.
 - The existing foundation, Platform, CRM, Catalog, Pricing, Quotations, Sales,
   Subscriptions and Storefront contracts remain available in the checkout. Their
   public signatures and semantics are documented below and in
   `docs/module-dependencies.md`.
+- Accounting now also exposes atomic batch posting and persisted batch queries
+  under V05003. `AccountingService.postBalancedBatch(Actor, long,
+  PostingBatchRequest)` returns the saved `PostingBatch`; identical retries
+  return the persisted batch and any invalid child rolls back the full
+  transaction. The additive consumer contract remains PROPOSED pending review;
+  it does not add a module edge.
 - The root reactor/app already register Projects, Workforce and Assets. The
   dependency table records their actual JPMS edges and Projects migrations
-  through V17005 (plus Workforce V18001–V18004 and Assets V19001). Their
+  through V17005 (plus Workforce V18001–V18005 and Assets V19001). Their
   contracts/source are present but those Operations modules remain PARTIAL;
   see `docs/agents/operations/handoff.md` for owner-reported acceptance gaps.
   The prior integrated revision already included Projects through V17005,
   Workforce V18001 and Assets V19001, as well as Demo Data V25001. Workforce
-  time-correction/payroll migrations V18002–V18004 arrived after that higher
+  migrations V18002–V18005 and Accounting V05003 arrived after that higher
   version. The latest clean verification confirms fresh discovery, not upgrade
   behavior from a database whose history already includes V25001.
 - Manufacturing, Quality and Service now have standalone source in this
@@ -40,13 +47,14 @@ AI-generated educational example. Not production software.
   scheduling, extra job types, attachment deletion/versioning and unrestricted
   outbound-network testing are not claimed. Storefront checkout and subscription
   billing still await Workflow/Receivables; no alternate posting path was added.
-- Pinned Java 25 `./mvnw -B clean verify` on exact revision `4ab4f81`:
-  366 Surefire and 13 Failsafe tests passed, with zero failures, errors or
-  skips. The named-module distribution applied 61 migrations through V25001
+- Pinned Java 25 `./mvnw -B clean verify` on exact revision `f238226`:
+  384 Surefire and 13 Failsafe tests passed, with zero failures, errors or
+  skips. The named-module distribution applied 63 migrations through V25001
   on a fresh database; the inactive-account reversal regression passes.
   This does not verify upgrades from an integrated DB with V25001 already
-  applied before Workforce V18002–V18004 arrived. The standalone Manufacturing,
-  Quality and Service projects were not part of the root reactor.
+  applied before Accounting V05003 and Workforce V18002–V18005 arrived. The
+  standalone Manufacturing, Quality and Service projects were not part of the
+  root reactor.
 - `.github/copilot-instructions.md` now points to the applicable role
   specification for the shared parallel-development contract; the previously
   referenced standalone `specs/agents/00-shared-contract.md` does not exist.

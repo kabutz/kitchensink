@@ -101,6 +101,13 @@ The shared APIs available in this checkout include:
   `FiscalPeriod requireOpenFiscalPeriodForPosting(Actor, long, LocalDate)`.
   The fiscal guard locks the matching inclusive open period in the caller's
   transaction.
+* `AccountingService.postBalancedBatch(Actor, long, PostingBatchRequest)` returns
+  a `PostingBatch` for one entity and journal date. It accepts 1–100 balanced
+  journals, uses a stable entity/source-type/source-reference key for the full
+  request, and rolls back the batch and all journal/audit writes if any child
+  fails. `postingBatch` and `searchPostingBatches` expose persisted results.
+  Implemented with V05003, this additive consumer contract remains PROPOSED
+  pending review; it adds no module dependency.
 * `CrmService`: `CrmAccount account(Actor, long, long)`,
   `CrmAccountPage searchAccounts(Actor, long, String, int, int)` and
   `void setCreditStatus(Actor, long, long, CreditStatus)`. CRM data is
@@ -183,10 +190,10 @@ registered module is not thereby considered complete.
 Each prompt owns `Vxx001`–`Vxx999` under a unique
 `META-INF/kitchensink/<module>/db/migration/` path. Current migration heads
 are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
-V05002, Inventory V06001, Procurement V07001, Quotations V08001, Sales
+V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Projects V17001–V17005,
-Workforce V18001–V18004, Assets V19001,
+Workforce V18001–V18005, Assets V19001,
 Subscriptions V20001, Risk V22001 and Demo Data V25001. Applied migrations are
 immutable; add a new version for corrections. Storefront owns V21001–V21999 and
 currently ends at V21002. Coordinate deterministic global discovery and fresh
@@ -194,12 +201,13 @@ database plus upgrade verification. Do not enable out-of-order discovery,
 repair, baseline or migration rewrites to conceal an ordering problem.
 
 The prior integrated revision already included Projects V17001–V17005,
-Workforce V18001 and Assets V19001, as well as Demo Data V25001. Workforce
-V18002–V18004 arrived after that higher version. The Java 25 clean verify at
-`4ab4f81` applied 61 registered migrations on a fresh packaged database,
-through V25001. Fresh-database startup does not prove that an existing database
-whose history already includes V25001 will receive the later-arriving Workforce
-migrations; previous-revision upgrade behavior remains unverified.
+Workforce V18001 and Assets V19001, as well as Demo Data V25001. Accounting
+V05003 and Workforce V18002–V18005 arrived after that higher version. The Java
+25 clean verify at `f238226` applied 63 registered migrations on a fresh
+packaged database, through V25001. Fresh-database startup does not prove that an
+existing database whose history already includes V25001 will receive these
+later-arriving lower-version migrations; previous-revision upgrade behavior
+remains unverified.
 Manufacturing V14001–V14003 and Service V16001–V16003 are not registered and
 are lower still; their standalone module directories and migrations exist in
 this checkout.
