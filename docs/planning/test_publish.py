@@ -146,3 +146,53 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "master moved"):
             self.apply()
         self.assertEqual([], self.gh.writes)
+
+    def test_assets_proposal_is_not_a_ready_queue_or_a_publishable_manifest(self):
+        self.plan = json.loads((publish.HERE / "assets.json").read_text())
+        self.plan["review_state"] = "proposed"
+        records = {r["id"]: r for r in publish.issues(self.plan)}
+        self.assertTrue(all("status:backlog" in r["labels"] for r in records.values()))
+        self.assertIn("type:decision", records["KS-19-007"]["labels"])
+        self.assertIn("size:docs-only", records["KS-19-007"]["labels"])
+        self.assertIn("type:test", records["KS-19-014"]["labels"])
+        with self.assertRaisesRegex(ValueError, "Proposal only"):
+            self.apply()
+        self.assertEqual([], self.gh.writes)
+        self.plan["review_state"] = "typo"
+        with self.assertRaisesRegex(ValueError, "review_state"):
+            publish.validate(self.plan)
+
+    def test_approved_assets_ready_queue_leaves_decision_dependents_blocked(self):
+        self.plan = json.loads((publish.HERE / "assets.json").read_text())
+        records = {r["id"]: set(r["labels"]) for r in publish.issues(self.plan)}
+        ready = {i for i, tags in records.items() if "status:ready" in tags}
+        self.assertEqual({f"KS-19-{n:03d}" for n in range(1, 8)}, ready)
+        self.assertIn("agent:finance", records["KS-19-007"])
+        self.assertTrue(all("priority:" + p in tags for p in ("p1", "p2") for tags in [records["KS-19"]]
+                            if p == "p1"))
+        self.assertFalse(any(label.startswith("priority:P") for tags in records.values() for label in tags))
+
+    def test_external_prerequisite_must_already_exist_and_is_linked(self):
+        plan = copy.deepcopy(self.plan)
+        plan["leaves"][0]["external_depends_on"] = ["KS-19-001"]
+        self.plan = plan
+        labels = {r["id"]: r["labels"] for r in publish.issues(plan)}
+        self.assertIn("status:blocked", labels[plan["leaves"][0]["id"]])
+        with self.assertRaisesRegex(ValueError, "prerequisite modules first"):
+            self.apply()
+        self.assertEqual([], self.gh.writes)
+        self.gh.rows.append({"number": 1, "id": 1001, "title": "[KS-19-001] Other module",
+                             "body": "<!-- kitchensink-work-package: KS-19-001 -->", "labels": []})
+        self.apply()
+        mapping = json.loads(self.mapping.read_text())["issues"]
+        blockers = self.gh.links[f"issues/{mapping[plan['leaves'][0]['id']]}/dependencies/blocked_by"]
+        self.assertIn(1001, [b["id"] for b in blockers])
+        for bad in (["KS-20-001"], ["KS-19-001", "KS-19-001"], ["nope"]):
+            plan["leaves"][1]["external_depends_on"] = bad
+            with self.assertRaises(ValueError):
+                publish.validate(plan)
+
+    def test_combined_manifests_are_unique_and_acyclic(self):
+        order = publish.check_all(publish.manifests())
+        self.assertIn("KS-19-014", order)
+        self.assertIn("KS-20-010", order)
