@@ -46,6 +46,8 @@ platform routes.
 | `statusBadge` | `label`, `tone` | Status label; tone is restricted to known CSS variants |
 | `metricCard` | `title`, `value`, `description`, `tone` | KPI presentation without computing business values |
 | `emptyState` | `title`, `message`, `actionUrl`, `actionLabel` | Empty/unavailable state with optional navigation |
+| `fieldErrors` | `fieldId`, `errors` | Escaped field-level validation messages with an accessible error region |
+| `pagination` | `currentPage`, `totalPages`, `previousUrl`, `nextUrl`, `rangeText` | Bounded previous/next navigation; URLs are supplied by the server |
 
 Use ordinary Bootstrap forms and tables for page-specific workflows. Do not use
 generic metadata-driven form or table engines. Render record content with

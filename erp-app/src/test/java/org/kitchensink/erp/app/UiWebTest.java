@@ -32,6 +32,8 @@ class UiWebTest {
 
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("Executive Dashboard"));
+        assertTrue(response.body().contains("A current view of your business"));
+        assertFalse(response.body().contains("A real-time view"));
         assertTrue(response.body().contains("Not available"));
         assertTrue(response.body().contains("No reporting data is available"));
         assertFalse(response.body().contains("12,846,320"));
@@ -85,6 +87,9 @@ class UiWebTest {
         assertTrue(response.body().contains("EDUCATIONAL EXAMPLES ONLY"));
         assertTrue(response.body().contains("View example chart values"));
         assertTrue(response.body().contains("Buttons are disabled here"));
+        assertTrue(response.body().contains("Example validation message"));
+        assertTrue(response.body().contains("Pagination example"));
+        assertTrue(response.body().contains("Showing example 11–15 of 50"));
     }
 
     @Test

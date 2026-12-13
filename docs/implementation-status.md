@@ -215,6 +215,10 @@ unchanged. Dashboard data is limited to available platform context and
 notifications; reporting, tasks and storefront data are not available, and
 gallery samples are labeled educational examples.
 
+The shared component contract now includes escaped field-error and bounded
+pagination fragments, with gallery examples and responsive styles. The dashboard
+uses honest current-context copy rather than an invented real-time presentation.
+
 `UiWebTest` passes, and `./mvnw clean verify` passes with the UI changes. The
 packaged app was also launched with the `ui` profile: `/health`, `/dashboard`,
 `/ui-gallery`, `/about`, and the local CSS, logo and icon assets returned HTTP

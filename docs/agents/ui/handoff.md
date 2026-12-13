@@ -4,6 +4,17 @@ AI-generated educational example. Not production software.
 
 ## Latest checkpoint
 
+- Shared field-error and bounded-pagination component fragments are implemented
+  and documented. The dashboard no longer describes reporting as real-time;
+  unavailable reporting states remain honest. The component gallery demonstrates
+  both server-rendered components and labels all values as examples.
+- Targeted `UiWebTest` passed 7/7. Full Java 25 `./mvnw -B clean verify` passed:
+  384 Surefire tests and 13 Failsafe tests, 0 failures/errors/skips.
+- No migration, route, domain API, dependency or root/app registration change
+  is included in this checkpoint.
+- Outstanding dependencies: Reporting contracts, real invoice/quotation fixtures
+  and browser checks for print and POST error-value retention.
+
 - UI implementation commit: `41ea9c0d4e5192c6311aaff7d6b97a310b42d6c2`.
 - Verified branch revision: `5261706a2026a1e3257e76dbd550611d2062fcde`.
 - Master-sync merge: `1124b0e03498a3c0859d3dfa1af4ef374b8c0d46` (Spring Boot 4.2.0, H2 2.5.252, JaCoCo 0.8.16).
