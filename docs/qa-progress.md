@@ -35,7 +35,7 @@ AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.
 - Service: PARTIAL — standalone verification passed 41 tests using current dependencies installed in an isolated module repository; the module is not registered in the root POM or canonical application, and parts/billing/dispatch integrations remain documented blockers.
 - Quotations and Sales: PARTIAL — service, MVC and packaged paths were reviewed and enhanced; broader cross-module verification remains.
 - Fulfillment: PARTIAL — existing service/controller suite plus new split-parcel conservation test passed; broader lifecycle and cross-module review remains.
-- App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests; the independent spec-26 audit still finds only partial or no packaged evidence for the ten required scenarios.
+- App/acceptance: PARTIAL — full root verification passed all 13 `DistributionIT` tests and 61 `erp-app` tests. The independent QA audits now add passing packaged Accounting source-key replay and Inventory reservation/release/restart coverage; the broader spec-26 audit still finds only partial or no evidence for several scenarios.
 
 ## Spec-26 acceptance audit
 
@@ -61,6 +61,24 @@ These are gaps in packaged spec-26 acceptance evidence; they do not assign
 defects or imply that unavailable functionality has been implemented. Integration
 owns `docs/acceptance-matrix.md` and release acceptance; QA's crosswalk is
 independent review input.
+
+## Inventory reservation and release checkpoint — 2026-12-13
+
+- Rule and contract: `specs/06-inventory.md` requires no overselling, atomic
+  reservation/release behavior and persisted replay boundaries.
+  `InventoryService.reserve` returns an exact repeated active reservation,
+  while release retries preserve one terminal state and released reservations
+  cannot be fulfilled.
+- Packaged test:
+  `DistributionIT.inventoryReservationRetriesAndReleaseRollbackPersistAcrossRestart`.
+- Baseline: master `152056036abd471bf5231df28bdcd1a4af021001`.
+- Verified behavior: receipt of 4 bulk units, rejection of a 5-unit
+  reservation, recovery through an exact 1-unit reservation, exact reservation
+  retry, identical release retry, release-to-fulfill rejection and restart
+  persistence of the `RELEASED` state.
+- Verification: isolated named-module acceptance rerun passed 1/1 with 0
+  failures, errors or skips.
+- Result: no Inventory reservation or release defect was observed.
 
 ## Regression tests and execution
 
