@@ -1,3 +1,3 @@
 // AI-generated educational example. Not production software.
-/** Public asset/ticket persistence, warranty/SLA, and non-posting estimate and dispatch-preview contracts. */
+/** Public asset, maintenance-plan and ticket persistence; warranty/SLA; and non-posting estimate/dispatch contracts. */
 package org.kitchensink.erp.service.api;

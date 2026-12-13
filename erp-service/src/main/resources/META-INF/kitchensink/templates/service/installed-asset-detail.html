@@ -17,6 +17,7 @@
     <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
     <nav aria-label="Service pages" class="mb-3">
       <a th:href="@{/service/assets}">Installed equipment</a> ·
+      <a th:href="@{/service/maintenance(assetId=${asset.id()})}">Plan maintenance</a> ·
       <span th:text="${asset.snapshot().serialCode()}"></span>
     </nav>
 
