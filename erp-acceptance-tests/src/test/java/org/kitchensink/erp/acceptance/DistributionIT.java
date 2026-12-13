@@ -2310,8 +2310,8 @@ class DistributionIT {
             procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
             assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
             assertTrue(procurementPage.body().contains("REVERSED"));
-            assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body()
-                    .contains("0.000000"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "0.000000");
 
             dashboard = get(client, base);
             assertEquals(302, post(client, base.resolve("/persona"),
@@ -2341,16 +2341,16 @@ class DistributionIT {
             procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
             assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
             assertTrue(procurementPage.body().contains("REVERSED"));
-            assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body()
-                    .contains("0.000000"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "0.000000");
             assertEquals(302, post(client, base.resolve("/procurement/receipts/" + receiptId + "/returns"),
                     "lineNumber=1&reference=PROC-RETURN-RETRY-1&quantity=3&returnedOn=2030-06-19"
                             + "&reason=Replacement+return&_csrf=" + csrf(procurementPage.body())).statusCode());
             procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-RETRY-1"));
             assertTrue(procurementPage.body().contains("PROC-RETURN-RETRY-1"));
             assertTrue(procurementPage.body().contains("RECORDED"));
-            assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body()
-                    .contains("3.000000"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "3.000000");
         } finally {
             stop(server);
         }
@@ -3142,6 +3142,16 @@ class DistributionIT {
         Matcher matcher = CSRF.matcher(html);
         assertTrue(matcher.find(), "CSRF token missing");
         return URLEncoder.encode(matcher.group(1), StandardCharsets.UTF_8);
+    }
+
+    private static void assertReturnedQuantity(String html, int lineNumber, String expected) {
+        Matcher row = Pattern.compile("(?s)<tr data-line-number=\"" + lineNumber + "\">(.*?)</tr>")
+                .matcher(html);
+        assertTrue(row.find(), "Purchase-order line not found: " + lineNumber);
+        Matcher returnedCell = Pattern.compile("<td data-field=\"returned\">([^<]*)</td>")
+                .matcher(row.group(1));
+        assertTrue(returnedCell.find(), "Returned cell not found for line " + lineNumber);
+        assertEquals(expected, returnedCell.group(1));
     }
 
     private static String optionId(String html, String selectId) {

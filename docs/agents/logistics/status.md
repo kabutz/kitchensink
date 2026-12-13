@@ -4,13 +4,24 @@ AI-generated educational example. Not production software.
 
 ## Issue-driven checkpoint — KS-07-002 / #96
 
-Issue #96 remains the active logistics assignment on branch
-`issue/96-ks-07-002-add-supplier-receipt-return-reversal-and-retry-safegua`.
-It adds an immutable, entity-scoped supplier-return reversal with an independent
+Issue #96 is tracked on branch
+`issue/96-ks-07-002-add-supplier-receipt-return-reversal-and-retry-safegua`; PR
+[#290](https://github.com/kabutz/kitchensink/pull/290) remains open. The slice
+adds an immutable, entity-scoped supplier-return reversal with an independent
 reference, exact retry handling, original-return history, and one-time restoration
 of purchase-order returned quantity. Exact unit-price snapshots remain unchanged;
 the operation writes no Inventory movement or accounting journal. Procurement
 remains PARTIAL and physical/journal effects remain with Workflow.
+
+The review's line-level quantity concern is addressed: the purchase-order table
+marks each line and its Returned cell, and the packaged test now asserts line 1's
+Returned value as zero before/after restart and three after the replacement
+return. Migration ordering remains blocked: `V07002` sorts before integrated
+`V25001`, while the Procurement spec reserves `V07001–V07999` and
+`docs/module-dependencies.md` requires Core/Integration agreement and fresh plus
+previous-revision upgrade verification before registering later-arriving lower
+migrations. No renumbering or Flyway ordering workaround is introduced; Planning,
+Core and Integration must coordinate a supported upgrade path.
 
 `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-procurement -am clean verify javadoc:javadoc`
 passed: Procurement 30/30 module tests (26 service, 3 controller, 1
@@ -18,12 +29,12 @@ entity-isolation) and focused Javadocs generated with record-component
 documentation warnings. The targeted packaged test
 `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -B -pl erp-acceptance-tests -am -Dit.test=DistributionIT#procurementReceiptPersistsAcrossRestart verify`
 passed 1/1, including HTTP reversal, persisted `REVERSED` status and restored
-replacement-return allowance after restart. Root
-`clean verify` reached DistributionIT (14/15 pass) but its unrelated Platform
-viewer/entity-selection assertion fails at `DistributionIT.java:389`; the single
-test rerun reproduces the failure. Root-wide Javadoc stops at an unrelated
-unterminated inline tag in `erp-risk/.../RiskService.java:116`. No PR or review
-status is claimed in this checkpoint.
+replacement-return allowance after restart. The line-specific assertions are
+included in that run. The separate Platform
+`platformEntityIsolationPersistsAcrossRetryAndRestart` acceptance test still
+fails its notification/entity assertion when run alone; Procurement and
+Inventory restart scenarios pass. Root-wide Javadoc stops at an unrelated
+unterminated inline tag in `erp-risk/.../RiskService.java:116`.
 
 ## Issue-driven checkpoint — KS-06-002 / #88
 
