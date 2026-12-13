@@ -22,6 +22,8 @@ import org.kitchensink.erp.workforce.api.WorkforceLeaveBalance;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollLine;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollRun;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workforce.api.WorkforceSkillAssessment;
+import org.kitchensink.erp.workforce.api.WorkforceSkillLevel;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryReversal;
@@ -62,6 +64,7 @@ public class WorkforceController {
             model.addAttribute("teams", List.of());
             model.addAttribute("employees", List.of());
             model.addAttribute("leaveBalances", Map.of());
+            model.addAttribute("skillAssessments", List.of());
             model.addAttribute("shifts", List.of());
             model.addAttribute("leaveRequests", List.of());
             model.addAttribute("timeEntries", List.of());
@@ -73,12 +76,15 @@ public class WorkforceController {
         }
         List<WorkforceEmployee> employees = workforce.employees(actor, entityId);
         Map<Long, WorkforceLeaveBalance> balances = new HashMap<>();
+        List<WorkforceSkillAssessment> skillAssessments = new ArrayList<>();
         for (WorkforceEmployee employee : employees) {
             balances.put(employee.id(), workforce.leaveBalance(actor, entityId, employee.id()));
+            skillAssessments.addAll(workforce.skillAssessments(actor, entityId, employee.id()));
         }
         model.addAttribute("teams", workforce.teams(actor, entityId));
         model.addAttribute("employees", employees);
         model.addAttribute("leaveBalances", balances);
+        model.addAttribute("skillAssessments", skillAssessments);
         model.addAttribute("shifts", workforce.shifts(actor, entityId));
         model.addAttribute("leaveRequests", workforce.leaveRequests(actor, entityId));
         List<WorkforceTimeEntry> timeEntries = workforce.timeEntries(actor, entityId);
@@ -109,6 +115,7 @@ public class WorkforceController {
         model.addAttribute("canManage", true);
         String nonce = UUID.randomUUID().toString();
         model.addAttribute("leaveKey", "leave-" + nonce);
+        model.addAttribute("skillAssessmentKey", "skill-assessment-" + nonce);
         model.addAttribute("timeKey", "time-" + nonce);
         model.addAttribute("timeCorrectionNonce", nonce);
         model.addAttribute("timeReversalNonce", nonce);
@@ -161,6 +168,20 @@ public class WorkforceController {
                                      HttpSession session, RedirectAttributes redirect) {
         return action(session, redirect, "Employee deactivated; historical records are retained.",
                 () -> workforce.deactivateEmployee(actor(session), selectedEntityId(session), employeeId, reason));
+    }
+
+    /** Records a dated, illustrative skill assessment without verifying a qualification. */
+    @PostMapping("/workforce/skills")
+    public String recordSkillAssessment(@RequestParam long employeeId, @RequestParam String skillReference,
+                                        @RequestParam String skillName,
+                                        @RequestParam WorkforceSkillLevel proficiencyLevel,
+                                        @RequestParam LocalDate assessedOn,
+                                        @RequestParam(required = false) LocalDate validUntil,
+                                        @RequestParam String idempotencyKey, HttpSession session,
+                                        RedirectAttributes redirect) {
+        return action(session, redirect, "Fictional skill assessment recorded.",
+                () -> workforce.recordSkillAssessment(actor(session), selectedEntityId(session), employeeId,
+                        skillReference, skillName, proficiencyLevel, assessedOn, validUntil, idempotencyKey));
     }
 
     /** Schedules a shift subject to overlap, rest and duration rules. */

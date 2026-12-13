@@ -70,6 +70,23 @@
       <div th:if="${#lists.isEmpty(employees)}" th:replace="~{platform/fragments/components :: emptyState('No fictional employees', 'Create a team before adding employee records.', null, null)}"></div>
     </section>
 
+    <section class="ks-panel mb-4" aria-labelledby="skills-title">
+      <div class="ks-panel-heading"><div><h2 id="skills-title">Employee skill assessments</h2><p>Fictional, user-entered assessments only; these records do not verify qualifications or determine work eligibility. Reassessments retain history, and validity dates are inclusive.</p></div></div>
+      <form method="post" th:action="@{/workforce/skills}" class="row g-2 mb-3">
+        <div class="col-md-2"><label class="form-label" for="skill-employee">Employee</label><select class="form-select" id="skill-employee" name="employeeId" required><option th:each="employee : ${employees}" th:if="${employee.active()}" th:value="${employee.id()}" th:text="${employee.reference()}"></option></select></div>
+        <div class="col-md-2"><label class="form-label" for="skill-reference">Skill reference</label><input class="form-control" id="skill-reference" name="skillReference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
+        <div class="col-md-2"><label class="form-label" for="skill-name">Fictional skill name</label><input class="form-control" id="skill-name" name="skillName" maxlength="120" required></div>
+        <div class="col-md-2"><label class="form-label" for="skill-level">Illustrative level</label><select class="form-select" id="skill-level" name="proficiencyLevel" required><option value="BASIC">Basic</option><option value="INTERMEDIATE">Intermediate</option><option value="ADVANCED">Advanced</option></select></div>
+        <div class="col-md-2"><label class="form-label" for="skill-assessed">Assessed on</label><input class="form-control" id="skill-assessed" type="date" name="assessedOn" th:value="${today}" required></div>
+        <div class="col-md-2"><label class="form-label" for="skill-valid-until">Valid through (optional)</label><input class="form-control" id="skill-valid-until" type="date" name="validUntil"></div>
+        <input type="hidden" name="idempotencyKey" th:value="${skillAssessmentKey}">
+        <div class="col-12"><button class="btn btn-primary" type="submit" th:disabled="${#lists.isEmpty(employees)}">Record skill assessment</button></div>
+      </form>
+      <div class="table-responsive" th:if="${!#lists.isEmpty(skillAssessments)}"><table class="table table-hover align-middle"><thead><tr><th>Employee ID</th><th>Skill</th><th>Level</th><th>Assessed</th><th>Valid through</th><th>Recorded by</th></tr></thead>
+        <tbody><tr th:each="assessment : ${skillAssessments}"><td th:text="${assessment.employeeId()}">1</td><td th:text="${assessment.skillReference() + ' — ' + assessment.skillName()}">SKILL-1 — Fictional skill</td><td th:text="${assessment.proficiencyLevel()}">BASIC</td><td th:text="${assessment.assessedOn()}">Date</td><td th:text="${assessment.validUntil() == null ? 'No expiry recorded' : assessment.validUntil()}">Date</td><td th:text="${assessment.assessedBy()}">admin</td></tr></tbody>
+      </table></div>
+    </section>
+
     <section class="ks-panel mb-4" aria-labelledby="shift-title">
       <div class="ks-panel-heading"><div><h2 id="shift-title">Shift planner</h2><p>No overlaps, at least 11 hours of rest, and shifts capped at 12 hours.</p></div></div>
       <form method="post" th:action="@{/workforce/shifts}" class="row g-2 mb-3">

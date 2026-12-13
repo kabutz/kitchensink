@@ -4,7 +4,7 @@ AI-generated educational example. Not production software.
 
 ## Included slice
 
-`erp-workforce` owns entity-scoped fictional teams/employees, scheduled shifts, weekday leave requests, employee timesheet lines and their audit corrections/reversals, single-line expense claims, and monthly simulated payroll. `WorkforceService` is the published Java API; JDBC persistence, history, audit and transaction boundaries remain private. Employee, rate, approval and payroll screens use the shared Platform shell and fragments at `/workforce`.
+`erp-workforce` owns entity-scoped fictional teams/employees, immutable skill-assessment history, scheduled shifts, weekday leave requests, employee timesheet lines and their audit corrections/reversals, single-line expense claims, and monthly simulated payroll. `WorkforceService` is the published Java API; JDBC persistence, history, audit and transaction boundaries remain private. Employee, skill, rate, approval and payroll screens use the shared Platform shell and fragments at `/workforce`.
 
 All records are fictional. Employee data has no bank account, government ID, tax credential or payment destination. The current demo `Actor` model supports only `ADMIN` and `VIEWER`; all Workforce records and pay rates are administrator-only. Entity IDs are validated for every command and query.
 
@@ -27,6 +27,7 @@ All records are fictional. Employee data has no bank account, government ID, tax
 | WF-013 Payroll cancellation and reopen | Active draft/approved simulations can be cancelled without deleting snapshots or posting reversals; cancellation unlocks the period, and only the latest cancelled run can be reopened into a fresh snapshot after submitted time is resolved. | `payrollPreviewCanBeCancelledAndReopenedThroughTheAdministratorScreen` |
 | WF-014 Approved time reversal | An approved line can receive one immutable full-reversal event; the source remains approved and unchanged. Exact key/payload retries return the same event, active payroll locks block reversal, and a cancelled run can be regenerated without reversed hours. Historical reversal remains available after employee deactivation. | `approvedTimeCanBeReversedThroughTheAdministratorScreen`, `approvedTimeReversalRespectsPayrollLocksAndRecalculatesOnlyUnreversedHours`, `reversingApprovedTimeReleasesItsWorkingTimeForAReplacementEntry`, `approvedHistoricalTimeCanBeReversedAfterEmployeeDeactivation` |
 | WF-015 Expense reimbursement preview | One active entity/month snapshot includes exact approved claim lines only; any submitted claim blocks generation. Exact-key retries replay, a different key cannot bypass an active period lock, and cancellation retains lines while releasing the period for a new snapshot. Approval is simulated and never initiates a payment or journal. | `reimbursementPreviewSnapshotsApprovedClaimsAndRetainsCancelledHistory` |
+| WF-016 Fictional skill assessments | Administrator-only, entity-scoped history records a fictional skill label, BASIC/INTERMEDIATE/ADVANCED illustrative level, assessment date, and optional inclusive validity date. Dates cannot be future/backdated, exact-key retries replay even after deactivation, and assessments never verify a qualification or authorize work. | `employeeSkillAssessmentsAreAvailableInDirectory`, `skillAssessmentRejectsInvalidDatesAndInactiveEmployees` |
 
 ## Formulas and examples
 
@@ -39,6 +40,7 @@ All records are fictional. Employee data has no bank account, government ID, tax
 - Payroll withholding is an educational example only, not a tax rate or estimate. `APPROVED` is not a posted journal and does not authorize or initiate a bank payment. An active draft or approved preview locks the monthly period. Cancelling retains its lines and reason, releases the period, and has no financial reversal effect; reopening the latest cancelled run creates a new snapshot from current approved time, requires a new idempotency key and retains the prior run.
 - Employee deactivation is a terminal profile state in this slice; no reactivation operation exists. Cancel future scheduled shifts and resolve submitted leave, time and expense approvals first. Historical approved records are retained, and already-approved time remains available to a non-posting payroll preview.
 - Employee profile changes are audited; the stable employee reference and entity currency cannot be changed. Rate changes after time history and allowance changes after leave history are rejected because there are no effective-dated pay rates or leave-entitlement snapshots.
+- Skill assessment dates cannot be future-dated; a reassessment for the same employee and skill must be later than its previous assessment. `validUntil` is optional and inclusive, and cannot predate `assessedOn`. A missing expiry means no expiry date was recorded, not proof of indefinite qualification. Assessments are user-entered fictional history, not verified credentials, training completion, safety authorization or work eligibility; inactive employees retain history and exact idempotency replays.
 
 ## Integration boundary and limitations
 
@@ -46,6 +48,6 @@ Workforce owns the authoritative submitted/approved time and expense source reco
 
 Accounting is an allowed module dependency, but no payroll/expense journal is created because Workflow and final mapping approval are not available. All payroll/tax and expense effects remain illustrative/draft. Remaining work includes named role separation beyond the demo administrator/viewer, downstream recognition of submitted-time corrections and approved-time reversals, working-time policy review, integration event/source proof, and a shared UI navigation entry.
 
-Migrations `V18001`–`V18005` are append-only in Workforce's reserved `V18001`–`V18999` range. The current integrated migration head is `V22001`, so upgrade ordering for a persistent database requires Core/Integration coordination; no out-of-order mode or reset is used. Fresh module tests run the core and Workforce migrations.
+Migrations `V18001`–`V18006` are append-only in Workforce's reserved `V18001`–`V18999` range. The current integrated migration head is `V22001`, so upgrade ordering for a persistent database requires Core/Integration coordination; no out-of-order mode or reset is used. Fresh module tests run the core and Workforce migrations.
 
 Verification is recorded in `docs/agents/operations/status.md`; only commands actually run are listed there. Full root `clean verify` and named-module packaged launch remain pending.

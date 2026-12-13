@@ -980,6 +980,94 @@ class WorkforceServiceTest {
         assertTrue(page.contains("does not pay, reimburse, or post a journal"));
     }
 
+    @Test
+    void employeeSkillAssessmentsAreAvailableInDirectory() throws Exception {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        String skillReference = reference("SKILL");
+        LocalDate assessedOn = LocalDate.of(2028, 12, 14);
+        LocalDate validUntil = assessedOn.plusYears(1);
+        String idempotencyKey = "skill-assessment-" + UUID.randomUUID();
+
+        mvc.perform(post("/workforce/skills")
+                        .sessionAttr("persona", "admin").sessionAttr("entityId", entityId)
+                        .param("employeeId", Long.toString(employeeId))
+                        .param("skillReference", skillReference)
+                        .param("skillName", "Fictional equipment safety")
+                        .param("proficiencyLevel", "INTERMEDIATE")
+                        .param("assessedOn", assessedOn.toString())
+                        .param("validUntil", validUntil.toString())
+                        .param("idempotencyKey", idempotencyKey))
+                .andExpect(status().is3xxRedirection());
+
+        var assessments = workforce.skillAssessments(ADMIN, entityId, employeeId);
+        assertEquals(1, assessments.size());
+        var assessment = assessments.getFirst();
+        assertEquals(skillReference, assessment.skillReference());
+        assertEquals("Fictional equipment safety", assessment.skillName());
+        assertEquals(org.kitchensink.erp.workforce.api.WorkforceSkillLevel.INTERMEDIATE,
+                assessment.proficiencyLevel());
+        assertEquals(assessedOn, assessment.assessedOn());
+        assertEquals(validUntil, assessment.validUntil());
+        assertEquals(assessment, workforce.recordSkillAssessment(ADMIN, entityId, employeeId,
+                skillReference, "Fictional equipment safety",
+                org.kitchensink.erp.workforce.api.WorkforceSkillLevel.INTERMEDIATE,
+                assessedOn, validUntil, idempotencyKey));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordSkillAssessment(ADMIN, entityId,
+                employeeId, skillReference, "Fictional equipment safety",
+                org.kitchensink.erp.workforce.api.WorkforceSkillLevel.ADVANCED,
+                assessedOn, validUntil, idempotencyKey));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordSkillAssessment(ADMIN, entityId,
+                employeeId, skillReference, "Fictional equipment safety",
+                org.kitchensink.erp.workforce.api.WorkforceSkillLevel.INTERMEDIATE,
+                assessedOn, validUntil, "other-skill-assessment-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordSkillAssessment(ADMIN, entityId,
+                employeeId, skillReference, "Fictional equipment safety",
+                org.kitchensink.erp.workforce.api.WorkforceSkillLevel.INTERMEDIATE,
+                assessedOn.minusDays(1), validUntil, "backdated-skill-" + UUID.randomUUID()));
+        var reassessment = workforce.recordSkillAssessment(ADMIN, entityId, employeeId,
+                skillReference, "Fictional equipment safety",
+                org.kitchensink.erp.workforce.api.WorkforceSkillLevel.ADVANCED,
+                assessedOn.plusDays(1), null, "later-skill-" + UUID.randomUUID());
+        assertEquals(assessedOn.plusDays(1), reassessment.assessedOn());
+        assertEquals(2, workforce.skillAssessments(ADMIN, entityId, employeeId).size());
+        assertThrows(SecurityException.class, () -> workforce.skillAssessments(VIEWER, entityId, employeeId));
+        assertThrows(IllegalArgumentException.class,
+                () -> workforce.skillAssessments(ADMIN, newEntity(), employeeId));
+
+        String page = mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(page.contains("Employee skill assessments"));
+        assertTrue(page.contains("Fictional equipment safety"));
+        assertTrue(page.contains("do not verify qualifications"));
+    }
+
+    @Test
+    void skillAssessmentRejectsInvalidDatesAndInactiveEmployees() {
+        long entityId = newEntity();
+        long employeeId = employee(entityId, new BigDecimal("20.0000"), 20);
+        LocalDate assessedOn = LocalDate.of(2028, 12, 14);
+        var level = org.kitchensink.erp.workforce.api.WorkforceSkillLevel.BASIC;
+
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordSkillAssessment(ADMIN, entityId,
+                employeeId, reference("SKILL"), "Fictional skill", level,
+                LocalDate.of(2028, 12, 16), null, "future-skill-" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> workforce.recordSkillAssessment(ADMIN, entityId,
+                employeeId, reference("SKILL"), "Fictional skill", level,
+                assessedOn, assessedOn.minusDays(1), "expired-skill-" + UUID.randomUUID()));
+
+        String skillReference = reference("SKILL");
+        String idempotencyKey = "inactive-skill-replay-" + UUID.randomUUID();
+        var assessment = workforce.recordSkillAssessment(ADMIN, entityId, employeeId, skillReference,
+                "Fictional skill", level, assessedOn, null, idempotencyKey);
+        workforce.deactivateEmployee(ADMIN, entityId, employeeId, "Fictional employee departure");
+        assertEquals(assessment, workforce.recordSkillAssessment(ADMIN, entityId, employeeId, skillReference,
+                "Fictional skill", level, assessedOn, null, idempotencyKey));
+        assertThrows(IllegalStateException.class, () -> workforce.recordSkillAssessment(ADMIN, entityId,
+                employeeId, reference("SKILL"), "Fictional skill", level,
+                assessedOn, null, "inactive-skill-" + UUID.randomUUID()));
+    }
+
     private long team(long entityId) {
         return workforce.createTeam(ADMIN, entityId, reference("TEAM"), "Fictional team");
     }
