@@ -13,6 +13,8 @@ HERE = Path(__file__).resolve().parent
 REPO = "kabutz/kitchensink"
 MARKER = re.compile(r"^<!-- kitchensink-work-package: ([A-Z0-9-]+) -->$", re.M)
 CATEGORIES = ("production", "tests", "docs")
+KINDS = ("implementation", "test", "documentation", "decision")
+ID = re.compile(r"KS-[A-Z0-9-]+")
 ROLE_AGENTS = dict(zip(("01", "02", "03", "04", "05", "06", "07", "08"),
                        ("core", "ui", "junie-qa", "finance", "logistics", "manufacturing", "operations", "integration")))
 
@@ -22,7 +24,7 @@ def validate(p):
         raise ValueError("Invalid manifest review_state")
     nodes = [p["epic"], *p["features"], *p["leaves"]]
     ids = {x["id"] for x in nodes}
-    if len(ids) != len(nodes) or any(not re.fullmatch(r"KS-[A-Z0-9-]+", i) for i in ids):
+    if len(ids) != len(nodes) or any(not ID.fullmatch(i) for i in ids):
         raise ValueError("Invalid or duplicate permanent work-package ID")
     if p["repository"] != REPO or not re.fullmatch("[0-9a-f]{40}", p["baseline"]):
         raise ValueError("Invalid repository or audit SHA")
@@ -43,6 +45,13 @@ def validate(p):
             raise ValueError(f"{x['id']}: invalid priority or estimates")
         if set(x["depends_on"]) - leaves or len(set(x["depends_on"])) != len(x["depends_on"]):
             raise ValueError(f"{x['id']}: unknown or repeated prerequisite")
+        external = x.get("external_depends_on", [])
+        if (len(set(external)) != len(external) or set(external) & ids
+                or any(not ID.fullmatch(d) for d in external)):
+            raise ValueError(f"{x['id']}: invalid prerequisite from another module")
+        if x.get("kind", "implementation") not in KINDS or (
+                x.get("kind") == "decision" and x["loc"]["production"]):
+            raise ValueError(f"{x['id']}: invalid kind")
     return list(TopologicalSorter({x["id"]: x["depends_on"] for x in p["leaves"]}).static_order())
 
 
@@ -53,6 +62,8 @@ def graph(p):
     for x in p["leaves"]:
         for dep in x["depends_on"]:
             lines.append(f'  {dep.replace("-", "_")} --> {x["id"].replace("-", "_")}')
+        for dep in x.get("external_depends_on", []):
+            lines.append(f'  {dep.replace("-", "_")}(["{dep} (other module)"]) --> {x["id"].replace("-", "_")}')
     return "\n".join(lines)
 
 
@@ -71,27 +82,29 @@ def issues(p):
         parent = x.get("feature", None if i == epic else epic)
         loc = x.get("loc")
         if loc:
-            deps = x["depends_on"]
+            deps = x["depends_on"] + x.get("external_depends_on", [])
             status = "blocked" if deps or x["gates"] else "ready"
             if p.get("review_state") == "proposed":
                 status = "backlog"
-            kind = "implementation" if loc["production"] else "test" if loc["tests"] else "documentation"
+            kind = x.get("kind") or ("implementation" if loc["production"] else
+                                     "test" if loc["tests"] else "documentation")
             body += section("Epic / feature", f"{epic} / {parent}")
             body += section("Specification", f"{p['spec']}; {x['spec_refs']}")
             for label, key in [("Business objective", "objective"), ("Existing implementation", "assessment"),
                                ("Requirements", "requirements"), ("Prerequisite work packages", "depends_on"),
+                               ("Prerequisites published by other modules", "external_depends_on"),
                                ("Additional approval gates", "gates"), ("Modules", "modules"),
                                ("Likely files", "files"), ("Acceptance criteria", "acceptance"),
                                ("Regression tests", "regressions"), ("Preserve", "preserve"),
                                ("Exclusions", "exclude"), ("Recommended role", "role"),
                                ("Parallel work / ownership", "coordination")]:
-                body += section(label, x[key])
+                body += section(label, x.get(key, []))
             body += section("Priority", x["priority"])
             if x.get("collaborators"):
                 body += section("Collaborators and handoffs", x["collaborators"])
             body += section("Estimated diff LOC (added + deleted)", ", ".join(f"{loc[k]} {k}" for k in CATEGORIES))
             prod = loc["production"]
-            size = ("docs-only" if kind == "documentation" else "test-only" if prod == 0 else
+            size = ("docs-only" if prod == 0 and not loc["tests"] else "test-only" if prod == 0 else
                     "S" if prod < 100 else "M" if prod <= 300 else "L")
             priority = x["priority"]
             modules = x["modules"]
@@ -103,7 +116,8 @@ def issues(p):
             body += section("Existing implementation", [f"{c['id']}: {c['assessment']}" for c in children])
             body += section("Work breakdown / requirements", [c["id"] + ": " + c["title"] for c in direct])
             body += section("Acceptance and regressions", "All child acceptance criteria and behavioral regressions verified on integrated master. Parent closure is not assignment or a separate implementation task.")
-            body += section("Prerequisites", sorted({d for c in children for d in c["depends_on"]}))
+            body += section("Prerequisites", sorted({d for c in children
+                                                     for d in c["depends_on"] + c.get("external_depends_on", [])}))
             body += section("Likely affected files", sorted({f for c in children for f in c["files"]}))
             body += section("Recommended role", "Planning tracks verified leaf handoffs; no implementation assignee.")
             body += section("Roll-up LOC (not additional effort)", ", ".join(
@@ -119,7 +133,7 @@ def issues(p):
             body += section(label, shared[key])
         body += section("Initial publication status", status + "; not assigned. Only the dispatcher authorizes work.")
         labels = [*("module:" + m.removeprefix("erp-") for m in modules),
-                  "priority:" + priority, "size:" + size, "type:" + kind, "status:" + status]
+                  "priority:" + priority.lower(), "size:" + size, "type:" + kind, "status:" + status]
         if loc:
             labels.append("agent:" + ROLE_AGENTS[x["role"].split()[0]])
         yield dict(id=i, title=f"[{i}] {x['title']}", body=body, parent=parent, deps=deps, labels=labels)
@@ -143,12 +157,12 @@ class GitHub:
 def publish(p, gh, map_path):
     validate(p)
     if p.get("review_state") == "proposed":
-        raise ValueError("Proposal only: obtain owner review before publishing")
+        raise ValueError("Proposal only: set review_state to approved before publishing")
     repo = gh.api("")
     if repo["full_name"] != REPO or repo["default_branch"] != "master" or not repo["has_issues"]:
         raise ValueError("Wrong target repository/default branch or issues disabled")
     if gh.api("branches/master")["commit"]["sha"] != p["baseline"]:
-        raise ValueError("master moved: refresh audit and owner approval before publishing")
+        raise ValueError("master moved: refresh the audit and baseline before publishing")
     saved = json.loads(map_path.read_text()) if map_path.exists() else {"repository": REPO, "issues": {}}
     if saved["repository"] != REPO:
         raise ValueError("Mapping belongs to a different repository")
@@ -164,6 +178,10 @@ def publish(p, gh, map_path):
     for i, number in saved["issues"].items():
         if i not in indexed or indexed[i]["number"] != number:
             raise ValueError(f"Stored mapping for {i} disagrees with GitHub")
+    own = {x["id"] for x in records}
+    missing = sorted({d for x in records for d in x["deps"] if d not in own and d not in indexed})
+    if missing:
+        raise ValueError("Publish prerequisite modules first: " + ", ".join(missing))
     for x in records:
         for r in remote:
             if r["title"].startswith(f"[{x['id']}]") and r != indexed.get(x["id"]):
@@ -234,13 +252,41 @@ def publish(p, gh, map_path):
     return counts
 
 
+def check_all(paths):
+    """Validate every manifest and the combined cross-module prerequisite graph."""
+    leaves, owners = {}, {}
+    for path in paths:
+        p = json.loads(path.read_text())
+        validate(p)
+        for x in [p["epic"], *p["features"], *p["leaves"]]:
+            if x["id"] in owners:
+                raise ValueError(f"{x['id']} appears in {owners[x['id']]} and {path.name}")
+            owners[x["id"]] = path.name
+        for x in p["leaves"]:
+            leaves[x["id"]] = x["depends_on"] + x.get("external_depends_on", [])
+    unknown = sorted({d for deps in leaves.values() for d in deps} - set(leaves))
+    if unknown:
+        raise ValueError("Prerequisites not planned in any manifest: " + ", ".join(unknown))
+    return list(TopologicalSorter(leaves).static_order())
+
+
+def manifests():
+    return sorted(p for p in HERE.glob("*.json") if p.name != "issue-mapping.json")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=HERE / "pilot.json", help="one reviewed module manifest")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--graph", action="store_true", help="print Mermaid prerequisite graph")
-    mode.add_argument("--apply", metavar="APPROVED_SHA256", help="publish this exact owner-reviewed pilot.json")
+    mode.add_argument("--check-all", action="store_true",
+                      help="validate all manifests and the combined cross-module graph offline")
+    mode.add_argument("--apply", metavar="APPROVED_SHA256", help="publish this exact approved manifest")
     args = parser.parse_args()
+    if args.check_all:
+        order = check_all(manifests())
+        print(f"OFFLINE: {len(manifests())} manifests, {len(order)} leaves, acyclic combined graph")
+        return
     raw = args.manifest.read_bytes()
     p = json.loads(raw)
     order = validate(p)

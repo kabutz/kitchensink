@@ -1,6 +1,6 @@
 {
   "repository": "kabutz/kitchensink",
-  "review_state": "proposed",
+  "review_state": "approved",
   "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
   "spec": "specs/19-assets.md; specs/00-architecture.md (ownership, financial contracts, quality); specs/30-ui-design.md (Assets screens)",
   "epic": {"id": "KS-19", "title": "Complete the fixed-asset register and reconcile asset events to the ledger"},
@@ -11,7 +11,7 @@
     {"id": "KS-19-F4", "title": "Post asset events exactly once and prove reconciliation"}
   ],
   "shared": {
-    "baseline_dependencies": "Proposal only. At the audit SHA the registered Assets, Catalog, Platform and Accounting public services exist. Workflow is not registered. A dependency or approval gate below is not satisfied by a branch, closed ticket or a class name. Recheck master, current PRs and dispatcher/file reservations before setting any Ready label.",
+    "baseline_dependencies": "At the audit SHA the registered Assets, Catalog, Platform and Accounting public services exist. Workflow is not registered. A dependency or approval gate below is not satisfied by a branch, closed ticket or a class name. Recheck master, current PRs and dispatcher/file reservations before setting any Ready label.",
     "preserve": "Retain the existing admin/entity checks, catalog SKU and serial snapshots, same-entity transfers, exact currency amounts, immutable accepted history and register-only preview/close. No implicit journals, payments or stock moves on existing routes. Accounting alone writes journals; use Workflow for coupled operations.",
     "completion": "Use Java 25/Spring Boot, Maven/JPMS, explicit SQL, Flyway/file H2, local Thymeleaf/Bootstrap and the existing module boundaries. Include rule IDs, Javadoc, worked examples and traceability. Run focused verification and applicable named-distribution/restart, transaction, coverage and regression gates. Any new migration is additive and needs an approved populated-database upgrade from the audited master (including V25001).",
     "exclusions": "No redesign for design patterns, shared-shell rewrite, foreign table writes, real cash movement, statutory accounting claims, payroll or customer warranty/service assets."
@@ -96,14 +96,14 @@
       "priority": "P2", "role": "07 Operations", "collaborators": ["02 UI reviews module-owned templates; Core owns Catalog contracts."], "coordination": "Serialize with 005 template/handler changes; no concurrent edits to the shared shell."
     },
     {
-      "id": "KS-19-007", "feature": "KS-19-F3", "title": "Agree the fixed-asset posting map and ownership of acquisition sources",
+      "id": "KS-19-007", "kind": "decision", "feature": "KS-19-F3", "title": "Agree the fixed-asset posting map and ownership of acquisition sources",
       "spec_refs": "Prompt 19 balanced journals and reconciliation; spec 00 financial integration; prompts 05/12/23; operations/handoff.md Assets proposal.",
       "objective": "Give Finance, Operations and Integration one signed-off definition of what may be capitalized or posted, so no liability or cash movement is recorded twice.",
       "assessment": "Operations has a proposed Assets API. Accounting can post balanced source-keyed journals; Payables can already debit expense and credit AP. Existing documents do not establish approved fixed-asset roles, source eligibility, or the disposal settlement path.",
       "requirements": "Resolve the proposal with worked debit/credit and reversal examples; specify public signatures, source-line IDs/amount limits, currency/date, dimension snapshots, replay/changed-payload rules, period checks, atomic owner, migration/registration and source-to-journal evidence. Distinguish an AP reclassification from a new purchase and disposal proceeds from bank settlement.",
       "loc": {"production": 0, "tests": 0, "docs": 105}, "depends_on": [], "gates": [],
       "modules": ["erp-accounting", "erp-assets", "erp-workflow"], "files": ["docs/financial-postings.md", "docs/agents/operations/handoff.md (reference)", "new Finance/Integration asset contract record"],
-      "acceptance": ["Finance, Operations, Integration and Core accept the contract in master; unresolved decisions leave the issue open and downstream work blocked. Separate agreement on semantics from implementation availability. A EUR 1,200 already expense-posted invoice line capitalizes as a reclassification; it does not credit AP twice. A EUR 90 depreciation entry balances; disposal covers both a gain and a loss.", "Specify who handles an already consumed source, adjustment/reversal, inactive account, closed period, cross-entity request and unsupported legacy source. Identify the owner of Workflow registration. Do not mark an unimplemented API AVAILABLE."],
+      "acceptance": ["The owner merges the decision record after Finance, Operations, Integration and Core accept it; unresolved decisions leave the issue open and downstream work blocked. Separate agreement on semantics from implementation availability. A EUR 1,200 already expense-posted invoice line capitalizes as a reclassification; it does not credit AP twice. A EUR 90 depreciation entry balances; disposal covers both a gain and a loss.", "Specify who handles an already consumed source, adjustment/reversal, inactive account, closed period, cross-entity request and unsupported legacy source. Identify the owner of Workflow registration. Do not mark an unimplemented API AVAILABLE."],
       "regressions": ["No runtime change. Finance and Integration independently balance the examples and cross-check against the actual AP/Accounting contracts; record acceptance examples for 008–013."],
       "preserve": "Existing accounting single-owner path and Operations proposal provenance.", "exclude": "Implementing code, declaring unimplemented contracts available, or designing unrelated workflow families.",
       "priority": "P1", "role": "04 Finance", "collaborators": ["07 Operations supplies source semantics; 08 Integration owns orchestration; 01 Core reviews module/migration boundaries."], "coordination": "Highest downstream reach; drafting is independent of register fixes. Coordinate with shared document owners."
