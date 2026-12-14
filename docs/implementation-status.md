@@ -30,6 +30,8 @@ is not a production security boundary or an ERP feature baseline.
 | acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations, Sales and Subscriptions integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
 | procurement | PARTIAL: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit are implemented. Purchasing receipts/returns still do not create Inventory or Accounting effects; see Logistics handoff for current tests and coverage. |
+| quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; seven service/database tests, two MVC tests and one revision/replay HTTP+service regression, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 454/491 lines (92.5%) and 157/224 branches (70.1%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
+| sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Seven service/database tests, three concurrency tests, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 746/803 lines (92.9%) and 258/384 branches (67.2%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
@@ -788,6 +790,34 @@ errors or skips. JaCoCo reports 84.1% line / 80.4% branch for Receivables and
 95.4% / 86.0% for `internal`. Issue #128 is reactivated while the verified
 correction is prepared for PR #285.
 
+## Quotation revision comparison and acceptance replay — issue #103 — 2026-12-13
+
+`QuotationRevisionAcceptanceReplayTest` exercises immutable revision snapshots,
+the line-number-aligned previous/current detail view, valid-through equality,
+wrong-entity and invalid-selection rejection, viewer write denial, and
+cross-transaction acceptance. Rejected requests leave acceptance/history/audit
+unchanged; the valid acceptance snapshots required and selected optional lines
+for EUR 71.40. An exact committed retry adds no acceptance, history or audit
+rows, while a changed optional-line selection is rejected. The detail-page
+regression exposed a JPMS access gap for Thymeleaf's SpEL. The Quotation module
+now requires `spring.expression` and opens only the non-exported web package to
+it. Service behavior, public method signatures and migrations are unchanged;
+the QuotationService Javadoc, README and QT-006–008 evidence record the
+observable semantics.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-quotations -am
+verify` passed all eight reactor modules and all 10 Quotation tests: 7 service,
+2 controller and 1 revision/replay integration; no failures, errors or skips.
+The focused replay test passed 1/1. JaCoCo reports `JdbcQuotationService` at
+454/491 lines (92.5%) and 157/224 branches (70.1%). In the clean packaged
+report, `DistributionIT.quotationAcceptanceAndEligibilityPersistsAcrossRestart`
+passed; 15/16 acceptance tests passed overall, with the single failure the
+already tracked issue #50 (`platformEntityIsolationPersistsAcrossRetryAndRestart`,
+`DistributionIT.java:392`). That test creates entity two and immediately expects
+viewer fallback without revoking its default viewer access, contrary to
+`PL-022`; the assertion is a test setup/expectation mismatch rather than a
+confirmed Platform defect. This evidence was added to issue #50. All 23 earlier
+reactor modules succeeded.
 ## Pricing entity-currency and FX replay — issue #72
 
 `PricingService.setFxRate` already validates supported distinct currencies and
