@@ -48,6 +48,24 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
+### DistributionIT entity-isolation regression — issue #302 — 2026-12-14
+
+The assigned branch starts from `dc844b8`, where master already restored the
+missing closing brace in `DistributionIT.assertReturnedQuantity`; no duplicate
+brace change was needed. Updated
+`platformEntityIsolationPersistsAcrossRetryAndRestart` to assert PL-022's
+viewer auto-grant, explicitly revoke access before denial checks, verify the
+entity-scoped location search before and after restoring access, and check the
+selected entity after restart without confusing the accessible-entity chooser
+with the active scope. No production code, platform rule, or database test
+changed.
+
+The focused `erp-acceptance-tests` verification passed the revised
+`DistributionIT` scenario and `DatabaseTest.viewerMembershipControlsEntityScope`
+(1 test each). `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean
+verify` passed all 504 tests (0 failures, errors, or skips); all 17
+`DistributionIT` scenarios passed.
+
 ### Sales amendment and billing edge verification — issue #111 — 2026-12-13
 
 Added `SalesServiceTest.amendmentAndBillingBoundariesReconcile` for the
