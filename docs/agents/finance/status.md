@@ -72,7 +72,7 @@ AI-generated educational example. Not production software.
 | receivables (11) | **PARTIAL** | Invoice/credit/debit/write-off, payment/allocation/refund, aging, collections, statements, dunning, pro forma, posting preview and print are implemented. Issue #127 focused verification passes 25 tests; current module coverage `84.2%` line / `80.3%` branch, internal `95.5%` / `85.9%`. Coverage targets pass; migrations through `V11005`. |
 | payables (12) | **PARTIAL** | Supplier invoices, three-way match, tolerances, approvals, credits, payments/allocation, schedules, aging, disputes, proposals, expenses and statements are implemented. 32 tests pass; module coverage `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. Coverage floors pass; migrations through `V12003`. |
 | treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 17 tests pass in the current full-reactor verification; previously measured module coverage is `84.4%` line / `82.0%` branch, internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`. Migrations through `V13002`. |
-| risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. Issue #199 passes 20 Risk tests; coverage is `82.99%` line / `83.98%` branch for the module and `95.26%` / `85.92%` for `internal`. Coverage floors pass; migrations through `V22002` save missing-input assessments. |
+| risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. Issue #200 passes 24 Risk tests; coverage is `83.16%` line / `83.61%` branch for the module and `95.32%` / `85.51%` for `internal`. Supplier commitments exclude posted billed quantities even after settlement; migrations remain through `V22002`. |
 
 ## Receivables gap-fill evidence
 
@@ -234,3 +234,16 @@ AI-generated educational example. Not production software.
 - Packaged upgrade: the disposable named-module probe passed V25001 baseline upgrade and default-setting restart, retaining old `12.0000` scores/null metadata and new snapshot inputs/six lines. Existing integrated databases require the README's one-time out-of-order migration step; application defaults are unchanged.
 - Coverage: Risk `82.99%` line / `83.98%` branch; internal `95.26%` / `85.92%`. `scripts/check-licenses.sh` passed (1,374 files, 0 errors).
 - Full Risk integration acceptance remains open. Submission and review are tracked on issue #199; only the owner merges.
+
+## Current assignment: issue #200 — duplicate exposure safeguards
+
+- Branch: `issue/200-ks-22-002-finish-credit-and-supplier-concentration-duplicate-exp`; baseline `6c9d067be04478f6171d2801bd917a363789a5f7` includes merged issue #199.
+- Confirmed defect: a 10 × EUR 50 PO plus an approved advance invoice for 5 units at 20% illustrative VAT reported EUR 800 instead of EUR 550. The isolated regression initially failed with exactly those values; it now passes.
+- Correction: remaining PO quantity is `max(0, ordered - cancelled - max(received, lifetimePostedInvoiceQty))`, keyed by PO and line. Settled/credited invoices still cover billed quantities. Open AP reduces with credits/payments; original commitments never reopen merely because an invoice settled. Public signatures, source ownership, migrations and app wiring are unchanged.
+- Customer regressions verify exact EUR 108 → 96 → 60 exposure through invoice replay, credit and settlement, exact-limit comparison, payment replay, invalid references, entity isolation and role denial. Supplier regressions cover invoice/receipt replay, credit/settlement/receipt/cancellation, cumulative coverage by PO line and exact 61%/39% shares with HHI 5242.
+- Focused: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-risk -am verify` passed all 24 Risk tests; no failures, errors or skips.
+- Clean reactor: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 510 Surefire tests and 18 packaged `DistributionIT` tests; no failures, errors or skips.
+- Packaged named-module probe passed using the full app composition and a disposable file DB: EUR 550 before/after restart; EUR 250 within settlement; rollback restores EUR 550; committed retry and another restart retain EUR 250. The automated `RiskSnapshotPersistenceTest.billedSupplierCommitmentSurvivesRestartAndSettlementRollback` covers the same lifecycle at module level.
+- Coverage: Risk `83.16%` line / `83.61%` branch; internal `95.32%` / `85.51%`. Both applicable floors pass.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-risk -am javadoc:javadoc` passed (100 existing missing-comment/parameter warnings in Risk, no errors). `scripts/check-licenses.sh` passed: 1,380 files, 0 errors.
+- Full Risk integration acceptance remains open. Submission and owner review are tracked on issue #200; only the owner merges.

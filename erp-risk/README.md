@@ -38,6 +38,50 @@ Order 10 × €10.00 net. Partial invoice for 4 units posted, open AR = €40.00
 
 Incorrect double count would be 40 + 100 = 140 — tests reject that.
 
+## Supplier concentration policy (KS-22-002)
+
+Supplier exposure is open posted AP gross plus the remaining PO net commitment. For each
+PO line, sum quantities on all posted invoices referencing that PO/line, including paid invoices:
+
+```
+remainingPoQty = max(0, ordered - cancelled - max(received, lifetimePostedInvoiceQty))
+openPoNet = remainingPoQty * poUnitPrice
+supplierExposure = openApGross + openPoNet
+```
+
+Round each line's net amount HALF_UP to two decimals, sum by PO, then convert to functional
+currency using the selected date's FX observations. Draft, matched, approved and cancelled
+invoices do not cover quantities until posted. Invoice price/tax differences remain on AP;
+remaining commitments retain PO prices. `max(received, billed)` assumes invoices cover received
+units first and excludes any billed units still awaiting receipt, without subtracting both
+quantities. Credits and payments reduce AP but do not create a new purchase commitment;
+returns do not reopen the original received quantity. Procurement owns replacement orders.
+
+Example: PO 10 × EUR 50, zero received, exception-approved posted invoice for 5 units with
+20% illustrative VAT. Open AP is EUR 300, remaining PO net is EUR 250, total EUR 550 (not EUR 800).
+Receipt of 2 units leaves EUR 550 unchanged. A one-unit credit reduces total to EUR 490;
+settling the remaining EUR 240 leaves EUR 250 of PO commitments. Receiving 6 more units leaves
+EUR 100; cancelling the final 2 units leaves zero. Paid/credited invoices remain in the coverage
+calculation so their units never reappear as new PO exposure. Multiple invoices sum per PO/line.
+
+Customer exposure retains the existing sales billed-quantity policy: a posted four-unit invoice
+on a 10 × EUR 10 order contributes EUR 48 AR + EUR 60 uninvoiced net. A one-unit credit gives
+EUR 36 + EUR 60; settlement gives EUR 0 + EUR 60. Replays do not create extra invoice/payment
+sources. Both reports are live read-only queries over persisted public-API source states;
+`asOf` selects FX rates, not historical document versions. No migration or signature changed.
+
+| KS-22-002 rule | Regression |
+| --- | --- |
+| Billed pending receipts counted once; credits, payments, receipts and cancellation | `RiskServiceTest.supplierInvoicesExcludeBilledPendingReceipts` |
+| Multiple invoices cover only their referenced PO line; exact 61%/39% shares and HHI 5242 | `supplierCoverageAccumulatesPerPurchaseOrderLine` |
+| Customer invoice/payment replay, credit, exact limit and entity/permission rejection | `customerCreditsAndPaymentsDoNotReopenBilledOrderQuantities` |
+| Persisted AP coverage, atomic settlement rollback/retry, reload before and after payment | `RiskSnapshotPersistenceTest.billedSupplierCommitmentSurvivesRestartAndSettlementRollback` |
+
+The packaged named-module check for #200 also verified EUR 550 before and after restart,
+EUR 250 inside a settlement transaction, restoration to EUR 550 after rollback, and EUR 250
+after a committed retry and a second restart. This uses the full application composition over
+its own disposable file database; the automated module regression covers the same lifecycle.
+
 ## Currency / FX
 
 Amounts normalize to the legal entity functional currency using Pricing FX
