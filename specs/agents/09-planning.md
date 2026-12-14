@@ -21,7 +21,7 @@ For every functional specification, continuously:
 6. Apply agent ownership, priority, size, type and status labels.
 7. Update the planning progress report and continue with the next specification.
 
-Maintain a supply of genuinely ready issues for all eight implementation roles, aiming for at least five independent ready issues per role. Prioritize modules whose agents have no available work. Reevaluate blocked issues when prerequisite pull requests merge. Never reset active assignments, overwrite existing work or assign issues; the dispatcher (`scripts/assign-issue.sh`) authorizes implementation.
+Maintain a buffer of five to ten genuinely independent ready issues for each of the eight implementation roles where possible. Prioritize roles with no available work and issues that unblock other agents. Reevaluate blocked issues when prerequisite pull requests merge. Never reset active assignments, overwrite existing work or assign issues; the dispatcher (`scripts/assign-issue.sh`) authorizes implementation.
 
 Mark independently implementable issues `status:ready`. Mark an issue that requires an unresolved financial, business or architectural decision `status:blocked`, document the decision in the issue, and record the decision itself as a separate `type:decision` issue owned by the responsible role. Do not block an entire module because one work package needs a decision.
 

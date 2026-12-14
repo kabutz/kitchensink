@@ -56,6 +56,19 @@ are exact cents. Consolidation multiplies each source balance by an explicit
 positive rate and rounds each account side to cents `HALF_UP`; elimination
 pairs affect only the saved worksheet.
 
+The statements page offers `GET /accounting/reports.csv` for `trial-balance`,
+`profit-and-loss`, and `balance-sheet`, using the same inclusive date filters,
+session-selected entity, access checks, and existing report queries. Exports are
+UTF-8 CSV with CRLF records and preserve source row order and exact decimal
+strings. Text cells are quoted, embedded quotes doubled, and formula-like text
+prefixed with an apostrophe; numeric values are not rewritten. Trial balance
+ends with a `TOTAL` row summing its debit/credit activity and balances. P&amp;L
+ends with a `NET_RESULT` row; balance sheet ends with a `BALANCE_CHECK` row
+whose amount is the report's reconciliation residual, not net assets. Unknown
+report names, malformed dates, reversed date ranges, and entities outside the
+selected viewer's membership are rejected. Export does not add another ledger
+query or posting path.
+
 Architecture reference scenario (EUR, no opening balances):
 
 | Event | Debit | Credit |
@@ -120,8 +133,11 @@ verifies canonical amount-scale retries, changed-payload conflicts, paging,
 1/100 count boundaries, concurrent replay, entity isolation, write
 authorization, database rereads, and late-child/period rejection rollback
 with corrected source recovery. `AccountingWebTest` covers rendered local pages and
-form/redirect behavior, including batch creation and detail. `DistributionIT`
-exercises the named-module distribution, role checks and persistence across
-restart.
+form/redirect behavior, batch creation and detail, per-test rollback, CSV date
+validation, exact reversal totals, draft exclusion, selected-entity currency,
+Viewer access, and download headers. `AccountingCsvTest` verifies stable headers, row ordering,
+quote and formula escaping, exact totals, and distinct statement reconciliation
+records. `DistributionIT` exercises the named-module distribution, role checks,
+and CSV download and totals across the file-backed persistence restart.
 See `docs/business-rules.md` and `docs/implementation-status.md` for the
 current matrix and measured verification results.

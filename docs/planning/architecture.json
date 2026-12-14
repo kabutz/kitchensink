@@ -37,8 +37,8 @@
       "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
     ],
     "completion": [
-      "Run focused and packaged verification",
-      "Update implementation status and module documentation"
+      "For runtime or build changes, run the applicable focused and packaged verification and update the affected status and module documentation.",
+      "For documentation-only work, verify the cited sources, links and changed-file scope against the PR base."
     ],
     "exclusions": [
       "No application behavior outside this specification",
@@ -162,53 +162,49 @@
       "id": "KS-00-003",
       "feature": "KS-00-F2",
       "title": "Document migration and transaction ownership",
+      "kind": "documentation",
       "spec_refs": [
-        "specs/00-*.md",
-        "specs/00-architecture.md",
-        "docs/implementation-status.md"
+        "specs/00-architecture.md (Common contracts and ownership; Financial integration contracts)",
+        "specs/agents/00-shared-contract.md section 6",
+        "docs/module-dependencies.md (Registration and migration protocol)"
       ],
-      "objective": "Document migration and transaction ownership",
-      "assessment": "The JPMS dependency graph exists, but Workflow and Reporting are absent and named-module integration has gaps.",
+      "objective": "Give contributors a source-backed answer to two questions: who owns a migration and its registration, and who owns the writes and rollback for a business operation?",
+      "assessment": "Re-audited on master 0d5cecabe5b7a79dcd6acf5655374fa7043dc188. The app already lists Flyway locations, the registration protocol describes ranges, and the data-ownership record describes Platform number allocation. What is missing is a short guide connecting those records to the transaction boundary and distinguishing current behavior from proposed Workflow orchestration.",
       "requirements": [
-        "Complete document migration and transaction ownership without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "In docs/architecture.md, explain who supplies namespaced migrations in a reserved version range (module owner), who registers their discovery in erp-app (Core), and who verifies fresh install and upgrade (Core and Integration with the module owner). Link to the canonical location list and the existing registration protocol rather than duplicating the range table.",
+        "In docs/data-ownership.md, trace one integrated example: Platform number allocation. Identify its entity/series scope, caller-visible retry behavior, and which increment, allocation and audit writes roll back together. Link to the actual service and existing test evidence.",
+        "Explain the specified boundary for coupled stock and financial effects: Inventory owns stock and cost layers, Accounting owns journals, and Workflow is the intended coordinator through public APIs in one transaction. Distinguish this target from what is registered on master."
       ],
       "preserve": [
-        "Existing public contracts and module boundaries",
-        "Existing file-based H2 migration history",
-        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+        "Existing public contracts, behavior, migration history and ownership rules. After the one-time licensing baseline (#304), applied migrations are immutable; corrections are appended."
       ],
       "exclude": [
-        "Cross-module architectural redesign",
-        "Invented production accounting or security guarantees",
-        "Unrelated refactoring or framework replacement"
+        "No Java, SQL, Javadoc, configuration, tests, module registration, global implementation-status edits or new erp-architecture module.",
+        "Do not select, enable or test late lower-version migration handling (#305), implement Workflow or Reporting, or add posting, retry or permission behavior."
       ],
-      "role": "01",
+      "role": "01 Core (architecture records)",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Reference #305 as separate policy work, not a prerequisite or an integrated solution. Its operator and registration documents are read-only for #41."
       ],
       "modules": [
-        "module:architecture"
+        "architecture"
       ],
       "files": [
-        "erp-architecture/src/main/java"
+        "docs/architecture.md",
+        "docs/data-ownership.md"
       ],
       "acceptance": [
-        "Observable behavior for document migration and transaction ownership is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "A contributor can follow the two linked records to an actual migration, its owning module and the canonical Flyway discovery setting, and can find the fresh-install and previous-revision upgrade requirements without inferring an approved ordering workaround.",
+        "The number-allocation example identifies what persists on success, what is returned on an exact retry, and what is not persisted on rollback. Current behavior and the proposed Workflow boundary are clearly labeled and supported by references at the cited master revision.",
+        "Only the two named Markdown files change. In the PR, record the base SHA, checked source/test references and successful relative-link and diff checks."
       ],
       "regressions": [
-        "Document migration and transaction ownership: positive, negative, duplicate and boundary behavior",
-        "Entity isolation and persistence reload",
-        "Viewer/role denial and failure recovery"
+        "Documentation checks only: resolve new relative links at the PR revision, compare the example with the existing implementation/tests, inspect git diff --name-only against the base, and run git diff --check against the base. No new behavioral tests or packaged restart run are required for this leaf."
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
+        "production": 0,
+        "tests": 0,
         "docs": 55
       },
       "depends_on": [],
@@ -300,7 +296,7 @@
       "role": "01",
       "coordination": [
         "Integration (08) performs owner-assigned fresh/upgrade review",
-        "Documentation overlaps KS-00-003 (#41); the later PR rebases"
+        "KS-00-003 (#41) documents existing ownership in docs/architecture.md and docs/data-ownership.md only; no shared edit is needed."
       ],
       "modules": [
         "module:architecture"
