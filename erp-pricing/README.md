@@ -39,6 +39,12 @@ EUR 75 discounted merchandise net. These are teaching fixtures, not current
 or jurisdictionally valid rates. Administrators may create additional
 entity-scoped configuration.
 
+FX observations are scoped to one entity and a distinct supported EUR/GBP/USD
+source-target pair. Each pair and effective date may be recorded once per
+entity; an exact or conflicting replay is rejected without replacing the
+stored rate or adding an audit event. The entity functional currency does not
+need to appear as either side of a supported FX pair.
+
 ## Calculation policy
 
 See `docs/business-rules.md` for rule IDs, test evidence and the feature matrix.
