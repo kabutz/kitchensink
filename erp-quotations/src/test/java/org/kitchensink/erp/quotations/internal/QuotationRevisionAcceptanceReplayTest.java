@@ -26,6 +26,7 @@ import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.DiscountKind;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
@@ -173,6 +174,70 @@ class QuotationRevisionAcceptanceReplayTest {
                 + "WHERE entity_id = ? AND quote_id = ?", Integer.class, 1, quoteId));
         assertEquals(auditAfterAcceptance, platform.audit(ADMIN).size());
         assertTrue(detailPage(quoteId).contains("Accepted snapshot"));
+    }
+
+    /** QT-003/006/008: later Pricing changes affect new revisions, never persisted or accepted snapshots. */
+    @Test
+    void pricingDriftIsCapturedOnlyByNewRevisionsAndNotAcceptance() {
+        long customerId = crm.createAccount(ADMIN, 1, "QT-DRIFT-CUSTOMER", "Pricing Drift Customer",
+                AccountType.ORGANIZATION, null, "QT-DRIFT-CUSTOMER", null);
+        catalog.createFamily(ADMIN, 1, "QT-DRIFT-FAMILY", "Pricing drift products");
+        catalog.createCategory(ADMIN, 1, "QT-DRIFT-CATEGORY", "Pricing drift category", null);
+        catalog.createUnit(ADMIN, 1, "QT-DRIFT-EA", "Pricing drift each", "COUNT", BigDecimal.ONE);
+        long skuId = catalog.createProduct(ADMIN, 1, "QT-DRIFT-SKU", "Pricing drift product",
+                "QT-DRIFT-FAMILY", "QT-DRIFT-CATEGORY", "QT-DRIFT-EA", TrackingPolicy.BULK,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "QT-DRIFT-BOOK", "Pricing drift book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("100.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        var requestedLine = new QuotationLineRequest("BASE", "Standard", skuId, BigDecimal.ONE,
+                "QT-DRIFT-EA", false, 14, new BigDecimal("30.00"));
+
+        long quoteId = quotations.createQuote(ADMIN, 1, "QT-DRIFT-QUOTE", customerId, TODAY.plusDays(30),
+                priceBookId, "DE", "BASE", List.of(requestedLine));
+        var originalLine = quotations.lines(ADMIN, 1, quoteId, 1).getFirst();
+        assertEquals(new BigDecimal("119.00"), quotations.revision(ADMIN, 1, quoteId, 1).requiredTotal());
+        assertEquals(new BigDecimal("100.00"), originalLine.subtotal());
+        assertEquals(new BigDecimal("0.00"), originalLine.discount());
+        assertEquals(new BigDecimal("19.00"), originalLine.taxAmount());
+        assertEquals(new BigDecimal("119.00"), originalLine.grossAmount());
+
+        long promotionId = pricing.createPromotion(ADMIN, 1, "QT-DRIFT-PROMO", "Pricing drift promotion", skuId,
+                DiscountKind.PERCENT, new BigDecimal("10.00"), 10, true, TODAY, TODAY.plusDays(30));
+        pricing.changePromotionStatus(ADMIN, 1, promotionId, PricingStatus.ACTIVE);
+        assertEquals(originalLine, quotations.lines(ADMIN, 1, quoteId, 1).getFirst());
+
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        assertEquals(2, quotations.reviseQuote(ADMIN, 1, quoteId, TODAY.plusDays(30), priceBookId,
+                "DE", "BASE", List.of(requestedLine)));
+        var promotionalLine = quotations.lines(ADMIN, 1, quoteId, 2).getFirst();
+        assertEquals(QuotationStatus.SUPERSEDED, quotations.revision(ADMIN, 1, quoteId, 1).status());
+        assertEquals(originalLine, quotations.lines(ADMIN, 1, quoteId, 1).getFirst());
+        assertEquals(new BigDecimal("100.00"), promotionalLine.subtotal());
+        assertEquals(new BigDecimal("10.00"), promotionalLine.discount());
+        assertEquals(new BigDecimal("90.00"), promotionalLine.netAmount());
+        assertEquals(new BigDecimal("17.10"), promotionalLine.taxAmount());
+        assertEquals(new BigDecimal("107.10"), promotionalLine.grossAmount());
+        assertEquals(new BigDecimal("107.10"), quotations.revision(ADMIN, 1, quoteId, 2).requiredTotal());
+
+        quotations.submitRevision(ADMIN, 1, quoteId, 2);
+        quotations.approveRevision(ADMIN, 1, quoteId, 2, "");
+        quotations.acceptRevision(ADMIN, 1, quoteId, 2, "BASE", List.of());
+        var acceptedLines = quotations.acceptedLines(ADMIN, 1, quoteId);
+        assertEquals(new BigDecimal("90.0000"), acceptedLines.getFirst().unitPrice());
+        assertEquals(new BigDecimal("107.10"), acceptedLines.getFirst().grossAmount());
+
+        pricing.changePromotionStatus(ADMIN, 1, promotionId, PricingStatus.CLOSED);
+        long currentQuoteId = quotations.createQuote(ADMIN, 1, "QT-DRIFT-CURRENT", customerId, TODAY.plusDays(30),
+                priceBookId, "DE", "BASE", List.of(requestedLine));
+        assertEquals(new BigDecimal("119.00"), quotations.revision(ADMIN, 1, currentQuoteId, 1).requiredTotal());
+        assertEquals(originalLine, quotations.lines(ADMIN, 1, quoteId, 1).getFirst());
+        assertEquals(promotionalLine, quotations.lines(ADMIN, 1, quoteId, 2).getFirst());
+        assertEquals(acceptedLines, quotations.acceptedLines(ADMIN, 1, quoteId));
     }
 
     /**

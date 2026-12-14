@@ -1146,3 +1146,24 @@ Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 510
 Surefire tests and 18 packaged DistributionIT tests, with 0 failures/errors/skips.
 `scripts/check-licenses.sh` passed (1382 inspected files, 0 errors), and
 `git diff --check` passed.
+
+### Quotation pricing snapshot drift — issue #105 — 2026-12-14
+
+On `issue/105-ks-08-003-add-public-quote-snapshot-and-pricing-drift-checks`,
+based on `995ea33135f74e8b3d891a70cfef36a4225397a6`,
+`QuotationRevisionAcceptanceReplayTest.pricingDriftIsCapturedOnlyByNewRevisionsAndNotAcceptance`
+checks the existing public quotation APIs across committed service calls. A
+revision at EUR 100.00 plus EUR 19.00 tax remains EUR 119.00 after a 10%
+promotion is activated; its next revision snapshots EUR 10.00 discount, EUR
+90.00 net, EUR 17.10 tax and EUR 107.10 gross. Acceptance persists EUR 90.0000
+unit price and EUR 107.10 gross. Closing the promotion restores a new quote to
+EUR 119.00 while both historical revisions and the accepted snapshot remain
+unchanged. No production code, public signatures or migrations changed.
+
+`./mvnw -B -pl erp-quotations -am verify` passed all 8 reactor entries and all
+11 Quotations tests, with 0 failures, errors or skips. The packaged
+`DistributionIT` suite passed all 18 tests in the root clean verification.
+Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 515
+Surefire tests and 18 packaged tests, with 0 failures, errors or skips.
+`JdbcQuotationService` coverage is 454/491 lines (92.5%) and 157/224 branches
+(70.1%). `scripts/check-licenses.sh` passed (1382 files, 0 errors).
