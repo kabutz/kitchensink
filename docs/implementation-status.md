@@ -85,6 +85,13 @@ failure at `DistributionIT.java:392` (16 acceptance tests, 1 failure, 0 errors
 or skips). All other 23 reactor modules, including Pricing, succeeded; that
 Pricing change did not modify Platform or acceptance-test code.
 
+After merging master at `e577a621` on 2026-12-14, the Java 25 targeted
+`PricingServiceTest,PricingFxObservationReplayTest` run passed 12 tests.
+Root `./mvnw -B clean verify` passed Pricing but failed in
+`SubscriptionServiceTest.plansContractsSearchAndOwnership` at line 127
+(24 Subscription tests, 1 failure); subsequent reactor modules and packaged
+acceptance were skipped. This PR does not change Subscription files.
+
 ### Sales amendment and billing edge verification — issue #111 — 2026-12-13
 
 Added `SalesServiceTest.amendmentAndBillingBoundariesReconcile` for the
