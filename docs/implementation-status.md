@@ -1105,3 +1105,44 @@ remains issue #178. No final financial posting is introduced.
 Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 503
 Surefire tests and 18 packaged `DistributionIT` tests, with 0 failures,
 errors or skips. The additional Projects packaged script above also passed.
+
+## Shift overlap and attendance correction safeguards — issue #183
+
+`WorkforceAttendanceSafeguardsTest` adds four committed-transaction regressions
+for WF-003/005/012. Exact 12-hour work and 11-hour rest boundaries work in either
+insertion order; one-second violations, overlaps, duplicate intervals and
+foreign-entity/Viewer writes fail. Concurrent overlapping requests leave one
+shift/history/audit. Concurrent exact-key corrections leave one source change
+and one immutable before/after record; exact correction retries after approval
+return history without editing the approved source. New approved-source edits,
+conflicting replays and no-op corrections fail. Injected final audit failures
+roll back shifts or source/correction/history together; retry recovers once.
+Existing runtime logic already enforces these cases. No public signature,
+runtime algorithm, immutable migration or downstream ownership changed.
+
+Java 25 focused `./mvnw -B -pl erp-workforce -am
+-Dtest=WorkforceAttendanceSafeguardsTest -Dsurefire.failIfNoSpecifiedTests=false
+test` passed 4/4. Targeted `./mvnw -B -pl erp-workforce -am verify` passed all
+five reactor entries and 27 Workforce tests, with 0 failures/errors/skips.
+Module JaCoCo coverage is 1106/1161 lines (95.3%) and 430/548 branches (78.5%);
+`JdbcWorkforceService` is 918/966 lines (95.0%) and 414/530 branches (78.1%).
+Workforce remains below the 85% business-logic branch target; this issue does
+not claim full-module coverage completion or broaden into unrelated workflows.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3
+erp-workforce/src/test/scripts/packaged-attendance.py` passed its real HTTP/JPMS
+scenario on port 8086 with a disposable file H2 DB: shift overlap rejection,
+submitted correction and history replay, restart/persisted reload, exact retry
+after approval, rejected new approved-source edits and Viewer redaction/write
+denial. Both processes stopped and the database was removed. The initial script
+incorrectly assumed ISO dates in localized correction-history text; its exact
+calendar/hour assertion now accepts that existing day/month/year rendering.
+The script's port probe also handles recently closed sockets while refusing an
+active listener. No application behavior was changed to accommodate these checks.
+Scoped `./mvnw -B -pl erp-workforce -am javadoc:javadoc` passed, with existing
+missing-documentation warnings (100 reported in Workforce).
+
+Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 510
+Surefire tests and 18 packaged DistributionIT tests, with 0 failures/errors/skips.
+`scripts/check-licenses.sh` passed (1382 inspected files, 0 errors), and
+`git diff --check` passed.
