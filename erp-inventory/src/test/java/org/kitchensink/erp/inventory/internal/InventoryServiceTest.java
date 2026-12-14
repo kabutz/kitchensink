@@ -340,14 +340,15 @@ class InventoryServiceTest {
         String issueReference = "TCI-" + suffix;
         long transfer = inventory.createTransfer(ADMIN, entityId, reference, bin, secondBin, DATE,
                 "Competing source use", List.of(item(bulkSku, "3", "EA", "0", null, null, List.of())));
+        String bulkSkuCode = catalog.sku(ADMIN, entityId, bulkSku).sku();
         int auditBeforeCompetition = platform.audit(ADMIN).size();
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
         boolean transferWon;
         boolean issueWon;
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var dispatch = executor.submit(() -> tryTransferDispatch(ready, start, transfer));
-            var issue = executor.submit(() -> tryCompetingIssue(ready, start, issueReference));
+            var dispatch = executor.submit(() -> tryTransferDispatch(ready, start, transfer, bulkSkuCode));
+            var issue = executor.submit(() -> tryCompetingIssue(ready, start, issueReference, bulkSkuCode));
             assertTrue(ready.await(5, TimeUnit.SECONDS));
             start.countDown();
             transferWon = dispatch.get(10, TimeUnit.SECONDS);
@@ -2135,18 +2136,22 @@ class InventoryServiceTest {
         assertThrows(SecurityException.class, () -> inventory.postReceipt(VIEWER, entityId, receipt));
     }
 
-    private boolean tryTransferDispatch(CountDownLatch ready, CountDownLatch start, long transfer) throws Exception {
+    private boolean tryTransferDispatch(CountDownLatch ready, CountDownLatch start, long transfer,
+                                        String expectedSkuCode) throws Exception {
         ready.countDown();
         assertTrue(start.await(5, TimeUnit.SECONDS));
         try {
             inventory.dispatchTransfer(ADMIN, entityId, transfer);
             return true;
         } catch (IllegalArgumentException ex) {
+            assertEquals("Insufficient unreserved, unexpired stock for " + expectedSkuCode
+                    + "; short by 1.000000 EA.", ex.getMessage());
             return false;
         }
     }
 
-    private boolean tryCompetingIssue(CountDownLatch ready, CountDownLatch start, String reference) throws Exception {
+    private boolean tryCompetingIssue(CountDownLatch ready, CountDownLatch start, String reference,
+                                     String expectedSkuCode) throws Exception {
         ready.countDown();
         assertTrue(start.await(5, TimeUnit.SECONDS));
         try {
@@ -2154,6 +2159,8 @@ class InventoryServiceTest {
                     List.of(item(bulkSku, "3", "EA", "0", null, null, List.of())));
             return true;
         } catch (IllegalArgumentException ex) {
+            assertEquals("Insufficient unreserved, unexpired stock for " + expectedSkuCode
+                    + "; short by 1.000000 EA.", ex.getMessage());
             return false;
         }
     }
