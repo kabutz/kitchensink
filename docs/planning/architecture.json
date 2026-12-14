@@ -269,6 +269,74 @@
       },
       "depends_on": [],
       "gates": []
+    },
+    {
+      "id": "KS-00-005",
+      "feature": "KS-00-F2",
+      "title": "Adopt verified ordering for later-arriving lower-version Flyway migrations",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md",
+        "docs/module-dependencies.md",
+        "specs/extras/01-Licensing.md"
+      ],
+      "objective": "Adopt a documented, tested Flyway policy (out-of-order with guardrails) so lower-range module migrations can be registered after V25001 without breaking upgrades",
+      "assessment": "Verified with Flyway 12.11.0/H2 2.5.252: adding V14001 to a database that already contains V25001 fails validation by default; fresh databases apply in version order. Every range except Demo Data is below V25001.",
+      "requirements": [
+        "Set spring.flyway.out-of-order=true with validate-on-migrate kept; no repair, baseline, clean or ignore patterns",
+        "Append-only, increasing versions per module range; migrations reference only own or lower-range dependency objects",
+        "Test upgrade with a test-only lower-version fixture, re-validation, checksum rejection and fresh/upgrade schema equivalence",
+        "Document the policy in module-dependencies, operator guide, Core handoff and implementation status"
+      ],
+      "preserve": [
+        "Existing migration files, checksums, reserved ranges and single flyway_schema_history",
+        "File-based H2; Java 25, Spring Boot, Maven, JPMS"
+      ],
+      "exclude": [
+        "Registering Manufacturing, Service or Quality",
+        "Editing module migrations or module code",
+        "Upgrades from pre-licensing development databases"
+      ],
+      "role": "01",
+      "coordination": [
+        "Integration (08) performs owner-assigned fresh/upgrade review",
+        "Documentation overlaps KS-00-003 (#41); the later PR rebases"
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "erp-app/src/main/resources/application.properties",
+        "erp-app/src/test/java/org/kitchensink/erp/app",
+        "docs/module-dependencies.md",
+        "docs/operator-guide.md",
+        "docs/agents/core/handoff.md",
+        "docs/implementation-status.md"
+      ],
+      "acceptance": [
+        "Upgrade from the licensed baseline with a late lower-version migration succeeds and re-validates",
+        "Fresh and upgraded schemas are equivalent",
+        "Edited applied migrations still fail validation",
+        "./mvnw clean verify passes"
+      ],
+      "regressions": [
+        "Late lower-version migration upgrade and restart validation",
+        "Fresh versus upgraded schema equivalence",
+        "Checksum mismatch rejection",
+        "Existing target=01024 and packaged restart tests"
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 5,
+        "tests": 250,
+        "docs": 80
+      },
+      "depends_on": [],
+      "gates": [
+        "#304 licensing merged (licensed migration baseline)",
+        "Owner approval of out-of-order policy (veto window on #305)",
+        "Owner-assigned Integration review"
+      ]
     }
   ]
 }

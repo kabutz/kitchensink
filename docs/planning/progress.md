@@ -34,3 +34,13 @@ The first five ready issues per role are live in GitHub and can be selected with
 - 261 permanent ID mappings in `issue-mapping.json`.
 - Fixed Assets native dependencies and Subscriptions mappings remain preserved.
 - Next work is dispatcher-driven; the planning agent no longer assigns or implements issues.
+
+## Re-planning log
+
+### Registration ownership and Flyway ordering (master `2d01f01`)
+
+- **#305 [KS-00-005]** (new, Core, blocked by #304 plus an owner veto window) adopts `spring.flyway.out-of-order=true` with guardrails. Adding a lower-range migration to a database that already has V25001 fails validation by default; this was verified with Flyway 12.11.0 and H2 2.5.252.
+- **#151 [KS-14-001]** is re-owned from Manufacturing to Core: every registration file is Core-owned under shared contract §6. It is blocked by #305.
+- **#167 [KS-16-001]** (blocked by #305) and **#159 [KS-15-001]** are blocked pending a split into a Core registration leaf and a Manufacturing domain leaf.
+- **Reactivation:** #304 merges → Planning marks #305 ready under the dispatcher lock → #305 merges → Planning marks #151 ready. Native `blocked_by` links enforce the order.
+- **Manufacturing worktree:** its 148 staged paths equal `8dada80` and are a stale-worktree reversal of merged master work. None of them is Manufacturing work. The attribution and recovery steps are on #151.
