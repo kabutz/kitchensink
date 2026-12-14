@@ -3,14 +3,14 @@
 
 AI-generated educational example. Not production software.
 
-## Current issue #81 checkpoint — 2026-12-14
+## Issue #81 submitted checkpoint — 2026-12-14
 
-- Assignment/status: Dispatcher-assigned issue #81 is the only Finance issue in `status:in-progress`; #127 and #128 are closed after PRs #284 and #285 merged. Branch: `issue/81-ks-05-003-add-accounting-csv-export-and-reconciliation-edge-case`, started from fresh master `db2dec9`.
+- Assignment/status: Dispatcher-assigned issue #81 is in `status:review` on PR #322; #127 and #128 are closed after PRs #284 and #285 merged. Branch: `issue/81-ks-05-003-add-accounting-csv-export-and-reconciliation-edge-case`, started from fresh master `db2dec9`.
 - Scope: `GET /accounting/reports.csv` exports the existing trial-balance, P&amp;L and balance-sheet queries with their date defaults/filters and selected session entity. CSV is UTF-8/CRLF, preserves row order and exact amounts, quotes and neutralizes text, and uses distinct `TOTAL`, `NET_RESULT` and `BALANCE_CHECK` records. The reports page labels the balance-sheet residual “Balance check”; no public API, posting path or migration changed.
 - Regressions: `AccountingCsvTest` and `AccountingWebTest` cover quoted/formula text, exact totals, reversal and source retry, draft exclusion, all report types, invalid report/date inputs, selected entity currency, Viewer membership denial and download headers. `DistributionIT.accountingJournalPostsAndPersistsAcrossRestart` checks the CSV download and totals before and after the file-backed server restart.
 - Verification: Java 25 focused Accounting command passed five tests with 0 failures/errors/skips. Java 25 acceptance reactor command completed all 24 reactor entries and passed all 18 packaged `DistributionIT` tests with 0 failures/errors/skips.
 - Documentation: `erp-accounting/README.md`, `docs/business-rules.md` (ACCT-015), and `docs/implementation-status.md` record the format, reconciliation semantics, scope and results.
-- Publication checkpoint: all ten issue-specific files are staged and the complete diff was reviewed. `scripts/check-licenses.sh` passed (1,384 files); staged/unstaged `git diff --check` and the focused Accounting Javadoc build passed. No commit or PR has been published yet; keep issue #81 in progress until publication is complete. `origin/master` is two Risk-only commits ahead of this branch's `db2dec9` base; no Accounting conflict or required sync was found.
+- Publication: [PR #322](https://github.com/kabutz/kitchensink/pull/322), commit `89232b0a8773bcdf4b03c85e4efafbefea9e05e9`, is linked to issue #81 and the issue is `status:review`. GitHub reports the PR open and mergeable, with no status checks reported yet. License, staged/unstaged diff and focused Accounting Javadoc checks passed. `origin/master` is two Risk-only commits ahead of this branch's `db2dec9` base; no Accounting conflict or required sync was found.
 
 ## Current issue #127 checkpoint
 
