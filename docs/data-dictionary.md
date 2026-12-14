@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 This describes the schema after platform migrations V01001–V01025, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
 Accounting migration V05001, Inventory migration V06001 and Procurement
-migration V07001, and Storefront migrations V21001–V21002. Each module owns and writes its listed tables;
+migrations V07001–V07002, and Storefront migrations V21001–V21002. Each module owns and writes its listed tables;
 other modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
@@ -174,7 +174,7 @@ the future boundary for accounting and commercial source-document effects.
 All quantities are stored in the Catalog SKU base unit with six decimal
 places; per-layer value is rounded to cents HALF_UP.
 
-Procurement tables are created by V07001 and owned by `erp-procurement`:
+Procurement tables are created by V07001 and extended by V07002; they are owned by `erp-procurement`:
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
@@ -195,9 +195,10 @@ Procurement tables are created by V07001 and owned by `erp-procurement`:
 | `procurement_supplier_acknowledgment` | `entity_id`, `purchase_order_id`, `supplier_reference VARCHAR(60)`, `acknowledged_on`, `acknowledged_by` | One acknowledgment per order, keyed by entity/order. |
 | `procurement_receipt` | `id`, `entity_id`, `purchase_order_id`, `source_key VARCHAR(80)`, `reference VARCHAR(40)`, `received_on`, `status`, creator and time | Source key and reference are entity-unique; order FK is entity-scoped. The source key makes receipt retries idempotent when payloads match. |
 | `procurement_receipt_line` | `entity_id`, `receipt_id`, `purchase_order_id`, `line_number`, `order_line_number`, `sku_id`, `sku_code`, `quantity DECIMAL(19,6)`, `unit_code`, `lot_code`, `supplier_serial` | Composite keys bind to receipt, order and order line in the same entity. SKU and line identifiers are receipt-time snapshots. |
-| `procurement_supplier_return` | `id`, `entity_id`, `reference VARCHAR(40)`, `receipt_id`, `line_number`, `quantity DECIMAL(19,6)`, `returned_on`, `reason`, `status`, creator and time | Reference is entity-unique; composite FK binds return to a recorded receipt line. Service caps cumulative returns per receipt line. |
+| `procurement_supplier_return` | `id`, `entity_id`, `reference VARCHAR(40)`, `receipt_id`, `line_number`, `quantity DECIMAL(19,6)`, `returned_on`, `reason`, `status`, creator and time | Reference is entity-unique; composite FK binds return to a recorded receipt line. Service caps net returns per receipt line; the original row is never edited or deleted. |
+| `procurement_supplier_return_reversal` | `id`, `entity_id`, `supplier_return_id`, `reference VARCHAR(40)`, `reversed_on`, `reason VARCHAR(240)`, `created_by`, `created_at` | Unique `(entity_id, reference)` and `(entity_id, supplier_return_id)`; composite FK binds reversal to one same-entity return. Append-only reversal makes the original return read as `REVERSED` and restores net returned quantity once; no Inventory or journal write. |
 | `procurement_supplier_rating` | `id`, `entity_id`, `supplier_id`, `rated_on`, delivery/quality/service scores, `weighted_score DECIMAL(4,2)`, `note`, `rated_by`, `created_at` | Same-entity CRM supplier FK; each score and weighted value is constrained to 1–5. Ratings are append-only observations. |
-| `procurement_history` | `id`, `entity_id`, `document_type VARCHAR(24)`, `document_id`, `status VARCHAR(20)`, `note VARCHAR(240)`, `changed_by`, `changed_at` | Indexed by entity/type/document/ID; stores append-only status and decision notes for supplier controls, contracts, requisitions, RFQs, bids, orders, receipts and returns. |
+| `procurement_history` | `id`, `entity_id`, `document_type VARCHAR(24)`, `document_id`, `status VARCHAR(20)`, `note VARCHAR(240)`, `changed_by`, `changed_at` | Indexed by entity/type/document/ID; stores append-only status and decision notes for supplier controls, contracts, requisitions, RFQs, bids, orders, receipts and returns, including `REVERSED` return events. |
 
 Procurement writes only its owned tables and calls public Platform, CRM,
 Catalog and Pricing contracts for access, audit, supplier/SKU identity, unit

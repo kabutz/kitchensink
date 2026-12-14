@@ -708,6 +708,7 @@ class DistributionIT {
 
             dashboard = get(client, base);
             assertTrue(dashboard.body().contains("QA Entity Two"));
+            assertTrue(dashboard.body().contains("Viewer access: granted"));
             assertEquals(302, post(client, base.resolve("/locations"),
                     "code=QA2-LOC&name=QA2+Location&_csrf="
                             + csrf(dashboard.body())).statusCode());
@@ -717,6 +718,12 @@ class DistributionIT {
                             + csrf(dashboard.body())).statusCode());
 
             dashboard = get(client, base);
+            // PL-022 auto-grants the original viewer; this scenario explicitly revokes that membership.
+            assertEquals(302, post(client, base.resolve("/entity/viewer-access"),
+                    "allowed=false&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertTrue(dashboard.body().contains("Viewer access: revoked"));
+
             assertEquals(302, post(client, base.resolve("/persona"),
                     "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
             HttpResponse<String> viewerDashboard = get(client, base);
@@ -727,6 +734,10 @@ class DistributionIT {
                     viewerDashboard.body());
             assertFalse(viewerDashboard.body().contains("QA Entity Two"),
                     viewerDashboard.body());
+            HttpResponse<String> revokedEntityTwoLocations =
+                    get(client, base.resolve("/locations/search?text=QA2-LOC"));
+            assertTrue(revokedEntityTwoLocations.body().contains("No matching locations."),
+                    revokedEntityTwoLocations.body());
 
             HttpResponse<String> entityOneNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-ONE"));
@@ -756,8 +767,10 @@ class DistributionIT {
             viewerDashboard = get(client, base);
             assertTrue(viewerDashboard.body().contains("QA Entity Two"),
                     viewerDashboard.body());
-            assertTrue(viewerDashboard.body().contains("QA2LOC - QA2 Location"),
-                    viewerDashboard.body());
+            HttpResponse<String> entityTwoLocations =
+                    get(client, base.resolve("/locations/search?text=QA2-LOC"));
+            assertTrue(entityTwoLocations.body().contains("QA2-LOC - QA2 Location ACTIVE"),
+                    entityTwoLocations.body());
             entityTwoNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-TWO"));
             assertTrue(entityTwoNotifications.body().contains("ENTITY-TWO-NOTICE"),
@@ -810,7 +823,7 @@ class DistributionIT {
             HttpResponse<String> entityOne = get(client, base);
             assertTrue(entityOne.body().contains("KitchenSink Europe Ltd."),
                     entityOne.body());
-            assertFalse(entityOne.body().contains("QA Entity Two"),
+            assertTrue(entityOne.body().contains("Selected: <strong>KitchenSink Europe Ltd. (EUR)</strong>"),
                     entityOne.body());
             HttpResponse<String> entityOneNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-ONE"));
@@ -2522,7 +2535,7 @@ class DistributionIT {
     }
 
     /**
-     * Exercises supplier blocking, purchase approval, receipt, viewer denial and restart persistence.
+     * Exercises supplier blocking, purchase approval, return reversal, viewer denial and restart persistence.
      * @throws Exception if the module-path process or HTTP exchange fails
      */
     @Test
@@ -2537,6 +2550,7 @@ class DistributionIT {
         Path log = temporary.resolve("procurement-server.log");
         Process server = start(port, log);
         String orderId;
+        String receiptId;
         try {
             HttpResponse<String> dashboard = awaitServer(client, base, server);
             assertTrue(dashboard.body().contains("Procurement and suppliers"));
@@ -2624,6 +2638,28 @@ class DistributionIT {
             assertTrue(orderPage.body().contains("RECEIVED"));
             assertTrue(orderPage.body().contains("3.000000"));
 
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
+            Matcher receiptMatcher = Pattern.compile("href=\"/procurement/receipts/(\\d+)\"")
+                    .matcher(procurementPage.body());
+            assertTrue(receiptMatcher.find(), procurementPage.body());
+            receiptId = receiptMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/procurement/receipts/" + receiptId + "/returns"),
+                    "lineNumber=1&reference=PROC-RETURN-1&quantity=1&returnedOn=2030-06-17"
+                            + "&reason=Entered+in+error&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-1"));
+            Matcher returnMatcher = Pattern.compile("action=\"/procurement/returns/(\\d+)/reverse\"")
+                    .matcher(procurementPage.body());
+            assertTrue(returnMatcher.find(), procurementPage.body());
+            String returnId = returnMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/procurement/returns/" + returnId + "/reverse"),
+                    "reference=PROC-RETURN-REV-1&reversedOn=2030-06-18&reason=Entered+in+error&_csrf="
+                            + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
+            assertTrue(procurementPage.body().contains("REVERSED"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "0.000000");
+
             dashboard = get(client, base);
             assertEquals(302, post(client, base.resolve("/persona"),
                     "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
@@ -2642,11 +2678,26 @@ class DistributionIT {
 
         server = start(port, log);
         try {
-            awaitServer(client, base, server);
+            HttpResponse<String> restartedDashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restartedDashboard.body())).statusCode());
             HttpResponse<String> procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
             assertEquals(200, procurementPage.statusCode());
             assertTrue(procurementPage.body().contains("PROC-RCV-1"));
             assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body().contains("RECEIVED"));
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
+            assertTrue(procurementPage.body().contains("REVERSED"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "0.000000");
+            assertEquals(302, post(client, base.resolve("/procurement/receipts/" + receiptId + "/returns"),
+                    "lineNumber=1&reference=PROC-RETURN-RETRY-1&quantity=3&returnedOn=2030-06-19"
+                            + "&reason=Replacement+return&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-RETRY-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-RETRY-1"));
+            assertTrue(procurementPage.body().contains("RECORDED"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "3.000000");
         } finally {
             stop(server);
         }
@@ -3438,6 +3489,16 @@ class DistributionIT {
         Matcher matcher = CSRF.matcher(html);
         assertTrue(matcher.find(), "CSRF token missing");
         return URLEncoder.encode(matcher.group(1), StandardCharsets.UTF_8);
+    }
+
+    private static void assertReturnedQuantity(String html, int lineNumber, String expected) {
+        Matcher row = Pattern.compile("(?s)<tr data-line-number=\"" + lineNumber + "\">(.*?)</tr>")
+                .matcher(html);
+        assertTrue(row.find(), "Purchase-order line not found: " + lineNumber);
+        Matcher returnedCell = Pattern.compile("<td data-field=\"returned\">([^<]*)</td>")
+                .matcher(row.group(1));
+        assertTrue(returnedCell.find(), "Returned cell not found for line " + lineNumber);
+        assertEquals(expected, returnedCell.group(1));
     }
 
     private static void assertCurrentShipmentStatus(String html, String expected) {
