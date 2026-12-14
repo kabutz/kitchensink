@@ -121,6 +121,24 @@ public interface SubscriptionService {
     int previewRenewals(Actor actor, long entityId, LocalDate throughDate);
 
     /**
+     * Searches entity contracts with unpreviewed periods eligible through an inclusive as-of date.
+     * This read does not create previews or advance contract state; viewers may use it.
+     *
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param asOfDate inclusive date, no later than today
+     * @param text literal, case-insensitive contract-reference substring
+     * @param page zero-based page, at most 1000
+     * @param size page size from 1 to 100
+     * @return matching contracts ordered by reference, with their oldest unpreviewed period and count
+     * @throws IllegalArgumentException for an invalid date, filter, entity, or page
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    SubscriptionPage<SubscriptionDueContract> searchDueContracts(Actor actor, long entityId,
+                                                                  LocalDate asOfDate, String text,
+                                                                  int page, int size);
+
+    /**
      * Reads an entity's immutable renewal previews newest first.
      */
     SubscriptionPage<SubscriptionBillingPreview> searchBillingPreviews(Actor actor, long entityId,
