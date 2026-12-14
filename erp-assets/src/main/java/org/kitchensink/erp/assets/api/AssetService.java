@@ -177,19 +177,22 @@ public interface AssetService {
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId IN_SERVICE asset
-     * @param disposedOn non-future month-end with approved depreciation preview
+     * @param disposedOn non-future month-end on/after service; an approved same-month preview is required while useful life
+     *                   remains
      * @param proceeds nonnegative exact two-decimal proceeds
      * @param reference entity-unique disposal reference
      * @param reason disposal rationale
      * @param idempotencyKey exact request replay key
-     * @return disposal estimate; no derecognition journal or cash receipt is posted
+     * @return disposal estimate using the approved month or the final accepted carrying value; no journal or cash receipt
+     *         is posted
      */
     AssetDisposalPreview disposeAsset(Actor actor, long entityId, long assetId, LocalDate disposedOn,
                                       BigDecimal proceeds, String reference, String reason,
                                       String idempotencyKey);
 
     /**
-     * Closes the asset register preview for one month after all eligible active assets are previewed.
+     * Closes one asset-register month after each asset's eligible depreciation preview is approved; completed schedules
+     * need no zero-value preview.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param periodStartsOn first day of a month

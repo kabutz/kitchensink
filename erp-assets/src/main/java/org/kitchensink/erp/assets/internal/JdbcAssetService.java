@@ -743,14 +743,27 @@ public class JdbcAssetService implements AssetService {
         }
         ensureOpenAssetPeriod(entityId, disposedOn.withDayOfMonth(1));
         LocalDate monthStart = disposedOn.withDayOfMonth(1);
+        if (exists("""
+                SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on > ?
+                """, entityId, assetId, monthStart)) {
+            throw new IllegalStateException("Asset cannot be disposed before a later recorded depreciation preview.");
+        }
         List<DepreciationPreview> depreciation = jdbc.query("""
                 SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
                     AND period_starts_on = ?
                 """, DEPRECIATION_ROW, entityId, assetId, monthStart);
-        if (depreciation.isEmpty() || depreciation.getFirst().status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
+        BigDecimal carryingValue;
+        if (depreciation.isEmpty()) {
+            if (requiresDepreciationPreview(entityId, asset, monthStart)) {
+                throw new IllegalStateException("Approve the disposal-month depreciation preview before disposal.");
+            }
+            carryingValue = carryingBefore(entityId, asset, monthStart);
+        } else if (depreciation.getFirst().status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
             throw new IllegalStateException("Approve the disposal-month depreciation preview before disposal.");
+        } else {
+            carryingValue = depreciation.getFirst().closingCarryingValue();
         }
-        BigDecimal carryingValue = depreciation.getFirst().closingCarryingValue();
         BigDecimal gainLoss = exactProceeds.subtract(carryingValue);
         Instant now = clock.instant();
         long disposalId = insert("""
@@ -799,10 +812,18 @@ public class JdbcAssetService implements AssetService {
                 ORDER BY id
                 """, (rs, row) -> rs.getLong("id"), entityId, periodEndsOn, periodStartsOn);
         for (Long assetId : assets) {
-            if (!exists("""
-                    SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
-                        AND period_starts_on = ? AND status = 'APPROVED_PREVIEW'
-                    """, entityId, assetId, periodStartsOn)) {
+            List<DepreciationPreview> depreciation = jdbc.query("""
+                    SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                        AND period_starts_on = ?
+                    """, DEPRECIATION_ROW, entityId, assetId, periodStartsOn);
+            if (!depreciation.isEmpty()) {
+                if (depreciation.getFirst().status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
+                    throw new IllegalStateException("Approve every eligible asset depreciation preview before close.");
+                }
+                continue;
+            }
+            Asset asset = requireAsset(entityId, assetId);
+            if (requiresDepreciationPreview(entityId, asset, periodStartsOn)) {
                 throw new IllegalStateException("Approve every eligible asset depreciation preview before close.");
             }
         }
@@ -985,6 +1006,23 @@ public class JdbcAssetService implements AssetService {
         AssetEstimateRevision revision = revisions.getFirst();
         return new Estimates(revision.residualValue(), revision.usefulLifeMonths(),
                 revision.method(), revision.decliningAnnualRate());
+    }
+
+    private boolean requiresDepreciationPreview(long entityId, Asset asset, LocalDate periodStart) {
+        LocalDate firstServiceMonth = asset.inServiceOn().withDayOfMonth(1);
+        LocalDate nextExpected = nextExpectedPeriod(entityId, asset.id(), firstServiceMonth);
+        if (nextExpected.isBefore(periodStart) && hasDepreciationMonth(entityId, asset, nextExpected)) {
+            throw new IllegalStateException("Approve the missing eligible depreciation preview for "
+                    + nextExpected + " before continuing.");
+        }
+        return hasDepreciationMonth(entityId, asset, periodStart);
+    }
+
+    private boolean hasDepreciationMonth(long entityId, Asset asset, LocalDate periodStart) {
+        LocalDate firstServiceMonth = asset.inServiceOn().withDayOfMonth(1);
+        Estimates estimates = estimatesFor(entityId, asset, periodStart);
+        LocalDate lifeEndsOn = firstServiceMonth.plusMonths(estimates.usefulLifeMonths());
+        return periodStart.isBefore(lifeEndsOn);
     }
 
     private BigDecimal carryingBefore(long entityId, Asset asset, LocalDate periodStart) {

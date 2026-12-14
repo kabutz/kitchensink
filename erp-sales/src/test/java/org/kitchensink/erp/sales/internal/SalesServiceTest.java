@@ -197,6 +197,22 @@ class SalesServiceTest {
         assertEquals(quoteId, firstOrder.quotationId());
         assertEquals(new BigDecimal("119.00"), firstOrder.grossAmount());
         assertEquals("QUOTE", firstOrder.lines().getFirst().priceSource());
+        int amendmentsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, first);
+        int historyBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, first);
+        int auditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, first, 1,
+                new BigDecimal("3.000001"), null, "Cannot exceed accepted quote quantity."));
+        assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, first, 1,
+                BigDecimal.ONE, new BigDecimal("100.01"), "Cannot change quote price."));
+        assertEquals(amendmentsBefore, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, first));
+        assertEquals(historyBefore, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, first));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, first)
+                .lines().getFirst().orderedQuantity());
         sales.createOrderFromQuote(ADMIN, 1, "SA-QUOTE-ORDER-2-" + suffix,
                 quoteId, DATE, List.of(new SalesQuoteLineRequest(1, new BigDecimal("2"))));
         assertThrows(IllegalArgumentException.class, () -> sales.createOrderFromQuote(ADMIN, 1,
@@ -266,6 +282,106 @@ class SalesServiceTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
         assertEquals(1, inventory.searchMovements(VIEWER, 1, "RSV-SO-", 0, 100).entries().size());
+    }
+
+    /** SA-004/SA-010: Exact quantity floor and shipped billing remainder preserve atomic retry semantics. */
+    @Test
+    void amendmentAndBillingBoundariesReconcile() {
+        long bin = stockBin();
+        receive(bin, "1");
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        String reference = "SA-EDGE-" + suffix;
+        long orderId = sales.createOrder(ADMIN, 1, reference, accountId, priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long shippedReservation = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-EDGE-SHIP-" + suffix,
+                new BigDecimal("0.5"), DATE, null, null);
+        sales.fulfillReservation(ADMIN, 1, shippedReservation, "SA-EDGE-FUL-" + suffix);
+        sales.reserveLine(ADMIN, 1, orderId, 1, "SA-EDGE-RESERVE-" + suffix,
+                new BigDecimal("0.25"), DATE, null, null);
+        platform.createLegalEntity(ADMIN, "SA-EDGE-OTHER-" + suffix, "Sales edge entity " + suffix, "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("SA-EDGE-OTHER-" + suffix))
+                .findFirst().orElseThrow().id();
+        int amendmentsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int historyBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int auditBefore = platform.audit(ADMIN).size();
+
+        assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, orderId, 1,
+                new BigDecimal("0.749999"), null, "Below reserved and shipped quantity."));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.amendLine(ADMIN, 1, orderId, 1, BigDecimal.ZERO, null, "Zero is invalid."));
+        assertThrows(SecurityException.class, () -> sales.amendLine(VIEWER, 1, orderId, 1,
+                new BigDecimal("0.750000"), null, "Viewer cannot amend."));
+        assertThrows(IllegalArgumentException.class, () -> sales.order(VIEWER, otherEntityId, orderId));
+        assertTrue(sales.billingCandidates(VIEWER, otherEntityId, reference, 0, 10).entries().isEmpty());
+        assertEquals(amendmentsBefore, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(historyBefore, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        var unchanged = sales.order(ADMIN, 1, orderId);
+        assertEquals(new BigDecimal("2.000000"), unchanged.lines().getFirst().orderedQuantity());
+        assertEquals(new BigDecimal("0.500000"), unchanged.lines().getFirst().shippedQuantity());
+        assertEquals(new BigDecimal("0.250000"), unchanged.lines().getFirst().reservedQuantity());
+        assertEquals(new BigDecimal("238.00"), unchanged.grossAmount());
+
+        sales.amendLine(ADMIN, 1, orderId, 1, new BigDecimal("0.750000"), null,
+                "Reduce to reserved plus shipped quantity.");
+        var amended = sales.order(ADMIN, 1, orderId);
+        assertEquals(SalesOrderStatus.PARTIALLY_FULFILLED, amended.status());
+        assertEquals(new BigDecimal("0.750000"), amended.lines().getFirst().orderedQuantity());
+        assertEquals(new BigDecimal("75.00"), amended.netAmount());
+        assertEquals(new BigDecimal("14.25"), amended.taxAmount());
+        assertEquals(new BigDecimal("89.25"), amended.grossAmount());
+        assertEquals(new BigDecimal("3.75"), amended.commissionEstimate());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_amendment "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(historyBefore + 1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        int auditAfterAmendment = platform.audit(ADMIN).size();
+        assertEquals(auditBefore + 1, auditAfterAmendment);
+        assertEquals(new BigDecimal("0.500000"), sales.billingCandidates(VIEWER, 1, reference, 0, 10)
+                .entries().getFirst().billableQuantity());
+
+        int historyBeforeBilling = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        assertThrows(SecurityException.class, () -> sales.recordInvoicedQuantity(VIEWER, 1,
+                "SA-EDGE-INVOICE-" + suffix, orderId, 1, new BigDecimal("0.5")));
+        assertThrows(IllegalArgumentException.class, () -> sales.recordInvoicedQuantity(ADMIN, 1,
+                "SA-EDGE-OVER-" + suffix, orderId, 1, new BigDecimal("0.500001")));
+        assertEquals(historyBeforeBilling, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(auditAfterAmendment, platform.audit(ADMIN).size());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(new BigDecimal("0.500000"), sales.billingCandidates(VIEWER, 1, reference, 0, 10)
+                .entries().getFirst().billableQuantity());
+
+        String sourceKey = "SA-EDGE-INVOICE-" + suffix;
+        sales.recordInvoicedQuantity(ADMIN, 1, sourceKey, orderId, 1, new BigDecimal("0.500000"));
+        var invoiced = sales.order(VIEWER, 1, orderId);
+        assertEquals(new BigDecimal("0.500000"), invoiced.lines().getFirst().invoicedQuantity());
+        assertTrue(sales.billingCandidates(VIEWER, 1, reference, 0, 10).entries().isEmpty());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        int historyAfterBilling = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int auditAfterBilling = platform.audit(ADMIN).size();
+        assertEquals(historyBeforeBilling + 1, historyAfterBilling);
+        assertEquals(auditAfterAmendment + 1, auditAfterBilling);
+
+        sales.recordInvoicedQuantity(ADMIN, 1, sourceKey, orderId, 1, new BigDecimal("0.5"));
+        assertThrows(IllegalArgumentException.class, () -> sales.recordInvoicedQuantity(ADMIN, 1,
+                sourceKey, orderId, 1, new BigDecimal("0.499999")));
+        assertEquals(historyAfterBilling, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(auditAfterBilling, platform.audit(ADMIN).size());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(new BigDecimal("89.25"), sales.order(VIEWER, 1, orderId).grossAmount());
     }
 
     /** Checks return-quantity caps, request retries and approval lifecycle. */
