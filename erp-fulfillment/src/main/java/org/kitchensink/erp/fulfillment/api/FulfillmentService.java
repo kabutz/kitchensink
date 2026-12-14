@@ -81,7 +81,7 @@ public interface FulfillmentService {
     long createShipment(Actor actor, long entityId, String reference, long waveId, String recipient,
                         String address, String city, String postalCode, String countryCode);
 
-    /** Reads one shipment, parcels, rate history, tracking events and exceptions.
+    /** Reads one shipment, parcels, selected rate and rate history, tracking events and exceptions.
      * @param actor current persona
      * @param entityId owning legal entity
      * @param shipmentId shipment identifier
@@ -136,12 +136,20 @@ public interface FulfillmentService {
      */
     void removeParcelLine(Actor actor, long entityId, long shipmentId, long parcelId, int waveLineNumber);
 
-    /** Creates deterministic local carrier-rate snapshots for the shipment's current package weights.
+    /**
+     * Creates deterministic local carrier-rate snapshots for the shipment's current package weights.
+     * Each quote is service base plus total package weight times the per-kilogram rate, rounded HALF_UP
+     * to the entity currency's minor unit. Quotes are indicative only and never post a freight charge.
+     * An exact request-key retry returns the original quote set; reusing the key for changed package
+     * weights is rejected.
      * @param actor current persona
      * @param entityId owning legal entity
      * @param shipmentId shipment identifier
      * @param requestKey idempotency key for this simulation request
      * @return available local carrier rates
+     * @throws IllegalArgumentException if the shipment is not editable, has no valid parcels, or the key
+     *         conflicts with an earlier request
+     * @throws SecurityException if the actor cannot change Fulfillment
      */
     List<ShippingRate> simulateRates(Actor actor, long entityId, long shipmentId, String requestKey);
 

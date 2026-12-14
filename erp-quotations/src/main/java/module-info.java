@@ -10,6 +10,7 @@ module org.kitchensink.erp.quotations {
     requires spring.context;
     requires spring.beans;
     requires spring.core;
+    requires spring.expression;
     requires spring.jdbc;
     requires spring.tx;
     requires spring.web;
@@ -20,6 +21,7 @@ module org.kitchensink.erp.quotations {
     exports org.kitchensink.erp.quotations.api;
     exports org.kitchensink.erp.quotations.config;
     opens org.kitchensink.erp.quotations.internal to spring.core, spring.beans, spring.context;
+    // Thymeleaf SpEL needs access to revision-diff records in this non-exported web package.
     opens org.kitchensink.erp.quotations.web to spring.core, spring.beans, spring.context, spring.expression,
             spring.web, spring.webmvc;
 }

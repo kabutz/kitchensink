@@ -251,6 +251,103 @@ class PricingServiceTest {
         assertEquals(new BigDecimal("0.06"), quote.total());
     }
 
+    /** PR-004/PR-005: Promotion and coupon date ranges include both configured endpoints. */
+    @Test
+    @Transactional
+    void promotionAndCouponDateRangesIncludeBothEndpoints() {
+        long sku = activeSku("DATE-EDGE");
+        long book = activeBook(sku, "DATE-EDGE-BOOK", PricingChannel.B2B, BigDecimal.ZERO,
+                new BigDecimal("100"));
+        pricing.setShippingRule(ADMIN, 1, PricingChannel.B2B, "DE", "EUR",
+                BigDecimal.ZERO, BigDecimal.ZERO, null, "STANDARD");
+        LocalDate startsOn = DATE.plusDays(1);
+        LocalDate endsOn = DATE.plusDays(2);
+        long promotion = pricing.createPromotion(ADMIN, 1, "ZZ-DATE-EDGE-PROMO", "Dated promotion", sku,
+                DiscountKind.PERCENT, new BigDecimal("10"), 20, true, startsOn, endsOn);
+        pricing.changePromotionStatus(ADMIN, 1, promotion, PricingStatus.ACTIVE);
+        long lowerPriorityPromotion = pricing.createPromotion(ADMIN, 1, "AA-DATE-EDGE-PROMO",
+                "Higher discount with lower priority", sku, DiscountKind.PERCENT,
+                new BigDecimal("25"), 10, true, startsOn, endsOn);
+        pricing.changePromotionStatus(ADMIN, 1, lowerPriorityPromotion, PricingStatus.ACTIVE);
+        long coupon = pricing.createCoupon(ADMIN, 1, "DATE-EDGE-COUPON", "Dated coupon",
+                DiscountKind.PERCENT, new BigDecimal("5"), startsOn, endsOn);
+        pricing.changeCouponStatus(ADMIN, 1, coupon, PricingStatus.ACTIVE);
+
+        var before = pricing.simulate(VIEWER, 1, new PricingQuoteRequest(book, null,
+                List.of(new PricingQuoteLineRequest(sku, BigDecimal.ONE)), "", "EUR", "DE", DATE));
+        assertNull(before.lines().getFirst().promotionCode());
+        assertEquals(BigDecimal.ZERO.setScale(2), before.lines().getFirst().promotionDiscount());
+        assertThrows(IllegalArgumentException.class, () -> pricing.simulate(VIEWER, 1,
+                new PricingQuoteRequest(book, null, List.of(new PricingQuoteLineRequest(sku, BigDecimal.ONE)),
+                        "DATE-EDGE-COUPON", "EUR", "DE", startsOn.minusDays(1))));
+
+        for (LocalDate boundary : List.of(startsOn, endsOn)) {
+            var quote = pricing.simulate(VIEWER, 1, new PricingQuoteRequest(book, null,
+                    List.of(new PricingQuoteLineRequest(sku, BigDecimal.ONE)),
+                    "DATE-EDGE-COUPON", "EUR", "DE", boundary));
+            var line = quote.lines().getFirst();
+            assertEquals("ZZ-DATE-EDGE-PROMO", line.promotionCode());
+            assertEquals(new BigDecimal("10.00"), line.promotionDiscount());
+            assertEquals(new BigDecimal("4.50"), line.couponDiscount());
+            assertEquals(new BigDecimal("14.50"), line.discount());
+        }
+
+        var after = pricing.simulate(VIEWER, 1, new PricingQuoteRequest(book, null,
+                List.of(new PricingQuoteLineRequest(sku, BigDecimal.ONE)), "", "EUR", "DE", endsOn.plusDays(1)));
+        assertNull(after.lines().getFirst().promotionCode());
+        assertEquals(BigDecimal.ZERO.setScale(2), after.lines().getFirst().promotionDiscount());
+        assertThrows(IllegalArgumentException.class, () -> pricing.simulate(VIEWER, 1,
+                new PricingQuoteRequest(book, null, List.of(new PricingQuoteLineRequest(sku, BigDecimal.ONE)),
+                        "DATE-EDGE-COUPON", "EUR", "DE", endsOn.plusDays(1))));
+    }
+
+    /** PR-005: Fixed-coupon remainder and a non-stackable tie are deterministic. */
+    @Test
+    @Transactional
+    void fixedCouponRoundingAndNonStackableTieAreDeterministic() {
+        long firstSku = activeSku("REMAINDER-FIRST");
+        long secondSku = activeSku("REMAINDER-SECOND");
+        long lastSku = activeSku("REMAINDER-LAST");
+        pricing.setShippingRule(ADMIN, 1, PricingChannel.B2B, "DE", "EUR",
+                BigDecimal.ZERO, BigDecimal.ZERO, null, "STANDARD");
+        long allocationBook = pricing.createPriceBook(ADMIN, 1, "REMAINDER-BOOK", "Remainder allocation",
+                PricingChannel.B2B, "EUR", null, BigDecimal.ZERO);
+        for (long sku : List.of(firstSku, secondSku, lastSku)) {
+            pricing.setBookItem(ADMIN, 1, allocationBook, sku, BigDecimal.ONE, "STANDARD");
+        }
+        pricing.changePriceBookStatus(ADMIN, 1, allocationBook, PricingStatus.ACTIVE);
+        long fixedCoupon = pricing.createCoupon(ADMIN, 1, "REMAINDER-COUPON", "One euro coupon",
+                DiscountKind.FIXED, BigDecimal.ONE, DATE, DATE);
+        pricing.changeCouponStatus(ADMIN, 1, fixedCoupon, PricingStatus.ACTIVE);
+
+        var allocation = pricing.simulate(VIEWER, 1, new PricingQuoteRequest(allocationBook, null,
+                List.of(new PricingQuoteLineRequest(firstSku, BigDecimal.ONE),
+                        new PricingQuoteLineRequest(secondSku, BigDecimal.ONE),
+                        new PricingQuoteLineRequest(lastSku, BigDecimal.ONE)),
+                "REMAINDER-COUPON", "EUR", "DE", DATE));
+        assertEquals(List.of(new BigDecimal("0.33"), new BigDecimal("0.33"), new BigDecimal("0.34")),
+                allocation.lines().stream().map(line -> line.couponDiscount()).toList());
+        assertEquals(new BigDecimal("1.00"), allocation.discount());
+
+        long tieSku = activeSku("NONSTACK-TIE");
+        long tieBook = activeBook(tieSku, "NONSTACK-TIE-BOOK", PricingChannel.B2B, BigDecimal.ZERO,
+                new BigDecimal("10"));
+        long promotion = pricing.createPromotion(ADMIN, 1, "NONSTACK-TIE-PROMO", "Two euro promotion", tieSku,
+                DiscountKind.FIXED, new BigDecimal("2"), 10, false, DATE, DATE);
+        pricing.changePromotionStatus(ADMIN, 1, promotion, PricingStatus.ACTIVE);
+        long tieCoupon = pricing.createCoupon(ADMIN, 1, "NONSTACK-TIE-COUPON", "Two euro coupon",
+                DiscountKind.FIXED, new BigDecimal("2"), DATE, DATE);
+        pricing.changeCouponStatus(ADMIN, 1, tieCoupon, PricingStatus.ACTIVE);
+
+        var tied = pricing.simulate(VIEWER, 1, new PricingQuoteRequest(tieBook, null,
+                List.of(new PricingQuoteLineRequest(tieSku, BigDecimal.ONE)),
+                "NONSTACK-TIE-COUPON", "EUR", "DE", DATE)).lines().getFirst();
+        assertEquals(new BigDecimal("2.00"), tied.promotionDiscount());
+        assertEquals(BigDecimal.ZERO.setScale(2), tied.couponDiscount());
+        assertEquals(new BigDecimal("2.00"), tied.discount());
+        assertTrue(tied.trace().contains("Non-stackable promotion and coupon discounts tied; promotion wins."));
+    }
+
     /** Covers coupons/promotions lifecycle, exclusions, expired codes and atomic rollback. */
     @Test
     void promotionCouponValidationAndRollback() {

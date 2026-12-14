@@ -708,6 +708,7 @@ class DistributionIT {
 
             dashboard = get(client, base);
             assertTrue(dashboard.body().contains("QA Entity Two"));
+            assertTrue(dashboard.body().contains("Viewer access: granted"));
             assertEquals(302, post(client, base.resolve("/locations"),
                     "code=QA2-LOC&name=QA2+Location&_csrf="
                             + csrf(dashboard.body())).statusCode());
@@ -717,6 +718,12 @@ class DistributionIT {
                             + csrf(dashboard.body())).statusCode());
 
             dashboard = get(client, base);
+            // PL-022 auto-grants the original viewer; this scenario explicitly revokes that membership.
+            assertEquals(302, post(client, base.resolve("/entity/viewer-access"),
+                    "allowed=false&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertTrue(dashboard.body().contains("Viewer access: revoked"));
+
             assertEquals(302, post(client, base.resolve("/persona"),
                     "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
             HttpResponse<String> viewerDashboard = get(client, base);
@@ -727,6 +734,10 @@ class DistributionIT {
                     viewerDashboard.body());
             assertFalse(viewerDashboard.body().contains("QA Entity Two"),
                     viewerDashboard.body());
+            HttpResponse<String> revokedEntityTwoLocations =
+                    get(client, base.resolve("/locations/search?text=QA2-LOC"));
+            assertTrue(revokedEntityTwoLocations.body().contains("No matching locations."),
+                    revokedEntityTwoLocations.body());
 
             HttpResponse<String> entityOneNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-ONE"));
@@ -756,8 +767,10 @@ class DistributionIT {
             viewerDashboard = get(client, base);
             assertTrue(viewerDashboard.body().contains("QA Entity Two"),
                     viewerDashboard.body());
-            assertTrue(viewerDashboard.body().contains("QA2LOC - QA2 Location"),
-                    viewerDashboard.body());
+            HttpResponse<String> entityTwoLocations =
+                    get(client, base.resolve("/locations/search?text=QA2-LOC"));
+            assertTrue(entityTwoLocations.body().contains("QA2-LOC - QA2 Location ACTIVE"),
+                    entityTwoLocations.body());
             entityTwoNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-TWO"));
             assertTrue(entityTwoNotifications.body().contains("ENTITY-TWO-NOTICE"),
@@ -810,7 +823,7 @@ class DistributionIT {
             HttpResponse<String> entityOne = get(client, base);
             assertTrue(entityOne.body().contains("KitchenSink Europe Ltd."),
                     entityOne.body());
-            assertFalse(entityOne.body().contains("QA Entity Two"),
+            assertTrue(entityOne.body().contains("Selected: <strong>KitchenSink Europe Ltd. (EUR)</strong>"),
                     entityOne.body());
             HttpResponse<String> entityOneNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-ONE"));
