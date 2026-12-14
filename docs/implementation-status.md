@@ -47,7 +47,7 @@ is not a production security boundary or an ERP feature baseline.
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
 | manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings and draft work orders, with V14001–V14003 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16003, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
-| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
+| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
@@ -889,6 +889,45 @@ failures, errors or skips. The full
 errors or skips. JaCoCo reports 84.1% line / 80.4% branch for Receivables and
 95.4% / 86.0% for `internal`. Issue #128 is reactivated while the verified
 correction is prepared for PR #285.
+
+## Storefront authoritative cart refresh — issue #191
+
+The new `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability`
+regression starts with a two-unit cart at EUR 25.00, changes the selected
+active price book to EUR 30.00, and issues stock after preview. It confirms the
+cart now reports one available unit, the current quote is repriced, and a
+two-unit checkout fails without a checkout snapshot or audit event. Reducing
+the cart to one unit recovers with an EUR 38.40 checkout snapshot under the new
+price book and no additional inventory movement. No runtime logic, public
+signature or migration changed; service Javadoc, the README and SF-003/SF-004
+rule evidence now define current-price and current-availability refresh.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-storefront -am
+verify` passed all eight reactor modules and all seven Storefront tests, with
+no failures, errors or skips. The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests
+-am -Dit.test=DistributionIT#storefrontCheckoutPersistsWithoutPostingOrReserving
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed all 24 modules and
+passed the selected restart test (1/1). Scoped Javadocs succeeded across the
+eight Storefront reactor modules; 14 missing-parameter warnings remain in
+unchanged API record documentation.
+
+Root `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify`
+failed only in the known
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart` assertion
+at `DistributionIT.java:392` (15/16 acceptance tests passed; 0 errors/skips).
+The test creates entity two and expects Viewer fallback without revoking the
+default access granted to that entity under PL-022; this is tracked in issue
+#50 and is not evidence of a Platform defect. No Platform or acceptance-test
+files changed for issue #191.
+
+After merging master at `aadeab44`, Java 25 verification on the merged tree
+passed `./mvnw -B -pl erp-storefront -am verify` (9 Storefront tests). Both
+`./mvnw -B clean verify` and the selected packaged Storefront command above
+stopped earlier in `erp-subscriptions`:
+`SubscriptionServiceTest.plansContractsSearchAndOwnership` failed at line 127
+(expected `false`, got `true`). The packaged Storefront test was not reached.
+The Subscriptions module is unchanged by this PR.
 
 ## Quotation revision comparison and acceptance replay — issue #103 — 2026-12-13
 

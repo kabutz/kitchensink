@@ -95,7 +95,8 @@ public interface StorefrontService {
     void removeFromWishlist(Actor actor, long entityId, long skuId);
 
     /**
-     * Calculates an authoritative current quote for the entire cart.
+     * Calculates an authoritative current quote for the entire cart. Each call reads current cart quantities and
+     * delegates pricing rules to Pricing; it does not reuse a prior quote or trust client-supplied amounts.
      * @param actor persona with access to the entity
      * @param entityId owning legal entity
      * @param accountId optional same-entity CRM customer
@@ -111,9 +112,10 @@ public interface StorefrontService {
                                    LocalDate asOf);
 
     /**
-     * Records one idempotent simulated payment outcome against the current cart.
+     * Recalculates current prices and rechecks Inventory availability before recording an idempotent simulated
+     * payment outcome against the current cart. Insufficient stock leaves no checkout snapshot or audit event.
      * Approved outcomes remain pending Workflow; neither outcome posts payment, creates a Sales order
-     * or reserves stock.
+     * or reserves stock, and the availability check is not a reservation.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param requestKey stable checkout idempotency key

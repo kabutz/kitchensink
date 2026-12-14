@@ -8,9 +8,11 @@ Storefront reads only active Catalog SKUs published to B2C, with optional
 family/category facets applied by Catalog before pagination. It stores carts
 and wish lists per local persona and entity, and requests current prices, coupon
 allocation, taxes, shipping and optional FX from `PricingService`. The available
-quantity shown is an informational `InventoryService` snapshot; it is not
-reserved. Cart quantities must be positive, no greater than 999.999 and have
-at most three decimal places.
+quantity shown is refreshed from `InventoryService`; it is not reserved. Cart
+lines store SKU and quantity, not a price snapshot. Each preview and checkout
+recalculates through Pricing, and checkout rechecks current Inventory before
+writing its snapshot. Cart quantities must be positive, no greater than
+999.999 and have at most three decimal places.
 
 Checkout records an idempotent local payment outcome with immutable quoted
 line/total snapshots, including source and target currencies. A decline creates no Sales order. An approval is
@@ -36,20 +38,22 @@ persona's basket; it cannot clone or create a Sales order.
 
 * `SF-001`: only active, published B2C SKUs appear in search and product detail.
 * `SF-002`: cart and wish-list state is scoped by entity and local persona;
-  quantity validation is `0 < quantity <= 999.999`, scale at most 3.
-* `SF-003`: all prices and tax are recalculated by Pricing at checkout review;
-  no browser-submitted price is trusted.
-* `SF-004`: simulated declines create no order; approvals remain pending
-  Workflow and have no financial or stock side effects.
+  reads require entity access, only the Administrator may mutate, and quantity
+  validation is `0 < quantity <= 999.999`, scale at most 3.
+* `SF-003`: every preview and checkout recalculates current prices and tax via
+  Pricing; no browser-submitted price or previous preview is trusted.
+* `SF-004`: checkout rechecks current Inventory availability and rejects a
+  cart line that exceeds it before storing a checkout or audit event. The read
+  is not a reservation and cannot protect against a later concurrent sale.
 * `SF-005`: request-key retries are idempotent only when the cart and payment
   inputs match exactly.
-* `SF-006`: B2B basket rebuild uses only an approved same-persona checkout
+* `SF-006`: a decline creates no successful order; approval remains pending
+  Workflow and has no financial or stock side effects.
+* `SF-007`: B2B basket rebuild uses only an approved same-persona checkout
   snapshot with a CRM account and does not create an order.
-* `SF-007`: only an Administrator may change local cart, wish-list or checkout
-  state; reads require access to the selected entity and are scoped by persona.
-* `SF-008`: checkout rechecks current Inventory availability and rejects a
-  cart line that exceeds it before storing a checkout. The read is not a
-  reservation and cannot protect against a later concurrent sale.
+* `SF-008`: checkout history retains customer, price book, quote date, coupon,
+  destination, currencies, line amounts and total. Line discounts remain in
+  the source price-book currency.
 * `SF-009`: product and checkout history pages use zero-based pages 0–1000 and
   sizes 1–100; checkout history is newest-first.
 * `SF-010`: cart, wish-list and checkout writes use the caller's transaction
@@ -82,8 +86,8 @@ persists Pricing's result and does not calculate a second price.
 | --- | --- | --- |
 | Active B2C publication search, family/category facets, detail, availability, paging and empty/error screens | SF-001, SF-007, SF-009, SF-011 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontWebTest.catalogAndCheckoutHistoryRenderForViewer` |
 | Persona/entity cart and wish-list ownership, add/remove and quantity boundaries | SF-002, SF-007, SF-010 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.cartAndAuditRollBackTogether` |
-| Server-authoritative quote, coupon, tax, shipping and FX totals | SF-003 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
-| Stale stock rejection, simulated decline/approval, exact retries and historical snapshots | SF-004, SF-005, SF-008 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
+| Server-authoritative quote, coupon, tax, shipping and FX totals | SF-003 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability` |
+| Stale stock rejection, simulated decline/approval, exact retries and historical snapshots | SF-004, SF-005, SF-008 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
 | B2B basket rebuild and checkout history paging | SF-006, SF-009 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
 | Named-module HTTP workflow, CSRF, read-only persona and restart persistence | SF-004–SF-010 | `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
 
