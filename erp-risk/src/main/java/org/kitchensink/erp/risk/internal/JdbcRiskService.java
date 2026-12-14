@@ -54,6 +54,7 @@ import org.kitchensink.erp.risk.api.RiskPage;
 import org.kitchensink.erp.risk.api.RiskScoreComponents;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.risk.api.RiskSettings;
+import org.kitchensink.erp.risk.api.StressScenarioInputs;
 import org.kitchensink.erp.risk.api.StressScenarioLine;
 import org.kitchensink.erp.risk.api.StressScenarioResult;
 import org.kitchensink.erp.risk.api.SupplierConcentration;
@@ -717,9 +718,11 @@ public final class JdbcRiskService implements RiskService {
                         stressed.incidentComponent(), "Unchanged by haircuts"));
         long id = insertId("INSERT INTO risk_scenario_snapshot (entity_id, name, as_of, fx_shock, "
                         + "overdue_haircut, obsolete_haircut, base_score, stressed_score, band, "
-                        + "created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "created_by, base_missing_input, base_missing_input_note, stressed_missing_input, "
+                        + "stressed_missing_input_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, scenarioName, date, fx, overdue, obsolete, base.weightedScore(),
-                stressed.weightedScore(), stressed.band().name(), actor.id());
+                stressed.weightedScore(), stressed.band().name(), actor.id(), base.missingInput(),
+                base.missingInputNote(), stressed.missingInput(), stressed.missingInputNote());
         for (StressScenarioLine line : lines) {
             jdbc.update("INSERT INTO risk_scenario_line (entity_id, scenario_id, component_code, "
                             + "base_value, stressed_value, note) VALUES (?, ?, ?, ?, ?, ?)",
@@ -761,144 +764,153 @@ public final class JdbcRiskService implements RiskService {
         return new RiskPage<>(rows, hasNext);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public StressScenarioInputs scenarioInputs(Actor actor, long entityId, long scenarioId) {
+        authorizeRead(actor, entityId);
+        List<StressScenarioInputs> rows = jdbc.query(
+                "SELECT id, base_missing_input, base_missing_input_note, stressed_missing_input, "
+                        + "stressed_missing_input_note FROM risk_scenario_snapshot "
+                        + "WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new StressScenarioInputs(rs.getLong("id"),
+                        rs.getObject("base_missing_input", Boolean.class),
+                        rs.getString("base_missing_input_note"),
+                        rs.getObject("stressed_missing_input", Boolean.class),
+                        rs.getString("stressed_missing_input_note")), entityId, scenarioId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Stress scenario not found.");
+        }
+        return rows.getFirst();
+    }
+
     private RiskScoreComponents computeScore(Actor actor, long entityId, LocalDate asOf,
                                              BigDecimal fxShock, BigDecimal overdueHaircut,
                                              BigDecimal obsoleteHaircut) {
         RiskSettings weights = loadSettings(entityId);
         LegalEntity entity = platform.legalEntity(actor, entityId);
         String functional = entity.currency();
-        List<String> missing = new ArrayList<>();
+        Set<String> missing = new TreeSet<>();
 
         // Credit: max exposure/limit ratio across accounts with limits; else open AR intensity.
         BigDecimal credit = ZERO_COMP;
-        try {
-            BigDecimal worst = ZERO_COMP;
-            boolean any = false;
-            var accounts = crm.searchAccounts(actor, entityId, "", 0, 100);
-            for (CrmAccount account : accounts.entries()) {
-                if (account.customerIdentifier() == null || account.customerIdentifier().isBlank()) {
-                    continue;
-                }
-                CustomerCreditExposure exp = exposure(actor, entityId, account.id(), asOf);
-                if (exp.missingFx()) {
+        BigDecimal worst = ZERO_COMP;
+        boolean any = false;
+        for (CrmAccount account : allCustomerAccounts(actor, entityId)) {
+            if (account.customerIdentifier() == null || account.customerIdentifier().isBlank()) {
+                continue;
+            }
+            CustomerCreditExposure exp = exposure(actor, entityId, account.id(), asOf);
+            if (exp.missingFx()) {
+                if (exp.missingFxCurrencies().isEmpty()) {
                     missing.add("creditFx:" + account.reference());
-                }
-                BigDecimal component;
-                if (exp.creditLimitFunctional() != null
-                        && exp.creditLimitFunctional().signum() > 0) {
-                    BigDecimal ratio = exp.exposureFunctional()
-                            .divide(exp.creditLimitFunctional(), MathContext.DECIMAL64)
-                            .multiply(HUNDRED);
-                    component = clip(ratio);
                 } else {
-                    component = clip(exp.exposureFunctional().divide(new BigDecimal("10000"),
-                            MathContext.DECIMAL64).multiply(HUNDRED));
+                    exp.missingFxCurrencies().forEach(pair ->
+                            missing.add("creditFx:" + account.reference() + ":" + pair));
                 }
-                if (fxShock.signum() != 0) {
-                    FxSensitivity sens = fxSensitivity(actor, entityId, asOf, fxShock);
-                    BigDecimal bump = sens.pnlSensitivity().abs()
-                            .divide(new BigDecimal("1000"), MathContext.DECIMAL64)
-                            .multiply(HUNDRED);
-                    component = clip(component.add(bump));
-                }
-                worst = worst.max(component);
-                any = true;
             }
-            credit = any ? worst : ZERO_COMP;
-            if (!any) {
-                missing.add("credit:noCustomerAccounts");
+            BigDecimal component;
+            if (exp.creditLimitFunctional() != null
+                    && exp.creditLimitFunctional().signum() > 0) {
+                BigDecimal ratio = exp.exposureFunctional()
+                        .divide(exp.creditLimitFunctional(), MathContext.DECIMAL64)
+                        .multiply(HUNDRED);
+                component = clip(ratio);
+            } else {
+                component = clip(exp.exposureFunctional().divide(new BigDecimal("10000"),
+                        MathContext.DECIMAL64).multiply(HUNDRED));
             }
-        } catch (RuntimeException ex) {
-            missing.add("credit:" + ex.getMessage());
-            credit = ZERO_COMP;
+            if (fxShock.signum() != 0) {
+                FxSensitivity sens = fxSensitivity(actor, entityId, asOf, fxShock);
+                BigDecimal bump = sens.pnlSensitivity().abs()
+                        .divide(new BigDecimal("1000"), MathContext.DECIMAL64)
+                        .multiply(HUNDRED);
+                component = clip(component.add(bump));
+            }
+            worst = worst.max(component);
+            any = true;
+        }
+        credit = any ? worst : ZERO_COMP;
+        if (!any) {
+            missing.add("credit:noCustomerAccounts");
         }
 
         BigDecimal supplier = ZERO_COMP;
-        try {
-            SupplierConcentration conc = concentration(actor, entityId, asOf);
-            if (conc.missingFx()) {
+        SupplierConcentration conc = concentration(actor, entityId, asOf);
+        if (conc.missingFx()) {
+            if (conc.missingFxCurrencies().isEmpty()) {
                 missing.add("supplierFx");
+            } else {
+                conc.missingFxCurrencies().forEach(pair -> missing.add("supplierFx:" + pair));
             }
-            // Top-1 share as concentration risk; HHI/100 as alternate floor.
-            BigDecimal top1 = conc.shares().isEmpty() ? ZERO : conc.shares().getFirst().sharePercent();
-            BigDecimal fromHhi = conc.herfindahlIndex().divide(new BigDecimal("100"),
-                    MathContext.DECIMAL64);
-            supplier = clip(top1.max(fromHhi));
-            if (conc.totalOpenFunctional().signum() == 0) {
-                missing.add("supplier:noOpenApOrPo");
-            }
-        } catch (RuntimeException ex) {
-            missing.add("supplier:" + ex.getMessage());
+        }
+        // Top-1 share as concentration risk; HHI/100 as alternate floor.
+        BigDecimal top1 = conc.shares().isEmpty() ? ZERO : conc.shares().getFirst().sharePercent();
+        BigDecimal fromHhi = conc.herfindahlIndex().divide(new BigDecimal("100"),
+                MathContext.DECIMAL64);
+        supplier = clip(top1.max(fromHhi));
+        if (conc.totalOpenFunctional().signum() == 0) {
+            missing.add("supplier:noOpenApOrPo");
         }
 
         BigDecimal overdueComp = ZERO_COMP;
-        try {
-            BigDecimal overdueAmt = ZERO;
-            for (OverdueBalance bal : overdue(actor, entityId, asOf)) {
-                if ("CURRENT".equals(bal.bucketCode())) {
-                    continue;
-                }
-                overdueAmt = money(overdueAmt.add(bal.amount()));
+        BigDecimal overdueAmt = ZERO;
+        for (OverdueBalance bal : overdue(actor, entityId, asOf)) {
+            if ("CURRENT".equals(bal.bucketCode())) {
+                continue;
             }
-            overdueComp = clip(overdueAmt.divide(new BigDecimal("5000"), MathContext.DECIMAL64)
-                    .multiply(HUNDRED));
-            if (overdueHaircut.signum() > 0) {
-                overdueComp = clip(overdueComp.multiply(BigDecimal.ONE.add(
-                        overdueHaircut.divide(HUNDRED, MathContext.DECIMAL64))));
-            }
-        } catch (RuntimeException ex) {
-            missing.add("overdue:" + ex.getMessage());
+            overdueAmt = money(overdueAmt.add(bal.amount()));
+        }
+        overdueComp = clip(overdueAmt.divide(new BigDecimal("5000"), MathContext.DECIMAL64)
+                .multiply(HUNDRED));
+        if (overdueHaircut.signum() > 0) {
+            overdueComp = clip(overdueComp.multiply(BigDecimal.ONE.add(
+                    overdueHaircut.divide(HUNDRED, MathContext.DECIMAL64))));
         }
 
         BigDecimal fxComp = ZERO_COMP;
-        try {
-            BigDecimal shock = fxShock.signum() == 0 ? new BigDecimal("10") : fxShock;
-            FxSensitivity sens = fxSensitivity(actor, entityId, asOf, shock);
-            if (sens.missingFx()) {
+        BigDecimal shock = fxShock.signum() == 0 ? new BigDecimal("10") : fxShock;
+        FxSensitivity sens = fxSensitivity(actor, entityId, asOf, shock);
+        if (sens.missingFx()) {
+            if (sens.missingFxCurrencies().isEmpty()) {
                 missing.add("fxRates");
+            } else {
+                sens.missingFxCurrencies().forEach(pair -> missing.add("fxRates:" + pair));
             }
-            fxComp = clip(sens.pnlSensitivity().abs()
-                    .divide(new BigDecimal("1000"), MathContext.DECIMAL64).multiply(HUNDRED));
-            if (sens.openForeignArFunctional().signum() == 0
-                    && sens.openForeignApFunctional().signum() == 0) {
-                missing.add("fx:noForeignBalances");
-            }
-        } catch (RuntimeException ex) {
-            missing.add("fx:" + ex.getMessage());
+        }
+        fxComp = clip(sens.pnlSensitivity().abs()
+                .divide(new BigDecimal("1000"), MathContext.DECIMAL64).multiply(HUNDRED));
+        if (!sens.missingFx() && sens.openForeignArFunctional().signum() == 0
+                && sens.openForeignApFunctional().signum() == 0) {
+            missing.add("fx:noForeignBalances");
         }
 
         BigDecimal inventoryComp = ZERO_COMP;
-        try {
-            ObsoleteInventoryAssessment obs = obsoleteInventory(actor, entityId, asOf, 180);
-            BigDecimal obsoleteValue = obs.obsoleteValue();
-            if (obsoleteHaircut.signum() > 0) {
-                obsoleteValue = money(obs.totalValuation().multiply(
-                        obsoleteHaircut.divide(HUNDRED, MathContext.DECIMAL64)));
-            }
-            if (obs.totalValuation().signum() > 0) {
-                inventoryComp = clip(obsoleteValue.divide(obs.totalValuation(), MathContext.DECIMAL64)
-                        .multiply(HUNDRED));
-            } else {
-                missing.add("inventory:empty");
-            }
-        } catch (RuntimeException ex) {
-            missing.add("inventory:" + ex.getMessage());
+        ObsoleteInventoryAssessment obs = obsoleteInventory(actor, entityId, asOf, 180);
+        BigDecimal obsoleteValue = obs.obsoleteValue();
+        if (obsoleteHaircut.signum() > 0) {
+            obsoleteValue = money(obs.totalValuation().multiply(
+                    obsoleteHaircut.divide(HUNDRED, MathContext.DECIMAL64)));
+        }
+        if (obs.totalValuation().signum() > 0) {
+            inventoryComp = clip(obsoleteValue.divide(obs.totalValuation(), MathContext.DECIMAL64)
+                    .multiply(HUNDRED));
+        } else {
+            missing.add("inventory:empty");
+        }
+        if (obs.lines().stream().anyMatch(line -> line.daysSinceMovement() == null)) {
+            missing.add("inventory:movementHistory");
         }
 
         BigDecimal incidentComp = ZERO_COMP;
-        try {
-            List<RiskIncident> open = jdbc.query(
-                    "SELECT * FROM risk_incident WHERE entity_id = ? AND status = 'OPEN'",
-                    (rs, row) -> mapIncident(rs), entityId);
-            if (open.isEmpty()) {
-                missing.add("incident:noneOpen");
-                incidentComp = ZERO_COMP;
-            } else {
-                int maxSev = open.stream().mapToInt(RiskIncident::severity).max().orElse(0);
-                incidentComp = clip(new BigDecimal(maxSev));
-            }
-        } catch (RuntimeException ex) {
-            missing.add("incident:" + ex.getMessage());
+        List<RiskIncident> open = jdbc.query(
+                "SELECT * FROM risk_incident WHERE entity_id = ? AND status = 'OPEN'",
+                (rs, row) -> mapIncident(rs), entityId);
+        if (open.isEmpty()) {
+            missing.add("incident:noneOpen");
+            incidentComp = ZERO_COMP;
+        } else {
+            int maxSev = open.stream().mapToInt(RiskIncident::severity).max().orElse(0);
+            incidentComp = clip(new BigDecimal(maxSev));
         }
 
         BigDecimal weighted = weights.wCredit().multiply(credit)
@@ -911,7 +923,7 @@ public final class JdbcRiskService implements RiskService {
         RiskBand band = bandFor(weighted);
         boolean missingInput = !missing.isEmpty();
         String note = missingInput
-                ? "Missing/empty inputs treated as component 0: " + String.join("; ", missing)
+                ? "Missing inputs (zero or excluded as documented): " + String.join("; ", missing)
                 : "All components computed from live public APIs.";
         // Suppress unused warning for functional currency documentation path.
         if (functional == null) {
@@ -920,6 +932,25 @@ public final class JdbcRiskService implements RiskService {
         return new RiskScoreComponents(scale4(credit), scale4(supplier), scale4(overdueComp),
                 scale4(fxComp), scale4(inventoryComp), scale4(incidentComp), weighted, band,
                 missingInput, note);
+    }
+
+    /** Reads every CRM page so later customer accounts participate in credit scoring.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @return all accounts, with customer identifiers filtered by the scoring rule
+     */
+    private List<CrmAccount> allCustomerAccounts(Actor actor, long entityId) {
+        List<CrmAccount> result = new ArrayList<>();
+        int page = 0;
+        while (true) {
+            var batch = crm.searchAccounts(actor, entityId, "", page, 100);
+            result.addAll(batch.entries());
+            if (!batch.hasNext()) {
+                break;
+            }
+            page++;
+        }
+        return result;
     }
 
     private static final BigDecimal ZERO_COMP = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);

@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.risk.internal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.risk.api.RiskService;
+import org.kitchensink.erp.risk.api.StressScenarioInputs;
+import org.kitchensink.erp.sales.api.SalesService;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Verifies legacy upgrade, atomic recovery and immutable input metadata across file DB restarts. */
+class RiskSnapshotPersistenceTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
+    private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
+    @TempDir Path directory;
+
+    /** Upgrades a genuine V22001 database, then reloads new snapshot metadata after restart. */
+    @Test
+    void upgradeRollbackAndRestartPreserveInputAssessments() {
+        long legacyId;
+        try (var context = open("--spring.flyway.target=22001")) {
+            var jdbc = context.getBean(JdbcTemplate.class);
+            jdbc.update("INSERT INTO risk_scenario_snapshot (entity_id, name, as_of, fx_shock, "
+                    + "overdue_haircut, obsolete_haircut, base_score, stressed_score, band, created_by) "
+                    + "VALUES (1, 'LEGACY', ?, 0, 0, 0, 12, 12, 'LOW', 'admin')", DATE);
+            legacyId = jdbc.queryForObject("SELECT id FROM risk_scenario_snapshot WHERE name='LEGACY'", Long.class);
+        }
+        long scenarioId;
+        StressScenarioInputs expected;
+        try (var context = open()) {
+            var risk = context.getBean(RiskService.class);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            assertEquals(new StressScenarioInputs(legacyId, null, null, null, null),
+                    risk.scenarioInputs(VIEWER, 1, legacyId));
+            assertEquals(new BigDecimal("12.0000"), risk.scenario(VIEWER, 1, legacyId).baseScore());
+            var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
+                risk.runStress(ADMIN, 1, "RECOVER", DATE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                throw new IllegalStateException("Abort coupled operation");
+            }));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM risk_scenario_snapshot WHERE name='RECOVER'", Integer.class));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM risk_scenario_line", Integer.class));
+            var score = risk.score(VIEWER, 1, DATE);
+            var scenario = risk.runStress(ADMIN, 1, "RECOVER", DATE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+            scenarioId = scenario.id();
+            expected = new StressScenarioInputs(scenarioId, score.missingInput(), score.missingInputNote(),
+                    score.missingInput(), score.missingInputNote());
+            assertEquals(expected, risk.scenarioInputs(VIEWER, 1, scenarioId));
+            assertTrue(expected.baseMissingInput());
+            risk.createIncident(ADMIN, 1, null, "New incident", "After snapshot", 99, DATE);
+            assertNotEquals(score, risk.score(VIEWER, 1, DATE));
+            assertEquals(expected, risk.scenarioInputs(VIEWER, 1, scenarioId));
+            assertThrows(IllegalArgumentException.class, () -> risk.scenarioInputs(null, 1, scenarioId));
+
+            // A required upstream failure must abort scoring rather than fabricate a safe score.
+            var brokenCrm = mock(CrmService.class);
+            when(brokenCrm.searchAccounts(any(), anyLong(), anyString(), anyInt(), anyInt()))
+                    .thenThrow(new IllegalStateException("CRM unavailable"));
+            var brokenRisk = new JdbcRiskService(jdbc, context.getBean(PlatformService.class), brokenCrm,
+                    context.getBean(SalesService.class), context.getBean(ReceivablesService.class),
+                    context.getBean(PayablesService.class), context.getBean(ProcurementService.class),
+                    context.getBean(InventoryService.class), context.getBean(PricingService.class));
+            assertEquals("CRM unavailable", assertThrows(IllegalStateException.class,
+                    () -> brokenRisk.score(VIEWER, 1, DATE)).getMessage());
+        }
+        try (var context = open()) {
+            var risk = context.getBean(RiskService.class);
+            assertEquals(expected, risk.scenarioInputs(VIEWER, 1, scenarioId));
+            assertEquals(6, risk.scenario(VIEWER, 1, scenarioId).lines().size());
+            assertEquals(new StressScenarioInputs(legacyId, null, null, null, null),
+                    risk.scenarioInputs(VIEWER, 1, legacyId));
+        }
+    }
+
+    /** Starts real named-module services and Flyway against this test's disposable file database. */
+    private ConfigurableApplicationContext open(String... extraArguments) {
+        String locations = Arrays.stream(new String[]{"", "crm/", "catalog/", "pricing/", "accounting/",
+                "inventory/", "procurement/", "quotations/", "sales/", "fulfillment/", "receivables/",
+                "payables/", "treasury/", "risk/"})
+                .map(module -> "classpath:META-INF/kitchensink/" + module + "db/migration")
+                .collect(Collectors.joining(","));
+        var arguments = new java.util.ArrayList<>(java.util.List.of(
+                "--spring.datasource.url=jdbc:h2:file:" + directory.resolve("risk"),
+                "--spring.datasource.username=sa", "--spring.aop.proxy-target-class=false",
+                "--spring.flyway.locations=" + locations, "--logging.level.root=WARN"));
+        arguments.addAll(Arrays.asList(extraArguments));
+        return new SpringApplicationBuilder(RiskTestApplication.class).web(WebApplicationType.NONE)
+                .run(arguments.toArray(String[]::new));
+    }
+}

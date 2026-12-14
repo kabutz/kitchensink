@@ -45,6 +45,7 @@ import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.transaction.annotation.Transactional;
@@ -200,8 +201,32 @@ class RiskServiceTest {
         assertEquals(first.fxComponent(), second.fxComponent());
         assertEquals(first.inventoryComponent(), second.inventoryComponent());
         assertEquals(first.incidentComponent(), second.incidentComponent());
+        assertEquals(first.missingInput(), second.missingInput());
+        assertEquals(first.missingInputNote(), second.missingInputNote());
         long itemId = risk.createRiskItem(ADMIN, 1, "CREDIT", "Score fixture", "doc", 50, 40);
         assertEquals(20, risk.riskItem(VIEWER, 1, itemId).inherentScore());
+    }
+
+    /** Empty source data is explicit, stable and isolated to the selected entity. */
+    @Test
+    void scoringReportsStableMissingInputsForEmptyEntity() {
+        String entityCode = "RK-EMPTY-SCORE-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Empty scoring entity " + suffix, "EUR");
+        long emptyEntityId = jdbc.queryForObject(
+                "SELECT id FROM legal_entity WHERE code = ?", Long.class, entityCode);
+
+        RiskScoreComponents first = risk.score(VIEWER, emptyEntityId, DATE);
+        RiskScoreComponents second = risk.score(VIEWER, emptyEntityId, DATE);
+
+        assertEquals(new BigDecimal("0.0000"), first.weightedScore());
+        assertEquals(RiskBand.LOW, first.band());
+        assertTrue(first.missingInput());
+        assertEquals("Missing inputs (zero or excluded as documented): credit:noCustomerAccounts; "
+                        + "fx:noForeignBalances; incident:noneOpen; inventory:empty; "
+                        + "supplier:noOpenApOrPo", first.missingInputNote());
+        assertEquals(first.missingInputNote(), second.missingInputNote());
+        assertThrows(IllegalArgumentException.class, () -> risk.score(VIEWER, emptyEntityId, null));
+        assertThrows(IllegalArgumentException.class, () -> risk.score(VIEWER, Long.MAX_VALUE, DATE));
     }
 
     /** Credit exposure limits produce reproducible component and score-band boundaries. */
@@ -265,6 +290,37 @@ class RiskServiceTest {
         risk.setCreditLimit(ADMIN, 1, scoreCustomer, "EUR", new BigDecimal("10.00"));
         assertEquals(new BigDecimal("100.0000"), risk.score(VIEWER, 1, DATE).creditComponent());
         assertTrue(risk.exposure(VIEWER, 1, scoreCustomer, DATE).overLimit());
+    }
+
+    /** Credit scoring includes customers beyond the first CRM page. */
+    @Test
+    void creditScoreIncludesCustomersBeyondFirstPage() {
+        risk.configureWeights(ADMIN, 1, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        for (int index = 0; index < 101; index++) {
+            crm.createAccount(ADMIN, 1, "RK-PAGE-" + suffix + "-" + index,
+                    String.format("A Risk Page Customer %03d %s", index, suffix),
+                    AccountType.ORGANIZATION, null, "RK-PAGE-CUSTOMER-" + suffix + "-" + index, null);
+        }
+        long laterCustomer = crm.createAccount(ADMIN, 1, "RK-PAGE-LAST-" + suffix,
+                "ZZZ Risk Page Customer " + suffix, AccountType.ORGANIZATION, null,
+                "RK-PAGE-LAST-CUSTOMER-" + suffix, null);
+        crm.setCreditStatus(ADMIN, 1, laterCustomer, CreditStatus.APPROVED);
+        risk.setCreditLimit(ADMIN, 1, laterCustomer, "EUR", new BigDecimal("100.00"));
+        long orderId = sales.createOrder(ADMIN, 1, "RK-PAGE-ORDER-" + suffix, laterCustomer,
+                priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, new BigDecimal("3"), null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        assertEquals(new BigDecimal("30.00"),
+                risk.exposure(VIEWER, 1, laterCustomer, DATE).exposureFunctional());
+
+        var firstPage = crm.searchAccounts(VIEWER, 1, "", 0, 100);
+        assertTrue(firstPage.hasNext());
+        assertFalse(firstPage.entries().stream().anyMatch(account -> account.id() == laterCustomer));
+
+        RiskScoreComponents score = risk.score(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("30.0000"), score.creditComponent());
+        assertEquals(new BigDecimal("30.0000"), score.weightedScore());
     }
 
     /** Incident severity controls the risk band at its exact thresholds. */
@@ -435,6 +491,14 @@ class RiskServiceTest {
         assertTrue(fx.missingFx());
         assertThrows(IllegalArgumentException.class,
                 () -> risk.fxSensitivity(VIEWER, 1, beforeRates, null));
+        RiskScoreComponents scoreWithoutRate = risk.score(VIEWER, 1, beforeRates);
+        assertTrue(scoreWithoutRate.missingInput());
+        assertTrue(scoreWithoutRate.missingInputNote().contains("fxRates:USD/EUR"));
+        assertFalse(scoreWithoutRate.missingInputNote().contains("fx:noForeignBalances"));
+        var missingSnapshot = risk.runStress(ADMIN, 1, "MISSING-FX-" + suffix, beforeRates,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        var savedMissingInputs = risk.scenarioInputs(VIEWER, 1, missingSnapshot.id());
+        assertEquals(scoreWithoutRate.missingInputNote(), savedMissingInputs.baseMissingInputNote());
         pricing.setFxRate(ADMIN, 1, "USD", "EUR", LocalDate.of(2025, 1, 1), new BigDecimal("0.900000"));
         long usdOrder = procurement.createPurchaseOrder(ADMIN, 1, "RK-USD-PO-" + suffix,
                 supplierId, "USD", DATE,
@@ -467,6 +531,17 @@ class RiskServiceTest {
         CustomerCreditExposure withRate = risk.exposure(VIEWER, 1, customerId, DATE);
         assertFalse(withRate.missingFx());
         assertTrue(withRate.openArFunctional().signum() > 0);
+        RiskScoreComponents scoreWithRate = risk.score(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("0.6480"), scoreWithRate.fxComponent());
+        assertEquals(savedMissingInputs, risk.scenarioInputs(VIEWER, 1, missingSnapshot.id()));
+        risk.configureWeights(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO);
+        var fxScenario = risk.runStress(ADMIN, 1, "FX-SCORE-" + suffix, DATE,
+                new BigDecimal("25"), BigDecimal.ZERO, BigDecimal.ZERO);
+        assertEquals(new BigDecimal("0.6480"), fxScenario.baseScore());
+        assertEquals(new BigDecimal("1.6200"), fxScenario.stressedScore());
+        assertFalse(scoreWithRate.missingInputNote().contains("fxRates:USD/EUR"));
+        assertFalse(scoreWithRate.missingInputNote().contains("fx:noForeignBalances"));
     }
 
     /** Obsolescence uses actual Inventory valuation and movement age at inclusive thresholds. */
@@ -590,9 +665,14 @@ class RiskServiceTest {
         assertEquals(RiskItemStatus.REJECTED, risk.riskItem(VIEWER, 1, rejectId).status());
     }
 
-    /** Stress scenario persists and raises overdue/inventory components predictably. */
+    /** Stress snapshots persist exact score lines and reject duplicate entity names. */
     @Test
-    void stressScenarioPersistsAndChangesScore() {
+    void stressScenarioPersistsExactScoreAndRejectsDuplicateName() {
+        risk.configureWeights(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE);
+        String scenarioName = "STRESS-" + suffix;
+        assertThrows(SecurityException.class, () -> risk.runStress(VIEWER, 1,
+                "VIEWER-STRESS-" + suffix, DATE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
         assertThrows(IllegalArgumentException.class, () -> risk.runStress(ADMIN, 1,
                 " ", DATE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
         assertThrows(IllegalArgumentException.class, () -> risk.runStress(ADMIN, 1,
@@ -607,16 +687,75 @@ class RiskServiceTest {
                 "Brief outage", 80, DATE);
         assertEquals("OPEN", risk.incident(VIEWER, 1, incidentId).status());
         RiskScoreComponents base = risk.score(VIEWER, 1, DATE);
-        StressScenarioResult scenario = risk.runStress(ADMIN, 1, "STRESS-" + suffix, DATE,
+        assertEquals(new BigDecimal("80.0000"), base.weightedScore());
+        assertEquals(RiskBand.CRITICAL, base.band());
+        StressScenarioResult scenario = risk.runStress(ADMIN, 1, scenarioName, DATE,
                 new BigDecimal("25.0000"), new BigDecimal("50.0000"), new BigDecimal("40.0000"));
         assertEquals(base.weightedScore(), scenario.baseScore());
-        assertTrue(scenario.stressedScore().compareTo(scenario.baseScore()) >= 0
-                || scenario.lines().stream().anyMatch(l ->
-                l.stressedValue().compareTo(l.baseValue()) != 0));
+        assertEquals(new BigDecimal("80.0000"), scenario.stressedScore());
+        assertEquals(RiskBand.CRITICAL, scenario.band());
+        assertEquals(scenarioName, scenario.name());
+        assertEquals(DATE, scenario.asOf());
+        assertEquals(new BigDecimal("25.0000"), scenario.fxShock());
+        assertEquals(new BigDecimal("50.0000"), scenario.overdueHaircut());
+        assertEquals(new BigDecimal("40.0000"), scenario.obsoleteHaircut());
+        assertEquals("admin", scenario.createdBy());
+        assertEquals(6, scenario.lines().size());
+        var incidentLine = scenario.lines().stream()
+                .filter(line -> "INCIDENT".equals(line.componentCode())).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("80.0000"), incidentLine.baseValue());
+        assertEquals(new BigDecimal("80.0000"), incidentLine.stressedValue());
         StressScenarioResult loaded = risk.scenario(VIEWER, 1, scenario.id());
+        var inputs = risk.scenarioInputs(VIEWER, 1, scenario.id());
+        assertEquals(base.missingInput(), inputs.baseMissingInput());
+        assertEquals(base.missingInputNote(), inputs.baseMissingInputNote());
+        assertEquals(base.missingInput(), inputs.stressedMissingInput());
+        assertEquals(base.missingInputNote(), inputs.stressedMissingInputNote());
+        assertEquals(scenario.id(), loaded.id());
+        assertEquals(scenario.entityId(), loaded.entityId());
+        assertEquals(scenario.name(), loaded.name());
+        assertEquals(scenario.asOf(), loaded.asOf());
+        assertEquals(scenario.fxShock(), loaded.fxShock());
+        assertEquals(scenario.overdueHaircut(), loaded.overdueHaircut());
+        assertEquals(scenario.obsoleteHaircut(), loaded.obsoleteHaircut());
+        assertEquals(scenario.baseScore(), loaded.baseScore());
         assertEquals(scenario.stressedScore(), loaded.stressedScore());
-        assertEquals(6, loaded.lines().size());
-        assertEquals(RiskBand.valueOf(loaded.band().name()), loaded.band());
+        assertEquals(scenario.band(), loaded.band());
+        assertEquals(scenario.createdBy(), loaded.createdBy());
+        assertEquals(scenario.lines().size(), loaded.lines().size());
+        for (var line : scenario.lines()) {
+            var reloadedLine = loaded.lines().stream()
+                    .filter(candidate -> candidate.componentCode().equals(line.componentCode()))
+                    .findFirst().orElseThrow();
+            assertEquals(line.baseValue(), reloadedLine.baseValue());
+            assertEquals(line.stressedValue(), reloadedLine.stressedValue());
+            assertEquals(line.note(), reloadedLine.note());
+        }
+        assertThrows(DataIntegrityViolationException.class, () -> risk.runStress(ADMIN, 1,
+                scenarioName, DATE, new BigDecimal("25.0000"),
+                new BigDecimal("50.0000"), new BigDecimal("40.0000")));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM risk_scenario_snapshot WHERE entity_id = ? AND name = ?",
+                Integer.class, 1, scenarioName));
+        assertEquals(6, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM risk_scenario_line WHERE entity_id = ? AND scenario_id = ?",
+                Integer.class, 1, scenario.id()));
+        String otherEntityCode = "RK-STRESS-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Other stress entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject(
+                "SELECT id FROM legal_entity WHERE code = ?", Long.class, otherEntityCode);
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.scenario(VIEWER, otherEntityId, scenario.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.scenarioInputs(VIEWER, otherEntityId, scenario.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.scenarioInputs(VIEWER, 1, Long.MAX_VALUE));
+        var otherScenario = risk.runStress(ADMIN, otherEntityId, scenarioName, DATE,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        assertTrue(risk.scenarioInputs(VIEWER, otherEntityId, otherScenario.id()).baseMissingInput());
+        platform.setViewerEntityAccess(ADMIN, otherEntityId, false);
+        assertThrows(SecurityException.class,
+                () -> risk.scenarioInputs(VIEWER, otherEntityId, otherScenario.id()));
         assertThrows(IllegalArgumentException.class,
                 () -> risk.scenario(VIEWER, 1, Long.MAX_VALUE));
         risk.runStress(ADMIN, 1, "STRESS-SECOND-" + suffix, DATE, BigDecimal.ZERO,
