@@ -26,6 +26,14 @@ EXCEPTIONS = {
     "mvnw": "Apache-licensed Maven Wrapper script.",
     "mvnw.cmd": "Apache-licensed Maven Wrapper script.",
 }
+THIRD_PARTY_TEXTS = {
+    "third-party/licenses/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "third-party/licenses/EPL-1.0.txt": "f3d8dc494be2e7ea9cd31ac2fb902e35dce7ff8181b9b30d05861b47c339cb25",
+    "third-party/licenses/EPL-2.0.txt": "61616a4066701bc7888ad910de1633dbc55eb4d4d30d930feef55afb9492e33c",
+    "third-party/licenses/LGPL-2.1-only.txt": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+    "third-party/licenses/MPL-2.0.txt": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+    "third-party/licenses/Thymeleaf-NOTICE.txt": "c940b6d5fba859e2773fb9568f6b3c328a396684b65dae023fb3f38ee5b0f3b3",
+}
 HEADER_CANDIDATE = re.compile(
     r"^\s*(?://|--|#|/\*|<!--|(?:@?REM)\s+)\s*SPDX-License-Identifier\b",
     re.IGNORECASE,
@@ -74,7 +82,7 @@ def inspect_files(paths: list[str], read_file, errors: list[str], label: str = "
             errors.append(f"{name}{label}: cannot read file: {exc}")
             return None
 
-    for path in REQUIRED:
+    for path in (*REQUIRED, *THIRD_PARTY_TEXTS):
         if path not in paths:
             errors.append(f"{path}{label}: required licensing document is missing")
 
@@ -99,6 +107,10 @@ def inspect_files(paths: list[str], read_file, errors: list[str], label: str = "
         path = pathlib.PurePosixPath(name)
         data = read(name)
         if data is None:
+            continue
+        if name in THIRD_PARTY_TEXTS:
+            if hashlib.sha256(data).hexdigest() != THIRD_PARTY_TEXTS[name]:
+                errors.append(f"{name}{label}: third-party text differs from the verified original")
             continue
         if name in EXCEPTIONS:
             if name in EXCEPTION_MARKERS:

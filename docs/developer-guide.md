@@ -139,14 +139,17 @@ license texts are explicit exceptions; other formats without safe inline
 comments use `REUSE.toml`. Unresolved third-party or ownership questions must
 be reviewed, not silently exempted.
 
-For a source distribution, identify the exact deployed revision and include
+For a source distribution, commit all deployment changes and run
+`./scripts/create-source-archive.sh <commit> /absolute/path/kitchensink-source.tar.gz`.
+The archive uses the exact commit, not uncommitted changes, and excludes the
+tracked IDE configuration and Python bytecode. Inspect it before publishing
+for credentials, databases and unrelated private material, while retaining
 the Corresponding Source, build and installation materials and applicable
-license notices. Review the archive contents before release; a blind archive
-of all tracked files would include local IDE configuration and tracked Python
-bytecode. Exclude such local artifacts, credentials, databases and unrelated
-private material without excluding required source or build inputs. Record how
-recipients can obtain the source matching the deployment. The dependency
-inventories are preliminary and do not establish redistribution compliance.
+third-party notices. Record the commit and configure the deployment's
+corresponding-source URL to offer the matching archive or equivalent source.
+The license checker requires a Git checkout; it does not operate on a bare
+source archive. The dependency inventories remain preliminary and do not
+establish redistribution compliance.
 
 ## Business data conventions
 

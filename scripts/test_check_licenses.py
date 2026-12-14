@@ -18,6 +18,7 @@ class LicenseCheckerTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for name in ("check_licenses.py", "check-licenses.sh"):
             shutil.copyfile(SCRIPTS / name, self.root / "scripts" / name)
+        shutil.copytree(SCRIPTS.parent / "third-party", self.root / "third-party")
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         shutil.copyfile(SCRIPTS.parent / "LICENSE", self.root / "LICENSE")
         for name in ("NOTICE.md", "THIRD-PARTY-NOTICES.md", "CONTRIBUTING.md"):
@@ -177,6 +178,11 @@ class LicenseCheckerTest(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.root), "add", "data.json"], check=True)
         image.unlink()
         self.assertIn("data.json: cannot read file", self.run_check().stderr)
+
+    def test_third_party_license_text_must_remain_verbatim(self):
+        license_file = self.root / "third-party/licenses/MPL-2.0.txt"
+        license_file.write_text("changed")
+        self.assertIn("third-party/licenses/MPL-2.0.txt", self.run_check().stderr)
 
     def test_invalid_external_metadata_is_reported(self):
         metadata = self.root / "REUSE.toml"

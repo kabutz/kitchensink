@@ -154,6 +154,12 @@
               <includes><include>third-party-inventory.md</include><include>third-party-build-inventory.md</include></includes>
             </resource></resources>
           </configuration>
+        </execution>
+        <execution><id>copy-third-party-licenses</id><phase>package</phase><goals><goal>copy-resources</goal></goals>
+          <configuration>
+            <outputDirectory>${project.build.directory}/distribution/third-party/licenses</outputDirectory>
+            <resources><resource><directory>${project.basedir}/../third-party/licenses</directory><filtering>false</filtering></resource></resources>
+          </configuration>
         </execution></executions>
       </plugin>
     </plugins>

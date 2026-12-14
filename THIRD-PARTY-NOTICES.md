@@ -14,13 +14,55 @@ inventory is a completed compatibility or attribution review.
 | Component | Version | License | Source | Use and distribution |
 | --- | --- | --- | --- | --- |
 | Apache Maven Wrapper scripts | 3.3.4 | Apache-2.0 | https://github.com/apache/maven-wrapper | Build tooling; `mvnw` and `mvnw.cmd` retain their upstream notices. |
-| Bootstrap | 5.3.8 | MIT | https://getbootstrap.com/ | Bundled runtime webjar; copyright and license in [scripts/BOOTSTRAP-LICENSE.txt](scripts/BOOTSTRAP-LICENSE.txt). |
+| Bootstrap | 5.3.8 | MIT | https://getbootstrap.com/ | Bundled runtime webjar; copyright and license in `scripts/BOOTSTRAP-LICENSE.txt`. The WebJar POM also declares Apache-2.0; its wrapper and included test assets need separate review. |
+| HikariCP | 7.1.0 | Apache-2.0 | https://github.com/brettwooldridge/HikariCP/tree/HikariCP-7.1.0 | Runtime JAR; upstream POM identifies Copyright (C) 2013, 2014 Brett Wooldridge. |
 | H2 database engine | 2.5.252 | MPL-2.0 OR EPL-1.0 | https://github.com/h2database/h2database/tree/version-2.5.252 | Runtime JAR; Copyright 2004–2026 H2 Group. Applicable distribution obligations remain under review. |
 | Logback | 1.6.6 | EPL-2.0 OR LGPL-2.1-only | https://logback.qos.ch/license.html | Runtime JARs; Copyright 1999–2026 QOS.ch. Applicable distribution obligations remain under review. |
+| SnakeYAML | 2.7 | Apache-2.0 | https://central.sonatype.com/artifact/org.yaml/snakeyaml/2.7 | Runtime JAR; upstream source headers state Copyright (c) 2008, SnakeYAML. |
+| Thymeleaf | 3.1.7.RELEASE | Apache-2.0 | https://github.com/thymeleaf/thymeleaf/tree/thymeleaf-3.1.7.RELEASE | Runtime JAR; original [NOTICE](third-party/licenses/Thymeleaf-NOTICE.txt). |
+| JSpecify | 1.0.1 | Apache-2.0 | https://github.com/jspecify/jspecify/tree/v1.0.1 | Runtime JAR; license in the versioned upstream repository. |
 
 The original license notices and copyright statements remain applicable.
 Compatibility of the full dependency set has not yet been established.
 A component's inclusion here does not constitute a conclusive legal opinion.
+
+## License texts and unresolved release blockers
+
+The binary distribution copies `third-party/licenses/`, containing the
+unmodified Apache-2.0, MPL-2.0 and LGPL-2.1 texts published by their
+respective licensors, the EPL-1.0 and EPL-2.0 texts from SPDX license-list-data
+v3.27.0, and the versioned Thymeleaf notice. Their SHA-256 hashes are checked
+by the repository license checker. The packaged Jakarta Annotation API JAR
+itself contains `META-INF/LICENSE.md` and `META-INF/NOTICE.md`; other JARs
+may likewise contain their upstream notices and must remain unmodified.
+Maven Wrapper and Bootstrap retain their own notices and license texts.
+
+The following questions **block a merge or release claiming completed license
+compliance**; the inventory does not substitute POM declarations for a full
+review:
+
+- The [FSF license list](https://www.gnu.org/licenses/license-list.en.html)
+  identifies Apache-2.0 and LGPL-2.1 as compatible with GPLv3, and discusses
+  MPL-2.0's secondary-license conditions. This is helpful evidence, not a
+  determination of every dependency's compatibility with this application's
+  AGPL distribution. In particular, verify the chosen H2 and Logback license
+  alternatives and their source, notice and modification obligations.
+- Jakarta Annotation API 3.0.0's bundled notice declares EPL-2.0 OR
+  GPL-2.0-only WITH Classpath-exception-2.0 and describes conditions on
+  secondary licensing. Determine the applicable choice and interaction with
+  AGPL-3.0-or-later; do not assume the exception resolves it.
+- The Bootstrap WebJar POM declares Apache-2.0, while the Bootstrap payload
+  identifies itself as MIT. Its 24 `scss/tests` entries and other embedded
+  assets need provenance, license and attribution review.
+- Inspect all other bundled runtime JARs and their version-specific notices,
+  including nested third-party content. Complete the license and compatibility
+  review of the test-only artifacts and build tooling; 19 resolved plugin
+  artifacts have no locally resolved POM declaration. Test-only/build-only
+  artifacts are not assumed to be shipped in the runtime distribution.
+- Confirm Corresponding Source and installation instructions for the actual
+  downstream deployment, including any independently modified components and
+  the availability of the matching configured source URL. The archive helper
+  provides a project source snapshot, not an assurance for every deployment.
 
 ## Pending dependency investigation
 
@@ -77,7 +119,7 @@ An inspection of the current runtime distribution found no file named
 inside the following JARs: HikariCP 7.1.0, Bootstrap 5.3.8, H2 2.5.252,
 JSpecify 1.0.1, Logback Classic and Core 1.6.6, SnakeYAML 2.7 and Thymeleaf
 3.1.7.RELEASE. This filename check does not establish that the JARs have no
-other notices, nor that redistribution requirements are met. Bootstrap's MIT
-text is separately included in `scripts/BOOTSTRAP-LICENSE.txt`; the remaining
-third-party license texts, notices, attribution and distribution obligations
-must be verified and included as applicable before release.
+other notices, nor that redistribution requirements are met. Some license
+texts and attributions are now supplied as described above; completeness of
+the third-party texts, notices, attribution and obligations still requires
+verification before release.

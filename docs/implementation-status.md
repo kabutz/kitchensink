@@ -62,7 +62,7 @@ Removing the new comment reproduced each original migration byte for byte.
 The instructor-only project specification is included under the owner's
 clarification; separately developed course materials are outside the repository.
 
-The license checker has seventeen passing isolated regression cases. The owner
+The license checker has eighteen passing isolated regression cases. The owner
 confirmed that the three UI reference PNGs are project-owned and authorized
 for AGPL-3.0-or-later; they have external licensing metadata, and the
 repository checker reports zero errors. The Maven
@@ -81,6 +81,15 @@ licenses without asserting unknown copyright ownership; it has not been
 verified as complete REUSE compliance. The checker now verifies the complete
 Git index independently of the working tree when there are staged changes,
 including external metadata, exceptions and project-wide declarations.
+The distribution now includes additional verbatim third-party license texts
+and a Thymeleaf notice, checked by hash; a source-archive helper excludes
+tracked IDE files and Python bytecode. The explicit merge/release blockers in
+`THIRD-PARTY-NOTICES.md` remain unresolved, including version-specific
+compatibility and attribution, so this is not a release-compliance claim.
+Java 25 `./mvnw -B clean verify` passed after the additional texts were
+packaged, including 18 packaged integration tests that initialize and restart
+against temporary file-based H2 databases. The built distribution's license
+and added third-party texts matched the source files byte for byte.
 
 The focused `UiWebTest` passed after fixing license-resource copying and
 content negotiation. The first attempt failed while another Maven build was

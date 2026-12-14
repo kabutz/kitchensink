@@ -74,6 +74,11 @@ class DistributionIT {
             assertEquals(Files.readString(Path.of("..", "docs", inventory)),
                     Files.readString(distribution.resolve("docs").resolve(inventory)));
         }
+        for (String licenseFile : List.of("Apache-2.0.txt", "EPL-1.0.txt", "EPL-2.0.txt",
+                "LGPL-2.1-only.txt", "MPL-2.0.txt", "Thymeleaf-NOTICE.txt")) {
+            assertArrayEquals(Files.readAllBytes(Path.of("..", "third-party", "licenses", licenseFile)),
+                    Files.readAllBytes(distribution.resolve("third-party/licenses").resolve(licenseFile)));
+        }
         for (String script : List.of("run.sh", "run.cmd", "reset-demo.sh", "reset-demo.cmd",
                 "BOOTSTRAP-LICENSE.txt")) {
             assertTrue(Files.isRegularFile(distribution.resolve("scripts").resolve(script)), script);
