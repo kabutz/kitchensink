@@ -1239,6 +1239,136 @@ class PayablesServiceTest {
         return invoiceId;
     }
 
+    /** Accounting reversals retain the Payables source but do not change the AP subledger. */
+    @Test
+    void accountingReversalOfPayablesJournalPreservesSourceAndLeavesSubledgerUntouched() {
+        long invoiceId = postedMatchedInvoice(BigDecimal.ONE, new BigDecimal("40.00"));
+        var invoice = payables.invoice(VIEWER, 1, invoiceId);
+        var original = accounting.journal(VIEWER, 1, invoice.journalId());
+        var accrual = accounting.requireMappedAccount(VIEWER, 1, AccountRole.RECEIPT_ACCRUAL);
+        var inputVat = accounting.requireMappedAccount(VIEWER, 1, AccountRole.INPUT_VAT);
+        var payable = accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_PAYABLE);
+
+        assertEquals("POSTED", invoice.status().name());
+        assertEquals(new BigDecimal("48.00"), invoice.grossAmount());
+        assertEquals(new BigDecimal("48.00"), invoice.openBalance());
+        assertEquals("SUPPLIER-INVOICE", original.sourceType());
+        assertEquals(invoice.reference(), original.sourceReference());
+        assertEquals("POSTED", original.status().name());
+        assertEquals(3, original.lines().size());
+        assertEquals(accrual.id(), original.lines().getFirst().accountId());
+        assertEquals(new BigDecimal("40.00"), original.lines().getFirst().debit());
+        assertEquals(new BigDecimal("0.00"), original.lines().getFirst().credit());
+        assertEquals(inputVat.id(), original.lines().get(1).accountId());
+        assertEquals(new BigDecimal("8.00"), original.lines().get(1).debit());
+        assertEquals(new BigDecimal("0.00"), original.lines().get(1).credit());
+        assertEquals(payable.id(), original.lines().get(2).accountId());
+        assertEquals(new BigDecimal("0.00"), original.lines().get(2).debit());
+        assertEquals(new BigDecimal("48.00"), original.lines().get(2).credit());
+
+        String otherEntityCode = "AP-REV-ENTITY-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Other AP entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, otherEntityCode);
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.journal(ADMIN, otherEntityId, invoice.journalId()));
+        assertThrows(IllegalArgumentException.class,
+                () -> payables.invoice(ADMIN, otherEntityId, invoiceId));
+        assertThrows(SecurityException.class, () -> payables.postInvoice(VIEWER, 1, invoiceId));
+        assertThrows(SecurityException.class, () -> accounting.reverseJournal(VIEWER, 1,
+                invoice.journalId(), "AP-REVERSAL-" + suffix, DATE.plusDays(1), "Correction"));
+
+        int journalCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1",
+                Integer.class);
+        assertThrows(IllegalArgumentException.class, () -> payables.postInvoice(ADMIN, 1, invoiceId));
+        assertEquals(journalCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class));
+
+        String reversalReference = "AP-REVERSAL-" + suffix;
+        String reason = "Supplier invoice correction";
+        long reversalId = accounting.reverseJournal(ADMIN, 1, invoice.journalId(), reversalReference,
+                DATE.plusDays(1), reason);
+        assertEquals(reversalId, accounting.reverseJournal(ADMIN, 1, invoice.journalId(), reversalReference,
+                DATE.plusDays(1), reason));
+        assertThrows(IllegalArgumentException.class, () -> accounting.reverseJournal(ADMIN, 1,
+                invoice.journalId(), reversalReference + "-CHANGED", DATE.plusDays(1), reason));
+        assertEquals(journalCount + 1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class));
+
+        var reversedOriginal = accounting.journal(VIEWER, 1, invoice.journalId());
+        var reversal = accounting.journal(VIEWER, 1, reversalId);
+        assertEquals("REVERSED", reversedOriginal.status().name());
+        assertEquals(reversalId, reversedOriginal.reversedById());
+        assertEquals(invoice.journalId(), reversal.reversalOfId());
+        assertEquals("REVERSAL", reversal.sourceType());
+        assertEquals("JOURNAL-" + invoice.journalId(), reversal.sourceReference());
+        assertEquals("POSTED", reversal.status().name());
+        assertEquals(original.lines().size(), reversal.lines().size());
+        for (int index = 0; index < original.lines().size(); index++) {
+            assertEquals(original.lines().get(index).accountId(), reversal.lines().get(index).accountId());
+            assertEquals(original.lines().get(index).debit(), reversal.lines().get(index).credit());
+            assertEquals(original.lines().get(index).credit(), reversal.lines().get(index).debit());
+        }
+
+        TrialBalanceRow payableBalance = accounting.trialBalance(VIEWER, 1, DATE.plusDays(1)).stream()
+                .filter(row -> row.accountId() == payable.id()).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("48.00"), payableBalance.debitTotal());
+        assertEquals(new BigDecimal("48.00"), payableBalance.creditTotal());
+        assertEquals("POSTED", payables.invoice(VIEWER, 1, invoiceId).status().name());
+        assertEquals(new BigDecimal("48.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+    }
+
+    /** Supplier credit notes reverse AP through the owning subledger and Accounting source contract. */
+    @Test
+    void supplierCreditNotePostsInverseJournalAndReducesOpenBalance() {
+        long invoiceId = postedMatchedInvoice(BigDecimal.ONE, new BigDecimal("40.00"));
+        var invoice = payables.invoice(VIEWER, 1, invoiceId);
+        var original = accounting.journal(VIEWER, 1, invoice.journalId());
+        long creditId = payables.createCreditNote(ADMIN, 1, "AP-CREDIT-" + suffix,
+                "AP-CREDIT-KEY-" + suffix, invoiceId, DATE.plusDays(1),
+                List.of(new PayableCreditLineRequest(1, BigDecimal.ONE)));
+        var draftCredit = payables.creditNote(VIEWER, 1, creditId);
+        assertEquals("DRAFT", draftCredit.status().name());
+        assertEquals(new BigDecimal("48.00"), draftCredit.grossAmount());
+        assertThrows(SecurityException.class, () -> payables.postCreditNote(VIEWER, 1, creditId));
+
+        int journalCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1",
+                Integer.class);
+        payables.postCreditNote(ADMIN, 1, creditId);
+        assertThrows(IllegalArgumentException.class, () -> payables.postCreditNote(ADMIN, 1, creditId));
+        assertEquals(journalCount + 1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class));
+
+        var credit = payables.creditNote(VIEWER, 1, creditId);
+        var creditJournal = accounting.journal(VIEWER, 1, credit.journalId());
+        var payable = accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_PAYABLE);
+        var accrual = accounting.requireMappedAccount(VIEWER, 1, AccountRole.RECEIPT_ACCRUAL);
+        var inputVat = accounting.requireMappedAccount(VIEWER, 1, AccountRole.INPUT_VAT);
+        assertEquals("POSTED", credit.status().name());
+        assertEquals("SUPPLIER-INVOICE", original.sourceType());
+        assertEquals(invoice.reference(), original.sourceReference());
+        assertEquals("SUPPLIER-CREDIT", creditJournal.sourceType());
+        assertEquals(credit.reference(), creditJournal.sourceReference());
+        assertEquals(3, creditJournal.lines().size());
+        assertEquals(payable.id(), creditJournal.lines().getFirst().accountId());
+        assertEquals(new BigDecimal("48.00"), creditJournal.lines().getFirst().debit());
+        assertEquals(new BigDecimal("0.00"), creditJournal.lines().getFirst().credit());
+        assertEquals(accrual.id(), creditJournal.lines().get(1).accountId());
+        assertEquals(new BigDecimal("0.00"), creditJournal.lines().get(1).debit());
+        assertEquals(new BigDecimal("40.00"), creditJournal.lines().get(1).credit());
+        assertEquals(inputVat.id(), creditJournal.lines().get(2).accountId());
+        assertEquals(new BigDecimal("0.00"), creditJournal.lines().get(2).debit());
+        assertEquals(new BigDecimal("8.00"), creditJournal.lines().get(2).credit());
+
+        var correctedInvoice = payables.invoice(VIEWER, 1, invoiceId);
+        assertEquals("POSTED", correctedInvoice.status().name());
+        assertEquals(new BigDecimal("0.00"), correctedInvoice.openBalance());
+        TrialBalanceRow payableBalance = accounting.trialBalance(VIEWER, 1, DATE.plusDays(1)).stream()
+                .filter(row -> row.accountId() == payable.id()).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("48.00"), payableBalance.debitTotal());
+        assertEquals(new BigDecimal("48.00"), payableBalance.creditTotal());
+    }
+
     private long receivedOrder(BigDecimal quantity, BigDecimal unitPrice) {
         return receivedOrderWithReceipt(quantity, unitPrice).orderId();
     }
