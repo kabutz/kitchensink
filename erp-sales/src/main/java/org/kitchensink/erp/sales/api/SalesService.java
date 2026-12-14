@@ -56,7 +56,9 @@ public interface SalesService {
     /** Releases an active line reservation and restores the quantity to sales backlog. */
     void releaseReservation(Actor actor, long entityId, long reservationId, String reason);
 
-    /** Fulfills an active reservation through Inventory and atomically records shipped quantity. */
+    /** Fulfills an active reservation through Inventory and atomically records shipped quantity.
+     * An exact retry with the same fulfillment key returns the original Inventory movement.
+     */
     long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey);
 
     /** Cancels all remaining order quantity, releasing active reservations and never cancelling shipped units. */

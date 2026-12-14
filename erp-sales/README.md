@@ -99,3 +99,12 @@ distribution tests. Schema and ownership are listed in
 `docs/data-dictionary.md` and `docs/data-ownership.md`; the integration
 boundaries and operator steps are in `docs/financial-postings.md`,
 `docs/module-dependencies.md` and `docs/user-guide.md`.
+
+## Fulfillment handoff
+
+The packaged HTTP acceptance flow reserves a Sales order line, creates and packs
+a Fulfillment shipment, restarts the named-module application, then confirms
+the shipment. Replaying confirmation leaves the shipment confirmed and the
+Sales shipped quantity unchanged; the flow also verifies the order quantities
+after restart. Fulfillment owns shipment persistence and inventory issue
+effects, while Sales owns the resulting shipped-quantity snapshot.
