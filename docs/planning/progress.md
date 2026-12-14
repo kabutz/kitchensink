@@ -50,3 +50,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - **#41 [KS-00-003]** is a Core documentation task limited to `docs/architecture.md` and `docs/data-ownership.md` (0 production, 0 test, about 55 documentation LOC). Acceptance is a source-backed migration ownership guide and a worked transaction/retry/rollback example, not new runtime behavior.
 - **#305** retains the separate Flyway ordering decision, configuration, upgrade tests and operator documentation. #41 neither depends on that decision nor authorizes it.
+
+### Packaged UI resources and notification contrast (master `0d5ceca`)
+
+- **[#255](https://github.com/kabutz/kitchensink/issues/255) [KS-30-005]** is limited to a named-module HTTP resource check for `/dashboard` and `/crm/accounts`, and a contrast fix for the unread-count badge (4.5:1 text, 3:1 edge). The previous 3.763:1 text measurement is baseline evidence, not a verified fix.
+- UI owns the badge CSS, focused UI tests and verification notes in `docs/ui-testing.md`; `docs/ui-design-system.md` records any token change. No domain regression, shared harness, restart scenario or global status edit is required. The launcher, routes and assets are already integrated; other UI leaves are not prerequisites.
