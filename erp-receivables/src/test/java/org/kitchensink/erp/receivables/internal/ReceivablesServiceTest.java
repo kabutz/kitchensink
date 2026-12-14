@@ -155,10 +155,16 @@ class ReceivablesServiceTest {
         assertEquals(DATE.plusDays(30), posted.dueDate());
         assertEquals(new BigDecimal("3.000000"), sales.order(VIEWER, 1, orderId).lines().getFirst()
                 .invoicedQuantity());
+        assertThrows(SecurityException.class, () -> receivables.recordPayment(VIEWER, 1,
+                "AR-PAY-VIEWER-" + suffix, "AR-PAY-VIEWER-KEY-" + suffix,
+                accountId, new BigDecimal("1.00"), "EUR", DATE));
         long pay1 = receivables.recordPayment(ADMIN, 1, "AR-PAY-1-" + suffix, "AR-PAY-KEY-1-" + suffix,
                 accountId, new BigDecimal("100.00"), "EUR", DATE);
         assertEquals(pay1, receivables.recordPayment(ADMIN, 1, "AR-PAY-1-" + suffix,
                 "AR-PAY-KEY-1-" + suffix, accountId, new BigDecimal("100.00"), "EUR", DATE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                "AR-PAY-1-CHANGED-" + suffix, "AR-PAY-KEY-1-" + suffix,
+                accountId, new BigDecimal("100.00"), "EUR", DATE));
         receivables.allocatePayment(ADMIN, 1, pay1, invoiceId, new BigDecimal("100.00"));
         assertEquals(new BigDecimal("152.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
         long pay2 = receivables.recordPayment(ADMIN, 1, "AR-PAY-2-" + suffix, "AR-PAY-KEY-2-" + suffix,
@@ -166,11 +172,68 @@ class ReceivablesServiceTest {
         receivables.allocatePayment(ADMIN, 1, pay2, invoiceId, new BigDecimal("152.00"));
         assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
         assertEquals(new BigDecimal("0.00"), receivables.customerOpenBalance(VIEWER, 1, accountId));
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, receivables.payment(VIEWER, 1, pay1).status());
         assertEquals(ReceivablePaymentStatus.ALLOCATED, receivables.payment(VIEWER, 1, pay2).status());
         TrialBalanceRow ar = accounting.trialBalance(VIEWER, 1, DATE).stream()
                 .filter(row -> row.accountCode().equals("1100")).findFirst().orElseThrow();
         assertEquals(new BigDecimal("0.00"), ar.debitBalance());
         assertEquals(new BigDecimal("0.00"), ar.creditBalance());
+        long cashAccountId = accounting.requireMappedAccount(VIEWER, 1, AccountRole.CASH).id();
+        TrialBalanceRow cash = accounting.trialBalance(VIEWER, 1, DATE).stream()
+                .filter(row -> row.accountId() == cashAccountId).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("252.00"), cash.debitTotal());
+        assertEquals(new BigDecimal("0.00"), cash.creditTotal());
+        assertEquals(new BigDecimal("252.00"), cash.debitBalance());
+        assertEquals(BigDecimal.ZERO, cash.creditBalance());
+    }
+
+    /** Payment source keys and CASH postings remain isolated to the selected legal entity. */
+    @Test
+    void paymentSourceKeysAndCashBalancesAreEntityScoped() {
+        String entityCode = "AR-PAY-ENTITY-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Receivables payment entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, entityCode);
+        platform.createFiscalPeriod(ADMIN, otherEntityId, "FY30-PAY-" + suffix,
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long otherCashAccountId = accounting.createAccount(ADMIN, otherEntityId, "1000", "Cash",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long otherArAccountId = accounting.createAccount(ADMIN, otherEntityId, "1100", "Accounts receivable",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        accounting.mapAccount(ADMIN, otherEntityId, AccountRole.CASH, otherCashAccountId);
+        accounting.mapAccount(ADMIN, otherEntityId, AccountRole.ACCOUNTS_RECEIVABLE, otherArAccountId);
+        long otherAccountId = crm.createAccount(ADMIN, otherEntityId, "AR-PAY-CUSTOMER-" + suffix,
+                "Receivables payment customer " + suffix, AccountType.ORGANIZATION, null,
+                "AR-PAY-CUSTOMER-ID-" + suffix, null);
+        crm.setCreditStatus(ADMIN, otherEntityId, otherAccountId, CreditStatus.APPROVED);
+
+        String sourceKey = "AR-PAY-ENTITY-KEY-" + suffix;
+        String reference = "AR-PAY-ENTITY-REF-" + suffix;
+        long firstPaymentId = receivables.recordPayment(ADMIN, 1, reference, sourceKey,
+                accountId, new BigDecimal("100.00"), "EUR", DATE);
+        long secondPaymentId = receivables.recordPayment(ADMIN, otherEntityId, reference, sourceKey,
+                otherAccountId, new BigDecimal("200.00"), "EUR", DATE);
+
+        assertEquals(firstPaymentId, receivables.recordPayment(ADMIN, 1, reference, sourceKey,
+                accountId, new BigDecimal("100.00"), "EUR", DATE));
+        assertEquals(secondPaymentId, receivables.recordPayment(ADMIN, otherEntityId, reference, sourceKey,
+                otherAccountId, new BigDecimal("200.00"), "EUR", DATE));
+        assertEquals(ReceivablePaymentStatus.UNALLOCATED, receivables.payment(VIEWER, 1,
+                firstPaymentId).status());
+        assertEquals(ReceivablePaymentStatus.UNALLOCATED, receivables.payment(VIEWER, otherEntityId,
+                secondPaymentId).status());
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.payment(VIEWER, otherEntityId, firstPaymentId));
+
+        long firstCashAccountId = accounting.requireMappedAccount(VIEWER, 1, AccountRole.CASH).id();
+        TrialBalanceRow firstCash = accounting.trialBalance(VIEWER, 1, DATE).stream()
+                .filter(row -> row.accountId() == firstCashAccountId).findFirst().orElseThrow();
+        TrialBalanceRow secondCash = accounting.trialBalance(VIEWER, otherEntityId, DATE).stream()
+                .filter(row -> row.accountId() == otherCashAccountId).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("100.00"), firstCash.debitBalance());
+        assertEquals(BigDecimal.ZERO, firstCash.creditBalance());
+        assertEquals(new BigDecimal("200.00"), secondCash.debitBalance());
+        assertEquals(BigDecimal.ZERO, secondCash.creditBalance());
     }
 
     /** Rejects cross-customer, draft and excess allocations while allowing repeated partial rows. */
