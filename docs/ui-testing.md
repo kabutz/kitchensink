@@ -170,3 +170,73 @@ matter, not a UI workaround.
 The shared responsive-table fallback handles other unwrapped module tables
 without changing feature-owned templates. No Accounting-specific template
 change is pending.
+
+## KS-30-005 packaged resources and notification contrast
+
+Use Java 25 and Python 3 (standard library only). From the repository root:
+
+```sh
+export JAVA_HOME="$(/usr/libexec/java_home -v 25)" # macOS; select Java 25 elsewhere
+export PATH="$JAVA_HOME/bin:$PATH"
+./mvnw -B -pl erp-app -am verify
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s erp-app/src/test/scripts -v
+python3 erp-app/src/test/scripts/packaged_ui_smoke.py --port 8081
+```
+
+The smoke command launches the built flat distribution's existing `run.sh`
+on loopback with a temporary file-based H2 database, requires the app and
+platform named-module startup messages, and stops its child process and removes
+its temporary data on exit. Use a free UI port; do not run against a developer
+DB. Rebuild after source changes: the smoke checks served packaged assets,
+not unbuilt source files. Its output records the source HEAD; also report any
+uncommitted changes when recording evidence.
+
+It verifies zero-count rendering, creates one notification through the existing
+CSRF-protected admin form in the disposable DB, returns to Viewer, and checks
+the visible count and accessible link name. It checks the `/dashboard` and
+`/crm/accounts` headings and follows their local
+stylesheet, script, image and SVG-use references. It explicitly fetches pinned
+Bootstrap CSS/JS, all five shared stylesheets, shell JS, the sprite and all four
+brand SVGs, including assets not displayed on these two pages. HTTP status,
+nonempty bodies, media types, SVG XML and referenced sprite symbols are checked.
+CSS resource URLs are followed; ordinary outbound links and SVG namespace URIs
+are excluded. External asset URLs/redirects, HTML fallback bodies and missing
+resources fail the command. No external dependencies or browser downloads are
+needed. The companion unit tests demonstrate these failure paths and reject
+the original white-on-red count and the dark-red proposal with a weak hover edge.
+
+The contrast check resolves the actual served CSS declarations/tokens, composites
+the translucent topbar over the page background and the transparent normal
+button over the topbar, then checks the normal and hovered button separately.
+WCAG relative luminance thresholds use unrounded ratios: text >=4.5:1 and
+fill edge >=3:1. This bounded check supports the current shared hex/rgb styles;
+new color syntax, overlays or background effects require updating the check and
+browser verification. It is not a general CSS renderer or accessibility audit.
+
+On 2026-12-14, the KS-30-005 packaged check passed both pages and all 13
+required assets, including XML/symbol validation. The seven standalone
+regression tests passed. Actual badge colors were `rgb(11, 18, 32)` text on
+`rgb(239, 68, 68)` fill; the 96%-opaque topbar composited over the same
+`rgb(11, 18, 32)` page background. The normal transparent button and hovered
+`rgb(29, 43, 61)` button yielded text contrast **4.975410276:1** in both states
+and edge contrast **4.975410276:1** / **3.808729740:1**, respectively.
+
+Headless Chrome 158, launched from the owner's supplied executable with an
+isolated profile, checked the actual unread badge at **1440x1000** and
+**390x844** CSS pixels (DPR 1, desktop pointer emulation at both widths).
+Keyboard Tab from Help focused Notifications with `:focus-visible` and a solid
+3px `rgb(126, 234, 255)` outline at 3px offset. The badge fit the viewport;
+neither page had horizontal overflow. Actual screenshots:
+[desktop](screenshots/notification-255-desktop-1440.png) and
+[mobile width](screenshots/notification-255-mobile-390.png). These checks cover
+the requested badge/focus states, not touch interaction or a full UI audit.
+The unrelated nonempty notification panel's visible empty state is recorded
+separately in [issue #312](https://github.com/kabutz/kitchensink/issues/312).
+
+Java 25 `./mvnw -B clean verify` passed for this change: 499 Surefire tests
+(including all 8 `UiWebTest` tests) and 18 `DistributionIT` Failsafe tests;
+0 failures, errors or skips. The existing app/platform/foundation aggregate
+measured 1655/1733 lines (95.4991%) and 806/1017 branches (79.2527%); this is
+not an aggregate for all business modules. Existing acceptance coverage gates
+passed. `scripts/check-licenses.sh` inspected 1375 files with 0 errors.
+The issue PR records the tested commit SHA and resource/contrast evidence.
