@@ -188,7 +188,7 @@ class DistributionIT {
     }
 
     /**
-     * Exercises a persistent shipment through real setup, pick, pack, confirmation and tracking routes.
+     * Exercises a persistent Sales shipment through pick, pack, restart, confirmation retry and tracking routes.
      * @throws Exception if the named-module server or HTTP exchange fails
      */
     @Test
@@ -442,6 +442,12 @@ class DistributionIT {
             assertCurrentShipmentStatus(shipmentPage.body(), "PACKED");
             assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/confirm"),
                     "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "CONFIRMED");
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/confirm"),
+                    "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "CONFIRMED");
             HttpResponse<String> orderPage = get(client, base.resolve("/sales/orders/" + orderId));
             assertOrderLineQuantities(orderPage.body(), 1, "1.000000", "0.000000", "1.000000", "0.000000");
             shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));

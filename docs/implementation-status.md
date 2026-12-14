@@ -1085,6 +1085,19 @@ independent reassignment after a verified PR; Integration and CI own
 full-reactor verification. No application source or runtime behavior changed.
 This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.
 
+## Sales-to-Fulfillment packaged restart regression — issue #114 — 2026-12-14
+
+Extended `DistributionIT.fulfillmentShipmentHttpPersistsAcrossRestart` to replay
+shipment confirmation after the packaged application restarts, verifying the
+shipment stays confirmed and the Sales line remains shipped exactly once. The
+scenario continues to exercise entity isolation, permission denial, exact
+shipping-rate persistence, tracking retries and Sales quantity reload through
+public HTTP workflows. Sales Javadoc and the module README now describe the
+fulfillment handoff and exact retry behavior; no production behavior or schema
+changed. Java 25 `./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT#fulfillmentShipmentHttpPersistsAcrossRestart verify`
+completed successfully, with the targeted `DistributionIT` scenario passing.
+
 ## Project dependency and change-baseline safeguards — issue #175
 
 `ProjectsSafeguardsTest` adds four committed-transaction regressions for
