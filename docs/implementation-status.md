@@ -1073,3 +1073,13 @@ also stop at the unrelated malformed inline tag in
 `erp-risk/.../RiskService.java:116`; scoped Pricing Javadocs pass. PR #293 is
 pending and owns the separate promotion/coupon edits; the Pricing summary row
 was left untouched to avoid overlapping its status update.
+
+## Agent execution policy alignment — 2026-12-14
+
+The high-throughput policy is reflected in the root, Copilot, shared-contract,
+role, planning, dispatcher-prompt and planning-guide instructions. Dispatcher
+assignment locking and dependency validation remain unchanged. Implementation
+work now calls for proportionate targeted verification and immediate
+independent reassignment after a verified PR; Integration and CI own
+full-reactor verification. No application source or runtime behavior changed.
+This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.

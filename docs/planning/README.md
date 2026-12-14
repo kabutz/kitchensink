@@ -54,7 +54,7 @@ flowchart LR
   I010["010 opt-in fixture"]
 ```
 
-**Immediately implementable candidates at the audited SHA, after owner approval and individual assignment:**
+**Immediately implementable candidates at the audited SHA, subject to current dependency and overlap checks:**
 
 | Dispatch order | Candidate | Reason / concurrency |
 |---|---|---|
@@ -62,7 +62,7 @@ flowchart LR
 | Next | **007 Core**, then **001 Core** | 007 prevents one bad period from blocking all renewals; 001 prevents unusable customer contracts. Together with 003 these unblock the pricing and handoff work, subject to owner decisions. |
 | Then | **004 Core**, **005 Core with UI review** | Both can start independently on this baseline, but share the service or related API with higher-priority fixes. Do not give them to concurrent editors of those files. |
 
-**Do not dispatch yet:** 002 needs inclusive final-day and range behavior on master plus a reviewed rule for splitting allowance/minimum/usage across rates. 006 must match 003 for final-day eligibility. 008 needs 001 and 003 plus accepted source/tax semantics across Core, Finance and Integration. 010 is a graph root but needs an owner-approved isolated demo profile and wiring handoff. Approval gates are not fictitious GitHub issue numbers.
+**Do not mark ready yet:** 002 needs inclusive final-day and range behavior on master plus a reviewed rule for splitting allowance/minimum/usage across rates. 006 must match 003 for final-day eligibility. 008 needs 001 and 003 plus accepted source/tax semantics across Core, Finance and Integration. 010 is a graph root but needs an isolated demo profile and wiring handoff. Record any consequential decision as a blocker rather than treating approval as an implementation assignment.
 
 Core owns the subscription service, API, templates and module README. Serialize edits there; UI reviews module templates, it does not take concurrent ownership. Reserve `DistributionIT.java` with Integration before extending the packaged journey. The demo loader and its dependency proof need Integration/Core coordination. There were no active GitHub issues/PRs at intake, which does **not** prove someone else's worktree is idle. The dispatcher must recheck the SHA, open work, approvals and integrated acceptance behavior before assigning **one** leaf. No dependency closes merely because a PR exists or an issue is closed.
 
@@ -86,7 +86,7 @@ The [epic dispatch note](https://github.com/kabutz/kitchensink/issues/1) records
 
 For new manifests, start `role` with the primary owner's two-digit spec number (01–08); list cross-module reviewers and their handoffs in `collaborators`. The publisher gives a new leaf exactly one `agent:*` label, not a GitHub assignee. Re-publication does not reset ongoing assignments, statuses or human edits.
 
-On scope changes, assignments, PR submissions or merges, review the live issue, comments, branches, PRs and native dependencies. Retain one status: `backlog` for unspecified/unapproved work or tracking parents, `blocked` for prerequisites or decisions, `ready` only for approved and fully specified work whose dependencies are integrated on master, `in-progress` for explicitly assigned work underway, or `review` for a submitted implementation. A closed prerequisite alone is not proof of integration. Rank ready work by downstream dependencies, then operational impact and file overlap. Make status transitions in GitHub after review; no scheduled process promotes issues automatically.
+On scope changes, assignments, PR submissions or merges, check the relevant live issue, PR and native dependencies. Retain one status: `backlog` for unspecified work or tracking parents, `blocked` for prerequisites or consequential decisions, `ready` only for fully specified work whose dependencies are integrated on master, `in-progress` for explicitly assigned work underway, or `review` for a submitted implementation. A closed prerequisite alone is not proof of integration. Rank ready work by downstream dependencies, then operational impact and file overlap. Make status transitions in GitHub after review; no scheduled process promotes issues automatically.
 
 ## Running the publisher
 
@@ -98,14 +98,14 @@ python3 docs/planning/publish.py --graph             # offline: full Mermaid gra
 python3 -B -m unittest discover -s docs/planning -p 'test_*.py'
 ```
 
-After explicit owner approval of that exact manifest **and its proposed labels**, one designated publisher with `gh` authenticated to `github.com` and issue/label permissions may run:
+The planning agent's standing authorization permits publishing a reviewed manifest once its audit, issue dependencies, ownership, readiness and combined graph checks are complete. One designated publisher with `gh` authenticated to `github.com` and issue/label permissions may run:
 
 ```sh
-python3 docs/planning/publish.py --apply APPROVED_SHA256_FROM_REVIEW
+python3 docs/planning/publish.py --apply REVIEWED_SHA256
 ```
 
-Recheck existing issues, PRs and outstanding branches first, including conceptually equivalent issues without a work-package marker. If master moved, re-audit, update the baseline on the planning branch and get fresh approval. Run only one publisher at a time across worktrees/machines: GitHub does not provide an atomic uniqueness constraint on a body marker.
+Recheck existing issues, PRs and outstanding branches first, including conceptually equivalent issues without a work-package marker. If master moved, revalidate dependencies and update the audited baseline before publishing. Run only one publisher at a time across worktrees/machines: GitHub does not provide an atomic uniqueness constraint on a body marker.
 
-The script targets only `kabutz/kitchensink`. It reads paginated open **and closed** issues; every new issue gets a permanent body marker and module/priority/size/type/status labels. It creates parents before children and prerequisites before dependents, using database IDs (not issue numbers) for native relationships. New leaves with any outstanding prerequisite or approval gate start `status:blocked`; only leaves verified unblocked on the audited baseline start `status:ready`. Parents stay in backlog. For another approved module, pass `--manifest PATH` to validate and publish that exact manifest.
+The script targets only `kabutz/kitchensink`. It reads paginated open **and closed** issues; every new issue gets a permanent body marker and module/priority/size/type/status labels. It creates parents before children and prerequisites before dependents, using database IDs (not issue numbers) for native relationships. New leaves with any outstanding prerequisite or unresolved decision start `status:blocked`; only leaves verified unblocked on the audited baseline start `status:ready`. Parents stay in backlog. For another authorized module, pass `--manifest PATH` to validate and publish that exact manifest.
 
 The publisher checkpoints the mapping immediately after each creation and paces writes sequentially. On interruption, rerun with the same approved manifest: confirmed markers are adopted, missing relations are added, and closed or human-edited issues are not reopened, relabeled or overwritten. A conflicting marker or mapping, unsupported relation endpoint, moved master, rate limit or permission failure stops the run. For a rate limit, wait until GitHub's retry/reset time; for conflicting records, reconcile them before restarting rather than making replacement issues.
