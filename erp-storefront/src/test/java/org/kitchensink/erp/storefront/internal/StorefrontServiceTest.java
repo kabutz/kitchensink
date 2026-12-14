@@ -67,6 +67,7 @@ class StorefrontServiceTest {
     @Autowired private PlatformTransactionManager transactionManager;
 
     private LocalDate asOf;
+    private long binId;
     private long skuId;
     private long unpublishedSkuId;
     private long priceBookId;
@@ -99,7 +100,7 @@ class StorefrontServiceTest {
         pricing.changeCouponStatus(ADMIN, 1, couponId, PricingStatus.ACTIVE);
 
         long warehouseId = inventory.createWarehouse(ADMIN, 1, "SF-WH", "Storefront warehouse", null);
-        long binId = inventory.createBin(ADMIN, 1, warehouseId, "SF-MAIN", "Storefront main bin");
+        binId = inventory.createBin(ADMIN, 1, warehouseId, "SF-MAIN", "Storefront main bin");
         long receiptId = inventory.createReceipt(ADMIN, 1, "SF-STOCK", binId, asOf,
                 "Storefront available stock",
                 List.of(new StockItemRequest(skuId, new BigDecimal("3"), "SF-EA",
@@ -226,6 +227,71 @@ class StorefrontServiceTest {
         assertEquals(1, storefront.searchCheckouts(ADMIN, 1, 1, 1).entries().size());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM storefront_checkout WHERE entity_id = 1",
                 Integer.class));
+    }
+
+    /** SF-003/SF-008: Refreshes current price and stock, rejecting stale checkout before recovery. */
+    @Test
+    @Transactional
+    void authoritativeCartRefreshUsesCurrentPriceAndAvailability() {
+        storefront.setCartQuantity(ADMIN, 1, skuId, new BigDecimal("2"));
+        var originalQuote = storefront.previewCart(ADMIN, 1, null, priceBookId, "", "EUR", "DE", asOf);
+        assertEquals(new BigDecimal("50.00"), originalQuote.targetMerchandiseNet());
+        assertEquals(new BigDecimal("10.00"), originalQuote.targetMerchandiseTax());
+        assertEquals(new BigDecimal("2.40"), originalQuote.targetShippingGross());
+        assertEquals(new BigDecimal("62.40"), originalQuote.targetTotal());
+
+        long currentPriceBook = pricing.createPriceBook(ADMIN, 1, "SF-REFRESH-BOOK",
+                "Storefront refreshed price book", PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, currentPriceBook, skuId, new BigDecimal("30.00"), "SF-VAT");
+        pricing.changePriceBookStatus(ADMIN, 1, currentPriceBook, PricingStatus.ACTIVE);
+        var repricedQuote = storefront.previewCart(ADMIN, 1, null, currentPriceBook, "", "EUR", "DE", asOf);
+        assertEquals(new BigDecimal("60.00"), repricedQuote.targetMerchandiseNet());
+        assertEquals(new BigDecimal("12.00"), repricedQuote.targetMerchandiseTax());
+        assertEquals(new BigDecimal("2.40"), repricedQuote.targetShippingGross());
+        assertEquals(new BigDecimal("74.40"), repricedQuote.targetTotal());
+
+        inventory.issue(ADMIN, 1, "SF-REFRESH-ISSUE", binId, asOf, "External sale reduced stock",
+                List.of(new StockItemRequest(skuId, new BigDecimal("2"), "SF-EA",
+                        new BigDecimal("4.00"), null, null, List.of(), "Stale checkout scenario")));
+        var cartAfterStockChange = storefront.cart(ADMIN, 1).lines().getFirst();
+        assertEquals(new BigDecimal("2.000"), cartAfterStockChange.quantity());
+        assertEquals(new BigDecimal("1.000000"), cartAfterStockChange.item().available());
+        var quoteAfterStockChange = storefront.previewCart(ADMIN, 1, null, currentPriceBook, "", "EUR", "DE",
+                asOf);
+        assertEquals(new BigDecimal("60.00"), quoteAfterStockChange.targetMerchandiseNet());
+        assertEquals(new BigDecimal("1.000000"), storefront.product(ADMIN, 1, skuId).available());
+
+        int checkoutCount = jdbc.queryForObject("SELECT COUNT(*) FROM storefront_checkout WHERE entity_id = 1",
+                Integer.class);
+        int auditCount = platform.audit(ADMIN).size();
+        int movementCount = inventory.searchMovements(VIEWER, 1, "SF-REFRESH", 0, 100).entries().size();
+        assertThrows(IllegalArgumentException.class, () -> storefront.simulateCheckout(ADMIN, 1,
+                "SF-REFRESH-CHECKOUT", null, currentPriceBook, "", "EUR", "DE", asOf,
+                StorefrontPaymentOutcome.APPROVED));
+        assertEquals(checkoutCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM storefront_checkout WHERE entity_id = 1", Integer.class));
+        assertEquals(auditCount, platform.audit(ADMIN).size());
+
+        storefront.setCartQuantity(ADMIN, 1, skuId, BigDecimal.ONE);
+        var finalQuote = storefront.previewCart(ADMIN, 1, null, currentPriceBook, "", "EUR", "DE", asOf);
+        assertEquals(new BigDecimal("30.00"), finalQuote.targetMerchandiseNet());
+        assertEquals(new BigDecimal("6.00"), finalQuote.targetMerchandiseTax());
+        assertEquals(new BigDecimal("2.40"), finalQuote.targetShippingGross());
+        assertEquals(new BigDecimal("38.40"), finalQuote.targetTotal());
+        var checkout = storefront.simulateCheckout(ADMIN, 1, "SF-REFRESH-CHECKOUT", null,
+                currentPriceBook, "", "EUR", "DE", asOf, StorefrontPaymentOutcome.APPROVED);
+        assertEquals(StorefrontCheckoutStatus.APPROVED_PENDING_WORKFLOW, checkout.status());
+        assertEquals(currentPriceBook, checkout.priceBookId());
+        assertEquals(new BigDecimal("30.00"), checkout.lines().getFirst().netAmount());
+        assertEquals(new BigDecimal("6.00"), checkout.lines().getFirst().taxAmount());
+        assertEquals(new BigDecimal("36.00"), checkout.lines().getFirst().grossAmount());
+        assertEquals(new BigDecimal("38.40"), checkout.total());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM storefront_checkout "
+                + "WHERE entity_id = 1 AND request_key = 'SF-REFRESH-CHECKOUT'", Integer.class));
+        assertEquals(auditCount + 2, platform.audit(ADMIN).size());
+        assertEquals(movementCount,
+                inventory.searchMovements(VIEWER, 1, "SF-REFRESH", 0, 100).entries().size());
+        assertEquals(new BigDecimal("1.000000"), storefront.product(ADMIN, 1, skuId).available());
     }
 
     /** SF-010: a failed caller transaction rolls cart data and its Platform audit back together. */
