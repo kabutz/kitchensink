@@ -122,6 +122,12 @@ Coordinate discovery and test both fresh-database and previous-integrated
 database paths before changing ordering. Never use Flyway `repair`, baseline,
 or `outOfOrder` to conceal a failure.
 
+Issue #304 authorizes a one-time SPDX-comment-only change to the previously
+applied migrations. The licensed migrations establish a new baseline; later
+versioned migrations must again remain immutable and new migrations must
+contain their SPDX header from creation. See the [operator guide](operator-guide.md#transition-to-the-licensed-migration-baseline)
+for the development-database transition and its administrative safeguards.
+
 ## Business data conventions
 
 - Use `BigDecimal` for monetary and quantity values; money always carries an

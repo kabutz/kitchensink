@@ -94,6 +94,30 @@ it does not reset a separately configured datasource. A reset is destructive
 and cannot be undone without a backup. Never delete or replace database files
 while an app instance may still hold them open.
 
+### Transition to the licensed migration baseline
+
+The one-time addition of SPDX comments to existing Flyway migrations can
+change their checksums. A database made before that change may fail Flyway
+validation; repeatable migrations may also become eligible for reexecution.
+For a disposable development database, the preferred transition is to stop the
+application, back up any data you want to keep, and use the explicit reset
+procedure above only after confirming the resolved database is disposable.
+Start the application again to create the schema from the licensed migrations.
+For a separately configured datasource, establish its actual path and obtain
+the owner's authorization before taking any destructive action; the default
+reset script does not reset it. Never reset another agent's database.
+
+If a database must be retained, preserve a stopped backup and ask the owner to
+authorize a deliberate administrative Flyway repair. Before any such repair,
+compare every affected migration with its previously applied version and
+establish that the only differences are the licensing comments. Use the same
+Flyway version, datasource and complete migration locations configured by the
+application; an administrator must review and run the appropriate repair
+command. This repository does not configure a Flyway repair command. Do not
+repair automatically, disable validation or edit schema history directly.
+Afterward validate the migrations and verify startup against the retained
+database. Future versioned migrations are immutable again.
+
 ## Troubleshooting
 
 - **The build rejects Java.** Select JDK 25–27 and rerun the wrapper. The

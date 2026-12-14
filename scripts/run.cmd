@@ -1,4 +1,5 @@
 @echo off
+REM SPDX-License-Identifier: AGPL-3.0-or-later
 REM AI-generated educational example. Not production software.
 setlocal
 set "KS_DEMO_ROOT=%~dp0.."
