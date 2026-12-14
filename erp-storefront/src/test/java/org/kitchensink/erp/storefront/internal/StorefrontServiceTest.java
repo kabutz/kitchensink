@@ -229,6 +229,38 @@ class StorefrontServiceTest {
                 Integer.class));
     }
 
+    /** SF-003: unchanged quote inputs use current promotion state in preview and checkout. */
+    @Test
+    @Transactional
+    void unchangedQuoteInputsRefreshPricingBeforePreviewAndCheckout() {
+        storefront.setCartQuantity(ADMIN, 1, skuId, new BigDecimal("2"));
+        var originalQuote = storefront.previewCart(ADMIN, 1, null, priceBookId, "", "EUR", "DE", asOf);
+        assertEquals(new BigDecimal("50.00"), originalQuote.targetMerchandiseNet());
+        assertEquals(new BigDecimal("10.00"), originalQuote.targetMerchandiseTax());
+        assertEquals(new BigDecimal("2.40"), originalQuote.targetShippingGross());
+        assertEquals(new BigDecimal("62.40"), originalQuote.targetTotal());
+
+        long promotionId = pricing.createPromotion(ADMIN, 1, "SF-REFRESH-PROMO",
+                "Storefront refresh promotion", skuId, DiscountKind.PERCENT, new BigDecimal("10"),
+                10, false, asOf, asOf);
+        pricing.changePromotionStatus(ADMIN, 1, promotionId, PricingStatus.ACTIVE);
+        var refreshedQuote = storefront.previewCart(ADMIN, 1, null, priceBookId, "", "EUR", "DE", asOf);
+        assertEquals(new BigDecimal("45.00"), refreshedQuote.targetMerchandiseNet());
+        assertEquals(new BigDecimal("9.00"), refreshedQuote.targetMerchandiseTax());
+        assertEquals(new BigDecimal("2.40"), refreshedQuote.targetShippingGross());
+        assertEquals(new BigDecimal("56.40"), refreshedQuote.targetTotal());
+
+        pricing.changePromotionStatus(ADMIN, 1, promotionId, PricingStatus.CLOSED);
+        var checkout = storefront.simulateCheckout(ADMIN, 1, "SF-PRICE-REFRESH", null,
+                priceBookId, "", "EUR", "DE", asOf, StorefrontPaymentOutcome.APPROVED);
+        assertEquals(StorefrontCheckoutStatus.APPROVED_PENDING_WORKFLOW, checkout.status());
+        assertEquals(priceBookId, checkout.priceBookId());
+        assertEquals(new BigDecimal("50.00"), checkout.lines().getFirst().netAmount());
+        assertEquals(new BigDecimal("10.00"), checkout.lines().getFirst().taxAmount());
+        assertEquals(new BigDecimal("60.00"), checkout.lines().getFirst().grossAmount());
+        assertEquals(new BigDecimal("62.40"), checkout.total());
+    }
+
     /** SF-003/SF-008: Refreshes current price and stock, rejecting stale checkout before recovery. */
     @Test
     @Transactional
