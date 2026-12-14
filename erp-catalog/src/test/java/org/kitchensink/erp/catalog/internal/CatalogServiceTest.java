@@ -601,9 +601,14 @@ class CatalogServiceTest {
         String csvHeader = "sku,name,familyCode,categoryCode,unitCode,trackingPolicy,barcode,attributes";
         String crossEntityCsv = csvHeader + "\nCSV-CROSS-ENTITY,Wrong entity," + fixture.familyCode() + ","
                 + fixture.categoryCode() + ",EA,BULK,,COLOR=RED\n";
+        catalog.createUnit(ADMIN, secondEntity, "EA", "Each", "COUNT", BigDecimal.ONE);
         var rejectedImport = catalog.importCsv(ADMIN, secondEntity, crossEntityCsv, false);
         assertEquals(0, rejectedImport.createdCount());
         assertFalse(rejectedImport.rows().getFirst().valid());
+        assertTrue(rejectedImport.rows().getFirst().issues()
+                .contains("Product family not found in this entity."));
+        assertTrue(rejectedImport.rows().getFirst().issues()
+                .contains("Unknown or invalid product category."));
         assertTrue(catalog.searchSkus(ADMIN, secondEntity, "CSV-CROSS-ENTITY", null, null, null, null, 0, 10)
                 .entries().isEmpty());
         assertThrows(SecurityException.class, () -> catalog.createFamily(VIEWER, 1, "NO-WRITE", "Denied"));
