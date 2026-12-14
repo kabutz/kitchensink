@@ -1073,3 +1073,34 @@ also stop at the unrelated malformed inline tag in
 `erp-risk/.../RiskService.java:116`; scoped Pricing Javadocs pass. PR #293 is
 pending and owns the separate promotion/coupon edits; the Pricing summary row
 was left untouched to avoid overlapping its status update.
+
+## Project dependency and change-baseline safeguards — issue #175
+
+`ProjectsSafeguardsTest` adds four committed-transaction regressions for
+PRJ-005/012/014: concurrent exact edge/submission/approval replay; cycle,
+self-link, adjacent/same-day dates, entity/project and Viewer boundaries;
+successive budget approvals down to exactly EUR 0.00 with the original
+EUR 1250.00/date baseline retained; and late audit failures followed by clean
+retry recovery. Existing service logic already enforces these rules; public
+signatures, runtime algorithms and immutable migrations are unchanged.
+
+Java 25 `./mvnw -B -pl erp-projects -am verify` passed all seven reactor entries,
+including 26 Projects tests (0 failures/errors/skips). Projects coverage is
+953/1042 lines (91.5%) and 336/400 branches (84.0%); `JdbcProjectsService` is
+833/844 lines (98.7%) and 325/378 branches (86.0%). Scoped
+`./mvnw -B -pl erp-projects -am javadoc:javadoc` passed, with 42 existing Projects
+API documentation warnings. `scripts/check-licenses.sh` passed (1373 files,
+0 errors).
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3
+erp-projects/src/test/scripts/packaged-safeguards.py` passed its real HTTP
+scenario against the JPMS distribution on port 8086 with a disposable file
+H2 database. Creation, dependency cycle rejection/exact retry, budget approval,
+process restart, persisted budget/baseline/decision/edge reload, original-key
+retry, predecessor start gating and Viewer denial passed. Both child processes
+were stopped. This is current-schema restart evidence; older-baseline upgrade
+remains issue #178. No final financial posting is introduced.
+
+Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 503
+Surefire tests and 18 packaged `DistributionIT` tests, with 0 failures,
+errors or skips. The additional Projects packaged script above also passed.

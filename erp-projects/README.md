@@ -52,3 +52,35 @@ The contract proposals in `docs/agents/operations/handoff.md` remain `PROPOSED` 
 Migrations `V17001`–`V17005` are append-only and use the Projects-reserved range. Fresh module database tests exercise these migrations. The current integrated migration head reaches `V22001`; applying these lower versions to a previously migrated persistent database needs an explicit Core/Integration migration-order plan. No out-of-order mode, repair, reset or rewrite is used. Upgrade verification and packaged module-path acceptance remain pending.
 
 Verification performed: `./mvnw -pl erp-projects -am -Dtest=ProjectsServiceTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed 21 tests; module JaCoCo measured 952/1,042 lines covered (91.4%) and 334/400 branches covered (83.5%). `JdbcProjectsService` measured 832/844 lines (98.6%) and 323/378 branches (85.4%). `./mvnw -pl erp-projects -am compile javadoc:javadoc` succeeded with non-fatal documentation warnings. Final `./mvnw clean verify` passed all 23 reactor modules, including 13 acceptance tests (0 failures/errors/skips). JaCoCo 0.8.14 logs non-fatal instrumentation errors for JDK class-file major version 71. Persistent-database upgrade migration tests and packaged named-module launch remain unrun.
+
+## KS-17-001 safeguards regression evidence
+
+`ProjectsSafeguardsTest` extends the PRJ-005, PRJ-012 and PRJ-014 matrix:
+
+| Scenario | Persisted outcome |
+| --- | --- |
+| Concurrent exact dependency submissions | One edge, history event and audit; adjacent one-day tasks are valid. |
+| Self-link, cycle, same-day overlap, foreign project/entity or Viewer write | Rejected without changing the project's graph/history. |
+| Dependency replay after work starts | Returns the stored edge; a new edge involving started work is rejected. |
+| Concurrent exact change submission/approval | One request and one approved delta, with one approval history/audit event. |
+| Successive approvals of +250.00 then -1500.00 | EUR 1250.00 becomes EUR 1500.00 then EUR 0.00; baseline remains EUR 1250.00 with its original end date. A further -0.01 is rejected. |
+| Old submission/decision replay after later approvals | Returns the same request with its current decision; no delta or history is repeated. Changed payload/decision/note is rejected. |
+| Late dependency/submission/approval audit failure | Owned rows, schedule, budget and history roll back; a subsequent retry succeeds once. |
+
+Each service command commits independently; reads reload persisted rows. The audit
+spy injects only the final failure and leaves scheduling, arithmetic and JDBC real.
+No runtime algorithm, public signature or migration changes were needed.
+
+After building the distribution, run the real HTTP/file-database restart scenario:
+
+```bash
+JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3 erp-projects/src/test/scripts/packaged-safeguards.py
+```
+
+This stdlib-only test uses the actual JPMS application on Operations port 8086,
+a temporary database and fictional records. It creates a customer/project/tasks,
+checks dependency replay/cycle rejection, approves a budget/end-date change,
+restarts the process, reloads exact current/baseline values, retries the original
+commands, and checks predecessor gating and Viewer denial. Both subprocesses are
+stopped and the temporary database is removed. It verifies restart of the current
+schema; upgrade from an older migration baseline remains KS-17-004 (#178).
