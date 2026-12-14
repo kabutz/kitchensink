@@ -101,6 +101,8 @@ does not complete the full transitive or build-tool legal review.
 An additional runtime-source header scan found the QOS.ch MIT notice in
 Micrometer's copied logging code, now preserved verbatim, and identified
 prefixed Jackson FastDoubleParser and Schubfach notices in the shipped JAR.
+Spring source-header review also identified separate BCrypt and cglib ASM
+notices; exact copies are included alongside the original Spring license.
 Historical H2 upstream documents show a former modified MPL 1.1-based H2
 license and a 2014 transition to MPL 2.0/EPL 1.0; their effect on secondary
 licensing for the current artifact remains a question for legal review.

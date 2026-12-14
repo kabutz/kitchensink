@@ -214,9 +214,22 @@ Its embedded license identifies ASM 9.9.1 as BSD-3-Clause and the other
 three as Apache-2.0. The complete upstream license, including ASM's
 copyright, conditions and disclaimer and the Objenesis notice, and the
 upstream notice have been copied unchanged from the exact JAR into
-`third-party/licenses/Spring-Framework-7.1.0-*`. Their presence in the
-upstream notice does not establish that all other Spring JARs contain each
-subcomponent.
+`third-party/licenses/Spring-Framework-7.1.0-LICENSE.txt` and
+`third-party/licenses/Spring-Framework-7.1.0-NOTICE.txt`. Their presence in
+the upstream notice does not establish that all other Spring JARs contain
+each subcomponent.
+The [source header for cglib's `LocalVariablesSorter`](https://github.com/spring-projects/spring-framework/blob/v7.1.0/spring-core/src/main/java/org/springframework/cglib/core/LocalVariablesSorter.java)
+identifies an additional ASM copyright from 2000–2005 and the BSD-3-Clause
+conditions; its exact header is supplied as
+`third-party/licenses/Spring-Framework-7.1.0-Cglib-ASM-NOTICE.txt`.
+
+The shipped `org.springframework.security:spring-security-crypto:7.2.0`
+contains `BCrypt.class`. Its
+[versioned source header](https://github.com/spring-projects/spring-security/blob/7.2.0/crypto/src/main/java/org/springframework/security/crypto/bcrypt/BCrypt.java)
+credits Damien Miller and contains an ISC-style permission notice requiring
+the copyright and permission notice in copies. The exact header is supplied
+as `third-party/licenses/Spring-Security-7.2.0-BCrypt-NOTICE.txt`; it does not
+relicense the surrounding Spring Security code.
 
 The shipped `org.apache.tomcat.embed:tomcat-embed-core:11.0.27` contains
 Java EE and Jakarta EE XML schemas. Its embedded `META-INF/LICENSE`

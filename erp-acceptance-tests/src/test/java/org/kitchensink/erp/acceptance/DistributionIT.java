@@ -80,8 +80,9 @@ class DistributionIT {
                 "H2-2.5.252-CompressLZF-NOTICE.txt", "LGPL-2.1-only.txt",
                 "Micrometer-1.18.0-InternalLogger-NOTICE.txt",
                 "MPL-2.0.txt", "Normalize-css-MIT.txt", "Popper-2.11.8-MIT.txt",
-                "RFS-10.0.0-MIT.txt", "Spring-Framework-7.1.0-LICENSE.txt",
-                "Spring-Framework-7.1.0-NOTICE.txt", "Thymeleaf-NOTICE.txt",
+                "RFS-10.0.0-MIT.txt", "Spring-Framework-7.1.0-Cglib-ASM-NOTICE.txt",
+                "Spring-Framework-7.1.0-LICENSE.txt", "Spring-Framework-7.1.0-NOTICE.txt",
+                "Spring-Security-7.2.0-BCrypt-NOTICE.txt", "Thymeleaf-NOTICE.txt",
                 "Tomcat-11.0.27-LICENSE.txt", "Tomcat-11.0.27-NOTICE.txt")) {
             assertArrayEquals(Files.readAllBytes(Path.of("..", "third-party", "licenses", licenseFile)),
                     Files.readAllBytes(distribution.resolve("third-party/licenses").resolve(licenseFile)));
