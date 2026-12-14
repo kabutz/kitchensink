@@ -769,3 +769,44 @@ failures, errors or skips. The full
 errors or skips. JaCoCo reports 84.1% line / 80.4% branch for Receivables and
 95.4% / 86.0% for `internal`. Issue #128 is reactivated while the verified
 correction is prepared for PR #285.
+
+## Pricing entity-currency and FX replay — issue #72
+
+`PricingService.setFxRate` already validates supported distinct currencies and
+stores observations under a unique entity/source/target/date key in a local
+transaction. The new isolated-context `PricingFxObservationReplayTest` verifies
+a valid USD-to-EUR observation for a USD-functional entity, cross-entity read
+isolation, unchanged stored rate and audit count after exact and conflicting
+replays, recovery through a separate EUR-to-GBP observation that omits the
+entity's functional currency, invalid currency/self-pair rejection and viewer
+write denial. The isolated database
+allows each operation to commit independently without contaminating other
+Pricing tests. No runtime logic, migration or public method signature changed;
+`PricingService` Javadoc, the Pricing README and PR-007 evidence now document
+the observed contract.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+-Dtest=PricingFxObservationReplayTest -Dsurefire.failIfNoSpecifiedTests=false
+test` passed 1/1. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-pricing -am verify` passed all 12 Pricing tests, with no failures, errors
+or skips. The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#pricingQuotePersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module
+reactor; the selected restart test passed 1/1. Scoped Javadoc generation via
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+javadoc:javadoc` succeeded for all six modules. JaCoCo reports
+`JdbcPricingService` at 693/710 lines (97.6%) and 278/322 branches (86.3%),
+above the 90%/85% gate.
+
+Root `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify`
+still fails in `DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+at `DistributionIT.java:392`: 15/16 acceptance tests pass, but a viewer without
+entity-two access still sees `QA Entity Two` instead of falling back to the
+default entity. This is already tracked in issue #50 and is reconfirmed here;
+no Platform or acceptance-test code changed. The combined root Javadoc goals
+also stop at the unrelated malformed inline tag in
+`erp-risk/.../RiskService.java:116`; scoped Pricing Javadocs pass. PR #293 is
+pending and owns the separate promotion/coupon edits; the Pricing summary row
+was left untouched to avoid overlapping its status update.
