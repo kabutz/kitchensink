@@ -21,9 +21,11 @@ not reserve stock and must not be presented as completed. This is the safe
 intermediate state required until Workflow owns checkout orchestration and
 atomically creates a Sales order and stock reservation. Retry keys are scoped
 to entity and persona; exact retries return the original snapshot, while
-changed cart or payment terms with the same key are rejected. Checkout history
-is ordered newest-first and retains customer, price-book, quote date, coupon,
-destination, currencies, line amounts and total.
+changed cart or payment terms with the same key are rejected. A declined
+checkout is terminal for that key: an exact retry returns the same decline, a
+same-key change to approval is rejected, and a new attempt requires a new key.
+Checkout history is ordered newest-first and retains customer, price-book,
+quote date, coupon, destination, currencies, line amounts and total.
 
 The local persona model has only Administrator and Viewer roles. The
 Administrator can change cart, wish-list and checkout state; Viewers can browse

@@ -408,6 +408,16 @@ public class ProcurementController {
                 "Vendor return recorded; inventory reversal awaits Workflow integration.", redirect);
     }
 
+    /** Reverses a recorded vendor-return entry without writing Inventory or journal effects. */
+    @PostMapping("/procurement/returns/{id}/reverse")
+    public String reverseSupplierReturn(@PathVariable long id, @RequestParam String reference,
+                                        @RequestParam LocalDate reversedOn, @RequestParam String reason,
+                                        HttpSession session, RedirectAttributes redirect) {
+        return update(() -> procurement.reverseSupplierReturn(actor(session), entityId(session), id,
+                reference, reversedOn, reason),
+                "Vendor return record reversed; physical and journal effects remain with Workflow.", redirect);
+    }
+
     /** Captures a landed-cost estimate for one order line. */
     @PostMapping("/procurement/orders/{id}/landed-cost")
     public String landedCost(@PathVariable long id, @RequestParam int lineNumber,
