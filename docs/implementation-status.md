@@ -23,6 +23,7 @@ is not a production security boundary or an ERP feature baseline.
 | platform | Prompt 01 remains PARTIAL. The local identity, entity, audit, hierarchy, notification, location, fiscal calendar, number series, configuration snapshot/readiness, monitored job-history and attachment workflows are implemented and covered by database/MVC and packaged restart checks. Remaining staff, stock and financial orchestration stays at owning-module boundaries; background scheduling and other job types are not implemented. |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrent duplicate-merge, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Eleven service/database and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
+| pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Twelve service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 695/712 lines (97.6%) and 281/324 branches (86.7%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Twelve service/database tests, one cross-entity QA test and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
@@ -52,6 +53,49 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
+### Pricing promotion/coupon boundaries — issue #71 — 2026-12-13
+
+The test-first exact-tie case exposed an inaccurate quote trace: the non-stackable
+promotion correctly won, but the result claimed the coupon was smaller. The
+service now reports a tie separately; promotion and coupon amounts and winner
+selection are unchanged. New regressions verify that priority outranks a lower
+code and larger discount, inclusive date endpoints, ignored out-of-period
+automatic promotions, rejection of out-of-range coupons, fixed EUR 1.00
+allocation as EUR 0.33 / 0.33 / 0.34, and promotion retention for an exact
+EUR 2.00 non-stackable tie. Updated the `PricingService` Javadoc, Pricing README
+and PR-004/PR-005 evidence. No schema,
+migration or public method signature changed.
+
+Before the trace correction,
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+-Dtest=PricingServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` ran 11
+tests with the expected single tie-trace failure. After the correction, the
+same command passed all 11 tests. Full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+verify` passed; the Pricing module had 13 tests, 0 failures, errors or skips.
+The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#pricingQuotePersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module reactor
+and passed the selected restart test (1/1). Javadoc generation with
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+javadoc:javadoc` succeeded with 100 existing missing-parameter warnings across
+API records.
+
+At that revision, the repository-wide `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B
+clean verify` failed on the unrelated
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+failure at `DistributionIT.java:392` (16 acceptance tests, 1 failure, 0 errors
+or skips). All other 23 reactor modules, including Pricing, succeeded; that
+Pricing change did not modify Platform or acceptance-test code.
+
+After merging master at `e577a621` on 2026-12-14, the Java 25 targeted
+`PricingServiceTest,PricingFxObservationReplayTest` run passed 12 tests.
+Root `./mvnw -B clean verify` passed Pricing but failed in
+`SubscriptionServiceTest.plansContractsSearchAndOwnership` at line 127
+(24 Subscription tests, 1 failure); subsequent reactor modules and packaged
+acceptance were skipped. This PR does not change Subscription files.
 ### CRM duplicate-merge concurrency — issue #56 — 2026-12-13
 
 `JdbcCrmService.mergeAccounts` already locks the legal entity and both selected
