@@ -22,7 +22,7 @@ is not a production security boundary or an ERP feature baseline.
 | foundation | Actor, entity ID, exact money and quantity, bounded page, and audit contracts. Four focused contract tests pass. Existing module signatures retain their established primitive IDs and paging DTOs. |
 | platform | Prompt 01 remains PARTIAL. The local identity, entity, audit, hierarchy, notification, location, fiscal calendar, number series, configuration snapshot/readiness, monitored job-history and attachment workflows are implemented and covered by database/MVC and packaged restart checks. Remaining staff, stock and financial orchestration stays at owning-module boundaries; background scheduling and other job types are not implemented. |
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
-| catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Eleven service/database and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
+| catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Twelve service/database tests, one cross-entity QA test and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
 | accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, atomic idempotent multi-journal posting batches, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Its single-module journal posting uses the Platform fiscal-period guard. Batch posting/search is implemented with V05003, but its additive consumer contract remains PROPOSED pending review. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
@@ -49,6 +49,40 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Catalog CSV late-failure rollback — issue #64 — 2026-12-13
+
+`JdbcCatalogService.importCsv` already performs each import in one transaction.
+The new CAT-012 regression imports a valid first row, then triggers the
+entity-wide packaging-barcode constraint on a later row after product, SKU and
+attribute writes have begun. It verifies products, SKUs, packaging, attributes,
+lifecycle history and audit events all return to their pre-import state while
+the pre-existing barcode record remains intact. A corrected retry with the
+same SKU references succeeds, and the entity-scope service test rejects an
+import that references another entity's family/category without creating a
+SKU. No runtime logic, API signature or migration changed; the service
+Javadoc, Catalog README and business-rule evidence now document the verified
+rollback guarantee.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-catalog -am verify`
+passed all 15 Catalog tests (12 service, 1 cross-entity QA and 2 MVC), with no
+failures, errors or skips; the four-module reactor completed successfully.
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#catalogPublicationPersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module
+reactor; the packaged Catalog restart test passed 1/1 and `erp-app` passed 61
+tests. The new rollback regression also passed independently (1/1).
+
+The repository-required `JAVA_HOME="$(/usr/libexec/java_home -v 25)"
+./mvnw -B clean verify` completed 23 modules but failed in the unrelated
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+acceptance test (16 tests, 1 failure, 0 errors or skips). Its assertion at
+`DistributionIT.java:392` expects a viewer whose entity-two access was revoked
+to fall back to `KitchenSink Europe Ltd. (EUR)`, but the rendered workspace
+still selects `QA Entity Two`. The same failure reproduces when that single
+Failsafe test is selected. No Platform or acceptance-test files changed for
+issue #64; route this out-of-scope Platform defect separately.
 
 ### DistributionIT entity-isolation regression — issue #302 — 2026-12-14
 
