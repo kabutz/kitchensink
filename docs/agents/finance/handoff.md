@@ -3,6 +3,15 @@
 
 AI-generated educational example. Not production software.
 
+## Current issue #81 checkpoint — 2026-12-14
+
+- Assignment/status: Dispatcher-assigned issue #81 is the only Finance issue in `status:in-progress`; #127 and #128 are closed after PRs #284 and #285 merged. Branch: `issue/81-ks-05-003-add-accounting-csv-export-and-reconciliation-edge-case`, started from fresh master `db2dec9`.
+- Scope: `GET /accounting/reports.csv` exports the existing trial-balance, P&amp;L and balance-sheet queries with their date defaults/filters and selected session entity. CSV is UTF-8/CRLF, preserves row order and exact amounts, quotes and neutralizes text, and uses distinct `TOTAL`, `NET_RESULT` and `BALANCE_CHECK` records. The reports page labels the balance-sheet residual “Balance check”; no public API, posting path or migration changed.
+- Regressions: `AccountingCsvTest` and `AccountingWebTest` cover quoted/formula text, exact totals, reversal and source retry, draft exclusion, all report types, invalid report/date inputs, selected entity currency, Viewer membership denial and download headers. `DistributionIT.accountingJournalPostsAndPersistsAcrossRestart` checks the CSV download and totals before and after the file-backed server restart.
+- Verification: Java 25 focused Accounting command passed five tests with 0 failures/errors/skips. Java 25 acceptance reactor command completed all 24 reactor entries and passed all 18 packaged `DistributionIT` tests with 0 failures/errors/skips.
+- Documentation: `erp-accounting/README.md`, `docs/business-rules.md` (ACCT-015), and `docs/implementation-status.md` record the format, reconciliation semantics, scope and results.
+- Publication checkpoint: all ten issue-specific files are staged and the complete diff was reviewed. `scripts/check-licenses.sh` passed (1,384 files); staged/unstaged `git diff --check` and the focused Accounting Javadoc build passed. No commit or PR has been published yet; keep issue #81 in progress until publication is complete. `origin/master` is two Risk-only commits ahead of this branch's `db2dec9` base; no Accounting conflict or required sync was found.
+
 ## Current issue #127 checkpoint
 
 - Branch: `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source is `341974b0b39becd63830b8d1aac2706398e3476f`.
@@ -16,7 +25,7 @@ AI-generated educational example. Not production software.
 - Reviewer requested a Sales-sourced invoice posting regression covering rollback of billing allocations, invoiced quantities, and Sales history on final audit failure, followed by exactly-once retry. Issue #127 was reactivated after #128 was submitted for review and no Finance issue remained in progress.
 - Added the regression to `ReceivablesReplayBoundaryTest`; it verifies invoice/journal/history/audit rollback, unchanged Sales invoiced quantity and billing candidate on failure, and one Sales history/allocation effect after retry. The same Sales allocation key is replayed to verify no duplicate effect.
 - Verification after the correction: targeted `ReceivablesReplayBoundaryTest` passed 4/4; Java 25 `./mvnw clean verify -B` passed **479 Surefire + 14 Failsafe tests**, 0 failures/errors/skips. JaCoCo remains 84.2% line / 80.3% branch for Receivables and 95.5% / 85.9% for `internal`.
-- Review-correction commit: `b82066f`; status/handoff commits are pushed to PR #284's existing branch. Verification evidence was posted to the PR, and issue #127 has been returned to `status:review`.
+- Review-correction commit: `b82066f`; status/handoff commits were pushed to PR #284's existing branch. The requested Sales-sourced rollback/retry regression passed; PR #284 merged as `7bb64062e2ccfcadcf5ef9be05841c3111e7a2b3` on 2026-12-13 and issue #127 is closed.
 
 ## Previous issue #80 checkpoint
 
@@ -251,9 +260,9 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 ## Receivables issue #128 handoff
 
 - **Branch/base:** `issue/128-ks-11-002-finish-aging-dunning-and-collection-state-edge-cases`, based on verified `origin/master` commit `2ad233f0454c94566705e9cd3e0dbb32c3842ccc`.
-- **Publication:** [PR #285](https://github.com/kabutz/kitchensink/pull/285), initial implementation commit `89b48c5`; review corrections are being verified on the same branch.
+- **Publication:** [PR #285](https://github.com/kabutz/kitchensink/pull/285), initial implementation commit `89b48c5`; review corrections were made on the same branch.
 - **Contract changes:** None. Public API signatures, module dependencies and Flyway history are unchanged. Javadocs and `erp-receivables/README.md` now define aging inclusivity, bucket boundaries, collection ordering/paging, and immutable dunning snapshot/retry behavior.
 - **Behavior:** Aging and dunning tests cover day thresholds, exact amounts/counts, partial/full settlement, open-queue filtering, large page-offset arithmetic, entity scoping, source-key date conflicts, permission denial, persistence reload and late-audit rollback/recovery. Review follow-up adds the exact 30-day L2 boundary, eligible entity-1 data for cross-entity isolation, and populated snapshot notice/balance rollback plus same-key recovery.
 - **Verification:** The targeted follow-up command passed 3 tests with no failures, errors or skips. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 478 Surefire tests and all 14 packaged `DistributionIT` tests, with no failures, errors or skips.
 - **Open limitation:** The `AgingBucket` API cannot distinguish or convert currencies. It currently sums raw invoice balances and is not a valid mixed-currency functional-currency report. No conversion or breaking API change was introduced; raise a separate currency-report contract issue.
-- **Current status:** Issue #128 is reactivated as `status:in-progress`; commit and publish the verified correction before transitioning it back to review.
+- **Current status:** PR #285 merged as `c7bfd2c5fa4ba87ee2235343541e90e5052baf88` on 2026-12-13; issue #128 is closed.
