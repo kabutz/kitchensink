@@ -43,7 +43,11 @@ revision can become EXPIRED or ACCEPTED. A next revision can be created only
 after APPROVED, REJECTED or EXPIRED; the prior revision becomes SUPERSEDED
 without changing its line or pricing snapshots. Acceptance is one-time per
 quote, captures required lines and explicitly selected optional lines, and
-returns success for an exact retry. Changed acceptance retries are rejected.
+returns success for an exact committed retry without adding acceptance,
+history or audit effects. A retry that changes the revision, alternative or
+optional-line selection is rejected. The detail page compares adjacent
+persisted revisions by line number, showing previous and current SKU, quantity
+and gross values without changing either snapshot.
 
 Conversion previews require an accepted quote and can cover partial line
 quantities. Quantities cannot cumulatively exceed accepted amounts. The
