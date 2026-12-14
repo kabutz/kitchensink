@@ -72,7 +72,7 @@ AI-generated educational example. Not production software.
 | receivables (11) | **PARTIAL** | Invoice/credit/debit/write-off, payment/allocation/refund, aging, collections, statements, dunning, pro forma, posting preview and print are implemented. Issue #127 focused verification passes 25 tests; current module coverage `84.2%` line / `80.3%` branch, internal `95.5%` / `85.9%`. Coverage targets pass; migrations through `V11005`. |
 | payables (12) | **PARTIAL** | Supplier invoices, three-way match, tolerances, approvals, credits, payments/allocation, schedules, aging, disputes, proposals, expenses and statements are implemented. 32 tests pass; module coverage `86.6%` line / `79.8%` branch; internal `95.7%` / `85.4%`. Coverage floors pass; migrations through `V12003`. |
 | treasury (13) | **PARTIAL** | Simulated banks, CSV preview/import, matching, charges, FX transfers, forecast, reconcile and payment batches are implemented. 17 tests pass in the current full-reactor verification; previously measured module coverage is `84.4%` line / `82.0%` branch, internal `96.7%` / `86.3%`. Coverage floors pass; **QA-0001 is independently verified and closed** in `docs/qa-findings.md`. Migrations through `V13002`. |
-| risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. 16 tests pass; module coverage `81.8%` line / `83.1%` branch; internal `93.9%` / `85.2%`. Coverage floors pass; migration `V22001`. |
+| risk (22) | **PARTIAL** | Register, credit exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots use public APIs. Issue #199 passes 20 Risk tests; coverage is `82.99%` line / `83.98%` branch for the module and `95.26%` / `85.92%` for `internal`. Coverage floors pass; migrations through `V22002` save missing-input assessments. |
 
 ## Receivables gap-fill evidence
 
@@ -88,10 +88,16 @@ AI-generated educational example. Not production software.
 
 ## Risk evidence
 
-- Command: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-risk -am verify -B`
-- Result: **16 tests, 0 failures, 0 errors, 0 skipped**; module `81.8%` line / `83.2%` branch; internal `93.9%` / `85.2%`.
+- Previous integrated-baseline command: `JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw -pl erp-risk -am verify -B`
+- Previous result: **16 tests, 0 failures, 0 errors, 0 skipped**; module `81.8%` line / `83.2%` branch; internal `93.9%` / `85.2%`.
+- Issue #199 command: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-risk -am verify`
+- Issue #199 result: **20 Risk tests, 0 failures, 0 errors, 0 skipped** across the 16-module reactor; module coverage is `82.99%` line / `83.98%` branch; internal is `95.26%` / `85.92%`. Both coverage gates pass.
+- Issue #199 regressions cover CRM pagination with exact EUR 30.00 exposure / 30.0000 score, stable missing-input codes, missing-FX recovery, exact FX score `0.6480` / stressed `1.6200`, and persisted `80.0000` score/component reload. Same-name retries are rejected without extra rows; Viewer writes, inaccessible entity metadata reads and cross-entity snapshot reads are denied. V22001 upgrade, atomic rollback/retry and file-database restart preserve saved metadata.
+- Issue #199 scoped Javadoc generation (`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-risk -am javadoc:javadoc`) succeeded across all 16 modules; it reported 100 missing-comment/parameter warnings in Risk, with no errors.
+- `score()` remains read-only and live; `runStress()` now also persists both missing-input flags/reasons. V22002 preserves unknown legacy metadata as null. The additive `scenarioInputs()` query leaves existing signatures and `StressScenarioResult` intact. Owner authorized this persistence extension while resuming #199.
+- Packaged upgrade probe against all 65 unchanged integrated-baseline migrations passed: default startup rejected pending lower V22002 as expected; one-time `--spring.flyway.out-of-order=true` applied it; the following default-setting restart preserved a new snapshot’s six lines and input metadata, plus the old snapshot’s `12.0000` score and null input metadata. Normal application configuration remains unchanged. See `erp-risk/README.md` for owner-run upgrade procedure.
 - Exposure policy: `openAR + uninvoicedOrderNet` (ordered−cancelled−invoiced)×unitPrice; worked partial bill 4/10 → AR 48 + uninvoiced 60 = 108
-- Migration: `V22001__risk.sql`
+- Migrations: `V22001__risk.sql`, `V22002__risk_scenario_inputs.sql`
 - Public API: `org.kitchensink.erp.risk.api.RiskService`
 - Score bands: LOW &lt; 30, MEDIUM &lt; 60, HIGH &lt; 80, CRITICAL ≥ 80 (illustrative)
 - Operator screens: `/risk/fx`, `/risk/obsolete` (VIEWER read)
@@ -217,3 +223,14 @@ AI-generated educational example. Not production software.
 - **Coverage:** JaCoCo 0.8.16 reports Receivables `84.1%` line / `80.4%` branch; `internal` is `95.4%` / `86.0%`.
 - **Known limitation:** `AgingBucket` has no currency breakdown or conversion. Mixed-currency invoice amounts are still raw sums, not functional-currency exposure; this needs a separate approved contract.
 - **Next:** Publish the verified PR correction, return #128 to review, confirm a clean worktree, then request the next assignment through the dispatcher.
+
+## Current assignment: issue #199 — reproducible scoring and input availability
+
+- Branch: `issue/199-ks-22-001-complete-reproducible-scoring-and-missing-input-policy`, baseline `0d5cecabe5b7a79dcd6acf5655374fa7043dc188`.
+- Scope: all CRM pages participate in credit scoring; missing-input reasons are sorted and explicit; required source failures propagate. Owner-approved V22002 saves both input assessments with scores/components; `scenarioInputs()` is additive and preserves existing result signatures. Legacy metadata remains unknown.
+- Focused verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-risk -am verify` passed all 20 Risk tests. The first sandboxed attempt stopped before Risk because Procurement HTTP tests could not bind a socket; the permitted rerun passed.
+- Clean verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 502 Surefire tests and 18 packaged `DistributionIT` tests, with 0 failures, errors or skips.
+- Javadoc: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-risk -am javadoc:javadoc` passed; Risk still reports 100 missing-comment/parameter warnings, with no errors.
+- Packaged upgrade: the disposable named-module probe passed V25001 baseline upgrade and default-setting restart, retaining old `12.0000` scores/null metadata and new snapshot inputs/six lines. Existing integrated databases require the README's one-time out-of-order migration step; application defaults are unchanged.
+- Coverage: Risk `82.99%` line / `83.98%` branch; internal `95.26%` / `85.92%`. `scripts/check-licenses.sh` passed (1,374 files, 0 errors).
+- Full Risk integration acceptance remains open. Submission and review are tracked on issue #199; only the owner merges.

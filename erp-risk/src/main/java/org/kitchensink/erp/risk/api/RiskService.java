@@ -113,7 +113,7 @@ public interface RiskService {
     List<OverdueBalance> overdue(Actor actor, long entityId, LocalDate asOf);
 
     /**
-     * Shocks open foreign-currency AR/AP by ±{@Percent using Pricing rates.
+     * Applies a signed percentage shock to open foreign-currency AR/AP using Pricing rates.
      * Reports illustrative P&amp;L sensitivity = shock% × (foreignAR − foreignAP) in functional.
      */
     FxSensitivity fxSensitivity(Actor actor, long entityId, LocalDate asOf, BigDecimal shockPercent);
@@ -125,13 +125,42 @@ public interface RiskService {
                                                   int daysSinceReceipt);
 
     /**
-     * Reproducible entity score from live exposures and open incidents.
-     * Missing inputs are treated explicitly (component 0 with {@code missingInput} flag).
+     * Computes a reproducible entity score from all customer accounts, live financial exposures,
+     * inventory valuation and open incidents. Each component is clipped to 0–100, and the total
+     * is the sum of the six configured weights multiplied by their component scores, rounded to
+     * four decimal places using HALF_UP. Bands are LOW below 30, MEDIUM below 60, HIGH below 80,
+     * and CRITICAL from 80. The score is a live read-only result; unchanged source records and
+     * weights produce the same result, but individual calls are not persisted.
+     *
+     * <p>Known empty inputs contribute zero and are identified by stable reason codes in the
+     * returned note. Missing FX rates exclude only the unconvertible amounts and are reported by
+     * currency pair. Missing inventory movement history is reported rather than treating those
+     * lines as obsolete. Unexpected failures from a required source API propagate; they are not
+     * reported as a zero-risk score.
+     *
+     * @param actor persona with access to the selected entity
+     * @param entityId owning legal entity
+     * @param asOf date used for financial exposure and inventory assessment
+     * @return component scores, weighted total, band and explicit missing-input note
+     * @throws IllegalArgumentException when the actor, entity or date is invalid
      */
     RiskScoreComponents score(Actor actor, long entityId, LocalDate asOf);
 
     /**
-     * Applies haircuts to computed exposures, re-scores and persists a named scenario snapshot.
+     * Applies haircuts to computed exposures, re-scores and persists a named scenario snapshot
+     * with six component lines and both missing-input assessments. Scenario names are unique within an entity; retrying a name that
+     * already exists is rejected without creating another snapshot.
+     *
+     * @param actor administrator with write access to the selected entity
+     * @param entityId owning legal entity
+     * @param name entity-unique scenario name
+     * @param asOf date used for financial exposure and inventory assessment
+     * @param fxShock FX shock percentage
+     * @param overdueHaircut overdue component haircut percentage
+     * @param obsoleteHaircut obsolete inventory haircut percentage
+     * @return persisted base/stressed weighted scores, band and component lines
+     * @throws IllegalArgumentException when the date or scenario inputs are invalid
+     * @throws SecurityException when the actor cannot write to the entity
      */
     StressScenarioResult runStress(Actor actor, long entityId, String name, LocalDate asOf,
                                    BigDecimal fxShock, BigDecimal overdueHaircut,
@@ -139,6 +168,20 @@ public interface RiskService {
 
     /** Reads a persisted stress scenario. */
     StressScenarioResult scenario(Actor actor, long entityId, long scenarioId);
+
+    /**
+     * Reads immutable base/stressed missing-input assessments saved with a scenario.
+     * Pre-V22002 scenarios return null flags and notes (unknown historical inputs).
+     * No live input data is queried or used to reconstruct historical assessments.
+     *
+     * @param actor persona with read access to the selected entity
+     * @param entityId owning legal entity
+     * @param scenarioId persisted snapshot identifier
+     * @return saved flags and reasons, or null fields for legacy snapshots
+     * @throws IllegalArgumentException if the scenario does not belong to this entity
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    StressScenarioInputs scenarioInputs(Actor actor, long entityId, long scenarioId);
 
     /** Searches persisted scenarios by name. */
     RiskPage<StressScenarioResult> searchScenarios(Actor actor, long entityId, String text,
