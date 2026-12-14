@@ -3,7 +3,14 @@
 
 AI-generated educational example. Not production software.
 
-## Current continuation
+## Issue #153 checkpoint
+
+- Dispatcher assignment: `[KS-14-003] Complete MRP netting and idempotent planned orders`, branch `issue/153-ks-14-003-complete-mrp-netting-and-idempotent-planned-orders`; PR [#321](https://github.com/kabutz/kitchensink/pull/321) is published and linked to issue #153; its implementation commit is `b2343085cb4aa75716022c839bd844b30cf14706`.
+- Added entity-scoped persisted MRP input/output snapshots, active Catalog SKU/base-unit validation, idempotent request fingerprints, stable `PLANNED` suggestions, history/audit and date-range search in migration `V14004`. No Inventory, Procurement, Work Order, WIP or accounting records are read or changed; MRP remains quantity-only and has no monetary output.
+- `MrpPlanServiceTest` covers exact quantity netting and reload, equivalent-scale retries, changed/invalid requests, viewer/admin permissions, cross-entity isolation, paging, rollback/recovery and concurrent retries. Java 25 standalone `clean verify javadoc:javadoc` passed all 76 tests; `scripts/check-licenses.sh` inspected 1,393 files with 0 errors. Root app/restart verification is unavailable because Core has not registered Manufacturing.
+- Master advanced by two commits after branch creation; both affect Risk/finance and `docs/implementation-status.md` outside the Manufacturing row. No Manufacturing contract or migration conflict was found, so no sync was required. Current open draft PRs are Finance-only.
+
+## Previous continuation checkpoint
 
 - Current checkpoint: implementation commit `c58d05b` on `feature/manufacturing`, based on `84923cd71cb0d35a9f7a8780e360844b63104fbc`. Added persisted preventive-maintenance plans to Service: `V16004`, entity-scoped asset snapshots, create/complete/cancel commands, append-only audited history, bounded search, schedule preview and module-owned pages. Contract is documented as PROPOSED pending owner review/Core registration.
 - Inventory: Manufacturing PARTIAL (persisted BOM/routing and draft work orders; no production stock/WIP effects); Quality PARTIAL (sampling/trace rules and non-persisting previews; no authoritative quarantine/release or recall workflow); Service PARTIAL (assets, tickets, estimate/dispatch previews and persisted maintenance plans; no authoritative technician dispatch, parts lifecycle or billing).
@@ -27,7 +34,7 @@ AI-generated educational example. Not production software.
 - `/manufacturing/schedule` now lists same-entity centers/routes, offers audited admin work-center and route-revision forms, and previews complete allocations or all-or-nothing capacity shortages from supplied windows. `MFG-SCHED-UI-01–04` verify page setup, bounds, entity denial, shortages and no reservation/order/audit effects.
 - After the safe master sync, Inventory adds an authorized movement lookup and terminal transfer reversal; Logistics still marks partial reservation consumption and general inspection quarantine as open contracts, so neither dependent stock workflow is unblocked.
 
-## Checkpoint
+## Historical checkpoints
 
 - Branch: `feature/manufacturing`
 - Manufacturing draft-work-order contract proposal base: `5f66701`; persisted implementation commit: `ae37fc8`; page implementation commit: `a8347ac`.
@@ -44,7 +51,7 @@ AI-generated educational example. Not production software.
 - Verified Quality/Service checkpoint commit: `11ef323`; contracts proposed in `5114d12`.
 - Verified work-order transition checkpoint commit: `548154b`; contract proposal: `3a62f3a`.
 - Verified production cost preview checkpoint commit: `5b3f476`; contract proposal is in the same commit.
-- Persisted BOM (`V14001`), routing/work-center (`V14002`) and draft work-order (`V14003`) services and integration tests are implemented. The pure BOM-to-MRP preview is implemented at `6fa37e9`; all new/cross-module contracts remain PROPOSED pending owner review.
+- Persisted BOM (`V14001`), routing/work-center (`V14002`), draft work-order (`V14003`) and MRP input/result snapshot (`V14004`) services and tests are implemented. The pure BOM-to-MRP preview is implemented at `6fa37e9`; outstanding cross-module contracts remain PROPOSED pending owner review.
 - Worktree: `/Users/heinz/git/kitchensink-manufacturing`
 - Assigned HTTP port: 8085; no application server started.
 - BOM revision/explosion page implementation commit: `7a0a0b2`; latest Java 25 standalone verification passed 64 tests with 96.9% line and 86.0% branch coverage.
@@ -59,7 +66,7 @@ AI-generated educational example. Not production software.
 
 | Module | State | Evidence and remaining work |
 | --- | --- | --- |
-| Manufacturing | PARTIAL | Provides pure BOM explosion, combined BOM-to-MRP planning, MRP netting, capacity scheduling and production cost-preview rules; entity-scoped BOM revisions (`V14001`), routings/work centers (`V14002`) and draft work orders (`V14003`) use Catalog and Platform APIs. Drafts snapshot active Catalog SKUs and immutable multilevel BOM paths; audited configuration, idempotency, entity/role access, bounded search, rollback and validation are tested. BOM editor/explosion, scheduling/configuration and work-order pages are tested but await Core root/app registration and navigation. Capacity preview uses caller-supplied windows only; production release/start/completion, Inventory/Accounting effects and genealogy remain unimplemented. |
+| Manufacturing | PARTIAL | Provides pure BOM explosion, combined BOM-to-MRP planning, MRP netting, capacity scheduling and production cost-preview rules; entity-scoped BOM revisions (`V14001`), routings/work centers (`V14002`), draft work orders (`V14003`) and caller-snapshot MRP runs (`V14004`) use Catalog and Platform APIs. MRP run inputs/results, stable `PLANNED` suggestions, history and audit reload; entity-scoped idempotency, date paging, role access, concurrency and rollback are tested. BOM editor/explosion, scheduling/configuration and work-order pages are tested but await Core root/app registration and navigation; no MRP page exists. Capacity and MRP previews use caller-supplied windows/supplies only; production release/start/completion, Inventory/Accounting effects and genealogy remain unimplemented. |
 | Quality | PARTIAL | Standalone `erp-quality` implements deterministic sample-size/finding rules and a pure recall-impact preview (`d54f534`) over caller-asserted, same-entity genealogy and shipment snapshots. It returns sorted, duplicate-free affected lots and supplied customer/serial evidence, rejects reachable cycles, and does not verify source ownership or change stock. Inventory receipt/stock APIs have no general quarantine dimension; Manufacturing has no released production batch/serial genealogy and Fulfillment lineage is not wired to Quality. Persistent inspections, quarantine/release, real recall and UI remain blocked on accepted owner contracts. |
 | Service | PARTIAL | `erp-service` implements inclusive warranty/SLA rules, delivered-shipment installed-asset persistence (`V16001`), diagnostic ticket/SLA persistence (`V16003`) with shared entity write serialization (`V16002`), a non-persisting estimate preview, and a pure dispatch eligibility preview over caller-provided skill/booking snapshots. Service validates exact Fulfillment/Sales/CRM/Catalog/Inventory lineage, persists entity-owned warranty/SLA snapshots and append-only history, and provides concurrent idempotency, audit rollback, bounded search and module-owned pages. Contracts remain PROPOSED; canonical app registration, authoritative roster integration/persisted dispatch, parts rollback, repair/return outcomes, persisted quote/approval and billing remain incomplete. |
 
@@ -72,6 +79,8 @@ AI-generated educational example. Not production software.
 - `RoutingServiceTest` and `RoutingContractsTest`: persistence, effectivity, exact retries, entity/role access, search, deterministic schedule preview, rollback and value-object validation.
 - `erp-manufacturing/src/test/java/org/kitchensink/erp/manufacturing/api/BomExplosionCalculatorTest.java`: deterministic revision/effectivity, multilevel, scrap, cycle, unit and invalid-input coverage.
 - MRP public snapshot/result DTOs, `MrpPlanner` and `MrpPlannerTest`: pure dated supply/demand netting, safety-stock/lot sizing and overdue-supply rejection.
+- `MrpPlanService`, `JdbcMrpPlanService`, persisted input/result DTOs and `V14004__manufacturing_mrp_plans.sql`: entity-owned input snapshots, idempotent run history/audit and `PLANNED` suggestions with no stock/order/accounting effects.
+- `MrpPlanServiceTest`: exact quantity netting/reload, scale-equivalent and concurrent retries, changed/invalid input, Catalog/entity/viewer permissions, paged search, rollback and recovery.
 - Routing and capacity DTOs, `CapacityScheduler` and `CapacitySchedulerTest`: backward date-level schedule preview, optional per-order inclusive release dates, pre-release capacity exclusion, capacity conflicts and whole-order tentative-load rollback.
 - `WorkOrderLifecycle`, state/command enums and `WorkOrderLifecycleTest`: pure descriptive state transitions without coupled production effects.
 - `ProductionCostCalculator`, cost request/input/report DTOs and `ProductionCostCalculatorTest`: exact material/labor/overhead variance preview plus good/scrap/unreported planned-output conservation; no Inventory reads or financial posting.
