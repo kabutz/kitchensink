@@ -45,6 +45,31 @@ license/notice files and 38 did not. Seven corresponding source JARs were
 present in the local Maven cache. These counts do not identify licenses or
 prove that a JAR lacking a matching filename lacks notices elsewhere.
 
+For the same 107 root-resolution candidates, matching standard source JARs
+were retrieved from Maven Central or the local cache and scanned for
+license-related filenames and selected license phrases in source headers.
+Sixty-nine source JARs contained a matching filename, and 30 had files
+matching the selected phrases. This is a targeted scan, not a complete
+per-file audit, proof of actual loading, or verification that a standard
+source JAR fully represents a separately classified binary.
+
+Two version-specific findings illustrate why inherited POM metadata is not
+sufficient:
+
+- `com.github.javaparser:javaparser-core:3.28.2`, a candidate compiler-plugin
+  dependency, offers LGPL-3.0-or-later or Apache terms in its source header.
+  The [versioned upstream license](https://github.com/javaparser/javaparser/blob/javaparser-parent-3.28.2/LICENSE)
+  confirms the choice. Its source and binary JARs had no filename matching
+  the scan; this says nothing about other embedded notices. It is not in the
+  application runtime distribution.
+- `org.codehaus.plexus:plexus-compiler-api:2.17.0` inherits an Apache-2.0
+  POM declaration, but the
+  [versioned `Compiler.java` header](https://github.com/codehaus-plexus/plexus-compiler/blob/plexus-compiler-2.17.0/plexus-compiler-api/src/main/java/org/codehaus/plexus/compiler/Compiler.java)
+  carries a Codehaus MIT copyright and permission notice. That file's
+  terms must be preserved if redistributed. The source scan also found MIT
+  headers in the corresponding compiler-manager and compiler-javac sources.
+  These are build candidates, not shipped application runtime JARs.
+
 ## Resolved plugins
 
 | Plugin artifact |

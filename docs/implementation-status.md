@@ -103,6 +103,10 @@ Micrometer's copied logging code, now preserved verbatim, and identified
 prefixed Jackson FastDoubleParser and Schubfach notices in the shipped JAR.
 Spring source-header review also identified separate BCrypt and cglib ASM
 notices; exact copies are included alongside the original Spring license.
+The 107 candidate dependencies for executed build plugins were also scanned
+in their source JARs; this exposed JavaParser's Apache/LGPL choice and
+MIT-licensed Plexus compiler sources not apparent from inherited metadata.
+The scan does not complete their upstream, compatibility or attribution review.
 Historical H2 upstream documents show a former modified MPL 1.1-based H2
 license and a 2014 transition to MPL 2.0/EPL 1.0; their effect on secondary
 licensing for the current artifact remains a question for legal review.
