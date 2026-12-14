@@ -27,6 +27,7 @@ class LicenseCheckerTest(unittest.TestCase):
             '# SPDX-License-Identifier: AGPL-3.0-or-later\nversion = 1\n'
             '[[annotations]]\npath = ["data.json"]\nprecedence = "aggregate"\n'
             'SPDX-License-Identifier = "AGPL-3.0-or-later"\n', encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -128,6 +129,60 @@ class LicenseCheckerTest(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.root), "add", "staged.java"], check=True)
         path.write_text("class Staged {}\n")
         self.assertIn("staged.java", self.run_check().stderr)
+
+    def test_staged_external_metadata_is_checked_independently(self):
+        image = self.root / "asset.png"
+        image.write_bytes(b"image")
+        metadata = self.root / "REUSE.toml"
+        valid = metadata.read_text() + ('[[annotations]]\npath = "asset.png"\n'
+                                        'SPDX-License-Identifier = "AGPL-3.0-or-later"\n')
+        subprocess.run(["git", "-C", str(self.root), "add", "asset.png"], check=True)
+        metadata.write_text(valid)
+        self.assertIn("asset.png (staged)", self.run_check().stderr)
+        subprocess.run(["git", "-C", str(self.root), "add", "REUSE.toml"], check=True)
+        self.assertEqual(0, self.run_check().returncode)
+
+    def test_staged_exception_and_license_are_checked_independently(self):
+        wrapper = self.root / "mvnw"
+        wrapper.write_text("Apache Maven Wrapper\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "mvnw"], check=True)
+        shutil.copyfile(SCRIPTS.parent / "mvnw", wrapper)
+        self.assertIn("mvnw (staged)", self.run_check().stderr)
+        subprocess.run(["git", "-C", str(self.root), "add", "mvnw"], check=True)
+        license_file = self.root / "LICENSE"
+        license_file.write_text("not the license")
+        subprocess.run(["git", "-C", str(self.root), "add", "LICENSE"], check=True)
+        shutil.copyfile(SCRIPTS.parent / "LICENSE", license_file)
+        self.assertIn("LICENSE (staged)", self.run_check().stderr)
+
+    def test_staged_project_license_declaration_is_checked_independently(self):
+        pom = self.root / "pom.xml"
+        header = "<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->\n"
+        template = (header + '<project xmlns="http://maven.apache.org/POM/4.0.0">'
+                    '<licenses><license><name>{}</name>'
+                    '<url>https://www.gnu.org/licenses/agpl-3.0.html</url>'
+                    '<distribution>repo</distribution></license></licenses></project>')
+        pom.write_text(template.format("MIT"))
+        subprocess.run(["git", "-C", str(self.root), "add", "pom.xml"], check=True)
+        pom.write_text(template.format("GNU Affero General Public License v3.0 or later"))
+        self.assertIn("pom.xml (staged): incorrect project license", self.run_check().stderr)
+
+    def test_staged_deletion_of_required_document_fails(self):
+        subprocess.run(["git", "-C", str(self.root), "rm", "--cached", "-q", "NOTICE.md"], check=True)
+        self.assertIn("NOTICE.md (staged): required", self.run_check().stderr)
+
+    def test_missing_tracked_binary_is_reported(self):
+        image = self.root / "data.json"
+        image.write_text("{}")
+        subprocess.run(["git", "-C", str(self.root), "add", "data.json"], check=True)
+        image.unlink()
+        self.assertIn("data.json: cannot read file", self.run_check().stderr)
+
+    def test_invalid_external_metadata_is_reported(self):
+        metadata = self.root / "REUSE.toml"
+        metadata.write_text('# SPDX-License-Identifier: AGPL-3.0-or-later\n'
+                            'version = 1\n[[annotations]]\npath = 42\n')
+        self.assertIn("REUSE.toml: cannot parse metadata", self.run_check().stderr)
 
 
 def sys_executable():

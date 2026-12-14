@@ -3,6 +3,7 @@
 # AI-generated educational example. Not production software.
 """Check tracked and non-ignored new files for project licensing metadata."""
 import hashlib
+import io
 import pathlib
 import re
 import subprocess
@@ -65,48 +66,59 @@ def check_header(name: str, text: str, prefix: str, errors: list, label: str = "
             errors.append(f"{location}: XML declaration must remain first")
 
 
-def main() -> int:
-    errors = []
+def inspect_files(paths: list[str], read_file, errors: list[str], label: str = "") -> None:
+    def read(name: str) -> bytes | None:
+        try:
+            return read_file(name)
+        except OSError as exc:
+            errors.append(f"{name}{label}: cannot read file: {exc}")
+            return None
+
     for path in REQUIRED:
-        if not (ROOT / path).is_file():
-            errors.append(f"{path}: required licensing document is missing")
+        if path not in paths:
+            errors.append(f"{path}{label}: required licensing document is missing")
 
     try:
-        metadata = tomllib.loads((ROOT / "REUSE.toml").read_text(encoding="utf-8"))
+        raw_metadata = read("REUSE.toml")
+        if raw_metadata is None:
+            raise ValueError("metadata is missing")
+        metadata = tomllib.loads(raw_metadata.decode("utf-8-sig"))
         annotations = metadata.get("annotations", [])
-    except (OSError, ValueError) as exc:
-        errors.append(f"REUSE.toml: cannot parse metadata: {exc}")
+        if metadata.get("version") != 1 or not isinstance(annotations, list):
+            raise ValueError("expected version 1 and an annotations array")
+        for annotation in annotations:
+            patterns = annotation.get("path") if isinstance(annotation, dict) else None
+            if not (isinstance(patterns, str) or
+                    isinstance(patterns, list) and all(isinstance(p, str) for p in patterns)):
+                raise ValueError("annotation path must be a string or list of strings")
+    except (UnicodeError, ValueError) as exc:
+        errors.append(f"REUSE.toml{label}: cannot parse metadata: {exc}")
         annotations = []
 
-    result = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        check=True, stdout=subprocess.PIPE,
-    )
-    paths = sorted(set(name.decode("utf-8") for name in result.stdout.split(b"\0") if name))
     for name in paths:
-        path = ROOT / name
-        if not path.is_file():
-            errors.append(f"{name}: tracked file is missing")
+        path = pathlib.PurePosixPath(name)
+        data = read(name)
+        if data is None:
             continue
         if name in EXCEPTIONS:
             if name in EXCEPTION_MARKERS:
                 try:
-                    text = path.read_text(encoding="utf-8-sig")
+                    text = data.decode("utf-8-sig")
                     for marker in EXCEPTION_MARKERS[name]:
                         if marker not in text:
-                            errors.append(f"{name}: documented third-party exception is missing {marker!r}")
+                            errors.append(f"{name}{label}: documented third-party exception is missing {marker!r}")
                 except UnicodeError as exc:
-                    errors.append(f"{name}: cannot read third-party notice: {exc}")
+                    errors.append(f"{name}{label}: cannot read third-party notice: {exc}")
             continue
         suffix = path.suffix.lower()
         prefix = "#" if path.name == ".gitignore" else HEADERS.get(suffix)
         if prefix:
             try:
-                text = path.read_text(encoding="utf-8-sig")
+                text = data.decode("utf-8-sig")
             except UnicodeError as exc:
-                errors.append(f"{name}: cannot read text: {exc}")
+                errors.append(f"{name}{label}: cannot read text: {exc}")
                 continue
-            check_header(name, text, prefix, errors)
+            check_header(name, text, prefix, errors, label)
             continue
 
         matches = []
@@ -116,50 +128,91 @@ def main() -> int:
             if any(annotation_matches(name, pattern) for pattern in patterns):
                 matches.append(annotation.get("SPDX-License-Identifier"))
         if matches != [IDENTIFIER]:
-            errors.append(f"{name}: expected one {IDENTIFIER} REUSE annotation; found {matches}")
+            errors.append(f"{name}{label}: expected one {IDENTIFIER} REUSE annotation; found {matches}")
 
-    staged = subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z"],
+    if "README.md" in paths:
+        data = read("README.md")
+        try:
+            if data is not None and "owner has not yet selected a license" in data.decode("utf-8").lower():
+                errors.append(f"README.md{label}: obsolete project-wide license declaration")
+        except UnicodeError as exc:
+            errors.append(f"README.md{label}: cannot read text: {exc}")
+
+    if "LICENSE" in paths:
+        data = read("LICENSE")
+        if data is not None and hashlib.sha256(data).hexdigest() != (
+                "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"):
+            errors.append(f"LICENSE{label}: differs from the verified GNU AGPL v3 text")
+
+    if "pom.xml" in paths:
+        try:
+            data = read("pom.xml")
+            if data is None:
+                return
+            ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+            licenses = ET.fromstring(data).findall("./m:licenses/m:license", ns)
+            declarations = [(entry.findtext("m:name", namespaces=ns),
+                             entry.findtext("m:url", namespaces=ns),
+                             entry.findtext("m:distribution", namespaces=ns))
+                            for entry in licenses]
+            expected = [("GNU Affero General Public License v3.0 or later",
+                         "https://www.gnu.org/licenses/agpl-3.0.html", "repo")]
+            if declarations != expected:
+                errors.append(f"pom.xml{label}: incorrect project license declarations: {declarations}")
+        except ET.ParseError as exc:
+            errors.append(f"pom.xml{label}: cannot parse Maven metadata: {exc}")
+
+
+def staged_files() -> dict[str, bytes]:
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "--stage", "-z"],
         check=True, stdout=subprocess.PIPE,
     )
-    for raw_name in staged.stdout.split(b"\0"):
-        if not raw_name:
-            continue
-        name = raw_name.decode("utf-8")
-        path = ROOT / name
-        prefix = "#" if path.name == ".gitignore" else HEADERS.get(path.suffix.lower())
-        if not prefix or name in EXCEPTIONS:
-            continue
-        blob = subprocess.run(
-            ["git", "-C", str(ROOT), "show", f":{name}"], check=True, stdout=subprocess.PIPE,
-        ).stdout
+    entries = []
+    for entry in result.stdout.split(b"\0"):
+        if entry:
+            info, name = entry.split(b"\t", 1)
+            mode, oid, stage = info.split()
+            if stage != b"0" or mode not in (b"100644", b"100755"):
+                raise ValueError(f"{name.decode('utf-8')}: unsupported index entry {info.decode()}")
+            entries.append((name.decode("utf-8"), oid))
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "cat-file", "--batch"], check=True,
+        input=b"".join(oid + b"\n" for _, oid in entries), stdout=subprocess.PIPE,
+    )
+    stream = io.BytesIO(result.stdout)
+    files = {}
+    for name, oid in entries:
+        header = stream.readline().split()
+        if len(header) != 3 or header[0] != oid or header[1] != b"blob":
+            raise ValueError(f"{name}: cannot read staged blob")
+        size = int(header[2])
+        content = stream.read(size)
+        if len(content) != size or stream.read(1) != b"\n":
+            raise ValueError(f"{name}: truncated staged blob")
+        files[name] = content
+    return files
+
+
+def main() -> int:
+    errors = []
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        check=True, stdout=subprocess.PIPE,
+    )
+    paths = sorted(set(name.decode("utf-8") for name in result.stdout.split(b"\0") if name))
+    inspect_files(paths, lambda name: (ROOT / name).read_bytes(), errors)
+
+    staged = subprocess.run(
+        ["git", "-C", str(ROOT), "diff", "--cached", "--name-only", "-z"],
+        check=True, stdout=subprocess.PIPE,
+    )
+    if staged.stdout:
         try:
-            text = blob.decode("utf-8-sig")
-        except UnicodeError as exc:
-            errors.append(f"{name} (staged): cannot read text: {exc}")
-            continue
-        if not path.is_file() or path.read_bytes() != blob:
-            check_header(name, text, prefix, errors, " (staged)")
-
-    readme = ROOT / "README.md"
-    if readme.exists() and "owner has not yet selected a license" in readme.read_text(encoding="utf-8").lower():
-        errors.append("README.md: obsolete project-wide license declaration")
-
-    license_path = ROOT / "LICENSE"
-    if license_path.is_file() and hashlib.sha256(license_path.read_bytes()).hexdigest() != (
-            "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"):
-        errors.append("LICENSE: differs from the verified GNU AGPL v3 text")
-
-    pom = ROOT / "pom.xml"
-    if pom.is_file():
-        try:
-            ns = {"m": "http://maven.apache.org/POM/4.0.0"}
-            licenses = ET.parse(pom).findall("./m:licenses/m:license", ns)
-            names = [entry.findtext("m:name", namespaces=ns) for entry in licenses]
-            if names != ["GNU Affero General Public License v3.0 or later"]:
-                errors.append(f"pom.xml: incorrect project license declarations: {names}")
-        except ET.ParseError as exc:
-            errors.append(f"pom.xml: cannot parse Maven metadata: {exc}")
+            files = staged_files()
+            inspect_files(sorted(files), files.get, errors, " (staged)")
+        except ValueError as exc:
+            errors.append(f"Git index: {exc}")
 
     for error in errors:
         print(f"ERROR: {error}", file=sys.stderr)
