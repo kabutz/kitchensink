@@ -11,7 +11,8 @@ import java.time.LocalDate;
  * @param entityId owning legal entity
  * @param assetId disposed asset
  * @param disposedOn effective month-end date
- * @param carryingValue register value after the required monthly depreciation preview
+ * @param carryingValue register value after an approved same-month preview, or carried forward from the final accepted
+ *                      period
  * @param proceeds exact nonnegative proceeds estimate
  * @param estimatedGainLoss proceeds minus carrying value
  * @param reference entity-unique disposal reference
