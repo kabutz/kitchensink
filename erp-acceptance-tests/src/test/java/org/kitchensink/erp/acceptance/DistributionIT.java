@@ -2990,6 +2990,14 @@ class DistributionIT {
             assertEquals(200, report.statusCode());
             assertTrue(report.body().contains("25.00"), report.body());
             assertTrue(report.body().contains("Current period earnings"));
+            HttpResponse<String> csv = get(client, base.resolve(
+                    "/accounting/reports.csv?report=trial-balance&endsOn=2030-12-31"));
+            assertEquals(200, csv.statusCode());
+            assertTrue(csv.headers().firstValue("content-type").orElse("").contains("text/csv"));
+            assertTrue(csv.headers().firstValue("content-type").orElse("").contains("charset=UTF-8"));
+            assertTrue(csv.headers().firstValue("content-disposition").orElse("").contains("attachment"));
+            assertTrue(csv.body().contains(
+                    "TOTAL,1,\"EUR\",\"2030-12-31\",,,\"Totals\",,25.00,25.00,25.00,25.00"), csv.body());
             assertEquals(200, get(client, base.resolve("/accounting/consolidation")).statusCode());
         } finally {
             stop(server);
@@ -3003,6 +3011,12 @@ class DistributionIT {
             assertTrue(journal.body().contains("POSTED"));
             assertTrue(get(client, base.resolve(
                     "/accounting/reports?startsOn=2030-01-01&endsOn=2030-12-31")).body().contains("25.00"));
+            HttpResponse<String> csv = get(client, base.resolve(
+                    "/accounting/reports.csv?report=trial-balance&endsOn=2030-12-31"));
+            assertEquals(200, csv.statusCode());
+            assertTrue(csv.headers().firstValue("content-disposition").orElse("").contains("attachment"));
+            assertTrue(csv.body().contains(
+                    "TOTAL,1,\"EUR\",\"2030-12-31\",,,\"Totals\",,25.00,25.00,25.00,25.00"), csv.body());
         } finally {
             stop(server);
         }
