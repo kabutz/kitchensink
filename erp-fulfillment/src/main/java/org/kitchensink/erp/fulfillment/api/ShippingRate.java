@@ -4,6 +4,9 @@ package org.kitchensink.erp.fulfillment.api;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** Non-binding locally simulated carrier quote, with formula and currency snapshots. */
+/**
+ * Immutable non-binding carrier-rate simulation in the entity's functional currency.
+ * The amount is rounded to the currency minor unit; it is not a payable, payment or journal posting.
+ */
 public record ShippingRate(long id, String carrier, String service, String currency,
                            BigDecimal amount, String formula, Instant quotedAt) {}

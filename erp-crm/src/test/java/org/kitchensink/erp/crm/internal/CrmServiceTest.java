@@ -1,6 +1,9 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.crm.internal;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.AddressType;
@@ -14,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -283,6 +287,112 @@ class CrmServiceTest {
         assertThrows(IllegalArgumentException.class, () -> crm.mergeAccounts(ADMIN, 1, target, target));
         assertThrows(IllegalArgumentException.class, () -> crm.mergeAccounts(ADMIN, 1, target, 9999));
         assertThrows(SecurityException.class, () -> crm.mergeAccounts(VIEWER, 1, target, another));
+    }
+
+    /** Concurrent identical merge requests commit one transfer and one audit event. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentDuplicateMergeRetriesAreIdempotent() throws Exception {
+        long source = crm.createAccount(ADMIN, 1, "CRM-RACE-SOURCE", "CRM Race Replay",
+                AccountType.ORGANIZATION, null, null, null);
+        long target = crm.createAccount(ADMIN, 1, "CRM-RACE-TARGET", "CRM Race Replay",
+                AccountType.ORGANIZATION, null, null, null);
+        long contact = crm.createContact(ADMIN, 1, source, "Concurrent Contact", "Buyer",
+                "concurrent@example.invalid", "", false);
+        int auditBefore = platform.audit(ADMIN).size();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                crm.mergeAccounts(ADMIN, 1, source, target);
+                return null;
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                crm.mergeAccounts(ADMIN, 1, source, target);
+                return null;
+            });
+            try {
+                assertTrue(ready.await(10, TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+            }
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        }
+
+        assertEquals(target, crm.account(VIEWER, 1, source).mergedIntoAccountId());
+        assertEquals(contact, crm.contacts(VIEWER, 1, target).getFirst().id());
+        assertTrue(crm.contacts(VIEWER, 1, source).isEmpty());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account_merge_history "
+                + "WHERE entity_id = ? AND source_account_id = ? AND target_account_id = ?",
+                Integer.class, 1, source, target));
+        assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
+    }
+
+    /** Competing reviewed targets leave one complete merge and reject the stale request. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentCompetingMergeTargetsHaveSingleWinner() throws Exception {
+        long source = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-SOURCE", "CRM Race Conflict",
+                AccountType.ORGANIZATION, null, null, null);
+        long firstTarget = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-ONE", "CRM Race Conflict",
+                AccountType.ORGANIZATION, null, null, null);
+        long secondTarget = crm.createAccount(ADMIN, 1, "CRM-RACE-COMPETING-TWO", "CRM Race Conflict",
+                AccountType.ORGANIZATION, null, null, null);
+        long contact = crm.createContact(ADMIN, 1, source, "Competing Contact", "Buyer",
+                "competing@example.invalid", "", false);
+        assertEquals(2, crm.potentialDuplicates(VIEWER, 1, source).size());
+        int auditBefore = platform.audit(ADMIN).size();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    crm.mergeAccounts(ADMIN, 1, source, firstTarget);
+                    return true;
+                } catch (IllegalArgumentException expected) {
+                    return false;
+                }
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    crm.mergeAccounts(ADMIN, 1, source, secondTarget);
+                    return true;
+                } catch (IllegalArgumentException expected) {
+                    return false;
+                }
+            });
+            try {
+                assertTrue(ready.await(10, TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+            }
+            boolean firstMerged = first.get(10, TimeUnit.SECONDS);
+            boolean secondMerged = second.get(10, TimeUnit.SECONDS);
+            assertTrue(firstMerged ^ secondMerged);
+        }
+
+        long mergedInto = crm.account(VIEWER, 1, source).mergedIntoAccountId();
+        assertTrue(mergedInto == firstTarget || mergedInto == secondTarget);
+        assertEquals(mergedInto, jdbc.queryForObject("SELECT target_account_id FROM crm_account_merge_history "
+                + "WHERE entity_id = ? AND source_account_id = ?", Long.class, 1, source));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account_merge_history "
+                + "WHERE entity_id = ? AND source_account_id = ?", Integer.class, 1, source));
+        assertEquals(contact, crm.contacts(VIEWER, 1, mergedInto).getFirst().id());
+        long losingTarget = mergedInto == firstTarget ? secondTarget : firstTarget;
+        assertTrue(crm.contacts(VIEWER, 1, losingTarget).isEmpty());
+        assertTrue(crm.contacts(VIEWER, 1, source).isEmpty());
+        assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
     }
 
     /** CRM-009: merging applies restrictive consent and preserves the target's independent credit decision. */

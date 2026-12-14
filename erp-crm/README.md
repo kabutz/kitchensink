@@ -14,6 +14,11 @@ change. CRM owns its schema and migrations V02001–V02002; platform owns entity
 membership and audit records. Business modules are not allowed to share CRM's
 internal implementation or write its tables directly.
 
+Account merges lock their entity and selected accounts. Concurrent requests to
+merge the same source into the same target are idempotent; if competing targets
+are requested, one merge commits and the other is rejected without a second
+history entry, audit event or relationship transfer.
+
 **Safe integration boundary:** an opportunity is an illustrative estimate in
 the legal entity's functional currency. WON/LOST do not create a quote, order,
 stock movement or financial posting. Qualified-lead conversion only creates

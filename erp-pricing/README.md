@@ -49,7 +49,8 @@ need to appear as either side of a supported FX pair.
 
 See `docs/business-rules.md` for rule IDs, test evidence and the feature matrix.
 The simulation date selects active dated rules; both start and end dates are
-inclusive.
+inclusive. Automatic promotions outside their effective dates are ignored; a
+supplied coupon must be active on the quote date or simulation is rejected.
 
 - A matching account/SKU contract price has priority over the price book and
   its volume tiers and markup. Contract amounts are interpreted in the selected
@@ -67,7 +68,8 @@ inclusive.
   remaining line bases; non-final shares round to cents HALF_UP and the final
   eligible line receives the remainder. If the selected promotion is
   stackable, both discounts apply. Otherwise the line receives only the
-  larger discount; ties favor the promotion.
+  larger discount; ties favor the promotion and the trace identifies the tie
+  separately from a smaller coupon discount.
 - Inclusive tax treats the discounted amount as gross and extracts tax using
   `gross × rate / (100 + rate)`, rounded to cents HALF_UP. Exclusive tax treats
   the amount as net and adds `net × rate / 100`, rounded to cents HALF_UP.
