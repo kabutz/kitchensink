@@ -35,7 +35,9 @@ script to change the port. The distribution is assembled at
 `erp-app/target/distribution/` and its own `scripts/` directory can be used
 independently. It contains ordinary module jars and bundled Bootstrap 5.3.8;
 its license is in `scripts/BOOTSTRAP-LICENSE.txt`. The third-party dependency
-license review remains in progress.
+license review remains in progress; do not publish affected binary
+distributions until the release blockers in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) are resolved.
 
 For the full release gate, run `./mvnw -B clean verify` (Windows:
 `mvnw.cmd -B clean verify`). On revision `1520560`, the latest Java 25 root run

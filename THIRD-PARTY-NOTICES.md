@@ -269,9 +269,13 @@ itself contains `META-INF/LICENSE.md` and `META-INF/NOTICE.md`; other JARs
 may likewise contain their upstream notices and must remain unmodified.
 Maven Wrapper and Bootstrap retain their own notices and license texts.
 
-The following questions **block a merge or release claiming completed license
-compliance**; the inventory does not substitute POM declarations for a full
-review:
+The following questions **block publication of affected binary distributions**
+until resolved. They do not automatically block the project-owned source
+licensing baseline. No specific source-repository publication incompatibility
+has been established by this investigation; this is not a legal clearance.
+Any issue affecting publication of vendored or combined source must be
+identified and escalated separately. The inventory does not substitute POM
+declarations for a full review:
 
 - **Unresolved legal interpretation:** Jakarta's conditional secondary
   licensing and the exact linking arrangement require review as described
@@ -294,6 +298,13 @@ review:
   downstream deployment, including any independently modified components and
   the availability of the matching configured source URL. The archive helper
   provides a project source snapshot, not an assurance for every deployment.
+
+Integration follow-ups cover [compatibility](https://github.com/kabutz/kitchensink/issues/307),
+[license texts and attribution](https://github.com/kabutz/kitchensink/issues/308),
+[third-party source availability](https://github.com/kabutz/kitchensink/issues/309),
+[binary distribution compliance](https://github.com/kabutz/kitchensink/issues/310),
+and [final release verification](https://github.com/kabutz/kitchensink/issues/311).
+The project owner retains final publication authority.
 
 ## Pending dependency investigation
 

@@ -83,9 +83,14 @@ Git index independently of the working tree when there are staged changes,
 including external metadata, exceptions and project-wide declarations.
 The distribution now includes additional verbatim third-party license texts
 and a Thymeleaf notice, checked by hash; a source-archive helper excludes
-tracked IDE files and Python bytecode. The explicit merge/release blockers in
-`THIRD-PARTY-NOTICES.md` remain unresolved, including version-specific
-compatibility and attribution, so this is not a release-compliance claim.
+tracked IDE files and Python bytecode. The outstanding binary publication
+blockers in `THIRD-PARTY-NOTICES.md` remain unresolved, including
+version-specific compatibility and attribution, so this is not a
+redistribution-compliance claim. The owner separated these from the
+project-owned source licensing baseline; no specific repository-source
+publication incompatibility has been established, and any identified issue
+must be escalated separately. Integration follow-ups #307–#311 cover the
+remaining work and final release verification.
 Java 25 `./mvnw -B clean verify` passed after the additional texts were
 packaged, including 18 packaged integration tests that initialize and restart
 against temporary file-based H2 databases. The built distribution's license
