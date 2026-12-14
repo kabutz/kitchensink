@@ -86,6 +86,9 @@ rejected without duplicate history or audit. Allocations do not create invoices.
 Concurrent exact fulfillment retries return the original Inventory movement;
 concurrent exact invoice-allocation retries do not duplicate quantities,
 history or audit events, even when the remaining billable quantity is smaller.
+A rejected over-allocation does not consume its source key: correcting the
+quantity and retrying with that key records one allocation, and an exact replay
+remains a no-op.
 All routes are local,
 entity-scoped and use the repository's persona model; personas are not
 production authentication.
