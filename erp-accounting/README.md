@@ -133,9 +133,9 @@ verifies canonical amount-scale retries, changed-payload conflicts, paging,
 1/100 count boundaries, concurrent replay, entity isolation, write
 authorization, database rereads, and late-child/period rejection rollback
 with corrected source recovery. `AccountingWebTest` covers rendered local pages and
-form/redirect behavior, including batch creation and detail, CSV date validation,
-exact reversal totals, draft exclusion, selected-entity currency, Viewer access,
-and download headers. `AccountingCsvTest` verifies stable headers, row ordering,
+form/redirect behavior, batch creation and detail, per-test rollback, CSV date
+validation, exact reversal totals, draft exclusion, selected-entity currency,
+Viewer access, and download headers. `AccountingCsvTest` verifies stable headers, row ordering,
 quote and formula escaping, exact totals, and distinct statement reconciliation
 records. `DistributionIT` exercises the named-module distribution, role checks,
 and CSV download and totals across the file-backed persistence restart.
