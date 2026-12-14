@@ -108,6 +108,10 @@ public interface WorkforceService {
 
     /**
      * Schedules a shift after enforcing no overlap, 11-hour rest and 12-hour maximum duration.
+     * Exactly 11 hours of rest and exactly 12 hours of work are permitted. Checks apply before
+     * and after existing scheduled shifts, regardless of insertion order. Employee-scoped locking
+     * serializes conflicting requests; an exact duplicate interval is rejected as overlap.
+     * The shift, history and audit commit together; a failed audit leaves no scheduled shift.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param employeeId active entity-owned employee
@@ -200,7 +204,11 @@ public interface WorkforceService {
 
     /**
      * Corrects a submitted time entry before approval, retaining immutable before/after values and a reason.
-     * Approved or rejected entries and entries in a payroll-locked period cannot be corrected.
+     * Approved or rejected entries and entries in a payroll-locked period cannot receive new corrections.
+     * Concurrent exact-key retries return one retained before/after snapshot without repeating
+     * source changes, history or audit. A prior exact correction retry remains available after
+     * approval; it does not edit the approved line. Changed replay payloads are rejected.
+     * Source updates, correction snapshot, history and audit roll back together on failure.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param timeEntryId submitted line to correct
