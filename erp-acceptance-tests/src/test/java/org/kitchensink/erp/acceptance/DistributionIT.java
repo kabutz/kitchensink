@@ -3486,6 +3486,8 @@ class DistributionIT {
                 .matcher(row.group(1));
         assertTrue(returnedCell.find(), "Returned cell not found for line " + lineNumber);
         assertEquals(expected, returnedCell.group(1));
+    }
+
     private static void assertCurrentShipmentStatus(String html, String expected) {
         Matcher matcher = Pattern.compile("<p data-field=\"current-shipment-status\">([A-Z_]+) —")
                 .matcher(html);
