@@ -2,7 +2,7 @@
 
 AI-generated educational example. Not production software. This independent
 case study is not endorsed by Apache OFBiz. The organization and data are
-fictional. The repository owner has not yet selected a license for this work.
+fictional.
 
 The repository is a large educational ERP baseline with local workflows across
 multiple business domains, but cross-functional posting, reconciliation and
@@ -33,8 +33,8 @@ The application listens on `http://127.0.0.1:8080/`; pass `--server.port=8081` t
 script to change the port. The distribution is assembled at
 `erp-app/target/distribution/` and its own `scripts/` directory can be used
 independently. It contains ordinary module jars and bundled Bootstrap 5.3.8;
-its license is in `scripts/BOOTSTRAP-LICENSE.txt`. Dependency licenses must be
-reviewed before redistribution.
+its license is in `scripts/BOOTSTRAP-LICENSE.txt`. The third-party dependency
+license review remains in progress.
 
 For the full release gate, run `./mvnw -B clean verify` (Windows:
 `mvnw.cmd -B clean verify`). On revision `1520560`, the latest Java 25 root run
@@ -77,3 +77,19 @@ This repository and its launcher were exercised on macOS 26.7.3 / Apple
 silicon with Amazon Corretto 25.0.4.1 and Maven 3.9.11. Windows launch commands
 are provided, but Windows runtime verification is not claimed by this
 documentation update.
+
+## License
+
+KitchenSink ERP is licensed under the GNU Affero General Public License,
+version 3 or, at your option, any later version. SPDX identifier:
+`AGPL-3.0-or-later`.
+
+KitchenSink ERP is an AI-generated educational application intended for
+learning, experimentation, software architecture, design patterns and
+refactoring. You are welcome to use it in courses, workshops, research and
+software projects, subject to the AGPL.
+
+The software is provided without warranty and has not been validated or
+certified for production use. Improvements and contributions back to the
+[original project](https://github.com/kabutz/kitchensink) are encouraged.
+See [LICENSE](LICENSE) for the complete license terms.
