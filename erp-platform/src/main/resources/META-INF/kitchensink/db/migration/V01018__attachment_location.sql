@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
 -- AI-generated educational example. Not production software.
 ALTER TABLE platform_location ADD CONSTRAINT platform_location_entity_id UNIQUE (entity_id, id);
 ALTER TABLE local_attachment ADD COLUMN location_id BIGINT;

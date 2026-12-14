@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
 -- AI-generated educational example. Not production software.
 CREATE TABLE demo_seed_control (id INTEGER PRIMARY KEY CHECK(id = 1));
 INSERT INTO demo_seed_control(id) VALUES(1);

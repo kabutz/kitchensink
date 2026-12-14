@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
 -- AI-generated educational example. Not production software.
 
 ALTER TABLE payables_invoice ADD COLUMN invoice_kind VARCHAR(16) DEFAULT 'PO' NOT NULL;

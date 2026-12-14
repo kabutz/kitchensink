@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
 -- AI-generated educational example. Not production software.
 ALTER TABLE procurement_supplier_return
     ADD CONSTRAINT procurement_supplier_return_entity_id_uk UNIQUE (entity_id, id);
