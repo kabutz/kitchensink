@@ -6,6 +6,18 @@ AI-generated educational example. Not production software.
 For current columns, types, keys and constraints, see the
 [platform data dictionary](data-dictionary.md).
 
+## Cross-module transaction boundary
+
+Inventory alone owns physical stock quantities and cost layers; Accounting
+alone owns journals. When one business operation must change both, the intended
+boundary is for Workflow to coordinate the modules through their public APIs
+within one transaction. Modules do not write each other's tables or create
+competing posting paths. This is the target architecture, not current runtime
+behavior: Workflow is not registered on master, so no coordinated
+stock-and-journal operation is claimed. See the
+[registered runtime graph](module-dependencies.md#registered-runtime-graph)
+and the [financial posting ownership map](financial-postings.md).
+
 Platform owns `organization` and `organization_audit`, created by immutable
 migration `V01001__create_organization.sql`. The former currently contains
 one fictional organization; the latter records actor, description and UTC
@@ -49,12 +61,21 @@ with an optional active-state filter, without changing persona or audit data.
 The public teaching-persona selection search returns only active personas;
 the switch and notification commands still recheck status.
 Other future business tables must independently enforce their own entity scope.
-Platform owns `number_series` and `number_allocation`, created by V01004.
-Both use the entity and series code as part of their keys. The allocation
-ledger stores retry keys and immutable sequence values; a row lock serializes
-allocations per series. Rollback undoes the increment, ledger and audit together.
-Series search reads entity-owned codes, prefixes and next values without
-allocating a number or adding audit history.
+Platform owns `number_series` and `number_allocation`, created by
+[migration V01004](../erp-platform/src/main/resources/META-INF/kitchensink/db/migration/V01004__number_series.sql).
+Both use the entity and series code as part of their keys. An allocation is
+scoped by entity, series code and request key; the service locks the series
+row, and an exact retry returns its previously allocated reference without
+incrementing the series or adding another audit event. On first success, the
+allocation ledger row, incremented next value and audit event are written in
+the caller's transaction and persist together only if that transaction commits.
+If it rolls back, none of those writes persists, so the sequence remains
+available. See [`JdbcPlatformService.allocateNumber`](../erp-platform/src/main/java/org/kitchensink/erp/platform/internal/JdbcPlatformService.java#L1188),
+[`DatabaseTest.numberSeriesValidationAndRollback`](../erp-app/src/test/java/org/kitchensink/erp/app/DatabaseTest.java#L1751)
+and [`NumberSeriesConcurrencyTest.concurrentRequestsAreSerializedAndIdempotent`](../erp-app/src/test/java/org/kitchensink/erp/app/NumberSeriesConcurrencyTest.java#L40)
+for the implementation and executable evidence. Series search reads
+entity-owned codes, prefixes and next values without allocating a number or
+adding audit history.
 Platform owns `fiscal_period`, created by V01005, with an entity reference,
 name, inclusive date boundaries and open/closed state. Creation serializes on
 the legal-entity row to reject concurrent overlaps; creation and closure are
