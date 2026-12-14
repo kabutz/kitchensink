@@ -130,12 +130,23 @@ for the development-database transition and its administrative safeguards.
 
 Run `./scripts/check-licenses.sh` before submitting changes. It requires
 Python 3.11 or later and Git; it examines tracked files, staged additions
-and non-ignored new files without rewriting them. Run its regression cases
+and non-ignored new files without rewriting them. If changes are staged, it
+also checks the full index snapshot separately, including metadata and required
+documents. Run its regression cases
 with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.test_check_licenses`.
 Third-party Maven Wrapper scripts and the unmodified GNU and Bootstrap
 license texts are explicit exceptions; other formats without safe inline
 comments use `REUSE.toml`. Unresolved third-party or ownership questions must
 be reviewed, not silently exempted.
+
+For a source distribution, identify the exact deployed revision and include
+the Corresponding Source, build and installation materials and applicable
+license notices. Review the archive contents before release; a blind archive
+of all tracked files would include local IDE configuration and tracked Python
+bytecode. Exclude such local artifacts, credentials, databases and unrelated
+private material without excluding required source or build inputs. Record how
+recipients can obtain the source matching the deployment. The dependency
+inventories are preliminary and do not establish redistribution compliance.
 
 ## Business data conventions
 

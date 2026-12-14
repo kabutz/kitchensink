@@ -7,6 +7,10 @@ compatibility assessment. Additional direct, transitive, test and build
 dependencies and their distribution obligations must be reviewed before this
 file can be treated as complete.
 
+Preliminary evidence is available for [application dependencies](docs/third-party-inventory.md)
+and [build-tool dependencies](docs/third-party-build-inventory.md). Neither
+inventory is a completed compatibility or attribution review.
+
 | Component | Version | License | Source | Use and distribution |
 | --- | --- | --- | --- | --- |
 | Apache Maven Wrapper scripts | 3.3.4 | Apache-2.0 | https://github.com/apache/maven-wrapper | Build tooling; `mvnw` and `mvnw.cmd` retain their upstream notices. |
@@ -20,8 +24,10 @@ A component's inclusion here does not constitute a conclusive legal opinion.
 
 ## Pending dependency investigation
 
-A preliminary Maven dependency-tree inspection through `erp-app` found 97
-distinct third-party artifacts across compile, runtime and test scopes. The
+A preliminary Maven dependency-tree inspection through `erp-acceptance-tests`
+found 100 distinct third-party artifacts across compile, runtime and test scopes; the
+[preliminary inventory](docs/third-party-inventory.md) records the artifact,
+observed scopes, POM licensing evidence and presence in the runtime JARs. The
 following 15 artifact POMs did not directly declare a license; this does not
 mean they are unlicensed, as declarations may be inherited or supplied
 elsewhere. Their effective licensing, notices and compatibility require review:
@@ -65,3 +71,13 @@ The local H2 POM had no license declaration or parent. Its JAR manifest points
 to <https://h2database.com/html/license.html>, and the upstream `version-2.5.252`
 license document identifies the dual license above. Distribution obligations
 still need verification.
+
+An inspection of the current runtime distribution found no file named
+`LICENSE`, `LICENSE.txt`, `LICENSE.md`, `NOTICE`, `NOTICE.txt` or `NOTICE.md`
+inside the following JARs: HikariCP 7.1.0, Bootstrap 5.3.8, H2 2.5.252,
+JSpecify 1.0.1, Logback Classic and Core 1.6.6, SnakeYAML 2.7 and Thymeleaf
+3.1.7.RELEASE. This filename check does not establish that the JARs have no
+other notices, nor that redistribution requirements are met. Bootstrap's MIT
+text is separately included in `scripts/BOOTSTRAP-LICENSE.txt`; the remaining
+third-party license texts, notices, attribution and distribution obligations
+must be verified and included as applicable before release.

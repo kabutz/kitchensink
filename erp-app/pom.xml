@@ -134,7 +134,9 @@
         <execution><id>copy-scripts</id><phase>package</phase><goals><goal>copy-resources</goal></goals>
           <configuration>
             <outputDirectory>${project.build.directory}/distribution/scripts</outputDirectory>
-            <resources><resource><directory>${project.basedir}/../scripts</directory><filtering>false</filtering></resource></resources>
+            <resources><resource><directory>${project.basedir}/../scripts</directory><filtering>false</filtering>
+              <includes><include>run.sh</include><include>run.cmd</include><include>reset-demo.sh</include><include>reset-demo.cmd</include><include>BOOTSTRAP-LICENSE.txt</include></includes>
+            </resource></resources>
           </configuration>
         </execution>
         <execution><id>copy-licensing-notices</id><phase>package</phase><goals><goal>copy-resources</goal></goals>
@@ -142,6 +144,14 @@
             <outputDirectory>${project.build.directory}/distribution</outputDirectory>
             <resources><resource><directory>${project.basedir}/..</directory><filtering>false</filtering>
               <includes><include>LICENSE</include><include>NOTICE.md</include><include>THIRD-PARTY-NOTICES.md</include><include>CONTRIBUTING.md</include></includes>
+            </resource></resources>
+          </configuration>
+        </execution>
+        <execution><id>copy-license-inventory</id><phase>package</phase><goals><goal>copy-resources</goal></goals>
+          <configuration>
+            <outputDirectory>${project.build.directory}/distribution/docs</outputDirectory>
+            <resources><resource><directory>${project.basedir}/../docs</directory><filtering>false</filtering>
+              <includes><include>third-party-inventory.md</include><include>third-party-build-inventory.md</include></includes>
             </resource></resources>
           </configuration>
         </execution></executions>

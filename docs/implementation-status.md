@@ -62,21 +62,25 @@ Removing the new comment reproduced each original migration byte for byte.
 The instructor-only project specification is included under the owner's
 clarification; separately developed course materials are outside the repository.
 
-The license checker has eleven passing isolated regression cases. The owner
+The license checker has seventeen passing isolated regression cases. The owner
 confirmed that the three UI reference PNGs are project-owned and authorized
 for AGPL-3.0-or-later; they have external licensing metadata, and the
 repository checker reports zero errors. The Maven
-dependency tree reported 97 distinct third-party artifacts in the reactor
-through `erp-app`; 15 lacked a direct declaration in their local POMs, with
+dependency tree reported 100 distinct third-party artifacts in the reactor
+through `erp-acceptance-tests`; 15 of the 97 through `erp-app` lacked a direct
+declaration in their local POMs, with
 parent declarations found for 14. The upstream H2 2.5.252 license document
 also identifies dual MPL-2.0/EPL-1.0 terms. These are not compatibility
-determinations. The third-party audit
-and compatibility review are incomplete. External metadata identifies project
+determinations. The preliminary application inventory records all 100 observed
+artifacts, and a root effective-POM plugin resolution produced an inventory of
+34 plugins and 534 distinct plugin artifacts, including managed plugins not
+necessarily executed. Nineteen plugin artifacts lacked a locally resolved
+POM declaration. Neither inventory is a compatibility or attribution review.
+The third-party audit remains incomplete. External metadata identifies project
 licenses without asserting unknown copyright ownership; it has not been
-verified as complete REUSE compliance. The checker verifies staged source
-headers separately when they differ from the working tree; staged external
-metadata, exception files and project-wide declarations still require separate
-snapshot handling before the checker can serve as a release gate.
+verified as complete REUSE compliance. The checker now verifies the complete
+Git index independently of the working tree when there are staged changes,
+including external metadata, exceptions and project-wide declarations.
 
 The focused `UiWebTest` passed after fixing license-resource copying and
 content negotiation. The first attempt failed while another Maven build was
@@ -84,10 +88,12 @@ running in the same worktree; a subsequent clean test found and exposed the
 resource issues. Java 25 `./mvnw -B clean verify` passed with 18 packaged
 integration tests and both new app test classes. The new named-module test
 checked the complete license and configured source link before and after a
-restart against a temporary file database. The distribution included the GNU
-license and incomplete notice documents, and the app JAR included the exact
-license text. The third-party notice was subsequently expanded with pending
-audit details, so the generated copy predates that documentation update.
+restart against a temporary file database. The distribution contains the
+GNU license, incomplete notice and preliminary inventories, matching their
+repository copies. The app JAR includes the exact license text. The packaged
+Unix launch and reset scripts retain executable permissions. Release readiness
+still depends on the outstanding third-party attribution and compatibility
+review and independent reviews.
 
 ### Pricing promotion/coupon boundaries — issue #71 — 2026-12-13
 

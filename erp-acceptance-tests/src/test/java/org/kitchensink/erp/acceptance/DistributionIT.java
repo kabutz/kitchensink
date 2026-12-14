@@ -68,6 +68,17 @@ class DistributionIT {
         for (String notice : List.of("NOTICE.md", "THIRD-PARTY-NOTICES.md", "CONTRIBUTING.md")) {
             assertTrue(Files.isRegularFile(distribution.resolve(notice)), notice);
         }
+        assertEquals(Files.readString(Path.of("..", "THIRD-PARTY-NOTICES.md")),
+                Files.readString(distribution.resolve("THIRD-PARTY-NOTICES.md")));
+        for (String inventory : List.of("third-party-inventory.md", "third-party-build-inventory.md")) {
+            assertEquals(Files.readString(Path.of("..", "docs", inventory)),
+                    Files.readString(distribution.resolve("docs").resolve(inventory)));
+        }
+        for (String script : List.of("run.sh", "run.cmd", "reset-demo.sh", "reset-demo.cmd",
+                "BOOTSTRAP-LICENSE.txt")) {
+            assertTrue(Files.isRegularFile(distribution.resolve("scripts").resolve(script)), script);
+        }
+        assertFalse(Files.exists(distribution.resolve("scripts/assign-issue.sh")));
 
         for (int attempt = 0; attempt < 2; attempt++) {
             Process server = start(port, temporary.resolve("license-" + attempt + ".log"), -1, source);
