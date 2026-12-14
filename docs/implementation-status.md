@@ -28,7 +28,7 @@ is not a production security boundary or an ERP feature baseline.
 | crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Twelve service/database tests, one cross-entity QA test and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
-| accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, atomic idempotent multi-journal posting batches, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Issue #81 adds read-only CSV exports over the existing reports, exact totals and spreadsheet-safe text, plus the explicit balance-check label. Five focused Accounting tests and 18 packaged `DistributionIT` tests pass; no migration or alternate posting/query path was added. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
+| accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, atomic idempotent multi-journal posting batches, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Issue #81 adds read-only CSV exports over the existing reports, exact totals and spreadsheet-safe text, plus the explicit balance-check label. A locally verified but unpublished PR #322 review correction isolates `AccountingWebTest` methods with rollback transactions; five focused Accounting tests, 36 full Accounting module tests and 18 packaged `DistributionIT` tests pass. The original PR merged before this correction was published; no migration or alternate posting/query path was added. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
 | manufacturing | PARTIAL: the standalone module provides deterministic multilevel BOM explosion with inclusive effectivity, cycle validation and yield/scrap quantity calculations, plus entity-scoped persisted BOM revisions and MRP input/result snapshots with `PLANNED` suggestions through V14004. `BomExplosionCalculatorTest` and `BomRevisionServiceTest` cover BOM boundaries, cycles and rollback; `MrpPlanServiceTest` covers exact quantity netting, input reload, idempotent/concurrent retries, Catalog/entity/role checks, date paging and transaction rollback (5 focused tests pass). Java 25 standalone `./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc` passes all 76 tests and generates Javadoc. The module remains outside the root reactor and canonical app; live Inventory/Procurement integration, WIP and accounting effects remain deferred to their owning modules. |
 | app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP |
@@ -1180,15 +1180,27 @@ Viewer membership denial and download headers; `AccountingCsvTest` covers stable
 records and spreadsheet-safe quoting. The statement page and ACCT-015 business
 rule document the distinction between `NET_RESULT` and `BALANCE_CHECK`.
 
+The PR #322 review request exposed method-order contamination: temporarily
+running `postsAndDisplaysAccountingBatch` before the CSV assertion made the
+export total 32.46 instead of the expected 22.46. Class-level `@Transactional`
+now rolls back each web-test method. The deliberately forced order passes all
+three `AccountingWebTest` methods after the fix; temporary ordering annotations
+were removed, leaving no order dependency.
+
 Java 25 `./mvnw -B -pl erp-accounting -am
 -Dtest=AccountingCsvTest,AccountingWebTest -Dsurefire.failIfNoSpecifiedTests=false
-test` passed five focused tests, with 0 failures/errors/skips. Java 25
+test` passed five focused tests. Java 25 `./mvnw -B -pl erp-accounting -am verify`
+passed all 36 module tests, with 0 failures/errors/skips. Java 25
 `./mvnw -B -pl erp-acceptance-tests -am
 -Dtest=AccountingCsvTest,AccountingWebTest -Dsurefire.failIfNoSpecifiedTests=false
 verify` completed all 24 reactor entries and passed all 18 packaged
 `DistributionIT` tests, with 0 failures/errors/skips; the accounting CSV download
 and exact totals were verified after file-database restart.
 
+PR #322 merged at head `31ed898395ef5f1ff7969d53d875e733a2a709e5` before the
+test-isolation correction was published. The `@Transactional` change and related
+documentation updates are preserved locally and were not part of the merged PR;
+issue #81 is closed, and publication requires an owner-authorized follow-up.
 ## Agent execution policy alignment — 2026-12-14
 
 The high-throughput policy is reflected in the root, Copilot, shared-contract,

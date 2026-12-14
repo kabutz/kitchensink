@@ -3,14 +3,15 @@
 
 AI-generated educational example. Not production software.
 
-## Issue #81 submitted checkpoint — 2026-12-14
+## Issue #81 post-merge review correction — 2026-12-14
 
-- Assignment/status: Dispatcher-assigned issue #81 is in `status:review` on PR #322; #127 and #128 are closed after PRs #284 and #285 merged. Branch: `issue/81-ks-05-003-add-accounting-csv-export-and-reconciliation-edge-case`, started from fresh master `db2dec9`.
+- Assignment/status: PR #322 merged at head `31ed898395ef5f1ff7969d53d875e733a2a709e5` and issue #81 is closed; its GitHub labels still include `status:in-progress` and need owner/Planning reconciliation. Issue #129 is `status:blocked`, with no branch or implementation changes. No Finance issue is currently active.
 - Scope: `GET /accounting/reports.csv` exports the existing trial-balance, P&amp;L and balance-sheet queries with their date defaults/filters and selected session entity. CSV is UTF-8/CRLF, preserves row order and exact amounts, quotes and neutralizes text, and uses distinct `TOTAL`, `NET_RESULT` and `BALANCE_CHECK` records. The reports page labels the balance-sheet residual “Balance check”; no public API, posting path or migration changed.
-- Regressions: `AccountingCsvTest` and `AccountingWebTest` cover quoted/formula text, exact totals, reversal and source retry, draft exclusion, all report types, invalid report/date inputs, selected entity currency, Viewer membership denial and download headers. `DistributionIT.accountingJournalPostsAndPersistsAcrossRestart` checks the CSV download and totals before and after the file-backed server restart.
-- Verification: Java 25 focused Accounting command passed five tests with 0 failures/errors/skips. Java 25 acceptance reactor command completed all 24 reactor entries and passed all 18 packaged `DistributionIT` tests with 0 failures/errors/skips.
+- Regressions: `AccountingCsvTest` and `AccountingWebTest` cover quoted/formula text, exact totals, reversal and source retry, draft exclusion, all report types, invalid report/date inputs, selected entity currency, Viewer membership denial and download headers. Each `AccountingWebTest` method now rolls back its database writes; `DistributionIT.accountingJournalPostsAndPersistsAcrossRestart` checks CSV download/totals across the file-backed restart.
+- Review finding: Running `postsAndDisplaysAccountingBatch` before the export test reproduced total 32.46 instead of 22.46. Class-level `@Transactional` fixed the contamination; all three tests passed in that forced order, and the temporary order annotations were removed.
+- Verification: Java 25 focused Accounting command passed five tests; `./mvnw -B -pl erp-accounting -am verify` passed 36 tests; the 24-module acceptance build passed all 18 packaged `DistributionIT` tests. All final runs had 0 failures/errors/skips.
 - Documentation: `erp-accounting/README.md`, `docs/business-rules.md` (ACCT-015), and `docs/implementation-status.md` record the format, reconciliation semantics, scope and results.
-- Publication: [PR #322](https://github.com/kabutz/kitchensink/pull/322), commit `89232b0a8773bcdf4b03c85e4efafbefea9e05e9`, is linked to issue #81 and the issue is `status:review`. GitHub reports the PR open and mergeable, with no status checks reported yet. License, staged/unstaged diff and focused Accounting Javadoc checks passed. `origin/master` is two Risk-only commits ahead of this branch's `db2dec9` base; no Accounting conflict or required sync was found.
+- Publication: [PR #322](https://github.com/kabutz/kitchensink/pull/322) was merged before the test-isolation correction was published, and its remote issue branch is deleted. The correction and its documentation remain uncommitted on the preserved local issue branch; do not push, create a follow-up PR, or switch branches without an owner-authorized assignment. The issue #81 comment records the test evidence and requests a follow-up decision; issue #129 remains blocked pending reconciliation.
 
 ## Current issue #127 checkpoint
 
