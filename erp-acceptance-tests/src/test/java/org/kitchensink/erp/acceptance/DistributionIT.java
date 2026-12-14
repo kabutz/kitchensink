@@ -123,6 +123,340 @@ class DistributionIT {
     }
 
     /**
+     * Exercises a persistent shipment through real setup, pick, pack, confirmation and tracking routes.
+     * @throws Exception if the named-module server or HTTP exchange fails
+     */
+    @Test
+    void fulfillmentShipmentHttpPersistsAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("fulfillment-persistence-server.log");
+        Process server = start(port, log);
+        String businessDate = LocalDate.now(ZoneOffset.UTC).minusDays(1).toString();
+        String rateRequestKey = "FUL-HTTP-RATE";
+        String eventKey = "FUL-HTTP-EVENT";
+        String eventDetail = "Freight departed the local depot";
+        String shipmentReference = "FUL-HTTP-SHIP";
+        String orderId;
+        String shipmentId;
+        String selectedRateId;
+        String trackingNumber;
+        String occurredAt;
+        List<String> expectedRateIds;
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertTrue(dashboard.body().contains("Warehouse fulfillment"));
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity"),
+                    "code=FUL-HTTP-OTHER&name=Fulfillment+Entity+Two&currency=USD&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounts = get(client, base.resolve("/crm/accounts"));
+            HttpResponse<String> createdAccount = post(client, base.resolve("/crm/accounts/create"),
+                    "reference=FUL-HTTP-CUSTOMER&name=Fulfillment+Acceptance+Customer"
+                            + "&type=ORGANIZATION&customerIdentifier=FUL-HTTP-CUSTOMER&_csrf="
+                            + csrf(accounts.body()));
+            String customerId = idFromLocation(createdAccount, "/crm/accounts/");
+            HttpResponse<String> customerPage = get(client, base.resolve("/crm/accounts/" + customerId));
+            assertEquals(302, post(client, base.resolve("/crm/accounts/credit"),
+                    "id=" + customerId + "&status=APPROVED&_csrf=" + csrf(customerPage.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=FUL-HTTP&name=Fulfillment+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=FUL-HTTP&name=Fulfillment+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            HttpResponse<String> createdSku = post(client, base.resolve("/catalog/products"),
+                    "sku=FUL-HTTP-1&name=Fulfillment+Acceptance+Pump&familyCode=FUL-HTTP"
+                            + "&categoryCode=FUL-HTTP&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body()));
+            String skuId = idFromLocation(createdSku, "/catalog/sku/");
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books"),
+                    "code=FUL-HTTP-BOOK&name=Fulfillment+Acceptance+Book&channel=B2C&currency=EUR"
+                            + "&markupPercent=0&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            Matcher bookMatcher = Pattern.compile("Draft price book created \\(ID (\\d+)\\)\\.")
+                    .matcher(pricingPage.body());
+            assertTrue(bookMatcher.find(), pricingPage.body());
+            String priceBookId = bookMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/pricing/books/item"),
+                    "priceBookId=" + priceBookId + "&skuId=" + skuId + "&unitPrice=12.00"
+                            + "&taxCategoryCode=STANDARD&_csrf=" + csrf(pricingPage.body())).statusCode());
+            pricingPage = get(client, base.resolve("/pricing"));
+            assertEquals(302, post(client, base.resolve("/pricing/books/status"),
+                    "id=" + priceBookId + "&status=ACTIVE&_csrf=" + csrf(pricingPage.body())).statusCode());
+
+            HttpResponse<String> inventoryPage = get(client, base.resolve("/inventory"));
+            assertEquals(302, post(client, base.resolve("/inventory/warehouses"),
+                    "code=FUL-HTTP-WH&name=Fulfillment+Warehouse&_csrf="
+                            + csrf(inventoryPage.body())).statusCode());
+            inventoryPage = get(client, base.resolve("/inventory"));
+            String warehouseId = optionId(inventoryPage.body(), "newBinWarehouse");
+            assertEquals(302, post(client, base.resolve("/inventory/bins"),
+                    "warehouseId=" + warehouseId + "&code=MAIN&name=Main+Bin&_csrf="
+                            + csrf(inventoryPage.body())).statusCode());
+            inventoryPage = get(client, base.resolve("/inventory"));
+            String binId = optionId(inventoryPage.body(), "receiptBin");
+            HttpResponse<String> createdReceipt = post(client, base.resolve("/inventory/receipts"),
+                    "reference=FUL-HTTP-RCV&binId=" + binId + "&date=" + businessDate
+                            + "&description=Fulfillment+opening+stock&skuId=" + skuId
+                            + "&quantity=2&unitCode=EA&unitCost=4&_csrf=" + csrf(inventoryPage.body()));
+            String receiptId = idFromLocation(createdReceipt, "/inventory/receipts/");
+            HttpResponse<String> receiptPage = get(client, base.resolve("/inventory/receipts/" + receiptId));
+            assertEquals(302, post(client, base.resolve("/inventory/receipts/" + receiptId + "/post"),
+                    "_csrf=" + csrf(receiptPage.body())).statusCode());
+
+            HttpResponse<String> salesPage = get(client, base.resolve("/sales"));
+            HttpResponse<String> createdOrder = post(client, base.resolve("/sales/orders"),
+                    "reference=FUL-HTTP-ORDER&accountId=" + customerId + "&priceBookId=" + priceBookId
+                            + "&orderDate=" + businessDate + "&countryCode=DE&skuId=" + skuId + "&quantity=1"
+                            + "&negotiatedUnitPrice=&negotiationReason=&skuId=&quantity="
+                            + "&negotiatedUnitPrice=&negotiationReason=&skuId=&quantity="
+                            + "&negotiatedUnitPrice=&negotiationReason=&_csrf=" + csrf(salesPage.body()));
+            orderId = idFromLocation(createdOrder, "/sales/orders/");
+            HttpResponse<String> orderPage = get(client, base.resolve("/sales/orders/" + orderId));
+            assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/submit"),
+                    "_csrf=" + csrf(orderPage.body())).statusCode());
+            orderPage = get(client, base.resolve("/sales/orders/" + orderId));
+            if (orderPage.body().contains("ON_HOLD")) {
+                customerPage = get(client, base.resolve("/crm/accounts/" + customerId));
+                assertEquals(302, post(client, base.resolve("/crm/accounts/credit"),
+                        "id=" + customerId + "&status=APPROVED&_csrf=" + csrf(customerPage.body())).statusCode());
+                orderPage = get(client, base.resolve("/sales/orders/" + orderId));
+                assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/release-hold"),
+                        "reason=Fulfillment+credit+approved&_csrf=" + csrf(orderPage.body())).statusCode());
+            }
+            orderPage = get(client, base.resolve("/sales/orders/" + orderId));
+            assertTrue(orderPage.body().contains("OPEN"), orderPage.body());
+            assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/lines/1/reserve"),
+                    "requestKey=FUL-HTTP-RSV&quantity=1&_csrf=" + csrf(orderPage.body())).statusCode());
+            orderPage = get(client, base.resolve("/sales/orders/" + orderId));
+            assertOrderLineQuantities(orderPage.body(), 1, "1.000000", "1.000000", "0.000000", "0.000000");
+
+            HttpResponse<String> fulfillmentPage = get(client, base.resolve("/fulfillment"));
+            Matcher reservationMatcher = Pattern.compile("name=\"reservationIds\"[^>]*value=\"(\\d+)\"")
+                    .matcher(fulfillmentPage.body());
+            assertTrue(reservationMatcher.find(), fulfillmentPage.body());
+            String reservationId = reservationMatcher.group(1);
+            String waveBody = "reference=FUL-HTTP-WAVE&salesOrderId=" + orderId + "&reservationIds="
+                    + reservationId + "&_csrf=" + csrf(fulfillmentPage.body());
+            HttpResponse<String> createdWave = post(client, base.resolve("/fulfillment/waves"), waveBody);
+            String waveId = idFromLocation(createdWave, "/fulfillment/waves/");
+            HttpResponse<String> duplicateWave = post(client, base.resolve("/fulfillment/waves"), waveBody);
+            assertEquals("/fulfillment/waves/" + waveId,
+                    URI.create(duplicateWave.headers().firstValue("location").orElseThrow()).getPath());
+            HttpResponse<String> wavePage = get(client, base.resolve("/fulfillment/waves/" + waveId));
+            assertEquals(302, post(client, base.resolve("/fulfillment/waves/" + waveId + "/release"),
+                    "_csrf=" + csrf(wavePage.body())).statusCode());
+            wavePage = get(client, base.resolve("/fulfillment/waves/" + waveId));
+
+            String destination = "recipient=Fulfillment+Customer&address=1+Main+Street&city=Berlin"
+                    + "&postalCode=10115&countryCode=DE";
+            HttpResponse<String> prematureShipment = post(client, base.resolve("/fulfillment/shipments"),
+                    "reference=FUL-HTTP-SHIP&waveId=" + waveId + "&" + destination
+                            + "&_csrf=" + csrf(wavePage.body()));
+            assertEquals(302, prematureShipment.statusCode());
+            assertEquals("/fulfillment/waves/" + waveId,
+                    URI.create(prematureShipment.headers().firstValue("location").orElseThrow()).getPath());
+            wavePage = get(client, base.resolve("/fulfillment/waves/" + waveId));
+            assertTrue(wavePage.body().contains("Only a fully picked wave can be packed."), wavePage.body());
+            assertTrue(wavePage.body().contains("OPEN"), wavePage.body());
+            assertEquals(302, post(client, base.resolve("/fulfillment/waves/" + waveId + "/pick/1"),
+                    "quantity=1&_csrf=" + csrf(wavePage.body())).statusCode());
+            wavePage = get(client, base.resolve("/fulfillment/waves/" + waveId));
+            HttpResponse<String> createdShipment = post(client, base.resolve("/fulfillment/shipments"),
+                    "reference=" + shipmentReference + "&waveId=" + waveId + "&" + destination
+                            + "&_csrf=" + csrf(wavePage.body()));
+            shipmentId = idFromLocation(createdShipment, "/fulfillment/shipments/");
+            HttpResponse<String> duplicateShipment = post(client, base.resolve("/fulfillment/shipments"),
+                    "reference=" + shipmentReference + "&waveId=" + waveId + "&" + destination
+                            + "&_csrf=" + csrf(wavePage.body()));
+            assertEquals("/fulfillment/shipments/" + shipmentId,
+                    URI.create(duplicateShipment.headers().firstValue("location").orElseThrow()).getPath());
+
+            HttpResponse<String> shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/parcels"),
+                    "reference=FUL-HTTP-BAD-PARCEL&packaging=Carton&weightKg=0&lengthCm=10&widthCm=10"
+                            + "&heightCm=10&_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertTrue(shipmentPage.body().contains("No parcels have been created."), shipmentPage.body());
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/parcels"),
+                    "reference=FUL-HTTP-PARCEL&packaging=Carton&weightKg=1&lengthCm=10&widthCm=10"
+                            + "&heightCm=10&_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            Matcher parcelMatcher = Pattern.compile("action=\"/fulfillment/shipments/" + shipmentId
+                    + "/parcels/(\\d+)/lines\"").matcher(shipmentPage.body());
+            assertTrue(parcelMatcher.find(), shipmentPage.body());
+            String parcelId = parcelMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId
+                            + "/parcels/" + parcelId + "/lines"),
+                    "waveLineNumber=1&quantity=2&_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertTrue(shipmentPage.body().contains("No picked quantity assigned."), shipmentPage.body());
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId
+                            + "/parcels/" + parcelId + "/lines"),
+                    "waveLineNumber=1&quantity=1&_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/rates"),
+                    "requestKey=" + rateRequestKey + "&_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            expectedRateIds = rateIds(shipmentPage.body());
+            assertTrue(expectedRateIds.size() >= 2, shipmentPage.body());
+            assertTrue(shipmentPage.body().contains("5.05 EUR"), shipmentPage.body());
+            selectedRateId = rateId(shipmentPage.body(), "LocalCourier", "Ground");
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/rates/select"),
+                    "rateId=" + selectedRateId + "&_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertTrue(shipmentPage.body().contains("Selected"), shipmentPage.body());
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/confirm"),
+                    "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "PACKING");
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> restarted = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restarted.body())).statusCode());
+            HttpResponse<String> dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=2&_csrf=" + csrf(dashboard.body())).statusCode());
+            assertEquals(404, get(client, base.resolve("/fulfillment/shipments/" + shipmentId)).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=1&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(200, shipmentPage.statusCode());
+            assertCurrentShipmentStatus(shipmentPage.body(), "PACKING");
+            assertTrue(shipmentPage.body().contains("5.05 EUR"), shipmentPage.body());
+            assertTrue(shipmentPage.body().contains("Selected"), shipmentPage.body());
+            assertEquals(expectedRateIds, rateIds(shipmentPage.body()));
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/rates"),
+                    "requestKey=" + rateRequestKey + "&_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(expectedRateIds, rateIds(shipmentPage.body()));
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/packed"),
+                    "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "PACKING");
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/packed"),
+                    "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            assertEquals(200, get(client, base.resolve("/fulfillment/packing-slips/" + shipmentId)).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "PACKED");
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/confirm"),
+                    "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            HttpResponse<String> orderPage = get(client, base.resolve("/sales/orders/" + orderId));
+            assertOrderLineQuantities(orderPage.body(), 1, "1.000000", "0.000000", "1.000000", "0.000000");
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/dispatch"),
+                    "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "IN_TRANSIT");
+            Matcher trackingMatcher = Pattern.compile("Local tracking number: ([^<]+)")
+                    .matcher(shipmentPage.body());
+            assertTrue(trackingMatcher.find(), shipmentPage.body());
+            trackingNumber = trackingMatcher.group(1);
+            Matcher timeMatcher = Pattern.compile("name=\"occurredAt\"[^>]*value=\"([^\"]+)\"")
+                    .matcher(shipmentPage.body());
+            assertTrue(timeMatcher.find(), shipmentPage.body());
+            occurredAt = timeMatcher.group(1);
+            String trackingBody = "carrierEventId=" + eventKey + "&type=IN_TRANSIT&occurredAt="
+                    + URLEncoder.encode(occurredAt, StandardCharsets.UTF_8) + "&detail="
+                    + URLEncoder.encode(eventDetail, StandardCharsets.UTF_8)
+                    + "&recipientName=&proofReference=&_csrf=" + csrf(shipmentPage.body());
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/tracking"),
+                    trackingBody).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/tracking"),
+                    trackingBody.substring(0, trackingBody.lastIndexOf("_csrf="))
+                            + "_csrf=" + csrf(shipmentPage.body())).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertTrue(shipmentPage.body().contains(eventDetail), shipmentPage.body());
+            String invalidDelivery = "carrierEventId=FUL-HTTP-DELIVERY&type=DELIVERED&occurredAt="
+                    + URLEncoder.encode(occurredAt, StandardCharsets.UTF_8)
+                    + "&detail=Missing+delivery+proof&recipientName=&proofReference=&_csrf="
+                    + csrf(shipmentPage.body());
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/tracking"),
+                    invalidDelivery).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "IN_TRANSIT");
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> restarted = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restarted.body())).statusCode());
+            HttpResponse<String> dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=1&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            assertCurrentShipmentStatus(shipmentPage.body(), "IN_TRANSIT");
+            assertTrue(shipmentPage.body().contains(trackingNumber), shipmentPage.body());
+            Matcher eventSection = Pattern.compile("(?s)<section[^>]*><h2[^>]*>Tracking events</h2>(.*?)</section>")
+                    .matcher(shipmentPage.body());
+            assertTrue(eventSection.find(), shipmentPage.body());
+            Matcher persistedEvent = Pattern.compile(Pattern.quote(eventDetail)).matcher(eventSection.group(1));
+            assertTrue(persistedEvent.find(), eventSection.group(1));
+            assertFalse(persistedEvent.find(), "Exact tracking retry must not persist another event.");
+            String trackingBody = "carrierEventId=" + eventKey + "&type=IN_TRANSIT&occurredAt="
+                    + URLEncoder.encode(occurredAt, StandardCharsets.UTF_8) + "&detail="
+                    + URLEncoder.encode(eventDetail, StandardCharsets.UTF_8)
+                    + "&recipientName=&proofReference=&_csrf=" + csrf(shipmentPage.body());
+            assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/tracking"),
+                    trackingBody).statusCode());
+            shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
+            eventSection = Pattern.compile("(?s)<section[^>]*><h2[^>]*>Tracking events</h2>(.*?)</section>")
+                    .matcher(shipmentPage.body());
+            assertTrue(eventSection.find(), shipmentPage.body());
+            persistedEvent = Pattern.compile(Pattern.quote(eventDetail)).matcher(eventSection.group(1));
+            assertTrue(persistedEvent.find(), eventSection.group(1));
+            assertFalse(persistedEvent.find(), "Restarted exact retry must not add another tracking event.");
+            HttpResponse<String> persistedOrder = get(client, base.resolve("/sales/orders/" + orderId));
+            assertOrderLineQuantities(persistedOrder.body(), 1, "1.000000", "0.000000", "1.000000",
+                    "0.000000");
+            assertTrue(get(client, base.resolve("/fulfillment?text=" + trackingNumber)).body()
+                    .contains(shipmentReference));
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Exercises subscription pricing, catch-up, usage retry and preview persistence in the named distribution.
      *
      * @throws Exception if the module-path server or HTTP checks fail
@@ -374,6 +708,7 @@ class DistributionIT {
 
             dashboard = get(client, base);
             assertTrue(dashboard.body().contains("QA Entity Two"));
+            assertTrue(dashboard.body().contains("Viewer access: granted"));
             assertEquals(302, post(client, base.resolve("/locations"),
                     "code=QA2-LOC&name=QA2+Location&_csrf="
                             + csrf(dashboard.body())).statusCode());
@@ -383,6 +718,12 @@ class DistributionIT {
                             + csrf(dashboard.body())).statusCode());
 
             dashboard = get(client, base);
+            // PL-022 auto-grants the original viewer; this scenario explicitly revokes that membership.
+            assertEquals(302, post(client, base.resolve("/entity/viewer-access"),
+                    "allowed=false&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertTrue(dashboard.body().contains("Viewer access: revoked"));
+
             assertEquals(302, post(client, base.resolve("/persona"),
                     "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
             HttpResponse<String> viewerDashboard = get(client, base);
@@ -393,6 +734,10 @@ class DistributionIT {
                     viewerDashboard.body());
             assertFalse(viewerDashboard.body().contains("QA Entity Two"),
                     viewerDashboard.body());
+            HttpResponse<String> revokedEntityTwoLocations =
+                    get(client, base.resolve("/locations/search?text=QA2-LOC"));
+            assertTrue(revokedEntityTwoLocations.body().contains("No matching locations."),
+                    revokedEntityTwoLocations.body());
 
             HttpResponse<String> entityOneNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-ONE"));
@@ -422,8 +767,10 @@ class DistributionIT {
             viewerDashboard = get(client, base);
             assertTrue(viewerDashboard.body().contains("QA Entity Two"),
                     viewerDashboard.body());
-            assertTrue(viewerDashboard.body().contains("QA2LOC - QA2 Location"),
-                    viewerDashboard.body());
+            HttpResponse<String> entityTwoLocations =
+                    get(client, base.resolve("/locations/search?text=QA2-LOC"));
+            assertTrue(entityTwoLocations.body().contains("QA2-LOC - QA2 Location ACTIVE"),
+                    entityTwoLocations.body());
             entityTwoNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-TWO"));
             assertTrue(entityTwoNotifications.body().contains("ENTITY-TWO-NOTICE"),
@@ -476,7 +823,7 @@ class DistributionIT {
             HttpResponse<String> entityOne = get(client, base);
             assertTrue(entityOne.body().contains("KitchenSink Europe Ltd."),
                     entityOne.body());
-            assertFalse(entityOne.body().contains("QA Entity Two"),
+            assertTrue(entityOne.body().contains("Selected: <strong>KitchenSink Europe Ltd. (EUR)</strong>"),
                     entityOne.body());
             HttpResponse<String> entityOneNotifications =
                     get(client, base.resolve("/notifications?text=ENTITY-ONE"));
@@ -2188,7 +2535,7 @@ class DistributionIT {
     }
 
     /**
-     * Exercises supplier blocking, purchase approval, receipt, viewer denial and restart persistence.
+     * Exercises supplier blocking, purchase approval, return reversal, viewer denial and restart persistence.
      * @throws Exception if the module-path process or HTTP exchange fails
      */
     @Test
@@ -2203,6 +2550,7 @@ class DistributionIT {
         Path log = temporary.resolve("procurement-server.log");
         Process server = start(port, log);
         String orderId;
+        String receiptId;
         try {
             HttpResponse<String> dashboard = awaitServer(client, base, server);
             assertTrue(dashboard.body().contains("Procurement and suppliers"));
@@ -2290,6 +2638,28 @@ class DistributionIT {
             assertTrue(orderPage.body().contains("RECEIVED"));
             assertTrue(orderPage.body().contains("3.000000"));
 
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
+            Matcher receiptMatcher = Pattern.compile("href=\"/procurement/receipts/(\\d+)\"")
+                    .matcher(procurementPage.body());
+            assertTrue(receiptMatcher.find(), procurementPage.body());
+            receiptId = receiptMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/procurement/receipts/" + receiptId + "/returns"),
+                    "lineNumber=1&reference=PROC-RETURN-1&quantity=1&returnedOn=2030-06-17"
+                            + "&reason=Entered+in+error&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-1"));
+            Matcher returnMatcher = Pattern.compile("action=\"/procurement/returns/(\\d+)/reverse\"")
+                    .matcher(procurementPage.body());
+            assertTrue(returnMatcher.find(), procurementPage.body());
+            String returnId = returnMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/procurement/returns/" + returnId + "/reverse"),
+                    "reference=PROC-RETURN-REV-1&reversedOn=2030-06-18&reason=Entered+in+error&_csrf="
+                            + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
+            assertTrue(procurementPage.body().contains("REVERSED"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "0.000000");
+
             dashboard = get(client, base);
             assertEquals(302, post(client, base.resolve("/persona"),
                     "persona=viewer&_csrf=" + csrf(dashboard.body())).statusCode());
@@ -2308,11 +2678,26 @@ class DistributionIT {
 
         server = start(port, log);
         try {
-            awaitServer(client, base, server);
+            HttpResponse<String> restartedDashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restartedDashboard.body())).statusCode());
             HttpResponse<String> procurementPage = get(client, base.resolve("/procurement?text=PROC-RCV-1"));
             assertEquals(200, procurementPage.statusCode());
             assertTrue(procurementPage.body().contains("PROC-RCV-1"));
             assertTrue(get(client, base.resolve("/procurement/orders/" + orderId)).body().contains("RECEIVED"));
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-REV-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-1"));
+            assertTrue(procurementPage.body().contains("REVERSED"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "0.000000");
+            assertEquals(302, post(client, base.resolve("/procurement/receipts/" + receiptId + "/returns"),
+                    "lineNumber=1&reference=PROC-RETURN-RETRY-1&quantity=3&returnedOn=2030-06-19"
+                            + "&reason=Replacement+return&_csrf=" + csrf(procurementPage.body())).statusCode());
+            procurementPage = get(client, base.resolve("/procurement?text=PROC-RETURN-RETRY-1"));
+            assertTrue(procurementPage.body().contains("PROC-RETURN-RETRY-1"));
+            assertTrue(procurementPage.body().contains("RECORDED"));
+            assertReturnedQuantity(get(client, base.resolve("/procurement/orders/" + orderId)).body(),
+                    1, "3.000000");
         } finally {
             stop(server);
         }
@@ -3104,6 +3489,66 @@ class DistributionIT {
         Matcher matcher = CSRF.matcher(html);
         assertTrue(matcher.find(), "CSRF token missing");
         return URLEncoder.encode(matcher.group(1), StandardCharsets.UTF_8);
+    }
+
+    private static void assertReturnedQuantity(String html, int lineNumber, String expected) {
+        Matcher row = Pattern.compile("(?s)<tr data-line-number=\"" + lineNumber + "\">(.*?)</tr>")
+                .matcher(html);
+        assertTrue(row.find(), "Purchase-order line not found: " + lineNumber);
+        Matcher returnedCell = Pattern.compile("<td data-field=\"returned\">([^<]*)</td>")
+                .matcher(row.group(1));
+        assertTrue(returnedCell.find(), "Returned cell not found for line " + lineNumber);
+        assertEquals(expected, returnedCell.group(1));
+    }
+
+    private static void assertCurrentShipmentStatus(String html, String expected) {
+        Matcher matcher = Pattern.compile("<p data-field=\"current-shipment-status\">([A-Z_]+) —")
+                .matcher(html);
+        assertTrue(matcher.find(), html);
+        assertEquals(expected, matcher.group(1));
+    }
+
+    private static void assertOrderLineQuantities(String html, int lineNumber, String ordered, String reserved,
+                                                  String shipped, String backorder) {
+        Matcher row = Pattern.compile("(?s)<tr data-line-number=\"" + lineNumber + "\">(.*?)</tr>")
+                .matcher(html);
+        assertTrue(row.find(), html);
+        assertOrderLineQuantity(row.group(1), "ordered", ordered);
+        assertOrderLineQuantity(row.group(1), "reserved", reserved);
+        assertOrderLineQuantity(row.group(1), "shipped", shipped);
+        assertOrderLineQuantity(row.group(1), "backorder", backorder);
+    }
+
+    private static void assertOrderLineQuantity(String row, String field, String expected) {
+        Matcher matcher = Pattern.compile("<td data-field=\"" + field + "\">([^<]+)</td>").matcher(row);
+        assertTrue(matcher.find(), "Missing order-line field " + field + ": " + row);
+        assertEquals(expected, matcher.group(1));
+    }
+
+    private static String idFromLocation(HttpResponse<String> response, String pathPrefix) {
+        assertEquals(302, response.statusCode());
+        URI location = URI.create(response.headers().firstValue("location").orElseThrow());
+        Matcher matcher = Pattern.compile(Pattern.quote(pathPrefix) + "(\\d+)$").matcher(location.getPath());
+        assertTrue(matcher.find(), location.toString());
+        return matcher.group(1);
+    }
+
+    private static List<String> rateIds(String html) {
+        ArrayList<String> ids = new ArrayList<>();
+        Matcher matcher = Pattern.compile("name=\"rateId\" value=\"(\\d+)\"").matcher(html);
+        while (matcher.find()) {
+            ids.add(matcher.group(1));
+        }
+        return List.copyOf(ids);
+    }
+
+    private static String rateId(String html, String carrier, String service) {
+        String label = Pattern.quote(carrier + " / " + service + ":");
+        Matcher matcher = Pattern.compile("(?s)" + label
+                + "[^<]*</span>.*?<input[^>]*name=\"rateId\"[^>]*value=\"(\\d+)\"")
+                .matcher(html);
+        assertTrue(matcher.find(), html);
+        return matcher.group(1);
     }
 
     private static String optionId(String html, String selectId) {
