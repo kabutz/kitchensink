@@ -169,3 +169,20 @@ matter, not a UI workaround.
 The shared responsive-table fallback handles other unwrapped module tables
 without changing feature-owned templates. No Accounting-specific template
 change is pending.
+
+## Issue #251: sidebar navigation state
+
+The shared navigation toggle now declares its controlled sidebar and a default
+`aria-expanded` state. The local shell script synchronizes that state with the
+desktop collapsed preference, mobile offcanvas events and viewport resizing.
+The targeted Java 25 command
+`./mvnw -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test`
+passed all 8 tests with no failures, errors or skips. The added assertion was
+run before the template update and failed because the rendered toggle lacked
+`aria-expanded`; it passed after the correction. Node 26.15.0 syntax validation
+of `erp-platform/src/main/resources/static/kitchensink/js/shell.js` also passed.
+
+Live browser viewport, keyboard and screenshot checks were not completed for
+this change. Chrome DevTools could not connect to the selected profile, and the
+provided `127.0.0.1:9222` returned HTTP 404 at `/json/version`. Screenshots
+recorded above are from earlier revisions and are not evidence for this issue.

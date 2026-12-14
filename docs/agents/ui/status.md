@@ -2,7 +2,19 @@
 
 AI-generated educational example. Not production software.
 
-## Current checkpoint
+## Current issue #251 checkpoint
+
+- Assigned issue: shared shell/sidebar/topbar/footer completion; active work is limited to the UI shell.
+- Active branch: `issue/251-ks-30-001-complete-shared-shell-sidebar-topbar-and-footer-fragme`.
+- Branch base: `7bb64062e2ccfcadcf5ef9be05841c3111e7a2b3`. Latest `origin/master` is `2d01f01`, 77 commits ahead of this branch; no commits since the base modify the UI code, test or status-document paths in this change, so the issue branch was not synchronized.
+- Current state: preserve this tested sidebar checkpoint and pause the remaining shared-shell/footer work pending the Planning/Core handoff required by the owner in #304; no footer or licensing files were changed.
+- Added the sidebar toggle's `aria-expanded` default and runtime synchronization for desktop collapse, mobile offcanvas events and viewport resizing. Added MVC coverage and documented the shared shell contract.
+- Java 25 targeted reactor command `./mvnw -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test` passed 8 tests with 0 failures, errors or skips. The new assertion failed before the template correction because the state attribute was missing.
+- Node 26.15.0 `--check` for `shell.js` and `git diff --check` passed.
+- Browser viewport/keyboard checks and screenshots were not completed: the selected Chrome profile lacked `DevToolsActivePort`, and the provided `127.0.0.1:9222` endpoint returned HTTP 404 for `/json/version`. Existing screenshots predate this change and are not evidence for it.
+- Non-UI monetary/state/retry/entity criteria were raised with Planning and excluded per the user's UI-only direction; no domain code or global implementation-status entry was changed.
+
+## Prior verified baseline
 
 - Branch: `feature/ui`; worktree: `kitchensink-ui`
 - Verified branch revision: `5261706a2026a1e3257e76dbd550611d2062fcde`
