@@ -122,7 +122,9 @@ public interface TreasuryService {
 
     /**
      * Bank reconciliation: statement closing vs mapped CASH book balance, unmatched statement
-     * lines and unmatched AR/AP payments / treasury open items for the account currency.
+     * lines and date-bounded open AR/AP payments, charges and transfer legs. Treasury charges and
+     * transfer legs are scoped to the requested bank account and currency; partial matches reduce
+     * their remaining suggested amount.
      */
     BankReconciliation reconcileReport(Actor actor, long entityId, long bankAccountId, LocalDate asOf);
 

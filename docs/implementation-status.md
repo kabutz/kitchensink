@@ -42,7 +42,7 @@ is not a production security boundary or an ERP feature baseline.
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Receivables module verification passes 31 tests; JaCoCo is 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. Shared Workflow and Treasury statement reconciliation remain open; see Finance handoff. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
-| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
+| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. 24 Risk tests pass; module coverage is 83.16% line / 83.61% branch; internal is 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
@@ -54,6 +54,28 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Treasury reconciliation and packaged restart — issue #146 — 2026-12-14
+
+`JdbcTreasuryService.reconcileReport` now includes open bank charges and transfer
+legs in the selected entity, bank account and currency. It bounds candidates by
+charge/transfer date, subtracts active match amounts, and leaves statement and
+mapped-CASH balance calculations unchanged. No migration or public API signature
+changed.
+
+`TreasuryServiceTest` covers signed inflow/outflow matching, partial remainders,
+pre-date exclusion, exact and conflicting source-key retries, invalid-target
+recovery, entity isolation, and Viewer denial. Java 25
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 16 tests. The packaged
+`DistributionIT#treasuryPartialTransferReconciliationPersistsAcrossPackagedRestart`
+scenario imported and partially matched a transfer statement, then verified the
+remaining transfer target and match after an application restart; its test
+passed in the 24-module reactor. This is targeted restart evidence, not a full
+`DistributionIT` suite run. An initial packaged attempt exposed an incorrect
+assumption that a duplicate statement source key replays; the existing contract
+rejects duplicates, and the final scenario instead verifies invalid-match
+recovery without changing that contract.
 
 ### AGPL licensing migration — issue #304 — in progress
 

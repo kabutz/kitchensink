@@ -49,6 +49,11 @@ by reversing only the linked amounts with an audit trail.
 Sign policy: inflows match `RECEIVABLE_PAYMENT` / `TRANSFER_IN`; outflows match
 `PAYABLE_PAYMENT` / `TRANSFER_OUT` / `BANK_CHARGE`.
 
+Reconciliation suggestions include date-bounded open AR/AP payments and, for the
+selected bank account, open charges and transfer legs in its currency. Partial
+statement matches reduce a Treasury item's suggested amount; items after the
+report's `asOf` date are excluded.
+
 ## Transfers and FX
 
 Same-currency transfers require equal bank and functional amounts and update treasury

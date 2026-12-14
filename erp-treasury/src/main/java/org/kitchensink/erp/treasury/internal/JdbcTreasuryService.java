@@ -892,6 +892,43 @@ public final class JdbcTreasuryService implements TreasuryService {
                         "Unmatched AP payment"));
             }
         }
+        for (BankCharge charge : openCharges(entityId, bankAccountId)) {
+            if (!charge.currency().equals(bank.currency()) || charge.chargeDate().isAfter(date)) {
+                continue;
+            }
+            BigDecimal open = unmatchedTargetAmount(entityId, MatchTargetType.BANK_CHARGE,
+                    charge.id(), charge.amount());
+            if (open.signum() > 0) {
+                unmatchedBook.add(new MatchSuggestion(MatchTargetType.BANK_CHARGE, charge.id(),
+                        charge.reference(), charge.currency(), open, charge.chargeDate(),
+                        "Unmatched bank charge"));
+            }
+        }
+        for (BankTransfer transfer : openTransfers(entityId)) {
+            if (transfer.transferDate().isAfter(date)) {
+                continue;
+            }
+            if (transfer.fromBankAccountId() == bankAccountId
+                    && transfer.fromCurrency().equals(bank.currency())) {
+                BigDecimal open = unmatchedTargetAmount(entityId, MatchTargetType.TRANSFER_OUT,
+                        transfer.id(), transfer.fromAmount());
+                if (open.signum() > 0) {
+                    unmatchedBook.add(new MatchSuggestion(MatchTargetType.TRANSFER_OUT, transfer.id(),
+                            transfer.reference(), transfer.fromCurrency(), open, transfer.transferDate(),
+                            "Unmatched transfer outflow"));
+                }
+            }
+            if (transfer.toBankAccountId() == bankAccountId
+                    && transfer.toCurrency().equals(bank.currency())) {
+                BigDecimal open = unmatchedTargetAmount(entityId, MatchTargetType.TRANSFER_IN,
+                        transfer.id(), transfer.toAmount());
+                if (open.signum() > 0) {
+                    unmatchedBook.add(new MatchSuggestion(MatchTargetType.TRANSFER_IN, transfer.id(),
+                            transfer.reference(), transfer.toCurrency(), open, transfer.transferDate(),
+                            "Unmatched transfer inflow"));
+                }
+            }
+        }
         BigDecimal difference = money(statementBalance.subtract(book));
         return new BankReconciliation(entityId, bankAccountId, bank.code(), date, statementBalance,
                 book, difference, unmatchedLines, unmatchedBook);
