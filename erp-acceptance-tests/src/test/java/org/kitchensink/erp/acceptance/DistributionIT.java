@@ -49,6 +49,46 @@ class DistributionIT {
     Path temporary;
 
     /**
+     * Checks license and deployment source information in the actual named-module application.
+     * @throws Exception if the child process or HTTP exchange fails
+     */
+    @Test
+    void licenseAndCorrespondingSourceSurvivePackagedRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        String source = "https://example.org/source/revision";
+        String expectedLicense = Files.readString(Path.of("..", "LICENSE"));
+        Path distribution = Path.of("..", "erp-app", "target", "distribution");
+        assertEquals(expectedLicense, Files.readString(distribution.resolve("LICENSE")));
+        for (String notice : List.of("NOTICE.md", "THIRD-PARTY-NOTICES.md", "CONTRIBUTING.md")) {
+            assertTrue(Files.isRegularFile(distribution.resolve(notice)), notice);
+        }
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Process server = start(port, temporary.resolve("license-" + attempt + ".log"), -1, source);
+            try {
+                awaitServer(client, base, server);
+                HttpResponse<String> license = get(client, base.resolve("/license"));
+                assertEquals(200, license.statusCode());
+                assertTrue(license.headers().firstValue("Content-Type").orElse("").contains("text/plain"));
+                assertEquals(expectedLicense, license.body());
+                HttpResponse<String> about = get(client, base.resolve("/about"));
+                assertEquals(200, about.statusCode());
+                assertTrue(about.body().contains("href=\"" + source + "\""));
+                assertTrue(about.body().contains("https://github.com/kabutz/kitchensink"));
+                assertFalse(about.body().contains("has not been configured"));
+            } finally {
+                stop(server);
+            }
+        }
+    }
+
+    /**
      * A local notification remains in the inbox and does not connect to a configured SMTP sink.
      * @throws Exception if the child process or HTTP exchange fails
      */
@@ -3424,6 +3464,10 @@ class DistributionIT {
     }
 
     private Process start(int port, Path log, int smtpPort) throws IOException {
+        return start(port, log, smtpPort, null);
+    }
+
+    private Process start(int port, Path log, int smtpPort, String sourceUrl) throws IOException {
         Path lib = Path.of("..", "erp-app", "target", "distribution", "lib").toAbsolutePath().normalize();
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         String database = "jdbc:h2:file:" + temporary.resolve("data/kitchensink").toAbsolutePath();
@@ -3439,6 +3483,9 @@ class DistributionIT {
         if (smtpPort > 0) {
             command.add("--spring.mail.host=127.0.0.1");
             command.add("--spring.mail.port=" + smtpPort);
+        }
+        if (sourceUrl != null) {
+            command.add("--erp.license.corresponding-source-url=" + sourceUrl);
         }
         return new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
     }

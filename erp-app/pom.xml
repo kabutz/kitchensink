@@ -105,6 +105,17 @@
     </dependency>
   </dependencies>
   <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/..</directory>
+        <includes><include>LICENSE</include></includes>
+        <targetPath>META-INF/kitchensink</targetPath>
+        <filtering>false</filtering>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId>
@@ -123,7 +134,15 @@
         <execution><id>copy-scripts</id><phase>package</phase><goals><goal>copy-resources</goal></goals>
           <configuration>
             <outputDirectory>${project.build.directory}/distribution/scripts</outputDirectory>
-            <resources><resource><directory>${project.parent.basedir}/scripts</directory><filtering>false</filtering></resource></resources>
+            <resources><resource><directory>${project.basedir}/../scripts</directory><filtering>false</filtering></resource></resources>
+          </configuration>
+        </execution>
+        <execution><id>copy-licensing-notices</id><phase>package</phase><goals><goal>copy-resources</goal></goals>
+          <configuration>
+            <outputDirectory>${project.build.directory}/distribution</outputDirectory>
+            <resources><resource><directory>${project.basedir}/..</directory><filtering>false</filtering>
+              <includes><include>LICENSE</include><include>NOTICE.md</include><include>THIRD-PARTY-NOTICES.md</include><include>CONTRIBUTING.md</include></includes>
+            </resource></resources>
           </configuration>
         </execution></executions>
       </plugin>
