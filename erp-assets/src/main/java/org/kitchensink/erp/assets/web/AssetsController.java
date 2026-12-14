@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.Asset;
+import org.kitchensink.erp.assets.api.AssetActionReview;
 import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetEstimateRevision;
 import org.kitchensink.erp.assets.api.AssetImpairmentPreview;
@@ -59,6 +60,9 @@ public class AssetsController {
     /** Displays the register, source Catalog SKUs, previews and register-only summary. */
     @GetMapping("/assets")
     public String index(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int page,
+                        @RequestParam(required = false) AssetStatus status,
+                        @RequestParam(defaultValue = "") String skuQ,
+                        @RequestParam(defaultValue = "0") int skuPage,
                         HttpSession session, Model model) {
         Actor actor = actor(session);
         long entityId = selectedEntityId(session);
@@ -69,7 +73,7 @@ public class AssetsController {
             model.addAttribute("assetsPage", new org.kitchensink.erp.assets.api.AssetPage<>(List.of(), false));
             return "assets/index";
         }
-        var assetsPage = assets.searchAssets(actor, entityId, q, null, page, 100);
+        var assetsPage = assets.searchAssets(actor, entityId, q, status, page, 100);
         Map<Long, List<DepreciationPreview>> depreciation = new HashMap<>();
         Map<Long, List<AssetImpairmentPreview>> impairments = new HashMap<>();
         Map<Long, List<AssetEstimateRevision>> revisions = new HashMap<>();
@@ -88,8 +92,13 @@ public class AssetsController {
         model.addAttribute("assetsPage", assetsPage);
         model.addAttribute("query", q);
         model.addAttribute("page", page);
-        model.addAttribute("catalogSkus", catalog.searchSkus(actor, entityId, "", null, null,
-                CatalogLifecycle.ACTIVE, null, 0, 100).entries());
+        var skuResults = catalog.searchSkus(actor, entityId, skuQ, null, null,
+                CatalogLifecycle.ACTIVE, null, skuPage, 100);
+        model.addAttribute("catalogSkus", skuResults.entries());
+        model.addAttribute("skuResults", skuResults);
+        model.addAttribute("skuQuery", skuQ);
+        model.addAttribute("skuPage", skuPage);
+        model.addAttribute("statusFilter", status);
         var costCenters = accounting.costCenters(actor, entityId);
         Map<Long, String> costCenterLabels = new HashMap<>();
         for (var costCenter : costCenters) {
@@ -182,15 +191,14 @@ public class AssetsController {
                         decliningAnnualRate, reason, idempotencyKey));
     }
 
-    /** Transfers the asset to another same-entity cost center. */
+    /** Reviews a transfer without changing the register; only the confirmation endpoint executes it. */
     @PostMapping("/assets/{assetId}/transfers")
     public String transfer(@PathVariable long assetId, @RequestParam(required = false) Long targetCostCenterId,
                            @RequestParam LocalDate transferredOn, @RequestParam String reason,
-                           @RequestParam String idempotencyKey, HttpSession session,
+                           @RequestParam String idempotencyKey, HttpSession session, Model model,
                            RedirectAttributes redirect) {
-        return action(session, redirect, "Asset cost-center responsibility transferred; no journal was posted.",
-                () -> assets.transferAsset(actor(session), selectedEntityId(session), assetId,
-                        targetCostCenterId, transferredOn, reason, idempotencyKey));
+        return review(session, model, redirect, assetId, targetCostCenterId, transferredOn,
+                null, null, reason, idempotencyKey);
     }
 
     /** Creates a bounded impairment preview. */
@@ -223,15 +231,104 @@ public class AssetsController {
                         servicedOn, category, description, sourceReference, idempotencyKey));
     }
 
-    /** Records a disposal and its non-posting gain/loss estimate. */
+    /** Reviews disposal consequences without changing asset state, history, audit or ledger. */
     @PostMapping("/assets/{assetId}/disposals")
     public String disposal(@PathVariable long assetId, @RequestParam LocalDate disposedOn,
                            @RequestParam BigDecimal proceeds, @RequestParam String reference,
                            @RequestParam String reason, @RequestParam String idempotencyKey,
-                           HttpSession session, RedirectAttributes redirect) {
-        return action(session, redirect, "Disposal estimate recorded; no derecognition journal was posted.",
-                () -> assets.disposeAsset(actor(session), selectedEntityId(session), assetId,
-                        disposedOn, proceeds, reference, reason, idempotencyKey));
+                           HttpSession session, Model model, RedirectAttributes redirect) {
+        return review(session, model, redirect, assetId, null, disposedOn,
+                proceeds, reference, reason, idempotencyKey);
+    }
+
+    /** Binds all confirmation values to server-held session state rather than hidden monetary inputs. */
+    private record PendingChange(String token, String actorId, long entityId, AssetActionReview facts,
+                                 Long targetCenter, String targetLabel, LocalDate date, BigDecimal proceeds,
+                                 String reference, String reason, String key) {}
+
+    /** Builds a read-only review and replaces the session's single bounded pending confirmation. */
+    private String review(HttpSession session, Model model, RedirectAttributes redirect, long assetId,
+                          Long targetCenter, LocalDate date, BigDecimal proceeds, String reference,
+                          String reason, String key) {
+        session.removeAttribute("assetChangeReview");
+        try {
+            Actor actor = actor(session);
+            long entityId = selectedEntityId(session);
+            AssetActionReview facts = proceeds == null
+                    ? assets.reviewTransfer(actor, entityId, assetId, targetCenter, date)
+                    : assets.reviewDisposal(actor, entityId, assetId, date, proceeds);
+            PendingChange change = new PendingChange(UUID.randomUUID().toString(), actor.id(), entityId,
+                    facts, targetCenter, centerLabel(actor, entityId, targetCenter), date,
+                    proceeds, reference, reason, key);
+            session.setAttribute("assetChangeReview", change);
+            addShell(actor, entityId, session, model);
+            model.addAttribute("asset", facts.asset());
+            model.addAttribute("isDisposal", proceeds != null);
+            model.addAttribute("date", date);
+            model.addAttribute("reference", reference);
+            model.addAttribute("reason", reason);
+            model.addAttribute("proceeds", proceeds);
+            model.addAttribute("carryingValue", facts.carryingValue());
+            model.addAttribute("gainLoss", proceeds == null ? null : proceeds.subtract(facts.carryingValue()));
+            model.addAttribute("currentCenter", centerLabel(actor, entityId, facts.asset().costCenterId()));
+            model.addAttribute("targetCenter", change.targetLabel());
+            model.addAttribute("confirmationToken", change.token());
+            return "assets/confirm";
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException ex) {
+            redirect.addFlashAttribute("error", ex.getMessage());
+            return "redirect:/assets";
+        }
+    }
+
+    /** Confirms the server-held command once, revalidating identity, entity, target and register revision. */
+    @PostMapping("/assets/confirm")
+    public String confirm(@RequestParam String confirmationToken, HttpSession session, RedirectAttributes redirect) {
+        Object pending = session.getAttribute("assetChangeReview");
+        if (!(pending instanceof PendingChange change) || !change.token().equals(confirmationToken)) {
+            redirect.addFlashAttribute("error", "This review is unavailable or already confirmed. Review the asset again.");
+            return "redirect:/assets";
+        }
+        // Serialize confirmations from the same session, including double clicks.
+        synchronized (session) {
+            if (session.getAttribute("assetChangeReview") != change) {
+                redirect.addFlashAttribute("error", "This review is no longer available.");
+                return "redirect:/assets";
+            }
+            session.removeAttribute("assetChangeReview");
+            return action(session, redirect, "Asset register change confirmed; ledger remains NOT_POSTED.", () -> {
+                Actor actor = actor(session);
+                long entityId = selectedEntityId(session);
+                if (!actor.id().equals(change.actorId()) || entityId != change.entityId()) {
+                    throw new SecurityException("The selected persona or entity changed. Review the asset again.");
+                }
+                Asset asset = change.facts().asset();
+                if (change.proceeds() == null) {
+                    if (!change.targetLabel().equals(centerLabel(actor, entityId, change.targetCenter()))) {
+                        throw new IllegalStateException("Target cost center changed. Review the asset again.");
+                    }
+                    assets.confirmTransfer(actor, entityId, asset.id(), change.targetCenter(), change.date(),
+                            change.reason(), change.key(), change.facts().revision());
+                } else {
+                    assets.confirmDisposal(actor, entityId, asset.id(), change.date(), change.proceeds(),
+                            change.reference(), change.reason(), change.key(), change.facts().revision());
+                }
+            });
+        }
+    }
+
+    /** Explicitly abandons the bounded pending review without any register mutation. */
+    @PostMapping("/assets/cancel-review")
+    public String cancelReview(HttpSession session) {
+        session.removeAttribute("assetChangeReview");
+        return "redirect:/assets";
+    }
+
+    /** Resolves visible same-entity center labels from Accounting's public read contract. */
+    private String centerLabel(Actor actor, long entityId, Long centerId) {
+        if (centerId == null) return "Unassigned";
+        return accounting.costCenters(actor, entityId).stream().filter(center -> center.id() == centerId)
+                .map(center -> center.code() + " — " + center.name() + (center.active() ? "" : " (inactive)"))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Cost center is unavailable in this entity."));
     }
 
     /** Closes the asset register preview for the month, not the Accounting fiscal period. */

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Review asset change', 'assets', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+<head><title>Review asset change · KitchenSink ERP</title></head>
+<body>
+<div id="page-content">
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+  <div th:replace="~{platform/fragments/components :: pageHeader('Review asset change', 'Confirm the operational register consequences', 'Operations')}"></div>
+  <section class="ks-panel" aria-labelledby="asset-review-title">
+    <h2 id="asset-review-title" th:text="${isDisposal ? 'Disposal review' : 'Transfer review'}">Asset review</h2>
+    <p>Legal entity: <strong th:text="${selectedEntity.code() + ' — ' + selectedEntity.name()}">Entity</strong></p>
+    <dl class="row">
+      <dt class="col-sm-3">Asset reference</dt><dd class="col-sm-9" th:text="${asset.reference()}">Asset</dd>
+      <dt class="col-sm-3">Catalog SKU</dt><dd class="col-sm-9" th:text="${asset.skuReferenceSnapshot() + ' — ' + asset.skuNameSnapshot()}">SKU</dd>
+      <dt class="col-sm-3">Current status</dt><dd class="col-sm-9" th:text="${asset.status()}">IN_SERVICE</dd>
+      <dt class="col-sm-3" th:if="${!isDisposal}">Current cost center</dt><dd class="col-sm-9" th:if="${!isDisposal}" th:text="${currentCenter}">Current center</dd>
+      <dt class="col-sm-3" th:if="${!isDisposal}">Target cost center</dt><dd class="col-sm-9" th:if="${!isDisposal}" th:text="${targetCenter}">Target center</dd>
+      <dt class="col-sm-3">Effective date</dt><dd class="col-sm-9" th:text="${date}">Date</dd>
+      <dt class="col-sm-3" th:if="${isDisposal}">Disposal reference</dt><dd class="col-sm-9" th:if="${isDisposal}" th:text="${reference}">Reference</dd>
+      <dt class="col-sm-3" th:if="${isDisposal}">Proceeds</dt><dd class="col-sm-9" th:if="${isDisposal}" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(proceeds, 1, 2)}">Proceeds</dd>
+      <dt class="col-sm-3" th:if="${isDisposal}">Carrying value</dt><dd class="col-sm-9" th:if="${isDisposal}" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(carryingValue, 1, 2)}">Carrying value</dd>
+      <dt class="col-sm-3" th:if="${isDisposal}">Estimated gain/loss</dt><dd class="col-sm-9" th:if="${isDisposal}" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(gainLoss, 1, 2)}">Estimated gain/loss</dd>
+      <dt class="col-sm-3">Reason</dt><dd class="col-sm-9" th:text="${reason}">Reason</dd>
+    </dl>
+    <div class="alert alert-warning" role="note">
+      Confirming this action changes the operational asset register only. It does not post to the ledger; the asset ledger state remains NOT_POSTED.
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="post" th:action="@{/assets/confirm}">
+        <input type="hidden" name="confirmationToken" th:value="${confirmationToken}">
+        <button class="btn btn-primary" type="submit" th:text="${isDisposal ? 'Confirm disposal' : 'Confirm transfer'}">Confirm change</button>
+      </form>
+      <form method="post" th:action="@{/assets/cancel-review}">
+        <button class="btn btn-outline-secondary" type="submit">Cancel review</button>
+      </form>
+    </div>
+  </section>
+</div>
+</body>
+</html>
