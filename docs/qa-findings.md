@@ -3,8 +3,9 @@
 
 AI-generated QA record maintained by Junie Lite.
 
-As of 2026-12-13, Treasury finding `QA-0001` and Accounting finding `QA-0002`
-are VERIFIED; Workforce finding `QA-0003` and Platform finding `QA-0004` are OPEN. The Treasury regression was
+As of 2026-12-14, Treasury finding `QA-0001` and Accounting finding `QA-0002`
+are VERIFIED; Workforce finding `QA-0003` remains OPEN and Platform finding
+`QA-0004` is DISPUTED. The Treasury regression was
 added against source baseline
 `cfb790c5c021e6d06169b5b7dafe52e522794b13` in test commit `1b70af4`; Treasury
 fixed it in `e7e49503fb8ec7b38ae6a941d893989da7f09125`, independently verified
@@ -16,9 +17,12 @@ Inventory and Fulfillment improvements remain passing; earlier Java 25
 clean-reactor and Acceptance results are recorded in `qa-progress.md`. QA made
 no business-logic, schema, API, POM or coverage-gate changes.
 
-The current master audit also found `QA-0004` as OPEN. It is reproduced in the
-packaged acceptance suite against source
-`570aa58594d96fae84fe41213b2bc33c3bcbe3ed`.
+The original `QA-0004` reproduction ran in the packaged acceptance suite
+against source `570aa58594d96fae84fe41213b2bc33c3bcbe3ed` and was initially
+classified OPEN. Review of `PL-022`, `PL-033`,
+`DatabaseTest.viewerMembershipControlsEntityScope` and the corrected scenario
+in `#302`/`#303` reclassified it as DISPUTED; details and current verification
+appear below.
 
 ## QA-0001 — Treasury reconciliation omits credit cash balances
 
@@ -92,37 +96,54 @@ packaged acceptance suite against source
 
 ## QA-0004 — New legal entities automatically grant Viewer access
 
-- Severity: High — an explicitly viewer-restricted entity can become readable and selectable without an administrator grant.
-- Confidence: Confirmed.
+- Severity: Unconfirmed (initial assessment: High; the potential impact depends on a disputed interpretation of viewer access).
+- Confidence: DISPUTED — the original behavior was reproduced, but `PL-022` requires this membership for the original local viewer.
 - Module/owner: Platform / Core and commercial module owner.
-- Status: OPEN.
+- Status: DISPUTED (history: OPEN → DISPUTED, 2026-12-14; see `#302` and `#303`).
 - Base commit: `570aa58594d96fae84fe41213b2bc33c3bcbe3ed`.
-- Spec/rule: `specs/01-platform.md` actor/entity scope and `PlatformService`
-  document viewer membership: viewers initially have access only to the default
-  entity, and administrator grants control additional entity access.
+- Spec/rule: The original report interpreted `specs/01-platform.md` actor/entity
+  scope and `PlatformService` documentation as requiring default-entity-only
+  access. `PL-022` (`docs/business-rules.md`) states that new and existing
+  entities initially grant the local viewer access, which an administrator may
+  revoke or restore except for the default entity. `PL-033` limits additional
+  viewer personas to default-entity access; it does not change the original
+  local viewer's `PL-022` membership. `DatabaseTest.viewerMembershipControlsEntityScope`
+  asserts the original viewer can read a notification in a new entity before
+  revocation, then verifies revocation and restoration.
 - Relevant source: `JdbcPlatformService.createLegalEntity` creates the entity,
   then inserts a viewer membership for every created entity:
   `INSERT INTO persona_entity_membership (persona_id, entity_id) SELECT 'viewer', id FROM legal_entity WHERE code = ?`.
-- Expected: creating entity 2 must leave the default Viewer unable to select or
-  read entity 2 until the administrator grants access.
-- Actual: entity creation automatically inserts Viewer membership, so
-  `entity/select` succeeds for entity 2 and the platform workspace exposes the
-  entity name and entity-owned location and notification data.
-- Reproduction:
+- Original expectation (now disputed): creating entity 2 would leave the
+  original local Viewer unable to select or read it until an administrator
+  grants access. This conflicts with `PL-022`.
+- Actual at the original finding baseline: entity creation automatically
+  inserted the original Viewer membership, so `entity/select` succeeded for
+  entity 2 and the workspace exposed its name and entity-owned data. This
+  behavior is consistent with `PL-022`; the corrected scenario explicitly
+  revokes membership before asserting denied access.
+- Original reproduction (pre-correction test-only commit `35cc305`):
   `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
   erp-acceptance-tests -am
   -Dit.test=DistributionIT#platformEntityIsolationPersistsAcrossRetryAndRestart
   verify`.
-- Evidence/test:
-  `DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`,
-  test-only commit `35cc305`. The targeted packaged run executed 1 test and
-  failed at the denied-selection assertion: entity 2 remained selected and
-  visible to the Viewer. The run did not expose a setup or CSRF failure.
-- Business impact: unauthorized or unintended Viewer access crosses legal-entity
-  boundaries, potentially exposing entity configuration and recipient
-  notifications. It also makes viewer-access revocation and membership controls
-  inconsistent with the public contract.
-- Suggested correction: create new entities without a Viewer membership except
-  for the default entity, and preserve that default membership invariant during
-  membership changes. Verify denied selection and entity-owned reads remain
-  isolated while explicit grants work.
+- Evidence/test: The original `DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+  on test-only commit `35cc305` ran 1 test and failed at the denied-selection
+  assertion because entity 2 remained selected and visible to the original
+  Viewer. This was the expected effect of `PL-022`, not a setup or CSRF failure.
+  Issue `#302` revised the scenario to revoke that membership explicitly; PR
+  `#303` merged the corrected reproduction with fix commit
+  `b12b270a979202aaf5b67a7a69959d8d69db8812`. Independent verification at
+  tested source revision `6c9d067be04478f6171d2801bd917a363789a5f7` ran the
+  targeted command above: all 24 reactor projects succeeded and the packaged
+  `DistributionIT` executed 1 test with 0 failures, errors or skips.
+- Business impact (initial report, not established): the report inferred that
+  the initial membership exposed data without an administrator grant. Access
+  for the original Viewer is required by `PL-022`; additional viewers and a
+  Viewer whose membership is revoked remain subject to entity isolation.
+- Original suggested correction (withdrawn): stop automatically granting the
+  original Viewer access to new entities. No application change is warranted
+  under the current `PL-022` rule; `#302`/`#303` instead verify isolation after
+  explicit revocation.
+- Fix/verification SHA: no production fix was required for this disputed
+  finding. The corrected test is in `b12b270a979202aaf5b67a7a69959d8d69db8812`,
+  independently verified at `6c9d067be04478f6171d2801bd917a363789a5f7`.
