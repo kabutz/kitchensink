@@ -1,13 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP implementation instructions
 
-Follow `specs/00-architecture.md` and the current numbered prompt. This is
-AI-generated educational material, not production software. Preserve the
-provenance notice, ownership boundaries and allowed dependency graph. Check
-`docs/implementation-status.md` before continuing; update it with actual results.
-Do not expand features before the walking-skeleton module-path and build gates
-are genuinely satisfied. Run the relevant tests and `./mvnw clean verify`,
-and never claim unverified behavior.
+Follow `/AGENTS.md`, `specs/agents/00-shared-contract.md`, the role specification
+for your standing assignment/permanent worktree, `specs/00-architecture.md` and
+the current issue. This is AI-generated educational material, not production
+software. Preserve provenance, ownership boundaries and the allowed dependency
+graph. Consult `docs/implementation-status.md` when relevant; update shared
+status documents only when the issue and file ownership authorize it.
+
+Run the smallest focused tests or module verification that covers the change.
+Do not routinely run `clean` or the full Maven reactor; Integration and CI own
+full-reactor verification. Never claim unverified behavior.
 
 For UI work, follow `specs/30-ui-design.md`: shared shell fragments and assets
 belong to `erp-platform`, examples must be labeled as examples, and dashboard
@@ -21,8 +24,9 @@ Read the applicable role specification in `specs/agents/`; it contains the
 shared parallel-development contract and role-specific ownership rules. The
 repository-wide constraints are in `/AGENTS.md` and `specs/00-architecture.md`.
 
-Determine your assigned role from your current Git branch
-and follow the corresponding specification in specs/agents/.
+Determine your assigned role from the explicit standing assignment and
+permanent worktree, not the current Git branch, and follow the corresponding
+specification in `specs/agents/`.
 
 Never commit or push directly to master.
 

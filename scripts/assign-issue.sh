@@ -140,17 +140,25 @@ verified origin/master on branch $branch, or resume the existing branch for this
 issue after checking its history. Do not overwrite or reset existing work.
 Implement ONLY this issue and its acceptance criteria, including tests and
 Javadoc/documentation where applicable. Respect module ownership and the
-1,000 production LOC planning ceiling; report blockers or scope changes.
-Run the relevant Maven verification and record actual results and LOC changes.
-Commit and push only your issue branch. Submit a PR against master with
-Closes #$number (only for a PR that resolves the issue), and test evidence.
+1,000 production LOC planning ceiling; report consequential blockers or scope
+changes. A full reactor run is appropriate for significant shared-infrastructure
+changes or when the assigned work requires it.
+Run the smallest focused tests or module verification that covers the change,
+and record the actual command, outcome and any unrun checks. Do not run clean
+or the full reactor routinely; Integration and CI own full-reactor verification.
+Commit and push only your issue branch. Submit a concise PR against master with
+the issue reference, summary, acceptance evidence, tests actually run/results,
+and outstanding checks or limitations. Use Closes #$number only for a PR that
+resolves the issue; otherwise use a non-closing reference.
 Keep known-failing QA reproductions separate until their associated fix is ready.
 For a review-only assignment, report independent review evidence instead of
 creating an unnecessary PR. For blocked or already satisfied work, notify Planning.
-After a verified PR submission, link it and transition status:in-progress to
-status:review. Preserve its branch and confirm your worktree is clean. Request
-another independent issue using ./scripts/assign-issue.sh $role --next immediately;
-prior PRs may remain under review. Never base a new issue on an unmerged PR.
+After appropriate targeted verification and a verified PR submission, link it
+and transition status:in-progress to status:review. Preserve its branch and
+confirm your worktree is clean. Request another independent issue using
+./scripts/assign-issue.sh $role --next immediately; do not wait for full CI,
+owner approval, review or merge. Prior PRs may remain under review. Never base
+a new issue on an unmerged PR.
 One active implementation issue per role. Prioritize requested review fixes at
 safe checkpoints; coordinate reactivation of the original issue before editing.
 If blocked, checkpoint and report the blocker, then release the active slot
