@@ -19,6 +19,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.CostCenter;
 import org.kitchensink.erp.assets.api.Asset;
+import org.kitchensink.erp.assets.api.AssetActionReview;
 import org.kitchensink.erp.assets.api.AssetCostCenterSummary;
 import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetEstimateRevision;
@@ -530,22 +531,7 @@ public class JdbcAssetService implements AssetService {
             }
             throw new IllegalArgumentException("Asset transfer key was reused with a different payload.");
         }
-        if (asset.status() != AssetStatus.IN_SERVICE) {
-            throw new IllegalStateException("Only IN_SERVICE assets can transfer cost centers.");
-        }
-        if (transferredOn == null || transferredOn.isAfter(LocalDate.now(clock))
-                || transferredOn.isBefore(asset.inServiceOn())) {
-            throw new IllegalArgumentException("Transfer date must be on or after service and not in the future.");
-        }
-        ensureOpenAssetPeriod(entityId, transferredOn.withDayOfMonth(1));
-        LocalDate latestTransferOn = latestTransferDate(entityId, assetId);
-        if (latestTransferOn != null && transferredOn.isBefore(latestTransferOn)) {
-            throw new IllegalStateException("Transfer date cannot precede a later recorded asset transfer.");
-        }
-        validateCostCenter(actor, entityId, targetCostCenterId);
-        if (Objects.equals(asset.costCenterId(), targetCostCenterId)) {
-            throw new IllegalArgumentException("Asset already belongs to that cost center.");
-        }
+        validateTransfer(actor, entityId, asset, targetCostCenterId, transferredOn);
         Instant now = clock.instant();
         long transferId = insert("""
                 INSERT INTO assets_transfer (entity_id, asset_id, from_cost_center_id, to_cost_center_id,
@@ -673,6 +659,7 @@ public class JdbcAssetService implements AssetService {
                                                     String sourceReference, String idempotencyKey) {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
         Asset asset = requireAsset(entityId, assetId);
         if (asset.status() == AssetStatus.DRAFT) {
             throw new IllegalStateException("Maintenance can only be recorded for an in-service or disposed asset.");
@@ -734,6 +721,116 @@ public class JdbcAssetService implements AssetService {
             }
             throw new IllegalArgumentException("Disposal key was reused with a different payload.");
         }
+        BigDecimal carryingValue = disposalCarryingValue(entityId, asset, disposedOn);
+        BigDecimal gainLoss = exactProceeds.subtract(carryingValue);
+        Instant now = clock.instant();
+        long disposalId = insert("""
+                INSERT INTO assets_disposal_preview (entity_id, asset_id, disposed_on, carrying_value,
+                    proceeds, estimated_gain_loss, reference, reason, idempotency_key, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, assetId, disposedOn, carryingValue, exactProceeds, gainLoss,
+                disposalReference, note, key, actor.id(), offset(now));
+        jdbc.update("UPDATE assets_asset SET status = 'DISPOSED', disposed_on = ? WHERE entity_id = ? AND id = ?",
+                disposedOn, entityId, assetId);
+        event(actor, entityId, assetId, "DISPOSAL", disposalId, "DISPOSAL_PREVIEW_CREATED",
+                "Asset removed from the operational register; estimated gain/loss is not posted.", now);
+        return requireDisposal(entityId, assetId);
+    }
+
+
+    @Override
+    @Transactional
+    public AssetActionReview reviewTransfer(Actor actor, long entityId, long assetId,
+                                            Long targetCostCenterId, LocalDate transferredOn) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        validateTransfer(actor, entityId, asset, targetCostCenterId, transferredOn);
+        return new AssetActionReview(asset, assetRevision(entityId, assetId), null);
+    }
+
+    @Override
+    @Transactional
+    public AssetActionReview reviewDisposal(Actor actor, long entityId, long assetId,
+                                            LocalDate disposedOn, BigDecimal proceeds) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        exact(proceeds, 2, 19, "Disposal proceeds", true);
+        return new AssetActionReview(asset, assetRevision(entityId, assetId),
+                disposalCarryingValue(entityId, asset, disposedOn));
+    }
+
+    @Override
+    @Transactional
+    public AssetTransfer confirmTransfer(Actor actor, long entityId, long assetId, Long targetCostCenterId,
+                                          LocalDate transferredOn, String reason, String idempotencyKey,
+                                          long reviewedRevision) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        if (!exists("SELECT id FROM assets_transfer WHERE entity_id = ? AND idempotency_key = ?",
+                entityId, idempotencyKey)) {
+            requireReviewedRevision(entityId, assetId, reviewedRevision);
+        }
+        return transferAsset(actor, entityId, assetId, targetCostCenterId, transferredOn, reason, idempotencyKey);
+    }
+
+    @Override
+    @Transactional
+    public AssetDisposalPreview confirmDisposal(Actor actor, long entityId, long assetId, LocalDate disposedOn,
+                                                BigDecimal proceeds, String reference, String reason,
+                                                String idempotencyKey, long reviewedRevision) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        if (!exists("SELECT id FROM assets_disposal_preview WHERE entity_id = ? AND idempotency_key = ?",
+                entityId, idempotencyKey)) {
+            requireReviewedRevision(entityId, assetId, reviewedRevision);
+        }
+        return disposeAsset(actor, entityId, assetId, disposedOn, proceeds, reference, reason, idempotencyKey);
+    }
+
+    /** Reads the opaque revision from immutable owned history while holding the asset lock. */
+    private long assetRevision(long entityId, long assetId) {
+        return jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM assets_history WHERE entity_id = ? AND asset_id = ?",
+                Long.class, entityId, assetId);
+    }
+
+    /** Rejects stale register facts in the same transaction that will execute the command. */
+    private void requireReviewedRevision(long entityId, long assetId, long reviewedRevision) {
+        if (reviewedRevision != assetRevision(entityId, assetId)) {
+            throw new IllegalStateException("Asset changed after review. Review the current facts again before confirming.");
+        }
+    }
+
+    /** Validates transfer eligibility without creating any event or changing the register. */
+    private void validateTransfer(Actor actor, long entityId, Asset asset, Long targetCostCenterId,
+                                  LocalDate transferredOn) {
+        long assetId = asset.id();
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can transfer cost centers.");
+        }
+        if (transferredOn == null || transferredOn.isAfter(LocalDate.now(clock))
+                || transferredOn.isBefore(asset.inServiceOn())) {
+            throw new IllegalArgumentException("Transfer date must be on or after service and not in the future.");
+        }
+        ensureOpenAssetPeriod(entityId, transferredOn.withDayOfMonth(1));
+        LocalDate latestTransferOn = latestTransferDate(entityId, assetId);
+        if (latestTransferOn != null && transferredOn.isBefore(latestTransferOn)) {
+            throw new IllegalStateException("Transfer date cannot precede a later recorded asset transfer.");
+        }
+        validateCostCenter(actor, entityId, targetCostCenterId);
+        if (Objects.equals(asset.costCenterId(), targetCostCenterId)) {
+            throw new IllegalArgumentException("Asset already belongs to that cost center.");
+        }
+    }
+
+    /** Resolves the disposal estimate using the same eligibility rules as the register command. */
+    private BigDecimal disposalCarryingValue(long entityId, Asset asset, LocalDate disposedOn) {
+        long assetId = asset.id();
         if (asset.status() != AssetStatus.IN_SERVICE) {
             throw new IllegalStateException("Only IN_SERVICE assets can be disposed.");
         }
@@ -765,19 +862,7 @@ public class JdbcAssetService implements AssetService {
         } else {
             carryingValue = depreciation.getFirst().closingCarryingValue();
         }
-        BigDecimal gainLoss = exactProceeds.subtract(carryingValue);
-        Instant now = clock.instant();
-        long disposalId = insert("""
-                INSERT INTO assets_disposal_preview (entity_id, asset_id, disposed_on, carrying_value,
-                    proceeds, estimated_gain_loss, reference, reason, idempotency_key, created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, entityId, assetId, disposedOn, carryingValue, exactProceeds, gainLoss,
-                disposalReference, note, key, actor.id(), offset(now));
-        jdbc.update("UPDATE assets_asset SET status = 'DISPOSED', disposed_on = ? WHERE entity_id = ? AND id = ?",
-                disposedOn, entityId, assetId);
-        event(actor, entityId, assetId, "DISPOSAL", disposalId, "DISPOSAL_PREVIEW_CREATED",
-                "Asset removed from the operational register; estimated gain/loss is not posted.", now);
-        return requireDisposal(entityId, assetId);
+        return carryingValue;
     }
 
     @Override

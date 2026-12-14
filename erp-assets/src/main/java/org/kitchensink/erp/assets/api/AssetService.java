@@ -275,4 +275,64 @@ public interface AssetService {
      * @return disposal estimate or null if not disposed
      */
     AssetDisposalPreview disposalPreview(Actor actor, long entityId, long assetId);
+
+    /**
+     * Reviews eligible same-entity transfer facts without changing the register, history or ledger.
+     * @param actor administrator
+     * @param entityId owning entity
+     * @param assetId in-service asset
+     * @param targetCostCenterId active same-entity center, or null for unassigned
+     * @param transferredOn valid effective date
+     * @return reviewed asset and opaque revision for guarded confirmation
+     */
+    AssetActionReview reviewTransfer(Actor actor, long entityId, long assetId,
+                                    Long targetCostCenterId, LocalDate transferredOn);
+
+    /**
+     * Reviews eligible month-end disposal carrying value without changing state, history or ledger.
+     * @param actor administrator
+     * @param entityId owning entity
+     * @param assetId in-service asset
+     * @param disposedOn non-future month-end after service and accepted required depreciation
+     * @param proceeds exact nonnegative proceeds in entity currency
+     * @return current asset, opaque revision and exact carrying value; gain/loss is proceeds minus carrying value
+     */
+    AssetActionReview reviewDisposal(Actor actor, long entityId, long assetId,
+                                    LocalDate disposedOn, BigDecimal proceeds);
+
+    /**
+     * Confirms a reviewed transfer, checking the revision and all command rules under one asset lock.
+     * Exact committed retries retain normal transfer idempotency; new stale commands are rejected.
+     * @param actor administrator
+     * @param entityId owning entity
+     * @param assetId reviewed asset
+     * @param targetCostCenterId reviewed target center, or null
+     * @param transferredOn reviewed date
+     * @param reason reviewed reason
+     * @param idempotencyKey stable command key
+     * @param reviewedRevision revision returned by reviewTransfer
+     * @return saved transfer; never a journal
+     * @throws IllegalStateException for stale review or invalid lifecycle
+     */
+    AssetTransfer confirmTransfer(Actor actor, long entityId, long assetId, Long targetCostCenterId,
+                                  LocalDate transferredOn, String reason, String idempotencyKey, long reviewedRevision);
+
+    /**
+     * Confirms a reviewed disposal atomically with stale-revision and current eligibility checks.
+     * Exact committed retries retain normal disposal idempotency. Changes only the operational register.
+     * @param actor administrator
+     * @param entityId owning entity
+     * @param assetId reviewed asset
+     * @param disposedOn reviewed month-end
+     * @param proceeds reviewed exact proceeds
+     * @param reference reviewed disposal reference
+     * @param reason reviewed reason
+     * @param idempotencyKey stable command key
+     * @param reviewedRevision revision returned by reviewDisposal
+     * @return persisted non-posting disposal estimate
+     * @throws IllegalStateException for stale review or invalid lifecycle
+     */
+    AssetDisposalPreview confirmDisposal(Actor actor, long entityId, long assetId, LocalDate disposedOn,
+                                        BigDecimal proceeds, String reference, String reason,
+                                        String idempotencyKey, long reviewedRevision);
 }

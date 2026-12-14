@@ -2267,6 +2267,108 @@ class DistributionIT {
     }
 
     /**
+     * Exercises a Catalog-linked asset disposal review through packaged CSRF protection.
+     * @throws Exception if the module-path process or HTTP exchange fails
+     */
+    @Test
+    void assetDisposalRequiresCsrfAndExplicitConfirmation() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("assets-server.log");
+        Process server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/families"),
+                    "code=ASSET-ACCEPT&name=Asset+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/categories"),
+                    "code=ASSET-ACCEPT&name=Asset+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog"));
+            assertEquals(302, post(client, base.resolve("/catalog/products"),
+                    "sku=ASSET-ACCEPT-1&name=Acceptance+Equipment&familyCode=ASSET-ACCEPT"
+                            + "&categoryCode=ASSET-ACCEPT&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(client, base.resolve("/catalog?text=ASSET-ACCEPT-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            String skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(client, base.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(client, base.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            LocalDate inServiceOn = LocalDate.now(ZoneOffset.UTC).minusMonths(1).withDayOfMonth(1);
+            LocalDate periodEndsOn = inServiceOn.withDayOfMonth(inServiceOn.lengthOfMonth());
+            HttpResponse<String> assetPage = get(client, base.resolve("/assets"));
+            assertTrue(assetPage.body().contains("Current register by cost center"));
+            HttpResponse<String> acquisition = post(client, base.resolve("/assets"),
+                    "reference=ASSET-REGISTER-1&catalogSkuId=" + skuId
+                            + "&serialReference=&acquisitionReference=ASSET-AP-1&acquiredOn=" + inServiceOn
+                            + "&costAmount=1200&residualValue=120&usefulLifeMonths=12&method=STRAIGHT_LINE"
+                            + "&decliningAnnualRate=&costCenterId=&idempotencyKey=asset-accept-acquisition&_csrf="
+                            + csrf(assetPage.body()));
+            assertEquals(302, acquisition.statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            Matcher assetMatcher = Pattern.compile("action=\"/assets/(\\d+)/activate\"")
+                    .matcher(assetPage.body());
+            assertTrue(assetMatcher.find(), assetPage.body());
+            String assetId = assetMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/assets/" + assetId + "/activate"),
+                    "inServiceOn=" + inServiceOn + "&activationNote=Fictional+acceptance+activation&_csrf="
+                            + csrf(assetPage.body())).statusCode());
+
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertEquals(302, post(client, base.resolve("/assets/" + assetId + "/depreciation"),
+                    "periodStartsOn=" + inServiceOn.withDayOfMonth(1) + "&periodEndsOn=" + periodEndsOn
+                            + "&idempotencyKey=asset-accept-depreciation&_csrf=" + csrf(assetPage.body())).statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            Matcher previewMatcher = Pattern.compile("action=\"/assets/depreciation/(\\d+)/approve\"")
+                    .matcher(assetPage.body());
+            assertTrue(previewMatcher.find(), assetPage.body());
+            assertEquals(302, post(client, base.resolve("/assets/depreciation/" + previewMatcher.group(1) + "/approve"),
+                    "_csrf=" + csrf(assetPage.body())).statusCode());
+
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            HttpResponse<String> review = post(client, base.resolve("/assets/" + assetId + "/disposals"),
+                    "disposedOn=" + periodEndsOn + "&proceeds=125&reference=ASSET-DISPOSAL-1"
+                            + "&reason=Fictional+acceptance+disposal&idempotencyKey=asset-accept-disposal&_csrf="
+                            + csrf(assetPage.body()));
+            assertEquals(200, review.statusCode(), review.body());
+            assertTrue(review.body().contains("Disposal review"), review.body());
+            assertTrue(review.body().contains("Estimated gain/loss"), review.body());
+            assertTrue(review.body().contains("does not post to the ledger"), review.body());
+            Matcher tokenMatcher = Pattern.compile("name=\"confirmationToken\"\\s+value=\"([^\"]+)\"")
+                    .matcher(review.body());
+            assertTrue(tokenMatcher.find(), review.body());
+            String confirmationToken = tokenMatcher.group(1);
+
+            assertEquals(403, post(client, base.resolve("/assets/confirm"),
+                    "confirmationToken=" + confirmationToken).statusCode());
+            HttpResponse<String> confirmed = post(client, base.resolve("/assets/confirm"),
+                    "confirmationToken=" + confirmationToken + "&_csrf=" + csrf(review.body()));
+            assertEquals(302, confirmed.statusCode());
+            assertEquals("/assets", confirmed.headers().firstValue("location").orElseThrow());
+            HttpResponse<String> persisted = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(persisted.body().contains("DISPOSED"), persisted.body());
+            assertTrue(persisted.body().contains("Current register by cost center"), persisted.body());
+        } finally {
+            stop(server);
+        }
+    }
+
+    /**
      * Exercises a Catalog-to-Inventory receipt through the packaged module path and restart.
      * @throws Exception if the module-path process or HTTP exchange fails
      */
