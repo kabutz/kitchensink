@@ -22,6 +22,15 @@ percent is `(net - estimated cost) / net × 100`, each rounded to two decimal
 places HALF_UP. Zero subtotal yields 0% discount; nonpositive net yields −100%
 margin.
 
+Pricing changes apply only to revisions created afterward. For example, a
+revision priced at EUR 100.00 plus EUR 19.00 tax remains EUR 119.00 after a
+10% promotion is activated; its next revision snapshots EUR 90.00 net, EUR
+17.10 tax and EUR 107.10 gross. Acceptance stores the selected revision's
+amounts, so closing the promotion changes a newly created quote back to EUR
+119.00 without changing either historical revision or the accepted snapshot.
+`QuotationRevisionAcceptanceReplayTest.pricingDriftIsCapturedOnlyByNewRevisionsAndNotAcceptance`
+checks these public snapshots across committed service calls.
+
 For two required units at EUR 25.00 each with 19% tax, subtotal is EUR 50.00,
 tax EUR 9.50, and gross/required total EUR 59.50. At EUR 10.00 estimated cost
 per unit, estimated cost is EUR 20.00 and margin is 60.00%. An accepted

@@ -25,9 +25,9 @@ Replace `<role>` with `core`, `ui`, `junie-qa`, `finance`, `logistics`, `manufac
 
 For each successful assignment:
 
-1. Read the issue, acceptance criteria, comments, referenced specifications and dependency relationships. Check the current master revision and open PRs, including your own outstanding PRs.
-2. Verify prerequisite functionality is integrated in master, ownership is clear, and the issue does not depend on or materially conflict with unmerged work. The Ready label is not sufficient proof.
-3. Create or resume the issue's branch, implement only the authorized scope, test and document it, and submit a PR or assigned review evidence as applicable.
+1. Read the issue, acceptance criteria, comments and cited specifications. Check prerequisites and pending PRs only as needed to verify integration, ownership and file conflicts; the Ready label alone is not proof.
+2. Verify prerequisite functionality is integrated in master and the issue does not depend on or materially conflict with unmerged work.
+3. Create or resume the issue's branch, implement only the authorized scope, add relevant tests/docs and submit a PR or assigned review evidence as applicable.
 4. After the PR has been published, linked to the issue and the status changed to `status:review`, confirm a clean worktree and request another independent ready issue. Do not wait for the previous PR to merge. Never build the next issue on the unmerged PR branch.
 5. Continue through the dispatcher until no independent ready work remains, a safety or permissions problem occurs, or the owner requests a pause.
 
@@ -116,7 +116,8 @@ Every implementation issue must include appropriate behavioral regression tests.
 - Test relevant boundary conditions and exceptional paths.
 - Use deterministic test data and controlled time sources.
 - Verify transaction consistency, concurrency and idempotency where relevant.
-- Run targeted Maven tests and verification during development.
+- Run the smallest focused tests or module verification that reasonably covers the change. Do not run `clean` or the full reactor routinely.
+- Full-reactor verification is owned by Integration and CI, not a prerequisite for every implementation PR. Run it when a change affects shared foundation types, Maven/JPMS configuration, application infrastructure, cross-module contracts, migrations, startup or distribution, or when Integration/CI requires it. Coordinate resource-intensive builds.
 - Preserve all existing coverage requirements and release gates.
 - Never disable, delete or weaken tests to obtain a successful build.
 - Never change expected results merely to accommodate an incorrect implementation.
@@ -127,14 +128,7 @@ Compilation alone does not establish that an issue has been completed.
 
 ## 8. Pull request, review and continuation policy
 
-Before submitting an implementation pull request:
-
-1. Verify all issue acceptance criteria; run appropriate unit and integration verification.
-2. Review the complete diff; remove unintended changes without losing prior work. Record production/test/documentation additions and deletions separately.
-3. Commit all relevant implementation, tests and documentation; push only the issue branch.
-4. Create or update a PR targeting master, link the issue, and use `Closes #<number>` only if the PR fully resolves the issue. Partial work or known-failing QA reproductions must use a non-closing reference.
-5. Report acceptance evidence, exact commands and results, limitations, affected contracts and the commit SHA. Link the PR in the issue and transition `status:in-progress` to `status:review` only after successful submission and applicable verification. Do not mark draft or incomplete work ready to evade the active slot.
-6. Confirm the branch is safely published and the worktree clean. Request the next independent ready issue through the dispatcher, even if prior PRs have not been merged.
+Before submitting an implementation pull request, verify the issue's acceptance criteria, review the diff, commit and push only the issue branch, and create or update a PR targeting master. Link the issue; use `Closes #<number>` only when the PR resolves it, otherwise use a non-closing reference. Keep the PR concise: summarize the change, acceptance evidence, tests actually run and results, plus outstanding checks or limitations. After publishing and linking a verified PR, set `status:review`, confirm the worktree is clean and immediately request the next independent ready issue through the dispatcher; do not wait for full CI, review or merge. Do not mark unfinished work ready to evade the active slot.
 
 Never approve or merge your own PR. Do not manually close an implementation issue simply because a PR was submitted; closure normally follows verified merge into master. A completed review-only task may be resolved through the owner/reviewer process without an unnecessary PR.
 
@@ -185,7 +179,7 @@ GitHub Issues and pull requests are the primary communication and progress-track
 
 The planning agent has a permanent owner-authorized assignment to maintain the backlog in `kitchensink-planning` on `feature/planning`. It may analyze committed code and branches, publish approved planning work packages, classify issues, maintain dependency relationships, split oversized tasks and update readiness. It may edit planning documentation and tools and publish its own planning branch; it must not implement application code or merge master. The one-active-implementation-issue rule does not apply to this standing planning assignment.
 
-Planning keeps a buffer of independent ready issues where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. Coordinate updates to dispatch-sensitive labels and review reactivation with the dispatcher using the same local serialization mechanism or an owner-controlled pause; do not overwrite active claims.
+Planning keeps five to ten independent ready issues per implementation role where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. Coordinate updates to dispatch-sensitive labels and review reactivation with the dispatcher using the same local serialization mechanism or an owner-controlled pause; do not overwrite active claims.
 
 Implementation agents claim work only through `scripts/assign-issue.sh`; the planner does not need to manually distribute every issue. QA and Integration may receive bounded review assignments through owner-approved coordination. The owner alone merges into master.
 
