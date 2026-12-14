@@ -44,6 +44,27 @@ def annotation_matches(path: str, pattern: str) -> bool:
     return re.fullmatch(glob, path) is not None
 
 
+def check_header(name: str, text: str, prefix: str, errors: list, label: str = "") -> None:
+    lines = text.splitlines()
+    candidates = [(index + 1, line)
+                  for index, line in enumerate(lines[:25] if name.lower().endswith(".md") else lines)
+                  if HEADER_CANDIDATE.match(line)]
+    opening = r"(?i:@?REM)\s+" if prefix == "REM" else re.escape(prefix) + r"\s*"
+    exact = re.compile(
+        r"^\s*" + opening + r"SPDX-License-Identifier:\s*" + re.escape(IDENTIFIER)
+        + HEADER_END.get(prefix, "") + r"\s*$",
+    )
+    location = name + label
+    if (len(candidates) != 1 or candidates[0][0] > 25
+            or not exact.fullmatch(candidates[0][1])):
+        errors.append(f"{location}: expected exactly one correctly formatted {IDENTIFIER} SPDX header in first 25 lines; found {candidates}")
+    for index, line in enumerate(lines[:3]):
+        if index and line.startswith("#!"):
+            errors.append(f"{location}: shebang must remain first")
+        if index and line.lstrip().startswith("<?xml"):
+            errors.append(f"{location}: XML declaration must remain first")
+
+
 def main() -> int:
     errors = []
     for path in REQUIRED:
@@ -81,26 +102,11 @@ def main() -> int:
         prefix = "#" if path.name == ".gitignore" else HEADERS.get(suffix)
         if prefix:
             try:
-                lines = path.read_text(encoding="utf-8-sig").splitlines()
+                text = path.read_text(encoding="utf-8-sig")
             except UnicodeError as exc:
                 errors.append(f"{name}: cannot read text: {exc}")
                 continue
-            candidates = [(index + 1, line)
-                       for index, line in enumerate(lines if suffix != ".md" else lines[:25])
-                       if HEADER_CANDIDATE.match(line)]
-            opening = r"(?i:@?REM)\s+" if prefix == "REM" else re.escape(prefix) + r"\s*"
-            exact = re.compile(
-                r"^\s*" + opening + r"SPDX-License-Identifier:\s*" + re.escape(IDENTIFIER)
-                + HEADER_END.get(prefix, "") + r"\s*$",
-            )
-            if (len(candidates) != 1 or candidates[0][0] > 25
-                    or not exact.fullmatch(candidates[0][1])):
-                errors.append(f"{name}: expected exactly one correctly formatted {IDENTIFIER} SPDX header in first 25 lines; found {candidates}")
-            for index, line in enumerate(lines[:3]):
-                if index and line.startswith("#!"):
-                    errors.append(f"{name}: shebang must remain first")
-                if index and line.lstrip().startswith("<?xml"):
-                    errors.append(f"{name}: XML declaration must remain first")
+            check_header(name, text, prefix, errors)
             continue
 
         matches = []
@@ -111,6 +117,29 @@ def main() -> int:
                 matches.append(annotation.get("SPDX-License-Identifier"))
         if matches != [IDENTIFIER]:
             errors.append(f"{name}: expected one {IDENTIFIER} REUSE annotation; found {matches}")
+
+    staged = subprocess.run(
+        ["git", "-C", str(ROOT), "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z"],
+        check=True, stdout=subprocess.PIPE,
+    )
+    for raw_name in staged.stdout.split(b"\0"):
+        if not raw_name:
+            continue
+        name = raw_name.decode("utf-8")
+        path = ROOT / name
+        prefix = "#" if path.name == ".gitignore" else HEADERS.get(path.suffix.lower())
+        if not prefix or name in EXCEPTIONS:
+            continue
+        blob = subprocess.run(
+            ["git", "-C", str(ROOT), "show", f":{name}"], check=True, stdout=subprocess.PIPE,
+        ).stdout
+        try:
+            text = blob.decode("utf-8-sig")
+        except UnicodeError as exc:
+            errors.append(f"{name} (staged): cannot read text: {exc}")
+            continue
+        if not path.is_file() or path.read_bytes() != blob:
+            check_header(name, text, prefix, errors, " (staged)")
 
     readme = ROOT / "README.md"
     if readme.exists() and "owner has not yet selected a license" in readme.read_text(encoding="utf-8").lower():

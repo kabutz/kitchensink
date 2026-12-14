@@ -113,6 +113,22 @@ class LicenseCheckerTest(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.root), "add", "staged.java"], check=True)
         self.assertNotEqual(0, self.run_check().returncode)
 
+    def test_staged_header_is_checked_when_worktree_differs(self):
+        path = self.root / "staged.java"
+        path.write_text("class Staged {}\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "staged.java"], check=True)
+        path.write_text("// SPDX-License-Identifier: AGPL-3.0-or-later\nclass Staged {}\n")
+        result = self.run_check()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("staged.java (staged)", result.stderr)
+
+    def test_worktree_header_is_checked_when_staged_version_is_valid(self):
+        path = self.root / "staged.java"
+        path.write_text("// SPDX-License-Identifier: AGPL-3.0-or-later\nclass Staged {}\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "staged.java"], check=True)
+        path.write_text("class Staged {}\n")
+        self.assertIn("staged.java", self.run_check().stderr)
+
 
 def sys_executable():
     import sys

@@ -11,11 +11,12 @@ file can be treated as complete.
 | --- | --- | --- | --- | --- |
 | Apache Maven Wrapper scripts | 3.3.4 | Apache-2.0 | https://github.com/apache/maven-wrapper | Build tooling; `mvnw` and `mvnw.cmd` retain their upstream notices. |
 | Bootstrap | 5.3.8 | MIT | https://getbootstrap.com/ | Bundled runtime webjar; copyright and license in [scripts/BOOTSTRAP-LICENSE.txt](scripts/BOOTSTRAP-LICENSE.txt). |
+| H2 database engine | 2.5.252 | MPL-2.0 OR EPL-1.0 | https://github.com/h2database/h2database/tree/version-2.5.252 | Runtime JAR; Copyright 2004–2026 H2 Group. Applicable distribution obligations remain under review. |
+| Logback | 1.6.6 | EPL-2.0 OR LGPL-2.1-only | https://logback.qos.ch/license.html | Runtime JARs; Copyright 1999–2026 QOS.ch. Applicable distribution obligations remain under review. |
 
 The original license notices and copyright statements remain applicable.
-Compatibility of the full dependency set and the provenance and distribution
-rights of the UI reference images have not yet been established. A component's
-inclusion here does not constitute a conclusive legal opinion.
+Compatibility of the full dependency set has not yet been established.
+A component's inclusion here does not constitute a conclusive legal opinion.
 
 ## Pending dependency investigation
 
@@ -46,3 +47,21 @@ elsewhere. Their effective licensing, notices and compatibility require review:
 This list excludes unresolved build-plugin dependencies and standalone modules
 outside that reactor. Direct POM declarations are evidence to investigate,
 not a completed review of the remaining components or their obligations.
+
+Following locally available Maven parent POMs found declarations for 14 of
+the 15 artifacts above. These are preliminary metadata observations, not
+confirmation of the actual distribution terms or AGPL compatibility:
+
+- `logback-parent:1.6.6`: EPL-2.0 and LGPL-2.1-only.
+- `org.apache:apache:38`: Apache-2.0 (Commons Logging).
+- `jakarta.xml.bind-api-parent:4.0.5`: Eclipse Distribution License 1.0.
+- `byte-buddy-parent:1.18.17`, `awaitility-parent:4.3.0`,
+  `flyway-parent:12.11.0`, `objenesis-parent:3.3`,
+  `thymeleaf-parent:3.1.7.RELEASE` and `xmlunit-parent:2.14.0`:
+  Apache License 2.0.
+- `slf4j-bom:2.0.20`: MIT.
+
+The local H2 POM had no license declaration or parent. Its JAR manifest points
+to <https://h2database.com/html/license.html>, and the upstream `version-2.5.252`
+license document identifies the dual license above. Distribution obligations
+still need verification.

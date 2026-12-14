@@ -62,17 +62,21 @@ Removing the new comment reproduced each original migration byte for byte.
 The instructor-only project specification is included under the owner's
 clarification; separately developed course materials are outside the repository.
 
-The license checker has nine passing isolated regression cases. Its repository
-run still reports three UI reference PNGs whose ownership/licensing is pending
-review. The Maven dependency tree reported 97 distinct third-party artifacts
-in the reactor through `erp-app`; 15 lacked a license declaration in their
-individual local POM and require further investigation. The third-party audit
+The license checker has eleven passing isolated regression cases. The owner
+confirmed that the three UI reference PNGs are project-owned and authorized
+for AGPL-3.0-or-later; they have external licensing metadata, and the
+repository checker reports zero errors. The Maven
+dependency tree reported 97 distinct third-party artifacts in the reactor
+through `erp-app`; 15 lacked a direct declaration in their local POMs, with
+parent declarations found for 14. The upstream H2 2.5.252 license document
+also identifies dual MPL-2.0/EPL-1.0 terms. These are not compatibility
+determinations. The third-party audit
 and compatibility review are incomplete. External metadata identifies project
 licenses without asserting unknown copyright ownership; it has not been
-verified as complete REUSE compliance. The checker reads the working-tree
-contents of staged paths, not a separate staged snapshot; staged and unstaged
-versions that differ still require explicit handling before the checker can
-serve as a release gate.
+verified as complete REUSE compliance. The checker verifies staged source
+headers separately when they differ from the working tree; staged external
+metadata, exception files and project-wide declarations still require separate
+snapshot handling before the checker can serve as a release gate.
 
 The focused `UiWebTest` passed after fixing license-resource copying and
 content negotiation. The first attempt failed while another Maven build was
