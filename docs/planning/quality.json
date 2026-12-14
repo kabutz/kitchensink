@@ -100,7 +100,9 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "Split into Core registration leaf and Manufacturing domain leaf (shared contract §6)"
+      ]
     },
     {
       "id": "KS-15-002",

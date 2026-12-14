@@ -55,13 +55,13 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Register manufacturing module and add migration block",
-      "assessment": "Manufacturing BOM, routings and work orders exist in files outside the root reactor. It is not registered or integrated.",
+      "objective": "Register the existing erp-manufacturing module in the canonical reactor and application and add its migration location",
+      "assessment": "erp-manufacturing builds outside the root reactor and is absent from erp-app POM/JPMS/@Import and spring.flyway.locations. Registration files are Core-owned (shared contract §6); V14001-V14003 need the KS-00-005 ordering policy to upgrade existing databases.",
       "requirements": [
-        "Complete register manufacturing module and add migration block without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Add the module to the root reactor, erp-app POM, module-info, KitchenSinkApplication @Import and readability checks",
+        "Append the manufacturing migration location; do not edit V14001-V14003",
+        "Prove fresh install, upgrade from the licensed baseline and schema equivalence",
+        "Update module-dependencies, Core handoff and implementation status"
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -69,38 +69,54 @@
         "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
       ],
       "exclude": [
-        "Cross-module architectural redesign",
-        "Invented production accounting or security guarantees",
-        "Unrelated refactoring or framework replacement"
+        "Edits inside erp-manufacturing/ (report defects to Manufacturing)",
+        "Canonical navigation/UI shell changes",
+        "Quality and Service registration",
+        "Enabling out-of-order discovery (KS-00-005)"
       ],
-      "role": "06",
+      "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Manufacturing (06) collaborator: module defects via Manufacturing issues",
+        "Integration (08) owner-assigned fresh/upgrade review"
       ],
       "modules": [
-        "module:manufacturing"
+        "module:manufacturing",
+        "module:architecture"
       ],
       "files": [
-        "erp-manufacturing/src/main/java"
+        "pom.xml",
+        "erp-app/pom.xml",
+        "erp-app/src/main/java/module-info.java",
+        "erp-app/src/main/java/org/kitchensink/erp/app/KitchenSinkApplication.java",
+        "erp-app/src/main/resources/application.properties",
+        "erp-app/src/test/java/org/kitchensink/erp/app",
+        "docs/module-dependencies.md",
+        "docs/agents/core/handoff.md",
+        "docs/implementation-status.md"
       ],
       "acceptance": [
-        "Observable behavior for register manufacturing module and add migration block is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Reactor builds erp-manufacturing and the context starts with ManufacturingConfiguration",
+        "Fresh database applies V14001-V14003",
+        "Licensed-baseline database upgrades, records OUT_OF_ORDER and re-validates on restart",
+        "Fresh and upgraded manufacturing schemas are equivalent; ./mvnw clean verify passes"
       ],
       "regressions": [
-        "Register manufacturing module and add migration block: positive, negative, duplicate and boundary behavior",
-        "Entity isolation and persistence reload",
-        "Viewer/role denial and failure recovery"
+        "Context and module readability",
+        "Fresh-install manufacturing tables",
+        "Upgrade from baseline without V14xxx and restart validation",
+        "Fresh versus upgraded schema equivalence"
       ],
       "priority": "P1",
       "loc": {
-        "production": 180,
-        "tests": 320,
-        "docs": 35
+        "production": 60,
+        "tests": 150,
+        "docs": 40
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "external_depends_on": [
+        "KS-00-005"
+      ]
     },
     {
       "id": "KS-14-002",
