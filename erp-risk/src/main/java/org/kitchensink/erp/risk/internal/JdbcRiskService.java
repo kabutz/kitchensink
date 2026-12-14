@@ -515,7 +515,18 @@ public final class JdbcRiskService implements RiskService {
         FxAccumulator fx = new FxAccumulator();
         Map<Long, Agg> bySupplier = new LinkedHashMap<>();
 
-        for (PayableInvoice invoice : allPostedOpenAp(actor, entityId)) {
+        Map<PoLineKey, BigDecimal> billedQuantities = new HashMap<>();
+        for (PayableInvoice invoice : allPostedAp(actor, entityId)) {
+            // Settled/credited invoices still cover billed PO units: neither reopens the order.
+            if (invoice.purchaseOrderId() != null) {
+                for (var line : invoice.lines()) {
+                    billedQuantities.merge(new PoLineKey(invoice.purchaseOrderId(),
+                            line.purchaseOrderLineNumber()), line.quantity(), BigDecimal::add);
+                }
+            }
+            if (invoice.openBalance().signum() <= 0) {
+                continue;
+            }
             Converted c = toFunctional(actor, entityId, invoice.currency(), functional,
                     invoice.openBalance(), date, fx);
             Agg agg = bySupplier.computeIfAbsent(invoice.supplierId(),
@@ -527,7 +538,10 @@ public final class JdbcRiskService implements RiskService {
         for (PurchaseOrder order : allOpenPurchaseOrders(actor, entityId)) {
             BigDecimal openPo = ZERO;
             for (PurchaseOrderLine line : order.lines()) {
-                BigDecimal outstanding = line.outstandingQuantity();
+                BigDecimal billed = billedQuantities.getOrDefault(
+                        new PoLineKey(order.id(), line.lineNumber()), BigDecimal.ZERO);
+                BigDecimal outstanding = line.orderedQuantity().subtract(line.cancelledQuantity())
+                        .subtract(line.receivedQuantity().max(billed)).max(BigDecimal.ZERO);
                 if (outstanding.signum() <= 0) {
                     continue;
                 }
@@ -979,16 +993,23 @@ public final class JdbcRiskService implements RiskService {
     }
 
     private List<PayableInvoice> allPostedOpenAp(Actor actor, long entityId) {
+        return allPostedAp(actor, entityId).stream()
+                .filter(invoice -> invoice.openBalance().signum() > 0).toList();
+    }
+
+    /**
+     * Reads posted AP including settled invoices so billed PO quantities remain covered.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @return posted invoice snapshots across every page
+     */
+    private List<PayableInvoice> allPostedAp(Actor actor, long entityId) {
         List<PayableInvoice> result = new ArrayList<>();
         int page = 0;
         while (true) {
             var batch = payables.searchInvoices(actor, entityId, "", PayableInvoiceStatus.POSTED,
                     page, 100);
-            for (PayableInvoice invoice : batch.entries()) {
-                if (invoice.openBalance().signum() > 0) {
-                    result.add(invoice);
-                }
-            }
+            result.addAll(batch.entries());
             if (!batch.hasNext()) {
                 break;
             }
@@ -1392,6 +1413,13 @@ public final class JdbcRiskService implements RiskService {
         }
         return date;
     }
+
+    /**
+     * Identifies a PO line within this query's selected legal entity.
+     * @param orderId public Procurement order identifier
+     * @param lineNumber line number within that order
+     */
+    private record PoLineKey(long orderId, int lineNumber) {}
 
     private record Converted(BigDecimal amount, boolean missing) {}
 
