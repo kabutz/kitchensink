@@ -633,6 +633,36 @@ The earlier V05002 validation failure is resolved for the default demo
 database by the user-requested reset. No migrations were ignored or run out of
 order, and no migration history was repaired or rewritten.
 
+## Storefront failed-payment replay and recovery — issue #192
+
+`StorefrontCheckoutReplayTest.declinedCheckoutReplayIsStableAndRecoveryUsesNewRequestKey`
+confirms a committed decline is immutable: an exact same-key retry returns the
+same `DECLINED` snapshot, changing that key's outcome to approval is rejected
+without another checkout or audit, and a new key can create a separate
+`APPROVED_PENDING_WORKFLOW` snapshot. The test verifies independent committed
+reads, entity/persona scope, Viewer write denial, no stock movement and no
+declined-cart rebuild. Existing service behavior already satisfies these
+conditions; no runtime logic, API signature or migration changed. Javadoc,
+README and SF-005/SF-006 rule evidence now define the request-key semantics.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-storefront -am
+-Dtest=StorefrontCheckoutReplayTest -Dsurefire.failIfNoSpecifiedTests=false test`
+passed 1/1. Full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-storefront -am verify`
+passed all eight reactor modules and all seven Storefront tests, with no
+failures, errors or skips. Packaged verification completed all 24 modules and
+passed `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving`
+(1/1). Scoped Javadocs succeeded across the eight Storefront reactor modules;
+14 existing missing-parameter warnings remain in API record docs.
+
+Root `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify`
+still has the single known issue #50 failure at
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+(`DistributionIT.java:392`): 15/16 acceptance tests passed, with 0 errors or
+skips. The test expects Viewer fallback immediately after creating entity two,
+although PL-022 grants Viewer access by default; no Platform or acceptance-test
+files changed for issue #192.
+
 ## Issue #80 fiscal-close and reversal controls
 
 Accounting now rejects a reversal date earlier than its original journal.
