@@ -250,10 +250,10 @@ verify` passed all 504 tests (0 failures, errors, or skips); all 17
 Added `SalesServiceTest.amendmentAndBillingBoundariesReconcile` for the
 reserved-plus-shipped amendment floor, equality, invalid lower quantities,
 quote acceptance limits, exact shipped/invoiced remainder, retry recovery,
-entity scope and Viewer denial. Added
-`SalesConcurrencyTest.concurrentInvoiceAllocationsCannotExceedShippedQuantity`
-to race distinct source keys against one shipped quantity and verify only one
-allocation, history event and audit record commit. Javadocs, the Sales README,
+entity scope and Viewer denial. Expanded
+`SalesConcurrencyTest.concurrentFulfillmentAndInvoiceRetriesPreserveQuantityLimits`
+to race distinct invoice keys against one shipped quantity and verify concurrent
+exact fulfillment and invoice retries do not duplicate side effects. Javadocs, the Sales README,
 SA-001/004/010/011 evidence and the module status row now describe these
 boundaries. The first quote-bound test draft used initial partial-conversion
 quantity; it was corrected to assert the documented accepted-quote limit. No
