@@ -38,3 +38,13 @@ The 1,000 production LOC ceiling is a planning target; actual diff additions and
 ## Scope and limitations
 
 These are operating instructions, not a generated backlog or a live repository audit. Existing role ownership, technical/business requirements and full release criteria are preserved; their former execution lists are now reference maps only. The root policy is supplied as a mergeable snippet because the current root AGENTS.md was not provided. The planning agent's own instructions are separate and are not replaced here.
+
+## Licensing and provenance
+
+License new project-owned files under `AGPL-3.0-or-later` and add the
+appropriate SPDX identifier when creating them. Preserve existing licensing
+and AI provenance notices, third-party terms and attributions. Do not add
+incompatibly licensed material; report unresolved licensing questions. New
+SQL migrations require SPDX headers. Applied versioned migrations are immutable
+after the one-time licensing baseline established by issue #304. Run
+`scripts/check-licenses.sh` before submitting a pull request.

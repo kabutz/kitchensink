@@ -44,3 +44,13 @@ For this session, completion is measured only against the assigned issue's accep
 Inspect existing in-progress work and review requests before claiming an issue. If idle, run `./scripts/assign-issue.sh logistics --next` from your own repository root. A successful claim is the explicit assignment; do not manually claim issues. Implement only that deliverable or conduct the bounded review, with appropriate tests and documentation. Submit the issue branch and PR or evidence-based review, record actual results and blockers, and update the status according to the shared contract.
 
 After a verified PR is published, linked and marked `status:review`, preserve its branch and ensure the worktree is clean. Request another independent issue without waiting for earlier PRs to merge. Never base new work on an unmerged PR. Prioritize review corrections at safe checkpoints; resume the original issue branch only after coordinating the active slot. If an issue is blocked, checkpoint and report it, then request further work when the active slot is safely released. If no ready work exists, or status is uncertain, stop and report. Never bypass the dispatcher, dependencies or scope boundaries.
+
+## Licensing and provenance
+
+License new project-owned files under `AGPL-3.0-or-later` and add the
+appropriate SPDX identifier when creating them. Preserve existing licensing
+and AI provenance notices, third-party terms and attributions. Do not add
+incompatibly licensed material; report unresolved licensing questions. New
+SQL migrations require SPDX headers. Applied versioned migrations are immutable
+after the one-time licensing baseline established by issue #304. Run
+`scripts/check-licenses.sh` before submitting a pull request.

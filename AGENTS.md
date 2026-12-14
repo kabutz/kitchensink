@@ -222,3 +222,13 @@ Do not modify another agent's worktree.
 Do not automatically update submitted pull requests merely because master has advanced.
 
 Run the appropriate tests after integrating changes from master.
+
+## Licensing and provenance
+
+License new project-owned files under `AGPL-3.0-or-later` and add the
+appropriate SPDX identifier when creating them. Preserve existing licensing
+and AI provenance notices, third-party terms and attributions. Do not add
+incompatibly licensed material; report unresolved licensing questions. New
+SQL migrations require SPDX headers. Applied versioned migrations are immutable
+after the one-time licensing baseline established by issue #304. Run
+`scripts/check-licenses.sh` before submitting a pull request.

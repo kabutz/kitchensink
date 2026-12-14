@@ -128,6 +128,15 @@ versioned migrations must again remain immutable and new migrations must
 contain their SPDX header from creation. See the [operator guide](operator-guide.md#transition-to-the-licensed-migration-baseline)
 for the development-database transition and its administrative safeguards.
 
+Run `./scripts/check-licenses.sh` before submitting changes. It requires
+Python 3.11 or later and Git; it examines tracked files, staged additions
+and non-ignored new files without rewriting them. Run its regression cases
+with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.test_check_licenses`.
+Third-party Maven Wrapper scripts and the unmodified GNU and Bootstrap
+license texts are explicit exceptions; other formats without safe inline
+comments use `REUSE.toml`. Unresolved third-party or ownership questions must
+be reviewed, not silently exempted.
+
 ## Business data conventions
 
 - Use `BigDecimal` for monetary and quantity values; money always carries an

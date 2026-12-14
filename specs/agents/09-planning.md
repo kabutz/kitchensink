@@ -133,3 +133,13 @@ Produce:
 Do not modify application source code.
 
 Subscriptions (spec 20) and Fixed Assets (spec 19) were the pilot modules. Continue with the remaining specifications without further approval, recording progress in `docs/planning/progress.md`.
+
+## Licensing and provenance
+
+License new project-owned files under `AGPL-3.0-or-later` and add the
+appropriate SPDX identifier when creating them. Preserve existing licensing
+and AI provenance notices, third-party terms and attributions. Do not add
+incompatibly licensed material; report unresolved licensing questions. New
+SQL migrations require SPDX headers. Applied versioned migrations are immutable
+after the one-time licensing baseline established by issue #304. Run
+`scripts/check-licenses.sh` before submitting a pull request.

@@ -54,6 +54,37 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
+### AGPL licensing migration — issue #304 — in progress
+
+The project license election and direct SPDX headers have been added, including
+the one-time comment-only change to all 72 tracked Flyway SQL migrations.
+Removing the new comment reproduced each original migration byte for byte.
+The instructor-only project specification is included under the owner's
+clarification; separately developed course materials are outside the repository.
+
+The license checker has nine passing isolated regression cases. Its repository
+run still reports three UI reference PNGs whose ownership/licensing is pending
+review. The Maven dependency tree reported 97 distinct third-party artifacts
+in the reactor through `erp-app`; 15 lacked a license declaration in their
+individual local POM and require further investigation. The third-party audit
+and compatibility review are incomplete. External metadata identifies project
+licenses without asserting unknown copyright ownership; it has not been
+verified as complete REUSE compliance. The checker reads the working-tree
+contents of staged paths, not a separate staged snapshot; staged and unstaged
+versions that differ still require explicit handling before the checker can
+serve as a release gate.
+
+The focused `UiWebTest` passed after fixing license-resource copying and
+content negotiation. The first attempt failed while another Maven build was
+running in the same worktree; a subsequent clean test found and exposed the
+resource issues. Java 25 `./mvnw -B clean verify` passed with 18 packaged
+integration tests and both new app test classes. The new named-module test
+checked the complete license and configured source link before and after a
+restart against a temporary file database. The distribution included the GNU
+license and incomplete notice documents, and the app JAR included the exact
+license text. The third-party notice was subsequently expanded with pending
+audit details, so the generated copy predates that documentation update.
+
 ### Pricing promotion/coupon boundaries — issue #71 — 2026-12-13
 
 The test-first exact-tie case exposed an inaccurate quote trace: the non-stackable
