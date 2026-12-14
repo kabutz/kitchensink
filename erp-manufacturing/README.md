@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, routings, work centers and draft work orders. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create purchase orders, or post accounting entries. Persisted work orders stop at draft/cancellation and do not release or start production. Module-owned BOM editor/explosion, scheduling/configuration and work-order list/detail pages are implemented, but Core has not registered Manufacturing in the root reactor or canonical app, so the routes are not yet part of the integrated application.
+This module contains deterministic BOM explosion, MRP netting, date-level capacity scheduling and production-cost variance calculations, plus entity-scoped persisted BOM revisions, MRP plan runs, routings, work centers and draft work orders. The persisted services use Catalog and Platform public APIs and own only Manufacturing tables; they do not read or write Inventory data, reserve capacity or stock, create purchase orders, or post accounting entries. Persisted work orders stop at draft/cancellation and do not release or start production; MRP suggestions remain in the `PLANNED` state. Module-owned BOM editor/explosion, scheduling/configuration and work-order list/detail pages are implemented, but Core has not registered Manufacturing in the root reactor or canonical app, so the routes are not yet part of the integrated application. MRP currently has no dedicated screen.
 
 ## BOM explosion policy (`MFG-BOM-01`)
 
@@ -26,7 +26,15 @@ The persisted service delegates date selection, scrap gross-up, lineage, unit co
 
 `MrpPlanner` nets caller-provided gross demands against usable on-hand stock and future confirmed supply. On-hand snapshots must be available on or before the planning date; open purchase/work-order supplies must be dated in the future, so overdue promises cannot be mistaken for available stock. It does not retrieve inventory, create work orders or purchase orders, reserve stock or post cost. The caller must filter out reserved, quarantined, expired and otherwise unavailable quantities before creating `MrpSupply` snapshots. On future dates, confirmed receipts are available before same-day demand. If the projected quantity falls below safety stock, the planner suggests the smallest order multiple that covers the shortage and minimum order quantity; suggestions feed later projected dates. Lead times use calendar days, and release dates before the planning date are marked expedited. Arithmetic stays exact `BigDecimal` with no rounding.
 
-Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, safety stock 1, minimum order 5, order multiple 4 and ten calendar days' lead time produce a shortage of 6, a preview suggestion of 8, projected ending balance 3 and release date 2026-03-26 (expedited). No order is persisted.
+Worked example: at 2026-04-01, 2 `EA` on hand, demand of 7 `EA` on 2026-04-05, safety stock 1, minimum order 5, order multiple 4 and ten calendar days' lead time produce a shortage of 6, a preview suggestion of 8, projected ending balance 3 and release date 2026-03-26 (expedited). The pure `MrpPlanner` returns a preview; persisted runs are described below.
+
+## Persisted MRP plan runs (issue #153)
+
+`MrpPlanService.createPlan` runs `MrpPlanner` over caller-supplied `MrpPlanRequest` snapshots, verifies that every referenced SKU and base unit belongs to the selected entity through Catalog's public API, and atomically stores the original demand, supply and policy rows, calculated SKU balances, planned-order suggestions, source references, creation history and Platform audit event using `V14004`. Run detail reloads the input snapshots and result; bounded search accepts an optional inclusive planning-date range and returns stable pages.
+
+The request key is unique per legal entity. A SHA-256 fingerprint of the full input makes numerically equivalent `BigDecimal` scales replay the original run and stable planned-order IDs; changed input under the same key is rejected. An entity-scoped database lock serializes concurrent requests, and all input, result, history and audit rows roll back together on failure.
+
+Persisted suggestions remain `PLANNED`: they are not purchase orders or released work orders, and they do not reserve or change stock, capacity, WIP or accounting. Supply classifications and usable quantities are still caller-attested; this service does not query Inventory or Procurement and does not calculate money. Cross-module snapshots remain blocked until their public contracts support the required availability and quarantine semantics. The service is available when the standalone Manufacturing configuration is composed; there is not yet a user-facing MRP page or canonical-app route.
 
 ## Combined BOM-to-MRP preview (`MFG-MRP-BOM-01`)
 
@@ -89,6 +97,11 @@ Worked example: a planned 10 `EA` report contains 6.5 good and 0.5 scrap, leavin
 | Dated suggestions and lead-time boundary | MFG-MRP-03 | `exactLeadTimeBoundaryIsNotExpeditedAndRepeatedPlanningIsDeterministic`, `emitsDatedSuggestionsAndCarriesEarlierSuggestionsIntoLaterNetting` |
 | Exact arithmetic and input validation | MFG-MRP-04 | `preservesExactFractionalQuantitiesAndSortsSkuPlans`, `rejectsInvalidHorizonPoliciesReferencesUnitsAndUnavailableDates` |
 | Multilevel BOM-to-MRP netting and reproducibility | MFG-MRP-BOM-01 | `explodesMultilevelProductionDemandAndNetsAllMaterialLevels`, `combinesSameSkuRequirementsWithStableSourceReferences`, `rejectsDuplicateReferencesOutOfHorizonDemandsCyclesAndMissingPolicies` |
+| Persisted input/output snapshots and exact numeric retry | Issue #153 | `MrpPlanServiceTest.persistsDatedBalancesAndPlannedOrdersAndReturnsExactRetry` |
+| Changed request, Catalog SKU/unit validation and administrator-only creation | Issue #153 | `MrpPlanServiceTest.rejectsChangedRetryAndInvalidSkuSnapshotsWithoutWrites` |
+| Inclusive plan-date search, paging and entity isolation | Issue #153 | `MrpPlanServiceTest.searchesInclusiveDateRangesAndKeepsRunsEntityScoped` |
+| Atomic input, balance, planned-order and audit rollback | Issue #153 | `MrpPlanServiceTest.rollsBackHeaderBalancesAndAuditWhenOrderInsertFails` |
+| Concurrent exact request retries | Issue #153 | `MrpPlanServiceTest.concurrentExactRetriesCreateOnlyOneRunAndOrder` |
 | Setup/run capacity calculation and backward operations | MFG-ROUTE-01 | `schedulesOperationsBackwardUsingSetupRunRateAndExistingCapacity`, `preservesExactFractionalMinuteArithmetic` |
 | Split-day allocation and route precedence | MFG-ROUTE-02 | `splitsOperationAcrossDailyWindowsInLatestFirstAllocationOrder`, `enforcesRoutingSequenceDateDeadline` |
 | Capacity conflict priority and rollback | MFG-ROUTE-03 | `reportsCapacityAfterExistingCommitmentsAndOrdersByDueDate`, `releasesTentativeCapacityWhenAnEarlierOperationCannotFit` |
