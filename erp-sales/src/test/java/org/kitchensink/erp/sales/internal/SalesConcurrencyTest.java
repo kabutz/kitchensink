@@ -21,6 +21,7 @@ import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
@@ -52,6 +53,7 @@ class SalesConcurrencyTest {
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
     @Autowired private InventoryService inventory;
+    @Autowired private PlatformService platform;
     @Autowired private JdbcTemplate jdbc;
 
     /** Serializes two concurrent identical reference/payload commands to one persisted order. */
@@ -140,6 +142,83 @@ class SalesConcurrencyTest {
             assertEquals(1, sales.reservations(ADMIN, 1, orderId).size());
             assertEquals(new BigDecimal("1.000000"),
                     sales.order(ADMIN, 1, orderId).lines().getFirst().reservedQuantity());
+        }
+    }
+
+    /** Competing invoice keys serialize so total allocation never exceeds shipped quantity. */
+    @Test
+    void concurrentInvoiceAllocationsCannotExceedShippedQuantity() throws Exception {
+        long accountId = crm.createAccount(ADMIN, 1, "SA-BILL-RACE-CUSTOMER", "Billing Race Customer",
+                AccountType.ORGANIZATION, null, "SA-BILL-RACE-CUSTOMER-ID", null);
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        catalog.createFamily(ADMIN, 1, "SA-BILL-RACE-FAMILY", "Billing Race Family");
+        catalog.createCategory(ADMIN, 1, "SA-BILL-RACE-CATEGORY", "Billing Race Category", null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long skuId = catalog.createProduct(ADMIN, 1, "SA-BILL-RACE-SKU", "Billing Race Product",
+                "SA-BILL-RACE-FAMILY", "SA-BILL-RACE-CATEGORY", "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "SA-BILL-RACE-BOOK", "Billing Race Book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("25.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        long warehouseId = inventory.createWarehouse(ADMIN, 1, "SA-BILL-RACE-WH", "Billing Race Warehouse", null);
+        long binId = inventory.createBin(ADMIN, 1, warehouseId, "MAIN", "Main bin");
+        LocalDate date = LocalDate.of(2030, 6, 15);
+        long receiptId = inventory.createReceipt(ADMIN, 1, "SA-BILL-RACE-RECEIPT", binId, date,
+                "One shipped unit", List.of(new StockItemRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("10.00"), null, null, List.of(), "Race-test stock")));
+        inventory.postReceipt(ADMIN, 1, receiptId);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-BILL-RACE-ORDER", accountId, priceBookId,
+                date, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-BILL-RACE-RESERVATION",
+                BigDecimal.ONE, date, null, null);
+        sales.fulfillReservation(ADMIN, 1, reservationId, "SA-BILL-RACE-FULFILLMENT");
+        int auditBefore = platform.audit(ADMIN).size();
+        int historyBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> allocateAfterRelease(ready, start, orderId, "SA-BILL-RACE-KEY-A"));
+            var second = executor.submit(() -> allocateAfterRelease(ready, start, orderId, "SA-BILL-RACE-KEY-B"));
+            boolean bothReady = ready.await(5, TimeUnit.SECONDS);
+            start.countDown();
+            assertTrue(bothReady);
+            boolean firstAllocated = first.get(10, TimeUnit.SECONDS);
+            boolean secondAllocated = second.get(10, TimeUnit.SECONDS);
+
+            assertTrue(firstAllocated ^ secondAllocated);
+            assertEquals(new BigDecimal("0.750000"),
+                    sales.order(ADMIN, 1, orderId).lines().getFirst().invoicedQuantity());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                    + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+            assertEquals(historyBefore + 1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                    + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+            assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
+            var billing = sales.billingCandidates(ADMIN, 1, "SA-BILL-RACE-ORDER", 0, 10);
+            assertEquals(1, billing.total());
+            assertEquals(new BigDecimal("0.250000"), billing.entries().getFirst().billableQuantity());
+        }
+    }
+
+    /** Attempts one allocation after both concurrent workers reach the start gate. */
+    private boolean allocateAfterRelease(CountDownLatch ready, CountDownLatch start,
+                                         long orderId, String sourceKey) throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent Sales billing allocation was not released.");
+        }
+        try {
+            sales.recordInvoicedQuantity(ADMIN, 1, sourceKey, orderId, 1, new BigDecimal("0.750000"));
+            return true;
+        } catch (IllegalArgumentException expected) {
+            return false;
         }
     }
 

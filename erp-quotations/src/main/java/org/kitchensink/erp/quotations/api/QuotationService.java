@@ -58,7 +58,21 @@ public interface QuotationService {
     /** Expires an approved revision when the supplied business date is after its valid-through date. */
     void expireRevision(Actor actor, long entityId, long quoteId, int revisionNumber, LocalDate businessDate);
 
-    /** Accepts only the current approved revision and snapshots one alternative and selected optional lines. */
+    /**
+     * Accepts only the current approved, unexpired revision and snapshots one alternative with its required
+     * and selected optional lines. An exact committed retry with the same revision, alternative and optional-line
+     * selection is a no-op; a changed retry is rejected without adding acceptance, history or audit effects.
+     *
+     * @param actor administrator recording acceptance
+     * @param entityId owning legal entity
+     * @param quoteId quote whose current revision is accepted
+     * @param revisionNumber current revision being accepted
+     * @param alternativeCode reviewed alternative to accept
+     * @param selectedOptionalLineNumbers optional line numbers to include
+     * @throws IllegalArgumentException if the revision is invalid or expired, or acceptance differs from an
+     *                                    existing accepted selection
+     * @throws SecurityException if the actor is not an administrator
+     */
     void acceptRevision(Actor actor, long entityId, long quoteId, int revisionNumber,
                         String alternativeCode, List<Integer> selectedOptionalLineNumbers);
 

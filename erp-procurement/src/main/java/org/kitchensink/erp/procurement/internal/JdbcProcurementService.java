@@ -1161,8 +1161,10 @@ public class JdbcProcurementService implements ProcurementService {
         if (date.isBefore(receipt.receivedOn())) {
             throw new IllegalArgumentException("Vendor return date cannot precede receipt.");
         }
-        BigDecimal returned = jdbc.queryForObject("SELECT COALESCE(SUM(quantity), 0) "
-                        + "FROM procurement_supplier_return WHERE entity_id = ? AND receipt_id = ? AND line_number = ?",
+        BigDecimal returned = jdbc.queryForObject("SELECT COALESCE(SUM(r.quantity), 0) "
+                        + "FROM procurement_supplier_return r WHERE r.entity_id = ? AND r.receipt_id = ? "
+                        + "AND r.line_number = ? AND NOT EXISTS (SELECT 1 FROM procurement_supplier_return_reversal x "
+                        + "WHERE x.entity_id = r.entity_id AND x.supplier_return_id = r.id)",
                 BigDecimal.class, entityId, receiptId, lineNumber);
         if (returned.add(qty).compareTo(receivedLine.quantity()) > 0) {
             throw new IllegalArgumentException("Vendor return quantity exceeds received quantity for this receipt line.");
@@ -1181,23 +1183,89 @@ public class JdbcProcurementService implements ProcurementService {
     }
 
     @Override
+    @Transactional
+    public long reverseSupplierReturn(Actor actor, long entityId, long supplierReturnId, String reference,
+                                      LocalDate reversedOn, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, "Vendor return reversal reference", 40);
+        LocalDate date = date(reversedOn, "Return reversal date");
+        String note = required(reason, 240, "Return reversal reason");
+        List<ReturnReversalSnapshot> previous = jdbc.query("SELECT id, supplier_return_id, reversed_on, reason "
+                        + "FROM procurement_supplier_return_reversal WHERE entity_id = ? AND reference = ?",
+                (rs, row) -> new ReturnReversalSnapshot(rs.getLong("id"), rs.getLong("supplier_return_id"),
+                        rs.getDate("reversed_on").toLocalDate(), rs.getString("reason")),
+                entityId, ref);
+        if (!previous.isEmpty()) {
+            ReturnReversalSnapshot prior = previous.getFirst();
+            if (prior.supplierReturnId() != supplierReturnId || !prior.reversedOn().equals(date)
+                    || !prior.reason().equals(note)) {
+                throw new IllegalArgumentException("Vendor return reversal reference already belongs to a different request.");
+            }
+            return prior.id();
+        }
+        ReturnForReversal original = jdbc.query("SELECT receipt_id, line_number, quantity, returned_on "
+                        + "FROM procurement_supplier_return WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new ReturnForReversal(rs.getLong("receipt_id"), rs.getInt("line_number"),
+                        rs.getBigDecimal("quantity"), rs.getDate("returned_on").toLocalDate()),
+                entityId, supplierReturnId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Vendor return not found."));
+        if (date.isBefore(original.returnedOn())) {
+            throw new IllegalArgumentException("Return reversal date cannot precede the vendor return.");
+        }
+        if (count("SELECT COUNT(*) FROM procurement_supplier_return_reversal "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", entityId, supplierReturnId) > 0) {
+            throw new IllegalArgumentException("Vendor return has already been reversed.");
+        }
+        PurchaseReceipt receipt = receipt(actor, entityId, original.receiptId());
+        PurchaseReceiptLine receivedLine = receipt.lines().stream()
+                .filter(line -> line.lineNumber() == original.lineNumber()).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Receipt line not found."));
+        PurchaseOrder order = purchaseOrder(actor, entityId, receipt.purchaseOrderId());
+        PurchaseOrderLine orderLine = orderLine(order, receivedLine.orderLineNumber());
+        if (orderLine.returnedQuantity().compareTo(original.quantity()) < 0) {
+            throw new IllegalArgumentException("Purchase-order returned quantity is inconsistent with vendor return.");
+        }
+        long id = insertId("INSERT INTO procurement_supplier_return_reversal "
+                        + "(entity_id, supplier_return_id, reference, reversed_on, reason, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, supplierReturnId, ref, date, note, actor.id());
+        int updated = jdbc.update("UPDATE procurement_purchase_order_line "
+                        + "SET returned_quantity = returned_quantity - ? "
+                        + "WHERE entity_id = ? AND purchase_order_id = ? AND line_number = ? "
+                        + "AND returned_quantity >= ?",
+                original.quantity(), entityId, order.id(), orderLine.lineNumber(), original.quantity());
+        if (updated != 1) {
+            throw new IllegalArgumentException("Purchase-order returned quantity is inconsistent with vendor return.");
+        }
+        history(actor, entityId, "RETURN", supplierReturnId, "REVERSED", note);
+        audit(actor, "Vendor return reversal recorded: " + ref + " (physical and journal effects remain with Workflow)");
+        return id;
+    }
+
+    @Override
     public ProcurementPage<SupplierReturn> searchSupplierReturns(Actor actor, long entityId, String text,
                                                                   int page, int size) {
         authorizeRead(actor, entityId);
         validateSearch(text, null, Set.of(), page, size);
         String filter = text.toLowerCase(Locale.ROOT);
         String from = " FROM procurement_supplier_return r WHERE r.entity_id = ? AND (? = '' "
-                + "OR LOCATE(?, LOWER(r.reference)) > 0 OR LOCATE(?, LOWER(r.reason)) > 0 "
-                + "OR EXISTS (SELECT 1 FROM procurement_receipt p WHERE p.entity_id = r.entity_id "
-                + "AND p.id = r.receipt_id AND LOCATE(?, LOWER(p.reference)) > 0))";
+                        + "OR LOCATE(?, LOWER(r.reference)) > 0 OR LOCATE(?, LOWER(r.reason)) > 0 "
+                        + "OR EXISTS (SELECT 1 FROM procurement_receipt p WHERE p.entity_id = r.entity_id "
+                        + "AND p.id = r.receipt_id AND LOCATE(?, LOWER(p.reference)) > 0) "
+                        + "OR EXISTS (SELECT 1 FROM procurement_supplier_return_reversal x "
+                        + "WHERE x.entity_id = r.entity_id AND x.supplier_return_id = r.id "
+                        + "AND (LOCATE(?, LOWER(x.reference)) > 0 OR LOCATE(?, LOWER(x.reason)) > 0)))";
         List<SupplierReturn> records = jdbc.query("SELECT r.id, r.reference, r.receipt_id, r.line_number, "
-                        + "r.quantity, r.returned_on, r.reason, r.status" + from
+                        + "r.quantity, r.returned_on, r.reason, CASE WHEN EXISTS (SELECT 1 "
+                        + "FROM procurement_supplier_return_reversal x WHERE x.entity_id = r.entity_id "
+                        + "AND x.supplier_return_id = r.id) THEN 'REVERSED' ELSE r.status END AS status" + from
                         + " ORDER BY r.returned_on DESC, r.id DESC LIMIT ? OFFSET ?",
                 (rs, row) -> new SupplierReturn(rs.getLong("id"), rs.getString("reference"),
                         rs.getLong("receipt_id"), rs.getInt("line_number"), rs.getBigDecimal("quantity"),
                         rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status")),
-                entityId, filter, filter, filter, filter, size, (long) page * size);
-        long total = count("SELECT COUNT(*)" + from, entityId, filter, filter, filter, filter);
+                entityId, filter, filter, filter, filter, filter, filter, size, (long) page * size);
+        long total = count("SELECT COUNT(*)" + from, entityId, filter, filter, filter, filter, filter, filter);
         return new ProcurementPage<>(records, total, page, size, (long) (page + 1) * size < total);
     }
 
@@ -1658,7 +1726,9 @@ public class JdbcProcurementService implements ProcurementService {
     private record OrderHeader(long id, String reference, long supplierId, String supplierName, String currency,
                                LocalDate orderDate, String status) {}
     private record ReceiptHeader(long id, long purchaseOrderId, String reference, String sourceKey,
-                                 LocalDate receivedOn, String status) {}
+                                  LocalDate receivedOn, String status) {}
+    private record ReturnReversalSnapshot(long id, long supplierReturnId, LocalDate reversedOn, String reason) {}
+    private record ReturnForReversal(long receiptId, int lineNumber, BigDecimal quantity, LocalDate returnedOn) {}
     private record ReceiptInput(PurchaseOrderLine orderLine, BigDecimal quantity, String unitCode,
                                 String lotCode, String serial) {}
 }
