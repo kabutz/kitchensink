@@ -136,7 +136,8 @@ public interface ReceivablesService {
 
     /**
      * Creates and posts a customer payment receipt atomically (Dr CASH / Cr AR).
-     * Status starts UNALLOCATED with remaining equal to amount. Idempotent on sourceKey.
+     * Status starts UNALLOCATED with remaining equal to amount. Idempotent on entity + sourceKey
+     * for an exact retry including the reference; conflicting retries reject.
      */
     long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
                        long crmAccountId, BigDecimal amount, String currency, LocalDate paymentDate);

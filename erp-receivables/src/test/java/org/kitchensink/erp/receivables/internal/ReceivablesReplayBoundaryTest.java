@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -35,6 +36,7 @@ import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
+import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesBillingLine;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
@@ -45,7 +47,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-/** Verifies committed invoice and credit replay, failure recovery and transaction boundaries. */
+/** Verifies committed invoice, credit and payment replay, failure recovery and transaction boundaries. */
 @SpringBootTest(classes = ReceivablesTestApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:receivables_replay_boundary;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
@@ -178,6 +180,61 @@ class ReceivablesReplayBoundaryTest {
         assertEquals(DATE.plusDays(30), posted.dueDate());
         assertEquals(new BigDecimal("360.00"), posted.openBalance());
         assertJournalBalanced(posted.journalId(), new BigDecimal("360.00"));
+    }
+
+    @Test
+    void paymentPostingRollsBackLedgerAndReceiptThenRecoversExactlyOnce() {
+        String reference = "AR-RPL-PAYMENT-" + suffix;
+        String sourceKey = "AR-RPL-PAYMENT-KEY-" + suffix;
+        BigDecimal amount = new BigDecimal("100.00");
+        int journalCount = count("accounting_journal", 1);
+        int journalLineCount = count("accounting_journal_line", 1);
+        int paymentCount = count("receivables_payment", 1);
+        int paymentHistoryCount = count("receivables_payment_history", 1);
+        int auditCountBeforeFailure = auditCount();
+        failNextAudit("Receivables payment recorded: " + reference);
+
+        assertThrows(DataIntegrityViolationException.class,
+                () -> receivables.recordPayment(ADMIN, 1, reference, sourceKey, accountId,
+                        amount, "EUR", DATE));
+
+        assertEquals(paymentCount, count("receivables_payment", 1));
+        assertEquals(paymentHistoryCount, count("receivables_payment_history", 1));
+        assertEquals(journalCount, count("accounting_journal", 1));
+        assertEquals(journalLineCount, count("accounting_journal_line", 1));
+        assertEquals(auditCountBeforeFailure, auditCount());
+
+        long paymentId = receivables.recordPayment(ADMIN, 1, reference, sourceKey,
+                accountId, amount, "EUR", DATE);
+        assertEquals(paymentId, receivables.recordPayment(ADMIN, 1, reference, sourceKey,
+                accountId, amount, "EUR", DATE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                reference + "-CHANGED", sourceKey, accountId, amount, "EUR", DATE));
+
+        var payment = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(ReceivablePaymentStatus.UNALLOCATED, payment.status());
+        assertEquals(amount, payment.amount());
+        assertEquals(amount, payment.remainingAmount());
+        assertNotNull(payment.journalId());
+        assertEquals(paymentCount + 1, count("receivables_payment", 1));
+        assertEquals(paymentHistoryCount + 1, count("receivables_payment_history", 1));
+        assertEquals(journalCount + 1, count("accounting_journal", 1));
+        assertEquals(journalLineCount + 2, count("accounting_journal_line", 1));
+        assertEquals(auditCountBeforeFailure + 3, auditCount());
+        assertEquals(1, receivables.paymentHistory(VIEWER, 1, paymentId).size());
+
+        var journal = accounting.journal(VIEWER, 1, payment.journalId());
+        assertEquals("CUSTOMER-PAYMENT", journal.sourceType());
+        assertEquals(reference, journal.sourceReference());
+        assertEquals(2, journal.lines().size());
+        var cash = accounting.requireMappedAccount(VIEWER, 1, AccountRole.CASH);
+        var ar = accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_RECEIVABLE);
+        assertEquals(cash.id(), journal.lines().get(0).accountId());
+        assertEquals(amount, journal.lines().get(0).debit());
+        assertEquals(new BigDecimal("0.00"), journal.lines().get(0).credit());
+        assertEquals(ar.id(), journal.lines().get(1).accountId());
+        assertEquals(new BigDecimal("0.00"), journal.lines().get(1).debit());
+        assertEquals(amount, journal.lines().get(1).credit());
     }
 
     @Test
