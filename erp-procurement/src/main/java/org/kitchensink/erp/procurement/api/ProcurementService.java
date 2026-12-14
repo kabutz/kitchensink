@@ -145,7 +145,15 @@ public interface ProcurementService {
      */
     long returnToSupplier(Actor actor, long entityId, long receiptId, int lineNumber,
                           String reference, BigDecimal quantity, LocalDate returnedOn, String reason);
-    /** Searches vendor returns by reference, receipt or status. */
+    /**
+     * Reverses one recorded vendor return without changing Inventory or journals. The entity/reference
+     * retry key compares the original return, reversal date and reason; exact retries return the same
+     * reversal ID, changed payloads and a second reversal are rejected. The original return stays in
+     * history and its net purchase-order returned quantity is restored transactionally.
+     */
+    long reverseSupplierReturn(Actor actor, long entityId, long supplierReturnId, String reference,
+                               LocalDate reversedOn, String reason);
+    /** Searches vendor returns by original/reversal reference or reason and receipt reference. */
     ProcurementPage<SupplierReturn> searchSupplierReturns(Actor actor, long entityId, String text,
                                                            int page, int size);
 
