@@ -1075,6 +1075,16 @@ also stop at the unrelated malformed inline tag in
 pending and owns the separate promotion/coupon edits; the Pricing summary row
 was left untouched to avoid overlapping its status update.
 
+## Agent execution policy alignment — 2026-12-14
+
+The high-throughput policy is reflected in the root, Copilot, shared-contract,
+role, planning, dispatcher-prompt and planning-guide instructions. Dispatcher
+assignment locking and dependency validation remain unchanged. Implementation
+work now calls for proportionate targeted verification and immediate
+independent reassignment after a verified PR; Integration and CI own
+full-reactor verification. No application source or runtime behavior changed.
+This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.
+
 ## Project dependency and change-baseline safeguards — issue #175
 
 `ProjectsSafeguardsTest` adds four committed-transaction regressions for
@@ -1188,13 +1198,3 @@ test` passed five focused tests, with 0 failures/errors/skips. Java 25
 verify` completed all 24 reactor entries and passed all 18 packaged
 `DistributionIT` tests, with 0 failures/errors/skips; the accounting CSV download
 and exact totals were verified after file-database restart.
-
-## Agent execution policy alignment — 2026-12-14
-
-The high-throughput policy is reflected in the root, Copilot, shared-contract,
-role, planning, dispatcher-prompt and planning-guide instructions. Dispatcher
-assignment locking and dependency validation remain unchanged. Implementation
-work now calls for proportionate targeted verification and immediate
-independent reassignment after a verified PR; Integration and CI own
-full-reactor verification. No application source or runtime behavior changed.
-This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.
