@@ -97,7 +97,10 @@ public interface TreasuryService {
      * functional amounts and do not post to the GL (cash remains in the company). Cross-currency
      * or unequal functional amounts post the difference only: loss Dr EXPENSE / Cr CASH when
      * {@code functionalFrom > functionalTo}; gain Dr CASH / Cr REVENUE when
-     * {@code functionalTo > functionalFrom}. Book balances move by from/to amounts.
+     * {@code functionalTo > functionalFrom}. The signed FX difference is
+     * {@code functionalFrom - functionalTo}; zero posts no FX journal. Exact retries are scoped
+     * to entity and source key, while a changed payload rejects. Book balances move by from/to
+     * amounts.
      */
     long createTransfer(Actor actor, long entityId, String reference, String sourceKey,
                         long fromBankAccountId, long toBankAccountId,
