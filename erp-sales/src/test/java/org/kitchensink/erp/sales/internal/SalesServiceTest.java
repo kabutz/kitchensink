@@ -39,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Exercises Sales order, credit, conversion, stock, return and billing rules against H2/Flyway. */
@@ -226,8 +227,9 @@ class SalesServiceTest {
         assertTrue(sales.searchOrders(VIEWER, 1, "SA-QUOTE-ORDER", null, 0, 1).hasNext());
     }
 
-    /** Checks split reservations, fulfillment, invoice retry, release and shipped/cancelled reconciliation. */
+    /** Checks split reservations and committed billing retries through shipped/cancelled reconciliation. */
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void reservationFulfillmentBillingAndCancellationReconcile() {
         long bin = stockBin();
         receive(bin, "5");
@@ -267,10 +269,45 @@ class SalesServiceTest {
                 "SA-INVOICE-1-" + suffix, orderId, 1, new BigDecimal("2")));
         assertEquals(new BigDecimal("1.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
                 .entries().getFirst().billableQuantity());
+        var recoveryKey = "SA-INVOICE-OVER-" + suffix;
+        var historyBeforeRecovery = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        var auditBeforeRecovery = platform.audit(ADMIN).size();
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND source_key = ?", Integer.class, recoveryKey));
+
         assertThrows(IllegalArgumentException.class, () -> sales.recordInvoicedQuantity(ADMIN, 1,
-                "SA-INVOICE-OVER-" + suffix, orderId, 1, new BigDecimal("2")));
-        assertEquals(new BigDecimal("1.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
-                .entries().getFirst().billableQuantity());
+                recoveryKey, orderId, 1, new BigDecimal("2")));
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().invoicedQuantity());
+        assertEquals(historyBeforeRecovery, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(auditBeforeRecovery, platform.audit(ADMIN).size());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND source_key = ?", Integer.class, recoveryKey));
+
+        sales.recordInvoicedQuantity(ADMIN, 1, recoveryKey, orderId, 1, BigDecimal.ONE);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND source_key = ?", Integer.class, recoveryKey));
+        assertEquals(new BigDecimal("1.000000"), jdbc.queryForObject("SELECT quantity FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND source_key = ?", BigDecimal.class, recoveryKey));
+        assertEquals(new BigDecimal("2.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().invoicedQuantity());
+        var historyAfterRecovery = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        var auditAfterRecovery = platform.audit(ADMIN).size();
+        assertEquals(historyBeforeRecovery + 1, historyAfterRecovery);
+        assertEquals(auditBeforeRecovery + 1, auditAfterRecovery);
+
+        sales.recordInvoicedQuantity(ADMIN, 1, recoveryKey, orderId, 1, new BigDecimal("1.000000"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+                + "WHERE entity_id = 1 AND source_key = ?", Integer.class, recoveryKey));
+        assertEquals(new BigDecimal("2.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().invoicedQuantity());
+        assertEquals(historyAfterRecovery, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(auditAfterRecovery, platform.audit(ADMIN).size());
+        assertEquals(0, sales.billingCandidates(VIEWER, 1, "", 0, 10).total());
         sales.releaseReservation(ADMIN, 1, secondReservation, "Customer deferred the balance.");
         sales.cancelRemaining(ADMIN, 1, orderId, "Customer cancelled remaining units.");
         var closed = sales.order(ADMIN, 1, orderId);
@@ -280,7 +317,7 @@ class SalesServiceTest {
         assertEquals(new BigDecimal("0.000000"), closed.lines().getFirst().reservedQuantity());
         assertEquals(new BigDecimal("10.00"), closed.commissionEstimate());
         assertThrows(IllegalArgumentException.class, () -> sales.cancelRemaining(ADMIN, 1, orderId, "Again"));
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
         assertEquals(1, inventory.searchMovements(VIEWER, 1, "RSV-SO-", 0, 100).entries().size());
     }
