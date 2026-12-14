@@ -106,7 +106,19 @@ public interface RiskService {
      */
     CustomerCreditExposure exposure(Actor actor, long entityId, long crmAccountId, LocalDate asOf);
 
-    /** Supplier concentration from open AP + open PO by supplier. */
+    /**
+     * Computes supplier concentration from open posted AP and unreceived, unbilled PO net.
+     * A PO line contributes {@code max(0, ordered - cancelled - max(received, billed)) * price};
+     * billed is the lifetime posted invoice quantity, including settled or credited invoices.
+     * Credits/payments reduce AP without reopening PO quantities. See {@link SupplierConcentration}.
+     *
+     * @param actor persona with read access to the selected entity
+     * @param entityId owning legal entity
+     * @param asOf conversion-rate date; the query reads current source states
+     * @return functional-currency totals, supplier shares and concentration indices
+     * @throws IllegalArgumentException if the entity or date is invalid
+     * @throws SecurityException if the persona cannot read this entity
+     */
     SupplierConcentration concentration(Actor actor, long entityId, LocalDate asOf);
 
     /** Overdue AR and AP aging buckets from Receivables/Payables public APIs. */

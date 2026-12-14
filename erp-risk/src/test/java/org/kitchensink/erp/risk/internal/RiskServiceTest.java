@@ -607,6 +607,136 @@ class RiskServiceTest {
         assertTrue(missingFx.missingFxCurrencies().contains("USD/EUR"));
     }
 
+    /** A posted invoice can cover unreceived PO units after an explicit AP exception approval. */
+    @Test
+    void supplierInvoicesExcludeBilledPendingReceipts() {
+        long orderId = createAcknowledgedPo(supplierId, new BigDecimal("10"), new BigDecimal("50.00"));
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "RK-EARLY-AP-" + suffix,
+                "RK-EARLY-KEY-" + suffix, supplierId, orderId, DATE, "RK-EARLY-SUP-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("5"),
+                        new BigDecimal("50.00"), taxCategory, null, null)));
+        assertEquals(new BigDecimal("500.00"), risk.concentration(VIEWER, 1, DATE).totalOpenFunctional());
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        payables.submitForApproval(ADMIN, 1, invoiceId, "Approve invoicing ahead of receipt");
+        payables.approve(ADMIN, 1, invoiceId, "Approved simulated advance invoice");
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        var concentration = risk.concentration(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("550.00"), concentration.totalOpenFunctional());
+        assertEquals(new BigDecimal("300.00"), concentration.shares().getFirst().openApFunctional());
+        assertEquals(new BigDecimal("250.00"), concentration.shares().getFirst().openPoFunctional());
+        assertEquals(new BigDecimal("10000.0000"), concentration.herfindahlIndex());
+        assertEquals(invoiceId, payables.createSupplierInvoice(ADMIN, 1, "RK-EARLY-AP-" + suffix,
+                "RK-EARLY-KEY-" + suffix, supplierId, orderId, DATE, "RK-EARLY-SUP-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("5"),
+                        new BigDecimal("50.00"), taxCategory, null, null))));
+        assertThrows(IllegalArgumentException.class, () -> payables.postInvoice(ADMIN, 1, invoiceId));
+        assertEquals(concentration, risk.concentration(VIEWER, 1, DATE));
+        var receiptLines = List.of(new org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest(
+                1, new BigDecimal("2"), "EA", null, null));
+        long receiptId = procurement.recordReceipt(ADMIN, 1, orderId, "RK-EARLY-REC-" + suffix,
+                "RK-EARLY-REC-KEY-" + suffix, DATE, receiptLines);
+        assertEquals(receiptId, procurement.recordReceipt(ADMIN, 1, orderId, "RK-EARLY-REC-" + suffix,
+                "RK-EARLY-REC-KEY-" + suffix, DATE, receiptLines));
+        assertEquals(concentration, risk.concentration(VIEWER, 1, DATE));
+        long creditId = payables.createCreditNote(ADMIN, 1, "RK-EARLY-CR-" + suffix,
+                "RK-EARLY-CR-KEY-" + suffix, invoiceId, DATE,
+                List.of(new org.kitchensink.erp.payables.api.PayableCreditLineRequest(1, BigDecimal.ONE)));
+        payables.postCreditNote(ADMIN, 1, creditId);
+        assertEquals(new BigDecimal("490.00"), risk.concentration(VIEWER, 1, DATE).totalOpenFunctional());
+        long paymentId = payables.recordPayment(ADMIN, 1, "RK-EARLY-PAY-" + suffix,
+                "RK-EARLY-PAY-KEY-" + suffix, supplierId, new BigDecimal("240.00"), "EUR", DATE);
+        payables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("240.00"));
+        var settled = risk.concentration(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("0.00"), settled.shares().getFirst().openApFunctional());
+        assertEquals(new BigDecimal("250.00"), settled.totalOpenFunctional());
+        procurement.recordReceipt(ADMIN, 1, orderId, "RK-EARLY-REC2-" + suffix,
+                "RK-EARLY-REC2-KEY-" + suffix, DATE,
+                List.of(new org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest(
+                        1, new BigDecimal("6"), "EA", null, null)));
+        assertEquals(new BigDecimal("100.00"), risk.concentration(VIEWER, 1, DATE).totalOpenFunctional());
+        procurement.cancelPurchaseOrderOpenQuantity(ADMIN, 1, orderId, "Cancel remaining two");
+        assertEquals(new BigDecimal("0.00"), risk.concentration(VIEWER, 1, DATE).totalOpenFunctional());
+        assertTrue(risk.concentration(VIEWER, 1, DATE).shares().isEmpty());
+    }
+
+    /** Multiple invoices accumulate only against their referenced PO line. */
+    @Test
+    void supplierCoverageAccumulatesPerPurchaseOrderLine() {
+        long orderId = procurement.createPurchaseOrder(ADMIN, 1, "RK-MULTI-PO-" + suffix,
+                supplierId, "EUR", DATE, List.of(
+                        new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA", new BigDecimal("50"), null),
+                        new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA", new BigDecimal("20"), null)));
+        procurement.submitPurchaseOrder(ADMIN, 1, orderId);
+        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Approved");
+        procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "RK-MULTI-ACK-" + suffix, DATE);
+        for (String quantity : List.of("3", "4")) {
+            String ref = "RK-MULTI-" + quantity + "-" + suffix;
+            long invoiceId = payables.createSupplierInvoice(ADMIN, 1, ref, ref + "-KEY",
+                    supplierId, orderId, DATE, ref + "-SUP", List.of(
+                            new PayableInvoiceLineRequest(1, new BigDecimal(quantity),
+                                    new BigDecimal("50"), taxCategory, null, null)));
+            payables.matchInvoice(ADMIN, 1, invoiceId);
+            payables.submitForApproval(ADMIN, 1, invoiceId, "Approved advance billing");
+            payables.approve(ADMIN, 1, invoiceId, "Approved");
+            payables.postInvoice(ADMIN, 1, invoiceId);
+        }
+        var share = risk.concentration(VIEWER, 1, DATE).shares().getFirst();
+        assertEquals(new BigDecimal("420.00"), share.openApFunctional());
+        assertEquals(new BigDecimal("190.00"), share.openPoFunctional());
+        assertEquals(new BigDecimal("610.00"), share.totalFunctional());
+        long otherSupplier = crm.createAccount(ADMIN, 1, "RK-MULTI-SUP-" + suffix,
+                "Second concentration supplier", AccountType.ORGANIZATION, null, null,
+                "RK-MULTI-VENDOR-" + suffix);
+        createAcknowledgedPo(otherSupplier, new BigDecimal("3"), new BigDecimal("130.00"));
+        var concentration = risk.concentration(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("1000.00"), concentration.totalOpenFunctional());
+        assertEquals(new BigDecimal("5242.0000"), concentration.herfindahlIndex());
+        assertEquals(new BigDecimal("100.00"), concentration.top3SharePercent());
+        assertEquals(new BigDecimal("61.00"), concentration.shares().getFirst().sharePercent());
+        assertEquals(new BigDecimal("39.00"), concentration.shares().getLast().sharePercent());
+    }
+
+    /** Credit notes and payment replays never restore already billed sales-order exposure. */
+    @Test
+    void customerCreditsAndPaymentsDoNotReopenBilledOrderQuantities() {
+        long orderId = shipOrder(new BigDecimal("10"));
+        var lines = List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("4"), null));
+        String reference = "RK-CREDIT-INV-" + suffix;
+        String key = "RK-CREDIT-KEY-" + suffix;
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, reference, key, orderId, DATE, lines);
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertEquals(invoiceId, receivables.createSalesInvoice(ADMIN, 1, reference, key, orderId, DATE, lines));
+        risk.setCreditLimit(ADMIN, 1, customerId, "EUR", new BigDecimal("108.00"));
+        assertFalse(risk.exposure(VIEWER, 1, customerId, DATE).overLimit());
+        assertThrows(SecurityException.class, () -> receivables.createSalesInvoice(VIEWER, 1,
+                "DENIED-" + suffix, "DENIED-KEY-" + suffix, orderId, DATE, lines));
+        long creditId = receivables.createCreditNote(ADMIN, 1, "RK-CR-" + suffix,
+                "RK-CR-KEY-" + suffix, invoiceId, DATE,
+                List.of(new org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.postCreditNote(ADMIN, 1, creditId);
+        var credited = risk.exposure(VIEWER, 1, customerId, DATE);
+        assertEquals(new BigDecimal("36.00"), credited.openArFunctional());
+        assertEquals(new BigDecimal("60.00"), credited.uninvoicedOrderNetFunctional());
+        assertEquals(new BigDecimal("96.00"), credited.exposureFunctional());
+        long paymentId = receivables.recordPayment(ADMIN, 1, "RK-CR-PAY-" + suffix,
+                "RK-CR-PAY-KEY-" + suffix, customerId, new BigDecimal("36.00"), "EUR", DATE);
+        assertEquals(paymentId, receivables.recordPayment(ADMIN, 1, "RK-CR-PAY-" + suffix,
+                "RK-CR-PAY-KEY-" + suffix, customerId, new BigDecimal("36.00"), "EUR", DATE));
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("36.00"));
+        var settled = risk.exposure(VIEWER, 1, customerId, DATE);
+        assertEquals(new BigDecimal("0.00"), settled.openArFunctional());
+        assertEquals(new BigDecimal("60.00"), settled.exposureFunctional());
+        assertThrows(IllegalArgumentException.class, () -> risk.exposure(VIEWER, 1, customerId, null));
+        assertThrows(IllegalArgumentException.class, () -> risk.exposure(VIEWER, 1, Long.MAX_VALUE, DATE));
+        String entityCode = "RK-ISOLATE-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Isolated exposure", "EUR");
+        long otherId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?", Long.class, entityCode);
+        assertEquals(new BigDecimal("0.00"), risk.concentration(VIEWER, otherId, DATE).totalOpenFunctional());
+        assertThrows(IllegalArgumentException.class, () -> risk.exposure(VIEWER, otherId, customerId, DATE));
+        platform.setViewerEntityAccess(ADMIN, otherId, false);
+        assertThrows(SecurityException.class, () -> risk.concentration(VIEWER, otherId, DATE));
+    }
+
     /** With no open AP or PO exposure, concentration returns a zero-index empty report. */
     @Test
     void supplierConcentrationHandlesNoOpenCommitments() {

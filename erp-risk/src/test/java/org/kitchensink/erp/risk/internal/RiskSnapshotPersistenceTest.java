@@ -103,6 +103,73 @@ class RiskSnapshotPersistenceTest {
         }
     }
 
+    /** Posted AP coverage survives file reload; rolling back settlement retains exact exposure. */
+    @Test
+    void billedSupplierCommitmentSurvivesRestartAndSettlementRollback() {
+        long supplierId;
+        long invoiceId;
+        try (var context = open()) {
+            var platform = context.getBean(PlatformService.class);
+            platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+            var crm = context.getBean(CrmService.class);
+            supplierId = crm.createAccount(ADMIN, 1, "PERSIST-SUP", "Persisted supplier",
+                    org.kitchensink.erp.crm.api.AccountType.ORGANIZATION, null, null, "PERSIST-VENDOR");
+            var catalog = context.getBean(org.kitchensink.erp.catalog.api.CatalogService.class);
+            catalog.createFamily(ADMIN, 1, "PERSIST", "Persistence family");
+            catalog.createCategory(ADMIN, 1, "PERSIST", "Persistence category", null);
+            catalog.createUnit(ADMIN, 1, "RKE", "Risk each", "COUNT", BigDecimal.ONE);
+            long skuId = catalog.createProduct(ADMIN, 1, "PERSIST-SKU", "Persistence part",
+                    "PERSIST", "PERSIST", "RKE", org.kitchensink.erp.catalog.api.TrackingPolicy.BULK,
+                    null, null, null, null, null, java.util.Map.of());
+            catalog.changeLifecycle(ADMIN, 1, skuId, org.kitchensink.erp.catalog.api.CatalogLifecycle.ACTIVE);
+            var pricing = context.getBean(PricingService.class);
+            pricing.createTaxCategory(ADMIN, 1, "PERSIST-VAT", "Illustrative VAT");
+            pricing.createTaxRule(ADMIN, 1, "PERSIST-VAT", new BigDecimal("20"), false,
+                    LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+            var procurement = context.getBean(ProcurementService.class);
+            procurement.configure(ADMIN, 1, new BigDecimal("10000"), BigDecimal.ZERO);
+            long orderId = procurement.createPurchaseOrder(ADMIN, 1, "PERSIST-PO", supplierId, "EUR", DATE,
+                    java.util.List.of(new org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest(
+                            skuId, new BigDecimal("10"), "RKE", new BigDecimal("50"), null)));
+            procurement.submitPurchaseOrder(ADMIN, 1, orderId);
+            procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Approved");
+            procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "PERSIST-ACK", DATE);
+            var ap = context.getBean(PayablesService.class);
+            invoiceId = ap.createSupplierInvoice(ADMIN, 1, "PERSIST-AP", "PERSIST-AP-KEY", supplierId,
+                    orderId, DATE, "PERSIST-SUP-INV", java.util.List.of(
+                            new org.kitchensink.erp.payables.api.PayableInvoiceLineRequest(1,
+                                    new BigDecimal("5"), new BigDecimal("50"), "PERSIST-VAT", null, null)));
+            ap.matchInvoice(ADMIN, 1, invoiceId);
+            ap.submitForApproval(ADMIN, 1, invoiceId, "Approved advance billing");
+            ap.approve(ADMIN, 1, invoiceId, "Approved");
+            ap.postInvoice(ADMIN, 1, invoiceId);
+            assertEquals(new BigDecimal("550.00"), context.getBean(RiskService.class)
+                    .concentration(VIEWER, 1, DATE).totalOpenFunctional());
+        }
+        try (var context = open()) {
+            var risk = context.getBean(RiskService.class);
+            assertEquals(new BigDecimal("550.00"), risk.concentration(VIEWER, 1, DATE).totalOpenFunctional());
+            var ap = context.getBean(PayablesService.class);
+            var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
+                long paymentId = ap.recordPayment(ADMIN, 1, "PERSIST-PAY", "PERSIST-PAY-KEY",
+                        supplierId, new BigDecimal("300.00"), "EUR", DATE);
+                ap.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("300.00"));
+                assertEquals(new BigDecimal("250.00"), risk.concentration(VIEWER, 1, DATE).totalOpenFunctional());
+                throw new IllegalStateException("Abort coupled settlement");
+            }));
+            assertEquals(new BigDecimal("550.00"), risk.concentration(VIEWER, 1, DATE).totalOpenFunctional());
+            long paymentId = ap.recordPayment(ADMIN, 1, "PERSIST-PAY", "PERSIST-PAY-KEY",
+                    supplierId, new BigDecimal("300.00"), "EUR", DATE);
+            ap.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("300.00"));
+        }
+        try (var context = open()) {
+            var concentration = context.getBean(RiskService.class).concentration(VIEWER, 1, DATE);
+            assertEquals(new BigDecimal("0.00"), concentration.shares().getFirst().openApFunctional());
+            assertEquals(new BigDecimal("250.00"), concentration.totalOpenFunctional());
+        }
+    }
+
     /** Starts real named-module services and Flyway against this test's disposable file database. */
     private ConfigurableApplicationContext open(String... extraArguments) {
         String locations = Arrays.stream(new String[]{"", "crm/", "catalog/", "pricing/", "accounting/",

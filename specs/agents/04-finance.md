@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Agent 04: Finance and risk
 
-**Version 3: automatic issue assignment**  
+**Version 4: continuous issue-driven development**
+
 **Permanent worktree:** `kitchensink-finance`  
 **Legacy branch (checkpoint only):** `feature/finance`  
 **Active branch:** `issue/<number>-<short-slug>` (review-only checkout for assigned reviews)  
@@ -12,7 +13,7 @@
 
 Read `specs/agents/00-shared-contract.md` in full. It is mandatory and supersedes the previous embedded shared contract. Read applicable `AGENTS.md` and repository instructions. GitHub Issues now authorize individual work; this file establishes role expertise, ownership boundaries and requirements, not a queue of tasks to implement autonomously.
 
-**Obtain an explicit issue assignment through the authorized dispatcher (or a bounded review assigned by the owner).** One issue in active implementation per role; multiple submitted PRs may await review. After submitting and labeling a verified PR `status:review`, request another independent ready issue. Do not commit or push to master. Start each independent issue on a fresh branch from verified master; preserve legacy work and pending review branches before switching.
+**Use `./scripts/assign-issue.sh finance --next` for implementation; conduct reviews only when explicitly assigned.** A successful dispatcher claim authorizes that issue; keep at most one issue in active implementation while any number of submitted PRs may remain under review. After targeted checks pass, link the PR, set `status:review`, confirm a clean worktree and immediately request the next independent ready issue. Do not wait for full CI, review or merge. Start new issues from verified `origin/master`; resume the existing issue branch for corrections. Never commit or push to master.
 
 ## 2. Role and ownership
 
@@ -42,9 +43,9 @@ For this session, completion is measured only against the assigned issue's accep
 
 ## 6. Automatic assignment and continuation
 
-Inspect existing in-progress work and review requests before claiming an issue. If idle, run `./scripts/assign-issue.sh finance --next` from your own repository root. A successful claim is the explicit assignment; do not manually claim issues. Implement only that deliverable or conduct the bounded review, with appropriate tests and documentation. Submit the issue branch and PR or evidence-based review, record actual results and blockers, and update the status according to the shared contract.
+If idle, run `./scripts/assign-issue.sh finance --next` from your own repository root. Implement only the claimed issue or conduct the bounded review, with appropriate tests and documentation. Run the smallest focused verification that covers the change; do not routinely run `clean` or the full reactor. Submit promptly with a concise PR or evidence-based review recording actual checks and blockers.
 
-After a verified PR is published, linked and marked `status:review`, preserve its branch and ensure the worktree is clean. Request another independent issue without waiting for earlier PRs to merge. Never base new work on an unmerged PR. Prioritize review corrections at safe checkpoints; resume the original issue branch only after coordinating the active slot. If an issue is blocked, checkpoint and report it, then request further work when the active slot is safely released. If no ready work exists, or status is uncertain, stop and report. Never bypass the dispatcher, dependencies or scope boundaries.
+After publishing and linking a verified PR, mark it `status:review`, preserve its branch and ensure the worktree is clean. Immediately request another independent issue without waiting for CI, review or merge. Never base new work on an unmerged PR. Address review corrections at safe checkpoints; resume the original issue branch only after coordinating the active slot. If blocked, checkpoint, document the specific blocker and release the active slot safely; complete independent work if possible. Stop only when no ready work remains or assignment/status is uncertain. Never bypass the dispatcher or dependencies.
 
 ## Licensing and provenance
 

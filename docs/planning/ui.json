@@ -38,7 +38,7 @@
     ],
     "completion": [
       "Run focused and packaged verification",
-      "Update implementation status and module documentation"
+      "Record results in the issue/PR and the UI-owned documentation named by the leaf. The global implementation-status document is read-only for UI."
     ],
     "exclusions": [
       "No application behavior outside this specification",
@@ -275,53 +275,52 @@
       "feature": "KS-30-F3",
       "title": "Verify packaged UI resources and contrast",
       "spec_refs": [
-        "specs/30-*.md",
-        "specs/00-architecture.md",
-        "docs/implementation-status.md"
+        "specs/30-ui-design.md sections 3-5, 12-13 (local assets, contrast and packaged smoke)",
+        "specs/00-architecture.md (Build and runtime)",
+        "specs/agents/02-ui.md sections 2-3"
       ],
-      "objective": "Verify packaged UI resources and contrast",
-      "assessment": "A shared platform shell is incomplete and feature templates vary. UI work must show real public-service data and preserve module ownership.",
+      "objective": "Prove the shipped application serves its shared UI without a CDN and that the unread notification count is legible on the dark topbar.",
+      "assessment": "Re-audited on master 0d5cecabe5b7a79dcd6acf5655374fa7043dc188. The platform assets, dashboard, CRM accounts view and named-module launcher are integrated. UiWebTest fetches selected assets from an embedded server; DistributionIT proves named launch. Neither is by itself a packaged UI resource sweep. UI measured 3.763:1 for the current white count on #ef4444; its exploratory replacement was reverted, not shipped.",
       "requirements": [
-        "Complete verify packaged ui resources and contrast without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Add a repeatable HTTP smoke check against the built flat distribution. Use the existing launcher on loopback with isolated temporary H2 data. Record named-module startup evidence for app and platform; neither an IDE/classpath run nor a jar listing qualifies.",
+        "Correct only the notification badge styling needed for contrast. Keep the existing count, accessible link name and unread/zero rendering behavior. Choose colors by their measured contrast; no particular replacement hex value is required.",
+        "Document how to repeat the checks in docs/ui-testing.md. If introducing or changing a badge token, record its purpose in docs/ui-design-system.md."
       ],
       "preserve": [
-        "Existing public contracts and module boundaries",
-        "Existing file-based H2 migration history",
-        "Java 25, Spring Boot, Maven, JPMS, Thymeleaf and Bootstrap"
+        "Existing routes, notification semantics, shared danger styling elsewhere, local Bootstrap and named-module distribution. Keep existing test and release gates."
       ],
       "exclude": [
-        "Cross-module architectural redesign",
-        "Invented production accounting or security guarantees",
-        "Unrelated refactoring or framework replacement"
+        "Monetary, business-state, duplicate/retry, entity-isolation, permission-denial and persistence/restart scenarios are not acceptance criteria for this presentation change. No domain/API, Java runtime, database, build or launcher changes.",
+        "No feature-template rewrite, site-wide accessibility audit, WCAG certification claim or new browser dependency. Do not edit docs/implementation-status.md."
       ],
-      "role": "02",
+      "role": "02 UI (shared platform presentation and UI verification)",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Exercise the existing CRM view and launcher as consumers. Keep smoke checks separate from Integration's DistributionIT; Core wiring, Integration's harness and feature-owned files are read-only. Report failures needing another owner's changes on the issue."
       ],
       "modules": [
         "module:ui"
       ],
       "files": [
-        "erp-ui/src/main/java"
+        "erp-platform/src/main/resources/static/kitchensink/css/ks-shell.css and ks-theme.css",
+        "erp-app/src/test/java/org/kitchensink/erp/app/UiWebTest.java",
+        "erp-app/src/test/scripts/ (a standalone packaged UI smoke check, if needed)",
+        "docs/ui-testing.md; docs/ui-design-system.md only for a token change"
       ],
       "acceptance": [
-        "Observable behavior for verify packaged ui resources and contrast is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "From the named-module process, GET /dashboard and /crm/accounts: both return 200 HTML with their expected headings. Their stylesheets, scripts, images and SVG sprite references resolve locally; no external resource fetch is required. Ordinary outbound hyperlinks and SVG namespace URIs are not resource fetches.",
+        "Fetch the pinned local Bootstrap CSS and JS, the five /kitchensink/css/ks-{theme,shell,components,module-pages,print}.css files, /kitchensink/js/shell.js, /kitchensink/icons/sprite.svg and the mark, icon, monochrome and duck SVGs under /kitchensink/img/. Require 200, nonempty content and the matching CSS, JavaScript or SVG media type; parse the SVGs as XML and resolve the referenced sprite symbols.",
+        "For a visible unread badge, measure final composited colors using WCAG relative luminance. Count text against badge must be at least 4.5:1; its distinguishing edge against the adjacent surface must be at least 3:1. Check the normal topbar and the hovered notification button (different backgrounds); compare unrounded ratios, not rounded display values.",
+        "Report the tested SHA, commands, resource results and measured color pairs/ratios in the PR. With a local browser, check the rendered badge and visible keyboard focus at one desktop and one mobile width and record actual viewports/evidence. If unavailable, identify the visual checks not performed; the packaged HTTP check and deterministic contrast regression are still required."
       ],
       "regressions": [
-        "Verify packaged UI resources and contrast: positive, negative, duplicate and boundary behavior",
-        "Entity isolation and persistence reload",
-        "Viewer/role denial and failure recovery"
+        "Exercise the actual badge styles or served tokens so restoring the old white-on-danger pair fails the 4.5:1 check. A test of hard-coded replacement colors alone is not a regression.",
+        "The packaged smoke check must fail on a missing expected asset, an HTML fallback served as an asset, or an external asset URL. Document a repeatable command and run it against the PR build."
       ],
       "priority": "P2",
       "loc": {
-        "production": 340,
-        "tests": 480,
-        "docs": 35
+        "production": 15,
+        "tests": 160,
+        "docs": 25
       },
       "depends_on": [],
       "gates": []
