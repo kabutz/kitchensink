@@ -70,12 +70,19 @@ class DistributionIT {
         }
         assertEquals(Files.readString(Path.of("..", "THIRD-PARTY-NOTICES.md")),
                 Files.readString(distribution.resolve("THIRD-PARTY-NOTICES.md")));
-        for (String inventory : List.of("third-party-inventory.md", "third-party-build-inventory.md")) {
+        for (String inventory : List.of("third-party-inventory.md", "third-party-build-inventory.md",
+                "third-party-runtime-notices.md", "third-party-build-notices.md")) {
             assertEquals(Files.readString(Path.of("..", "docs", inventory)),
                     Files.readString(distribution.resolve("docs").resolve(inventory)));
         }
-        for (String licenseFile : List.of("Apache-2.0.txt", "EPL-1.0.txt", "EPL-2.0.txt",
-                "LGPL-2.1-only.txt", "MPL-2.0.txt", "Thymeleaf-NOTICE.txt")) {
+        for (String licenseFile : List.of("Apache-2.0.txt", "Classpath-exception-2.0.txt",
+                "EPL-1.0.txt", "EPL-2.0.txt", "GPL-2.0-only.txt",
+                "H2-2.5.252-CompressLZF-NOTICE.txt", "LGPL-2.1-only.txt",
+                "Micrometer-1.18.0-InternalLogger-NOTICE.txt",
+                "MPL-2.0.txt", "Normalize-css-MIT.txt", "Popper-2.11.8-MIT.txt",
+                "RFS-10.0.0-MIT.txt", "Spring-Framework-7.1.0-LICENSE.txt",
+                "Spring-Framework-7.1.0-NOTICE.txt", "Thymeleaf-NOTICE.txt",
+                "Tomcat-11.0.27-LICENSE.txt", "Tomcat-11.0.27-NOTICE.txt")) {
             assertArrayEquals(Files.readAllBytes(Path.of("..", "third-party", "licenses", licenseFile)),
                     Files.readAllBytes(distribution.resolve("third-party/licenses").resolve(licenseFile)));
         }

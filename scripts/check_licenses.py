@@ -28,11 +28,22 @@ EXCEPTIONS = {
 }
 THIRD_PARTY_TEXTS = {
     "third-party/licenses/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "third-party/licenses/Classpath-exception-2.0.txt": "f36ecd7d28dc3c49854d3908a3824696972aed34f5ffe426174f35fb03c5f194",
     "third-party/licenses/EPL-1.0.txt": "f3d8dc494be2e7ea9cd31ac2fb902e35dce7ff8181b9b30d05861b47c339cb25",
     "third-party/licenses/EPL-2.0.txt": "61616a4066701bc7888ad910de1633dbc55eb4d4d30d930feef55afb9492e33c",
+    "third-party/licenses/GPL-2.0-only.txt": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+    "third-party/licenses/H2-2.5.252-CompressLZF-NOTICE.txt": "a3b99f87a3547ad6fe9ec0b8e3d88904687e99aabfd5ffed8958fbef5c03dbe0",
     "third-party/licenses/LGPL-2.1-only.txt": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+    "third-party/licenses/Micrometer-1.18.0-InternalLogger-NOTICE.txt": "5186261bd2c0f66d7587bba52041e6e27cfaa60d130abae8687048e8f5551177",
     "third-party/licenses/MPL-2.0.txt": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+    "third-party/licenses/Normalize-css-MIT.txt": "89a9a9ace8be9e79bdc962823479bf980e4a14777ebe51b37e669f658e6f25ef",
+    "third-party/licenses/Popper-2.11.8-MIT.txt": "bf67e2c9b7974543bb18ced3a0b37f53729aaff953b442dd89a3adaf90fd93e8",
+    "third-party/licenses/RFS-10.0.0-MIT.txt": "2454fbcb6b3c56f8487847d0959b3e97da89b213704f5fefdbfc4294e788d667",
+    "third-party/licenses/Spring-Framework-7.1.0-LICENSE.txt": "222dd5e84501f80ca9e334f843659471001c40762073efc29f351e2d53e57e38",
+    "third-party/licenses/Spring-Framework-7.1.0-NOTICE.txt": "c714832cdf3e34fedf69c4b04653b1fffa36852b3c031458ff95ef2d7c0d34a8",
     "third-party/licenses/Thymeleaf-NOTICE.txt": "c940b6d5fba859e2773fb9568f6b3c328a396684b65dae023fb3f38ee5b0f3b3",
+    "third-party/licenses/Tomcat-11.0.27-LICENSE.txt": "8c39166d578175fb936229613e48de47d9e494b8c7c2fda6da717a1be29c8724",
+    "third-party/licenses/Tomcat-11.0.27-NOTICE.txt": "234d3234bb332895157270092fa2a11e80aa0b3d70d59e13de0eed4c2adb1790",
 }
 HEADER_CANDIDATE = re.compile(
     r"^\s*(?://|--|#|/\*|<!--|(?:@?REM)\s+)\s*SPDX-License-Identifier\b",

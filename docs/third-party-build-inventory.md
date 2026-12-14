@@ -14,6 +14,37 @@ Licenses are copied from local artifact or parent POMs; choices, correctness,
 attribution and obligations require upstream review. This does not inventory
 every module-specific plugin, Maven itself or its wrapper dependencies.
 
+For the 19 artifact POMs initially lacking declarations, an inspection of
+their local JARs found Apache-2.0 license texts in Commons BeanUtils 1.7.0,
+Commons Chain 1.1, Commons Digester 1.8 and cmdoption 0.2.0; Apache-1.1
+texts in Commons Lang 1.0 and ORO 2.0.8; and a BSD-style license in JDOM
+2.0.6.1. The Bouncy Castle provider JAR has an `org/bouncycastle/LICENSE.class`
+containing license text, not a standalone text license file. The other
+inspected JARs did not have standard-named standalone license files. These
+are evidence from artifact contents, not completed upstream/version checks.
+The Apache-1.1 entries are build-resolution artifacts, not bundled application
+JARs; do not infer runtime incompatibility from their presence in this list.
+The [build artifact notice inventory](third-party-build-notices.md) lists
+SHA-256 fingerprints and matching notice filenames for all 534 local JARs:
+302 contained a matching filename and 232 did not. Forty-eight matching
+source JARs were cached. These are filename and cache checks only.
+
+The successful Java 25 `clean verify` log shows executions of clean 3.5.0,
+compiler 3.16.0, dependency 3.11.0, enforcer 3.5.0, failsafe 3.6.1, JaCoCo
+0.8.16, jar 3.5.1, resources 3.5.0 and surefire 3.6.1. Their root-level
+`dependency:resolve-plugins` sections contain 107 distinct artifact
+coordinates. These are candidate dependencies for the executed plugins,
+not proof that each is loaded in the build or that module-specific plugin
+resolutions are identical. Of the 19 locally unresolved POM declarations
+only `javax.inject:javax.inject:1` appears in these root sections; the
+[published version-1 POM](https://repo.maven.apache.org/maven2/javax/inject/javax.inject/1/javax.inject-1.pom)
+declares Apache-2.0. That metadata is additional evidence, not a complete
+review of the executable plugin dependency graph.
+All 107 candidate JARs were present locally; 69 contained standard-named
+license/notice files and 38 did not. Seven corresponding source JARs were
+present in the local Maven cache. These counts do not identify licenses or
+prove that a JAR lacking a matching filename lacks notices elsewhere.
+
 ## Resolved plugins
 
 | Plugin artifact |

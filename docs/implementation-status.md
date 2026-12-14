@@ -90,6 +90,20 @@ Java 25 `./mvnw -B clean verify` passed after the additional texts were
 packaged, including 18 packaged integration tests that initialize and restart
 against temporary file-based H2 databases. The built distribution's license
 and added third-party texts matched the source files byte for byte.
+Subsequent audit work fingerprinted all 100 reactor artifacts and inventoried
+their embedded notice filenames. The Bootstrap WebJar was found to include
+Popper 2.11.8 and vendored RFS and Normalize sources; upstream MIT notices
+are now supplied. H2's LZF source header also contains a separate BSD-style
+attribution and disclaimer, now preserved in the distribution. The H2 MPL option, Logback LGPL option, Jakarta conditional
+secondary licensing and separately licensed Tomcat schemas are documented
+with version-specific evidence and explicit remaining uncertainties. This
+does not complete the full transitive or build-tool legal review.
+An additional runtime-source header scan found the QOS.ch MIT notice in
+Micrometer's copied logging code, now preserved verbatim, and identified
+prefixed Jackson FastDoubleParser and Schubfach notices in the shipped JAR.
+Historical H2 upstream documents show a former modified MPL 1.1-based H2
+license and a 2014 transition to MPL 2.0/EPL 1.0; their effect on secondary
+licensing for the current artifact remains a question for legal review.
 
 The focused `UiWebTest` passed after fixing license-resource copying and
 content negotiation. The first attempt failed while another Maven build was
