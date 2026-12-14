@@ -17,7 +17,7 @@
     post accounting journals. COGS and return accounting remain pending Workflow integration.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-  <p th:text="${shipment.status() + ' — ' + shipment.salesOrderReference() + ' — ' + shipment.recipient()
+  <p data-field="current-shipment-status" th:text="${shipment.status() + ' — ' + shipment.salesOrderReference() + ' — ' + shipment.recipient()
       + ', ' + shipment.address() + ', ' + shipment.city() + ' ' + shipment.postalCode() + ' ' + shipment.countryCode()}"></p>
   <p th:if="${shipment.trackingNumber() != null}" th:text="${'Local tracking number: ' + shipment.trackingNumber()}"></p>
 
