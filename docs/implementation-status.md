@@ -819,6 +819,14 @@ default access granted to that entity under PL-022; this is tracked in issue
 #50 and is not evidence of a Platform defect. No Platform or acceptance-test
 files changed for issue #191.
 
+After merging master at `aadeab44`, Java 25 verification on the merged tree
+passed `./mvnw -B -pl erp-storefront -am verify` (9 Storefront tests). Both
+`./mvnw -B clean verify` and the selected packaged Storefront command above
+stopped earlier in `erp-subscriptions`:
+`SubscriptionServiceTest.plansContractsSearchAndOwnership` failed at line 127
+(expected `false`, got `true`). The packaged Storefront test was not reached.
+The Subscriptions module is unchanged by this PR.
+
 ## Pricing entity-currency and FX replay — issue #72
 
 `PricingService.setFxRate` already validates supported distinct currencies and
