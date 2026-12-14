@@ -307,7 +307,8 @@ class FulfillmentServiceTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(dispatched.trackingNumber())))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Freight left local depot")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("5.05 EUR")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("5.05 EUR")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(selectedRate.formula())));
     }
 
     /** FUL-IDEM-03: literal text separators cannot move data across shipment request fields. */
