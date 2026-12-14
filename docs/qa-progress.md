@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # QA Progress
 
 AI-generated QA checkpoint maintained by Junie Lite. Last updated: 2026-12-12.

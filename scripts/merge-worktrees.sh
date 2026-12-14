@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Merge checked-out KitchenSink feature branches into master.
 # Compatible with macOS Bash 3.2 and newer. Run with all agents paused.
 set -euo pipefail

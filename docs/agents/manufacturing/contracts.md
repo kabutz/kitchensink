@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Manufacturing contracts for owner review
 
 AI-generated educational example. Not production software.

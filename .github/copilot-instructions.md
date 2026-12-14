@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP implementation instructions
 
 Follow `specs/00-architecture.md` and the current numbered prompt. This is

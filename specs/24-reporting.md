@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Prompt 24 — Reporting
 
 Read `specs/00-architecture.md` (or the supplied master prompt), repository Copilot instructions, implementation status, data ownership and dependency map. Implement or extend Maven/JPMS module `erp-reporting`. This is a working slice of the AI-generated course baseline, not an architectural redesign. All master requirements apply. Direct allowed business dependencies: foundation, platform, crm, catalog, pricing, accounting, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, manufacturing, quality, service, projects, workforce, assets, subscriptions, storefront, risk, workflow. Do not introduce reverse dependencies. Update app wiring and navigation only for implemented screens. Use migration version block V24001 through V24999; for platform continue from the walking skeleton without editing applied migrations.

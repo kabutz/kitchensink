@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Agent 07: Projects, workforce and assets
 
 **Version 3: automatic issue assignment**  

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Procurement receipt valuation snapshot — integration decision needed
 
 AI-generated educational example. Not production software.

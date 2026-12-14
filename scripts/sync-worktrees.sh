@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 for role in planning core ui junie-qa finance logistics manufacturing operations integration; do
     dir="../kitchensink-$role"
 

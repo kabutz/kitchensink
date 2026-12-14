@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Repository-wide AGPL Licensing Migration
 
 ## 1. Objective

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — UI implementation specification
 
 ## 1. Assignment and precedence

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # KitchenSink ERP: serialize local issue assignment and print an agent prompt.
 # Compatible with macOS Bash 3.2+. Requires git, gh (with api --slurp), jq.
 # All dispatchers must share this Git common directory and use this script.

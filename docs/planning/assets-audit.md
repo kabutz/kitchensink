@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Fixed Assets (prompt 19): audit and published backlog
 
 AI-generated educational example. Not production software.

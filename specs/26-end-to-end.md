@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Prompt 26 — Cross-module acceptance, financial reconciliation and hardening the baseline
 
 Read all previous specifications and audit implementation-status.md; close missing functional requirements instead of papering over them. Do not restructure for elegance. Implement a named-module runtime verification and real HTTP acceptance suite in acceptance-tests, with an isolated temporary H2 file, repeatable fixtures, and explicit Clock. Verify the full reactor and actual distribution on Java 25. Add these scenarios with exact expected outcomes and persisted checks, not only UI clicks:

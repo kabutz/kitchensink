@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Service diagnostic-ticket contract proposal
 
 AI-generated educational example. Not production software.

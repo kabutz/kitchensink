@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Supplier catalog item code collision
 
 AI-generated educational example. Not production software.

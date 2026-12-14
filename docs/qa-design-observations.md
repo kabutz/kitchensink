@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # QA Design Observations
 
 Instructor-facing, AI-generated observations maintained by Junie Lite. These

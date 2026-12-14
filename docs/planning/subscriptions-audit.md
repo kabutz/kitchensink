@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Implementation audit: prompt 20, Subscriptions
 
 AI-generated educational example. Not production software.

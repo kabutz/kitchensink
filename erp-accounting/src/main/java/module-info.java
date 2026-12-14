@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 /** Entity-scoped general ledger, journal posting, statements and close workflows. */
 module org.kitchensink.erp.accounting {

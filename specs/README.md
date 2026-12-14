@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Copilot implementation prompt pack
 
 An independent AI-generated educational ERP baseline for an advanced Java design patterns course. These are specifications for an implementation agent, not application source. No ERP has been built or tested by this pack. The objective is to produce a large, working, imperfect-but-correct application with a strong behavioral safety net for subsequent AI-assisted refactoring.

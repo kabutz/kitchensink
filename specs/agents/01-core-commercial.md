@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Agent 01: Core and commercial
 
 **Version 3: automatic issue assignment**  

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Prompt 00 — Architecture, charter and walking skeleton
 
 You are the implementation agent for KitchenSink ERP, an entirely AI-generated educational case study for an advanced Java design patterns course. Work directly in the current Git repository; create working source, tests, migrations, templates and documentation rather than merely describing them. This master specification governs every subsequent numbered prompt. Treat the application as a product with genuine use cases, not as a showcase of patterns or a collection of disconnected CRUD demos.

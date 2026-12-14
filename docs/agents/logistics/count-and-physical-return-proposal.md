@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Inventory count and physical return completion
 
 AI-generated educational example. Not production software.

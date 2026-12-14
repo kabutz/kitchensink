@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Platform, CRM, Catalog, Pricing, Accounting, Inventory and Procurement data dictionary
 
 AI-generated educational example. Not production software.

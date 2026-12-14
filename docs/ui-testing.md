@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # UI testing and verification
 
 AI-generated educational example. Not production software.

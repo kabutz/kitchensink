@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Agent 08: Integration, reporting, demo data and release
 
 **Version 3: automatic issue assignment**  

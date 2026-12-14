@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink issue-driven planning
 
 AI-generated educational example. Not production software.

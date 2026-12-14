@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Shared issue-driven development contract
 
 **Version 3 — dispatcher-driven development; pending reviews do not block independent assignments.**

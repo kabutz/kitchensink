@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 /** Repeatable fictional master data and guided physical-only scenarios. */
 module org.kitchensink.erp.demodata {

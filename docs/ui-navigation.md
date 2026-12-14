@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # UI navigation and routes
 
 AI-generated educational example. Not production software.

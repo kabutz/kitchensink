@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 /** Subscription plan, contract and renewal preview workflows. */
 module org.kitchensink.erp.subscriptions {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 /** Service asset, maintenance-plan and ticket workflows with warranty/SLA and estimate previews. */
 module org.kitchensink.erp.service {

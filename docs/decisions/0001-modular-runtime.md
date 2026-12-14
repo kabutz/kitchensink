@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 0001: Initial module-path runtime
 
 AI-generated educational example. Not production software.

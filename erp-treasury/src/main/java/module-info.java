@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 /** Simulated bank accounts, CSV statement import, reconciliation and cash forecast. */
 module org.kitchensink.erp.treasury {

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """AI-generated educational example. Not production software. Offline unless --apply is given."""
 import argparse
 import hashlib

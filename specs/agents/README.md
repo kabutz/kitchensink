@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Issue-driven agent specifications (v2)
 
 This pack replaces the eight previous role specifications and their shared contract. It does not replace the numbered functional specifications or the UI design assets. It assumes the planning agent is preparing a GitHub backlog, and the owner (or a single designated dispatcher) assigns each task explicitly.

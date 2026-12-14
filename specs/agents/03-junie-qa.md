@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Agent 03: Independent quality assurance
 
 **Version 3: automatic issue assignment**  
