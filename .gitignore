@@ -2,3 +2,4 @@
 # AI-generated educational example. Not production software.
 **/target/
 data/
+__pycache__
