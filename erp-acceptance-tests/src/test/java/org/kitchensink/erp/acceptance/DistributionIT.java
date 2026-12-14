@@ -2348,6 +2348,8 @@ class DistributionIT {
             assertEquals(200, review.statusCode(), review.body());
             assertTrue(review.body().contains("Disposal review"), review.body());
             assertTrue(review.body().contains("Estimated gain/loss"), review.body());
+            assertTrue(review.body().contains("EUR 1110.00"), review.body());
+            assertTrue(review.body().contains("EUR -985.00"), review.body());
             assertTrue(review.body().contains("does not post to the ledger"), review.body());
             Matcher tokenMatcher = Pattern.compile("name=\"confirmationToken\"\\s+value=\"([^\"]+)\"")
                     .matcher(review.body());
@@ -2362,6 +2364,7 @@ class DistributionIT {
             assertEquals("/assets", confirmed.headers().firstValue("location").orElseThrow());
             HttpResponse<String> persisted = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
             assertTrue(persisted.body().contains("DISPOSED"), persisted.body());
+            assertTrue(persisted.body().contains("NOT_POSTED"), persisted.body());
             assertTrue(persisted.body().contains("Current register by cost center"), persisted.body());
         } finally {
             stop(server);
