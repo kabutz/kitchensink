@@ -147,6 +147,20 @@ public interface InventoryService {
     long createCount(Actor actor, long entityId, String reference, long binId, LocalDate date);
     /** Reads count sheet lines and snapshot state. */
     InventoryCount count(Actor actor, long entityId, long countId);
+    /**
+     * Reads creation and lifecycle status events for an entity-owned receipt, transfer or count,
+     * ordered by ascending revision. Reservation history is not included.
+     *
+     * @param actor persona with read access to the owning entity
+     * @param entityId owning legal entity
+     * @param documentType supported inventory document category
+     * @param documentId document identifier within that entity
+     * @return immutable history events in revision order
+     * @throws IllegalArgumentException if the type or ID is invalid, or the document is missing/foreign
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    List<InventoryDocumentHistory> documentHistory(Actor actor, long entityId,
+                                                    InventoryDocumentType documentType, long documentId);
     /** Searches count sheets by reference or bin, with an optional lifecycle filter. */
     InventoryPage<InventoryCount> searchCounts(Actor actor, long entityId, String text, String status,
                                                 int page, int size);
