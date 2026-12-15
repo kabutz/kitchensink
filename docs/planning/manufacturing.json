@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "3f46f9ec6462789349a693dc4ebadfa4a9433b7c",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/14-*.md",
   "epic": {
     "id": "KS-14",
@@ -55,8 +55,8 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Register the existing erp-manufacturing module in the canonical reactor and application and add its migration location",
-      "assessment": "erp-manufacturing builds outside the root reactor and is absent from erp-app POM/JPMS/@Import and spring.flyway.locations. Registration files are Core-owned (shared contract \u00a76); V14001-V14003 need the KS-00-005 ordering policy to upgrade existing databases.",
+      "objective": "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
+      "assessment": "Manufacturing is still outside root/app; V14001-V14004 exist but canonical history already includes V25001 and #305 is not implemented. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
         "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -273,72 +273,6 @@
         "production": 300,
         "tests": 440,
         "docs": 25
-      },
-      "depends_on": [
-        "KS-14-003",
-        "KS-14-005"
-      ],
-      "gates": [
-        "Planning must re-audit and split production execution/cost/genealogy into bounded leaves after KS-14-005; no implementation claim until upstream contracts, migration ordering and ownership are verified."
-      ]
-    },
-    {
-      "id": "KS-14-005",
-      "feature": "KS-14-F3",
-      "kind": "decision",
-      "title": "Agree evidence-backed production genealogy and recall read contracts",
-      "spec_refs": [
-        "specs/14-manufacturing.md: lot genealogy and atomic material issue/receipt",
-        "specs/15-quality.md: recall traverses genealogy and delivered serials",
-        "specs/00-architecture.md: module DAG",
-        "specs/agents/00-shared-contract.md: public contracts",
-        "docs/agents/manufacturing/quality-recall-contract.md"
-      ],
-      "objective": "Resolve the missing producer-owned evidence contract before implementing production genealogy or persisted recall reports.",
-      "assessment": "At master 14cfef69da0c5abdbc6acaf1836eaa66539ebc21, WorkOrderService exposes draft work orders, not persisted component-to-produced-lot lineage. QualityRecallTraceCalculator accepts caller assertions and its PROPOSED contract explicitly does not verify references or ownership. Inventory traceBatch and Fulfillment shipmentStockEffects supply physical evidence, but shipment issue evidence alone does not establish delivery. Quality PR #335 is now merged at 3f46f9ec6462789349a693dc4ebadfa4a9433b7c and owns V15001-V15002.",
-      "requirements": [
-        "Publish a PROPOSED contract with fully qualified public API signatures and DTO semantics. Manufacturing owns persisted links from actual component issues to actual finished receipts; Inventory owns physical movements; Fulfillment owns customer shipment/delivery evidence. No foreign-table reads/writes or new reverse module edges.",
-        "Define entity + SKU + canonical lot/serial identity, source event/work-order identifiers, quantities/base units, lifecycle/reversal and partial-production semantics, deterministic traversal, pagination/completeness limits and missing/denied evidence errors. Distinguish no genealogy from unavailable or incomplete evidence.",
-        "Define trace evidence captured as of report generation, immutable source references, concurrency consistency, retry/transaction ownership, and how historical reports remain reproducible after returns/reversals. Propose policy; do not silently make an unresolved business decision.",
-        "Verify the existing public Inventory/Fulfillment reads, including customer linkage, serials and delivery status. If inadequate, specify owner-labelled follow-up work for Planning; do not add a competing adapter or treat confirmed shipment as proof of delivery.",
-        "Record Manufacturing/Quality acceptance and affected Logistics/Integration contract review in GitHub; keep the proposal PROPOSED until accepted and its implementation merged. Planning must split #154 into bounded implementation leaves if the agreed scope exceeds 1,000 production LOC, and attach those leaves as prerequisites of #162 before readiness.",
-        "Document additive V14/V15 migration and canonical-registration requirements with Core, including fresh/previous-revision upgrade evidence; do not enable outOfOrder or allocate migrations on unmerged branches."
-      ],
-      "preserve": [
-        "Existing calculator remains an explicitly non-authoritative preview",
-        "Inventory quantities, module ownership, Java 25/JPMS and immutable applied migrations"
-      ],
-      "exclude": [
-        "Application code, migrations or module wiring",
-        "Implementation of component issue/receipt, WIP or costing",
-        "Weakening #162 to a snapshot-only report or claiming contract availability before merge"
-      ],
-      "role": "06",
-      "coordination": [
-        "Manufacturing owns the proposal and Quality consumer semantics; Logistics reviews Inventory/Fulfillment evidence; Integration reviews transaction orchestration; Core reviews migration discovery. Planning publishes any resulting implementation split."
-      ],
-      "modules": [
-        "module:manufacturing",
-        "module:quality"
-      ],
-      "files": [
-        "docs/agents/manufacturing/quality-recall-contract.md",
-        "docs/agents/manufacturing/contracts.md"
-      ],
-      "acceptance": [
-        "Public signatures, identity/units, lifecycle/errors, permissions, transaction ownership and examples are recorded with explicit proposed/accepted status and affected-owner review.",
-        "A multilevel partial-production-to-delivery example and missing/reversed/cross-entity evidence cases have unambiguous expected results. No snapshot-only result is described as authoritative.",
-        "Planning receives bounded producer/consumer implementation requirements and migration/registration gates; no application functionality is implemented by this decision task."
-      ],
-      "regressions": [
-        "Documentation review against existing public APIs and allowed module DAG",
-        "Worked examples: converging paths/deduplication, partial issue/receipt, return/reversal, missing evidence, depleted lot, wrong entity and incomplete pages"
-      ],
-      "priority": "P1",
-      "loc": {
-        "production": 0,
-        "tests": 0,
-        "docs": 130
       },
       "depends_on": [],
       "gates": [
