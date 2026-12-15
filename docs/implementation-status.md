@@ -76,7 +76,7 @@ file-backed restart coverage. `scripts/check-licenses.sh` inspected 1,426
 files with 0 errors. Root app startup, HTTP/CSRF behavior and upgrade from the
 integrated `V25001` revision were not run because Service is unregistered and
 the required deterministic migration plan is not approved.
-### Service ticket part consumption — issue #170 — 2026-12-15
+### Service ticket part consumption — issue #170 / PR #382 — 2026-12-15
 `ServicePartConsumptionService.consumeParts` now delegates physical quantity
 issues and FIFO valuation to `InventoryService.issue`, then stores a
 ticket/entity-scoped request fingerprint and movement link. Successful issues

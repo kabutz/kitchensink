@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 
 ## Issue #170 checkpoint — 2026-12-15
 
-- Dispatcher assignment is confirmed for `[KS-16-004] Add parts consumption, SLA and preventive-maintenance history`; branch: `issue/170-ks-16-004-add-parts-consumption-sla-and-preventive-maintenance-h`.
+- Dispatcher assignment is confirmed for `[KS-16-004] Add parts consumption, SLA and preventive-maintenance history`; PR [#382](https://github.com/kabutz/kitchensink/pull/382) is published and linked to issue #170; implementation commit `70a41d1` is on `issue/170-ks-16-004-add-parts-consumption-sla-and-preventive-maintenance-h`.
 - `ServicePartConsumptionService` delegates physical issue and FIFO costing to `InventoryService.issue`, stores only a ticket-to-movement link, and advances OPEN/WAITING_FOR_PARTS tickets after success. UUID payload fingerprints support exact retries without reissuing; `V16006` stores links and `V16007` provides compact issue references.
 - The tests cover actual bulk FIFO cost, selected lot/serial, shortage and Platform-audit rollback/recovery, exact/conflicting/concurrent retries, inactive SKU and Viewer/entity rejection, ticket SLA preservation and H2 file shutdown/reopen. The full module suite retains existing preventive-maintenance lifecycle tests.
 - Java 25 `./mvnw -B -Dstyle.color=never -Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo -f erp-service/pom.xml verify javadoc:javadoc` passed all 77 tests (0 failures/errors/skips), generated the JAR/Javadocs, and applied 34 Platform/Catalog/Inventory/Service migrations through `V16007`.
