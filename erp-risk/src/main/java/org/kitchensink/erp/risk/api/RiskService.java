@@ -118,7 +118,9 @@ public interface RiskService {
 
     /**
      * Customer credit exposure: open AR + uninvoiced order net only (no double count).
-     * See {@link CustomerCreditExposure} policy note.
+     * See {@link CustomerCreditExposure} policy note. FX amounts use the newest Pricing
+     * observation on or before {@code asOf}; an eligible direct pair is preferred, with an
+     * inverse quote used only when no eligible direct quote exists.
      */
     CustomerCreditExposure exposure(Actor actor, long entityId, long crmAccountId, LocalDate asOf);
 
@@ -142,7 +144,8 @@ public interface RiskService {
 
     /**
      * Applies a signed percentage shock to open foreign-currency AR/AP using Pricing rates.
-     * Reports illustrative P&amp;L sensitivity = shock% × (foreignAR − foreignAP) in functional.
+     * Uses the same as-of direct-then-inverse quote selection as {@link #exposure}; reports
+     * illustrative P&amp;L sensitivity = shock% × (foreignAR − foreignAP) in functional currency.
      */
     FxSensitivity fxSensitivity(Actor actor, long entityId, LocalDate asOf, BigDecimal shockPercent);
 
@@ -163,7 +166,10 @@ public interface RiskService {
      * <p>Known empty inputs contribute zero and are identified by stable reason codes in the
      * returned note. Missing FX rates exclude only the unconvertible amounts and are reported by
      * currency pair. Missing inventory movement history is reported rather than treating those
-     * lines as obsolete. Unexpected failures from a required source API propagate; they are not
+     * lines as obsolete. FX selection scans Pricing's newest-first pages until an observation on
+     * or before {@code asOf} is found; direct rates multiply, inverse rates divide with
+     * {@code DECIMAL64}, and the functional-currency amount rounds HALF_UP to two decimals.
+     * Unexpected failures from a required source API propagate; they are not
      * reported as a zero-risk score.
      *
      * @param actor persona with access to the selected entity

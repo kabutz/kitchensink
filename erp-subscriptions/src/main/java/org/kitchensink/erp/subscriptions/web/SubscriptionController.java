@@ -41,11 +41,17 @@ public class SubscriptionController {
     }
 
     /**
-     * Displays searchable plans, contracts and non-posting renewal previews.
+     * Displays searchable plans, contracts, expected due periods and non-posting renewal previews.
      *
      * @param text    literal search text
+     * @param planText literal plan search text
      * @param status  optional contract lifecycle filter
      * @param page    zero-based page index
+     * @param planPage zero-based plan page index
+     * @param previewPage zero-based persisted-preview page index
+     * @param dueAsOf inclusive expected-period cutoff, defaulting to today
+     * @param dueText literal due-contract reference search text
+     * @param duePage zero-based due-contract page index
      * @param session current local demo session
      * @param model   view model
      * @return subscription workbench view
@@ -57,11 +63,16 @@ public class SubscriptionController {
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(defaultValue = "0") int planPage,
                        @RequestParam(defaultValue = "0") int previewPage,
+                       @RequestParam(required = false) LocalDate dueAsOf,
+                       @RequestParam(defaultValue = "") String dueText,
+                       @RequestParam(defaultValue = "0") int duePage,
                        HttpSession session, Model model) {
         try {
             Actor actor = actor(session);
             long entityId = entityId(session);
             int size = platform.entityPageSize(actor, entityId);
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            LocalDate dueThrough = dueAsOf == null ? today : dueAsOf;
             model.addAttribute("actor", actor);
             model.addAttribute("entityId", entityId);
             model.addAttribute("text", text);
@@ -71,6 +82,9 @@ public class SubscriptionController {
             model.addAttribute("page", page);
             model.addAttribute("planPage", planPage);
             model.addAttribute("previewPage", previewPage);
+            model.addAttribute("dueAsOf", dueThrough);
+            model.addAttribute("dueText", dueText);
+            model.addAttribute("duePage", duePage);
             var plans = subscriptions.searchPlans(actor, entityId, planText, planPage, size);
             model.addAttribute("plans", plans.entries());
             model.addAttribute("plansPage", plans);
@@ -78,8 +92,10 @@ public class SubscriptionController {
                     subscriptions.searchContracts(actor, entityId, text, status, page, size));
             model.addAttribute("previews",
                     subscriptions.searchBillingPreviews(actor, entityId, text, previewPage, size));
+            model.addAttribute("dueContracts",
+                    subscriptions.searchDueContracts(actor, entityId, dueThrough, dueText, duePage, size));
             model.addAttribute("notifications", platform.inbox(actor, entityId));
-            model.addAttribute("today", LocalDate.now(ZoneOffset.UTC));
+            model.addAttribute("today", today);
             model.addAttribute("entityCurrency", platform.legalEntity(actor, entityId)
                     .currency());
             return "subscriptions/index";

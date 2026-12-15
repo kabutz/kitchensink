@@ -44,6 +44,7 @@ is not a production security boundary or an ERP feature baseline.
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. Issue #201 adds opt-in mitigation approval history and ordered, idempotent scenario comparison history through V22003; 27 focused Risk tests, file-backed restart, and all 19 packaged `DistributionIT` tests pass. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
+| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices. Issue #202 pages through FX observations to select the newest eligible direct rate before inverse fallback; 28 focused Risk tests and 20 packaged `DistributionIT` tests pass, including file and process restart checks. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
@@ -78,6 +79,28 @@ focused reruns passed. The packaged `./mvnw -B -pl erp-acceptance-tests -am
 the packaged app applied all 67 migrations through V25001, including V22003.
 `DistributionIT` does not exercise this new Risk workflow across restart; the
 Risk-specific file-backed reload is covered by `RiskSnapshotPersistenceTest`.
+### Risk currency normalization — issue #202 — 2026-12-14
+
+`JdbcRiskService` now scans Pricing's newest-first pages until it finds the most
+recent quote on or before `asOf`. It prefers an eligible direct pair, tries the
+inverse pair only if none exists, uses `DECIMAL64` for inverse division and
+rounds converted amounts HALF_UP to two decimals. Exposure and FX sensitivity
+remain read-only; there are no schema or public signature changes.
+
+The focused command `./mvnw -B -pl erp-risk -am
+-Dtest=RiskServiceTest,RiskWebTest,RiskSnapshotPersistenceTest,RiskCurrencyNormalizationTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 28 selected tests with
+no failures, errors or skips. This covers more than 100 future quotes ahead of
+the eligible direct and inverse observations, direct-pair precedence, exact
+boundaries, missing-rate reporting, entity/permission/replay behavior, failed
+source recovery, and file-backed exposure/snapshot reload. The first
+reproduction showed an incorrect EUR 111.11 result from an older inverse quote;
+the corrected direct conversion for USD 120 at USD→EUR 0.8 is EUR 96.00.
+
+Packaged verification `./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT verify` passed all 20 packaged tests across the
+24-module reactor. The added `riskScenarioPersistsAcrossPackagedRestart` case
+reloaded the exact saved scores from the real app process after restart.
 
 ### AGPL licensing migration — issue #304 — in progress
 
@@ -1121,6 +1144,22 @@ also stop at the unrelated malformed inline tag in
 `erp-risk/.../RiskService.java:116`; scoped Pricing Javadocs pass. PR #293 is
 pending and owns the separate promotion/coupon edits; the Pricing summary row
 was left untouched to avoid overlapping its status update.
+
+### Treasury FX settlement regressions — issue #145 — 2026-12-14
+
+Added isolated verification for one-cent realized FX losses and gains, the
+zero-difference no-journal boundary, mapped EXPENSE/CASH and CASH/REVENUE journal
+lines, exact idempotent retries, conflicting payload rejection, entity-scoped
+source keys, Viewer denial and late-audit rollback/recovery. The records and
+balances are reloaded through the Treasury and Accounting services after
+persistence. Java 25
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest,TreasuryFxSettlementTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 18 Treasury tests with
+0 failures/errors/skips after successful compilation of the 15-module reactor.
+No migration or public API signature changed. There is no Treasury transfer
+restart scenario in the current packaged `DistributionIT`; its 19-test suite
+passed as part of the 24-module reactor, providing packaged distribution and
+restart regression coverage but not FX-transfer persistence across restart.
 
 ## Agent execution policy alignment — 2026-12-14
 

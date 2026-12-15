@@ -35,6 +35,9 @@
         </select></div>
       <input type="hidden" name="planPage" value="0">
       <input type="hidden" name="previewPage" value="0">
+      <input type="hidden" name="dueAsOf" th:value="${dueAsOf}">
+      <input type="hidden" name="dueText" th:value="${dueText}">
+      <input type="hidden" name="duePage" value="0">
       <div class="col-auto align-self-end"><button class="btn btn-secondary">Search</button></div>
     </form>
     <form method="get" th:action="@{/subscriptions}" class="row g-2 mt-1">
@@ -44,6 +47,9 @@
       <input type="hidden" name="status" th:value="${status}">
       <input type="hidden" name="page" th:value="${page}">
       <input type="hidden" name="previewPage" th:value="${previewPage}">
+      <input type="hidden" name="dueAsOf" th:value="${dueAsOf}">
+      <input type="hidden" name="dueText" th:value="${dueText}">
+      <input type="hidden" name="duePage" th:value="${duePage}">
       <input type="hidden" name="planPage" value="0">
       <div class="col-auto align-self-end"><button class="btn btn-secondary">Search plans</button></div>
     </form>
@@ -57,8 +63,8 @@
       </tr></tbody>
     </table>
     <nav aria-label="Plan pages" class="mb-2">
-      <a th:if="${planPage > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage - 1},previewPage=${previewPage})}">Previous plans</a>
-      <a th:if="${plansPage.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage + 1},previewPage=${previewPage})}">Next plans</a>
+      <a th:if="${planPage > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage - 1},previewPage=${previewPage},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage})}">Previous plans</a>
+      <a th:if="${plansPage.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage + 1},previewPage=${previewPage},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage})}">Next plans</a>
     </nav>
     <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/subscriptions/plans}" class="row g-2">
       <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
@@ -109,8 +115,8 @@
     </table>
     <p th:if="${#lists.isEmpty(contracts.entries())}" class="text-muted">No contracts match the selected filters. Clear or change the status and text filters.</p>
     <nav th:if="${page > 0 or contracts.hasNext()}" aria-label="Contract pages" class="mb-2">
-      <a class="btn btn-outline-secondary btn-sm" th:if="${page > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page - 1},planPage=${planPage},previewPage=${previewPage})}">Previous contracts</a>
-      <a class="btn btn-outline-secondary btn-sm" th:if="${contracts.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page + 1},planPage=${planPage},previewPage=${previewPage})}">Next contracts</a>
+      <a class="btn btn-outline-secondary btn-sm" th:if="${page > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page - 1},planPage=${planPage},previewPage=${previewPage},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage})}">Previous contracts</a>
+      <a class="btn btn-outline-secondary btn-sm" th:if="${contracts.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page + 1},planPage=${planPage},previewPage=${previewPage},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage})}">Next contracts</a>
     </nav>
     <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/subscriptions/contracts}" class="row g-2">
       <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
@@ -141,12 +147,48 @@
     <p>Catch-up is deterministic and chronological. Proration uses active service days divided by actual scheduled cycle days,
       with currency minor-unit HALF_UP rounding after applying monthly minimum and usage overage. Example: a 31-day
       EUR 31.00 monthly charge cancelled after 10 active days previews EUR 10.00. Previews never post or invoice.</p>
+    <h3>Contracts due for preview</h3>
+    <p>This read-only list estimates eligible unpreviewed periods through the selected inclusive date. It does not
+      create previews or change contracts; the run below rechecks current data.</p>
+    <form method="get" th:action="@{/subscriptions}" class="row g-2">
+      <input type="hidden" name="text" th:value="${text}">
+      <input type="hidden" name="planText" th:value="${planText}">
+      <input type="hidden" name="status" th:value="${status}">
+      <input type="hidden" name="page" th:value="${page}">
+      <input type="hidden" name="planPage" th:value="${planPage}">
+      <input type="hidden" name="previewPage" th:value="${previewPage}">
+      <div class="col-auto"><label for="dueAsOf" class="form-label">Due as of</label>
+        <input id="dueAsOf" class="form-control" type="date" name="dueAsOf" th:value="${dueAsOf}" required></div>
+      <div class="col-auto"><label for="dueText" class="form-label">Search due contracts</label>
+        <input id="dueText" class="form-control" name="dueText" th:value="${dueText}" maxlength="100"></div>
+      <input type="hidden" name="duePage" value="0">
+      <div class="col-auto align-self-end"><button class="btn btn-secondary">Search due contracts</button></div>
+    </form>
+    <table class="table table-sm mt-2">
+      <thead><tr><th>Contract</th><th>Oldest unpreviewed period</th><th>Due / final date</th><th>Due periods</th></tr></thead>
+      <tbody><tr th:each="due : ${dueContracts.entries()}">
+        <td><a th:href="@{/subscriptions/contracts/{id}(id=${due.contractId()})}"
+               th:text="${due.contractReference()}"></a></td>
+        <td th:text="${due.oldestUnpreviewedPeriod()}"></td>
+        <td th:text="${due.dueOrFinalDate()}"></td>
+        <td th:text="${due.duePeriodCount()}"></td>
+      </tr></tbody>
+    </table>
+    <p th:if="${#lists.isEmpty(dueContracts.entries())}" class="text-muted">No unpreviewed periods are due for this date and search.</p>
+    <nav th:if="${duePage > 0 or dueContracts.hasNext()}" aria-label="Due contract pages" class="mb-2">
+      <a class="btn btn-outline-secondary btn-sm" th:if="${duePage > 0}"
+         th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage - 1})}">Previous due contracts</a>
+      <a class="btn btn-outline-secondary btn-sm" th:if="${dueContracts.hasNext()}"
+         th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage + 1})}">Next due contracts</a>
+    </nav>
+    <h3>Generate billing previews</h3>
     <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/subscriptions/renewals/preview}" class="row g-2">
       <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
       <div class="col-auto"><label for="throughDate" class="form-label">Catch up through</label>
-        <input id="throughDate" class="form-control" type="date" name="throughDate" th:value="${today}" required></div>
+        <input id="throughDate" class="form-control" type="date" name="throughDate" th:value="${dueAsOf}" required></div>
       <div class="col-auto align-self-end"><button class="btn btn-primary">Create billing previews</button></div>
     </form>
+    <h3>Persisted billing previews</h3>
     <table class="table table-sm mt-2">
       <thead><tr><th>Contract</th><th>Period</th><th>Due</th><th>Usage</th><th>Preview amount</th><th>Status</th></tr></thead>
       <tbody><tr th:each="preview : ${previews.entries()}">
@@ -157,8 +199,8 @@
       </tr></tbody>
     </table>
     <nav aria-label="Renewal preview pages">
-      <a th:if="${previewPage > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage - 1})}">Previous previews</a>
-      <a th:if="${previews.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage + 1})}">Next previews</a>
+      <a th:if="${previewPage > 0}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage - 1},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage})}">Previous previews</a>
+      <a th:if="${previews.hasNext()}" th:href="@{/subscriptions(text=${text},planText=${planText},status=${status},page=${page},planPage=${planPage},previewPage=${previewPage + 1},dueAsOf=${dueAsOf},dueText=${dueText},duePage=${duePage})}">Next previews</a>
     </nav>
   </section>
   <section>

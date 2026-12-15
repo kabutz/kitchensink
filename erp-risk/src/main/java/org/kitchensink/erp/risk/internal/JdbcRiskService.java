@@ -1244,20 +1244,34 @@ public final class JdbcRiskService implements RiskService {
         if (source.equals(target)) {
             return BigDecimal.ONE;
         }
-        var page = pricing.searchFxRates(actor, entityId, source, target, 0, 100);
-        for (PricingFxRate rate : page.entries()) {
-            if (!rate.asOf().isAfter(asOf)) {
-                return rate.rate();
-            }
+        BigDecimal direct = latestFxRateAtOrBefore(actor, entityId, source, target, asOf);
+        if (direct != null) {
+            return direct;
         }
         // Try inverse
-        var inverse = pricing.searchFxRates(actor, entityId, target, source, 0, 100);
-        for (PricingFxRate rate : inverse.entries()) {
-            if (!rate.asOf().isAfter(asOf) && rate.rate().signum() > 0) {
-                return BigDecimal.ONE.divide(rate.rate(), MathContext.DECIMAL64);
-            }
+        BigDecimal inverse = latestFxRateAtOrBefore(actor, entityId, target, source, asOf);
+        if (inverse != null && inverse.signum() > 0) {
+            return BigDecimal.ONE.divide(inverse, MathContext.DECIMAL64);
         }
         return null;
+    }
+
+    /** Finds the newest eligible observation while respecting Pricing's bounded page size. */
+    private BigDecimal latestFxRateAtOrBefore(Actor actor, long entityId, String source, String target,
+                                               LocalDate asOf) {
+        int pageNumber = 0;
+        while (true) {
+            var page = pricing.searchFxRates(actor, entityId, source, target, pageNumber, MAX_SIZE);
+            for (PricingFxRate rate : page.entries()) {
+                if (!rate.asOf().isAfter(asOf)) {
+                    return rate.rate();
+                }
+            }
+            if (!page.hasNext()) {
+                return null;
+            }
+            pageNumber++;
+        }
     }
 
     private void transition(Actor actor, long entityId, long riskItemId,
