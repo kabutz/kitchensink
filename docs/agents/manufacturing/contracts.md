@@ -123,6 +123,42 @@ Formula: `laborAmount = laborHourlyCharge × laborHours`; `partExtension = unitC
 
 The preview is flash-only: it creates no estimate document/history, customer approval, work authorization, stock reservation/consumption, invoice or journal. A persisted quote and approval workflow, authoritative price/terms, and charge handoff remain follow-up contracts. The worked example `1.25 × EUR 80.00 + 2 EA × EUR 12.50 + 0.5 EA × EUR 5.25 = EUR 127.6250` is before tax. `SRV-ESTIMATE-01`–`03`, `SRV-ESTIMATE-CONTRACT-01` and `SRV-ESTIMATE-UI-01`–`02` map to calculator and route tests in `erp-service/README.md`.
 
+## Service RMA and covered-charge candidates — issue #169
+
+Status: implemented as a standalone Service API and module-local persistence
+slice. Cross-module Service contracts and canonical app registration remain
+PROPOSED; `V16005` is not in application Flyway discovery because the prior
+integrated migration head is `V25001` and no deterministic upgrade path is
+approved.
+
+`ServiceRmaService.openRma` accepts a same-entity non-cancelled Service ticket,
+including `COMPLETED_NO_PARTS`, and preserves that ticket as the source of
+customer, asset, serial, Sales/shipment and warranty snapshots. It validates
+the exact ticket warranty snapshot and same-entity active Catalog SKUs/base
+units; operator-provided prices cite a price-evidence reference and remain in
+functional currency. `ServiceRmaService.rma`, `searchRmas` and `transition`
+provide entity-scoped detail/search and administrator commands. No new module
+dependency or cross-module write was introduced.
+
+For `laborAmount = hourlyRate × hours`, `partExtension = unitCharge × quantity`
+and `total = laborAmount + Σ(partExtension)`, `COVERED` produces the full exact
+estimate as a provisional warranty candidate; every other eligibility status
+produces the full estimate as a provisional customer-charge candidate. The
+other candidate is zero, so allocation conserves the total exactly. These are
+review candidates, not a coverage decision, customer liability, invoice or
+journal.
+
+RMA transitions are `REQUESTED → AUTHORIZED | DECLINED`,
+`AUTHORIZED → RECEIVED`, and `RECEIVED → CLOSED`; decline and close are terminal.
+Receipt records Service custody only and does not change the ticket or create
+an Inventory return. `V16005` owns RMA/part-estimate/event tables, exact create
+and per-RMA command retries, entity-lock serialization and transactional
+Platform audit. `ServiceRmaServiceTest` covers inclusive warranty boundary,
+future/expired review, active SKU validation, full state paths, conflicts,
+entity/role checks, rollback/recovery, bounded search, concurrent retry and
+file-backed restart. Service has no RMA-specific HTTP page/route and claims no
+parts reservation/consumption, repair work order, carrier charge or billing.
+
 ## Persisted BOM revision API — implemented here; cross-module proposal pending review
 
 Status: IMPLEMENTED in `feature/manufacturing`; cross-module contract remains PROPOSED pending owner review and Core reactor/app registration. This slice is limited to entity-scoped BOM revision persistence and explosion; production lifecycle, stock and accounting effects remain out of scope.

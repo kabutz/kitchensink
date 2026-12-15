@@ -50,13 +50,32 @@ is not a production security boundary or an ERP feature baseline.
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16003, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed assets, diagnostic ticket/SLA snapshots and issue #169's persisted RMA/history with non-posting covered-charge candidates through module-local V16001–V16005. Service passes 69 focused tests; RMA receipt records Service custody only, not stock or financial effects. Its migrations remain outside app discovery because they are lower than V25001 and the upgrade path is pending. Registration awaits contract review and an owner-approved migration-upgrade path. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Service RMA and covered-charge candidates — issue #169 — 2026-12-15
+
+`ServiceRmaService` adds entity-scoped RMA creation, detail/search and
+authorization/decline/receipt/close history linked to immutable Service ticket
+snapshots. Estimates use exact input amounts and preserve labor/part
+conservation; warranty/customer allocations remain provisional review
+candidates. Catalog parts are validated through the public Catalog API. No
+Fulfillment, Inventory, Sales, billing or Accounting tables are written.
+
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-service/pom.xml verify javadoc:javadoc` passed all 69 Service tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+validated/applied 30 Platform/Service migrations through `V16005`, including
+file-backed restart coverage. `scripts/check-licenses.sh` inspected 1,426
+files with 0 errors. Root app startup, HTTP/CSRF behavior and upgrade from the
+integrated `V25001` revision were not run because Service is unregistered and
+the required deterministic migration plan is not approved.
 
 ### Treasury reconciliation and packaged restart — issue #146 — 2026-12-14
 
