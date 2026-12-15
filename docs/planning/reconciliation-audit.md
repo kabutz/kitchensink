@@ -248,7 +248,7 @@ At the initial audit snapshot, #289 and #291 were the only open PRs, both draft;
 - Publisher/reconciliation safety suite: **22 tests passed**. Historical publisher fixtures were frozen so live queue changes do not weaken safety expectations.
 - `publish.py --check-all`: **31 manifests / 180 leaves**, combined graph acyclic. Reconciliation overlay: all **82** original blockers individually covered; **126** audited/new nodes checked. Full read-back native graph is acyclic; no classification cardinality errors.
 - Actual app/Maven tests were not run by this planning audit. Source/test inspection and historical PR test evidence are distinguished from executing them at this SHA.
-- `scripts/check-licenses.sh` was run; the pre-existing missing SPDX header in unchanged `scripts/look-for-issues.sh` remains a unique unrelated error (reported for working tree/index). New planning JSON artifacts are covered by explicit REUSE metadata.
+- `scripts/check-licenses.sh` passed after adding the mandatory SPDX header to the required `scripts/look-for-issues.sh` reporting helper (query logic unchanged). New planning JSON artifacts are covered by explicit REUSE metadata.
 - `scripts/look-for-issues.sh` was executed after corrections; its captured output is below.
 - Continuous event/dependency reconciliation, squash-merge verification, per-issue serialization, split acceptance, single leaf ownership/status and exact evidence are now mandatory in `specs/agents/09-planning.md`. `reconcile.py` refuses protected claims and stale reviewed baselines; it is not an unattended readiness oracle.
 
