@@ -4,9 +4,13 @@ package org.kitchensink.erp.inventory.internal;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
@@ -35,7 +39,10 @@ import org.kitchensink.erp.inventory.api.InventoryReservation;
 import org.kitchensink.erp.inventory.api.InventoryReservationAllocation;
 import org.kitchensink.erp.inventory.api.InventorySerial;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryTraceCompleteness;
 import org.kitchensink.erp.inventory.api.InventoryTraceEntry;
+import org.kitchensink.erp.inventory.api.InventoryTracePage;
+import org.kitchensink.erp.inventory.api.InventoryTraceSnapshot;
 import org.kitchensink.erp.inventory.api.InventoryTransfer;
 import org.kitchensink.erp.inventory.api.InventoryTransferLine;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
@@ -68,6 +75,7 @@ public class JdbcInventoryService implements InventoryService {
     private static final Pattern LOT = Pattern.compile("[A-Z0-9][A-Z0-9._-]{0,59}");
     private static final Pattern SERIAL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,59}");
     private static final String BULK_BATCH = "@BULK";
+    private static final int MAX_TRACE_PAGE = 1000;
     private static final RowMapper<InventoryWarehouse> WAREHOUSE_ROW = (rs, row) ->
             new InventoryWarehouse(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("code"),
                     rs.getString("name"), rs.getObject("platform_location_id", Long.class),
@@ -1462,6 +1470,78 @@ public class JdbcInventoryService implements InventoryService {
     }
 
     @Override
+    @Transactional
+    public InventoryTraceSnapshot openTraceSnapshot(Actor actor, long entityId, Instant asOf) {
+        authorizeRead(actor, entityId);
+        if (asOf == null) {
+            throw new IllegalArgumentException("An Inventory trace cutoff is required.");
+        }
+        traceCutoff(asOf);
+        lockEntity(entityId);
+        long movementHighWatermark = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) "
+                + "FROM inventory_movement WHERE entity_id = ?", Long.class, entityId);
+        String token = traceSnapshotToken(entityId, asOf, movementHighWatermark);
+        return new InventoryTraceSnapshot(entityId, asOf, movementHighWatermark, token);
+    }
+
+    @Override
+    public InventoryTracePage traceBatch(Actor actor, long entityId, long skuId, String batchCode,
+                                         String snapshotToken, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch("", page, size);
+        TraceSnapshotClaim snapshot = traceSnapshotClaim(snapshotToken, entityId);
+        String code = batchCode == null ? "" : batchCode.strip();
+        if (code.isEmpty() || code.length() > 60) {
+            throw new IllegalArgumentException("A canonical batch code of 1–60 characters is required.");
+        }
+        long batchId = batchId(entityId, skuId, code);
+        BatchHeader batch = batch(entityId, skuId, batchId);
+        String currency = platform.legalEntity(actor, entityId).currency();
+        String from = " FROM inventory_movement_line l JOIN inventory_movement m "
+                + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                + "WHERE l.entity_id = ? AND l.sku_id = ? AND l.batch_id = ? "
+                + "AND m.id <= ? AND m.created_at <= ?";
+        Timestamp cutoff = traceCutoff(snapshot.asOf());
+        long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class, entityId, skuId, batchId,
+                snapshot.movementHighWatermark(), cutoff);
+        String query = "SELECT m.id AS trace_movement_id, m.reference, m.source_type, m.source_reference, "
+                + "m.movement_date, m.description, l.*, fb.code AS from_code, tb.code AS to_code, "
+                + "r.restockable AS return_restockable FROM inventory_movement_line l "
+                + "JOIN inventory_movement m ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                + "LEFT JOIN inventory_bin fb ON fb.entity_id = l.entity_id AND fb.id = l.from_bin_id "
+                + "LEFT JOIN inventory_bin tb ON tb.entity_id = l.entity_id AND tb.id = l.to_bin_id "
+                + "LEFT JOIN inventory_return r ON r.entity_id = m.entity_id AND m.source_type = 'RETURN' "
+                + "AND CAST(r.id AS VARCHAR(80)) = m.source_reference "
+                + "WHERE l.entity_id = ? AND l.sku_id = ? AND l.batch_id = ? "
+                + "AND m.id <= ? AND m.created_at <= ? "
+                + "ORDER BY m.movement_date DESC, m.id DESC, l.line_number LIMIT ? OFFSET ?";
+        List<InventoryTraceEntry> entries = jdbc.query(query, (rs, row) -> {
+            Boolean restockable = rs.getObject("return_restockable", Boolean.class);
+            if ("RETURN".equals(rs.getString("source_type")) && restockable == null) {
+                throw new IllegalStateException("Return trace has no recorded disposition.");
+            }
+            InventoryMovementLine line = new InventoryMovementLine(rs.getInt("line_number"),
+                    rs.getLong("sku_id"), rs.getString("sku_code"), rs.getString("product_name"),
+                    rs.getString("unit_code"), rs.getObject("from_bin_id", Long.class),
+                    rs.getString("from_code"), rs.getObject("to_bin_id", Long.class), rs.getString("to_code"),
+                    rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                    rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"), rs.getString("memo"));
+            return new InventoryTraceEntry(entityId, rs.getLong("trace_movement_id"), rs.getString("reference"),
+                    rs.getString("source_type"), rs.getString("source_reference"),
+                    rs.getDate("movement_date").toLocalDate(), rs.getString("description"),
+                    currency, batch.expiresOn(), restockable,
+                    rs.getObject("source_issue_movement_id", Long.class),
+                    rs.getObject("source_issue_line_number", Integer.class), line);
+        }, entityId, skuId, batchId, snapshot.movementHighWatermark(), cutoff, size, (long) page * size);
+        boolean hasNext = page < MAX_TRACE_PAGE && (long) (page + 1) * size < total;
+        long maximumRows = (long) (MAX_TRACE_PAGE + 1) * size;
+        InventoryTraceCompleteness completeness = total == 0 ? InventoryTraceCompleteness.UNAVAILABLE
+                : total > maximumRows ? InventoryTraceCompleteness.INCOMPLETE : InventoryTraceCompleteness.COMPLETE;
+        return new InventoryTracePage(entityId, snapshot.asOf(), snapshot.movementHighWatermark(), snapshotToken,
+                page, size, total, hasNext, completeness, entries);
+    }
+
+    @Override
     public InventoryPage<InventoryLot> searchLots(Actor actor, long entityId, String text, int page, int size) {
         authorizeRead(actor, entityId);
         validateSearch(text, page, size);
@@ -1511,6 +1591,51 @@ public class JdbcInventoryService implements InventoryService {
         boolean hasNext = rows.size() > size && page < 1000;
         return new InventoryPage<>(rows.subList(0, Math.min(size, rows.size())), hasNext);
     }
+
+    private static String traceSnapshotToken(long entityId, Instant asOf, long movementHighWatermark) {
+        String payload = "v1|" + entityId + "|" + movementHighWatermark + "|"
+                + asOf.getEpochSecond() + "|" + asOf.getNano();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static TraceSnapshotClaim traceSnapshotClaim(String token, long entityId) {
+        if (token == null || token.isBlank() || token.length() > 160) {
+            throw new IllegalArgumentException("Inventory trace snapshot token is invalid.");
+        }
+        try {
+            byte[] decoded = Base64.getUrlDecoder().decode(token);
+            String[] fields = new String(decoded, StandardCharsets.UTF_8).split("\\|", -1);
+            if (fields.length != 5 || !"v1".equals(fields[0])) {
+                throw new IllegalArgumentException("Inventory trace snapshot token is invalid.");
+            }
+            long tokenEntityId = Long.parseLong(fields[1]);
+            long movementHighWatermark = Long.parseLong(fields[2]);
+            Instant asOf = Instant.ofEpochSecond(Long.parseLong(fields[3]), Integer.parseInt(fields[4]));
+            traceCutoff(asOf);
+            if (tokenEntityId < 1 || movementHighWatermark < 0 || tokenEntityId != entityId
+                    || !traceSnapshotToken(tokenEntityId, asOf, movementHighWatermark).equals(token)) {
+                throw new IllegalArgumentException("Inventory trace snapshot token is invalid or foreign.");
+            }
+            return new TraceSnapshotClaim(asOf, movementHighWatermark);
+        } catch (RuntimeException ex) {
+            if (ex instanceof IllegalArgumentException illegalArgumentException
+                    && illegalArgumentException.getMessage() != null
+                    && illegalArgumentException.getMessage().startsWith("Inventory trace snapshot token")) {
+                throw illegalArgumentException;
+            }
+            throw new IllegalArgumentException("Inventory trace snapshot token is invalid.", ex);
+        }
+    }
+
+    private static Timestamp traceCutoff(Instant asOf) {
+        try {
+            return Timestamp.from(asOf);
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException("Inventory trace cutoff is outside the supported timestamp range.", ex);
+        }
+    }
+
+    private record TraceSnapshotClaim(Instant asOf, long movementHighWatermark) {}
 
     private List<ReceiptItem> receiptItems(Actor actor, long entityId, List<StockItemRequest> requests) {
         List<ReceiptItem> items = stockItems(actor, entityId, requests, true);

@@ -241,6 +241,37 @@ identities. Trace data has no stock, audit or journal side effect. Tests cover a
 receipt/issue/transfer reversal/return/depletion chain, identical codes across SKUs,
 retirement, line paging, restock versus scrap, bulk @BULK and rendered links/errors.
 
+## Stable snapshot trace API
+
+The legacy `traceBatch(actor, entityId, skuId, batchCode, page, size)` remains
+for the interactive trace page. Multi-page evidence consumers open
+`openTraceSnapshot(actor, entityId, asOf)` and pass the returned token to the
+snapshot overload for every page. The token binds the entity, inclusive persisted
+`inventory_movement.created_at` cutoff and highest committed movement ID captured
+while holding the entity lock. Every movement writer takes that lock before
+inserting, so later movements cannot shift offsets or change the total in an
+existing snapshot. Membership uses the recorded timestamp and movement-ID
+watermark, never the user-entered movement date; rows retain the legacy stable
+order of movement date descending, movement ID descending and line number
+ascending. Each page rechecks entity access and returns the exact movement-line
+total, `hasNext`, token, `asOf`, watermark and completeness status. The token is
+a cursor, not an authorization credential, and no schema or migration is needed.
+
+`COMPLETE` means all matching rows fit within pages 0–1000 at the requested size;
+follow `hasNext` to exhaust the set. `INCOMPLETE` means the exact total exceeds
+that cap, even when `hasNext` is false at the final permitted page. `UNAVAILABLE`
+means the batch identity exists but has no movement lines at the requested
+cutoff. Missing/foreign identities, malformed or foreign-entity tokens and
+invalid page bounds fail explicitly. A return line missing its persisted
+disposition throws rather than being represented as a complete trace. Bulk
+`@BULK` evidence remains an aggregate and is not lot/serial traceability.
+
+| Rule | Snapshot regression evidence |
+| --- | --- |
+| INV-TRACE-SNAPSHOT-01 | `snapshotPagesRemainStableWhenNewMovementArrivesBetweenPages`: concurrent backdated business-date insertion, unchanged totals/pages, then visible in a later watermark |
+| INV-TRACE-SNAPSHOT-02 | `snapshotUsesRecordedTimeAndRejectsMissingOrForeignEvidence`: depleted/returned movement lines, as-of cutoff, missing evidence, malformed/foreign token and entity access |
+| INV-TRACE-SNAPSHOT-03 | `snapshotReportsIncompleteWhenThePageBoundCannotReachAllEvidence`: explicit cap status at page 1000 and complete traversal with a larger page size |
+
 INV-SERIAL-03: two synchronized, distinct receipt documents for the same SKU and
 serial in different bins have exactly one posting winner. The losing receipt
 stays DRAFT with no movement or FIFO layer; it can be cancelled for supplier
