@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and module-owned BOM/work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
+Cross-module status: PROPOSED pending Core, Catalog, Quality, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and module-owned BOM/work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
 
 ## Pure BOM calculation API
 
@@ -130,6 +130,42 @@ Viewer, audit rollback/recovery, database-constraint and file-restart cases.
 Supplier, Platform and Clock integration is isolated behind their public
 contracts. Source references are caller-owned snapshots; no receipt,
 inspection, stock, genealogy, financial or customer outcome is asserted.
+
+## Evidence-backed production genealogy and delivered-lot recall — issue #336
+
+Status: PROPOSED. `docs/agents/manufacturing/quality-recall-contract.md`
+defines future public Manufacturing producer/read contracts and Quality's
+immutable report consumer; the existing `QualityRecallTraceCalculator` remains
+a caller-snapshot preview and is not authoritative. This documentation issue
+adds no API, migration, adapter, UI or stock behavior.
+
+Manufacturing owns links from actual Inventory component-issue movement lines
+to actual finished-receipt movement lines, keyed by entity/SKU/canonical
+batch-or-serial identity and carrying exact base-unit allocation quantities,
+work-order/run IDs and immutable source events. `WorkOrderMaterial` is only a
+planned BOM snapshot. `WorkOrderService` currently persists drafts/cancellation
+only; Inventory/Fulfillment evidence requirements and the missing Fulfillment
+customer-account lookup are recorded in the proposal. Quality may consume
+public Manufacturing, Inventory and Fulfillment APIs; no reverse edge or
+foreign-table read/write is proposed.
+
+Reports must prove a same-entity source-to-output trace and a delivered
+Fulfillment event with its local recipient/proof, capture source IDs and
+evidence time, and reject incomplete/unavailable pages rather than presenting
+partial evidence as a complete empty result. Exact report retries and immutable
+historical snapshots are proposed; later returns/reversals do not rewrite an
+earlier report. The worked example, partial-production/converging-path rules,
+owner-labelled Inventory/Fulfillment follow-ups and acceptance tests are
+listed in `quality-recall-contract.md`.
+
+Planning must re-audit and split #154 into bounded producer-execution,
+genealogy and cost work if its agreed production scope exceeds 1,000
+production LOC, then attach the merged producer/evidence/migration leaves as
+prerequisites of #162 before readiness. Core/Integration must approve the
+fresh-database and previous-`V25001` migration path before proposed
+`V14005`/`V15003` work is ready. This contract remains PROPOSED until
+Manufacturing, Quality, Logistics and Integration record acceptance in GitHub
+and the implementation leaves are merged.
 
 ## Service warranty, SLA and diagnostic-ticket integration status
 
