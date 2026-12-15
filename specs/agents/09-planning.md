@@ -35,6 +35,8 @@ Implementation agents park on permanent `feature/<agent>` homes (including `feat
 
 Planning's `feature/planning` is an independent work branch, not an implementation parking branch. `scripts/sync-worktrees.sh` always skips it, preserving published and unpublished work. Never merge origin/master into it or rewrite its history for synchronization. A manual fast-forward is permitted only at a clean checkpoint with no unique work; otherwise preserve the branch and coordinate with the owner. No synchronization creates merge commits or changes master. Linked macOS worktrees and independent Linux/Docker clones use the same synchronization script; independent clones must coordinate dispatch through one shared/owner-controlled dispatcher.
 
+When planning cannot fast-forward, read the current operating instructions directly with `git show origin/master:AGENTS.md` and `git show origin/master:specs/agents/00-shared-contract.md`. Current integrated policy supersedes historical synchronization text left in this independent checkout; do not merge application history merely to refresh instructions.
+
 ## Repository analysis
 
 Read all original functional specifications, architecture specifications, UI specifications, agent assignments and implementation status documents.
@@ -101,6 +103,23 @@ Prioritize shared contracts and foundational functionality that unlock other tas
 Do not mark an issue ready until its prerequisite functionality has been integrated into master.
 
 Identify overlapping file ownership that would make concurrent implementation unsafe.
+
+## Continuous dependency reconciliation — mandatory normal planning work
+
+Dependency reconciliation is a standing responsibility, not a one-time audit. At the start of each planning session and at safe publication checkpoints, fetch `origin/master` and bulk-read changed issues, merged/open PRs and native dependencies since the last recorded audit. Whenever a prerequisite closes or a PR merges, reassess its dependents before publishing more backlog. Use saved cursors/snapshots and bounded API batches; do not busy-poll or repeatedly download unchanged evidence.
+
+For every affected issue:
+
+1. Read the actual acceptance, comments and explicit/native plus implicit capability/ownership gates. Inspect the integrated producer API, behavior, migration history and relevant tests at an exact `origin/master` SHA. Squash merges require source/API/test and merged-PR evidence; branch ancestry alone is insufficient. Neither a closed issue nor an open prerequisite establishes capability availability.
+2. Remove an obsolete/overbroad native edge only with evidence. Link the minimal missing capability, accepted contract, implementation, migration or registration step; distinguish a merged PROPOSED document from an accepted or AVAILABLE API. Check the combined native and planned graph for cycles, including registration-before-implementation contradictions. Reporting against existing ledger APIs does not require every Workflow family.
+3. Split independent rules, persistence, producer reads, owner reviews, documentation and QA when real integrated contracts support them. Retain every original acceptance criterion in linked residual work. Do not invent interfaces, shadow authorities, throwaway drafts, duplicated passing tests or empty modules merely to inflate ready counts. Already implemented broad titles may become bounded verification/review tasks with exact evidence and no forced code change.
+4. Apply justified status/ownership/scope corrections directly on GitHub under the same local serialization lock as the dispatcher. Re-read state immediately before mutation; preserve any active or review claim and concurrently revised scope. Never reclassify review as ready or treat a pending PR as integrated. When a formerly blocked issue has a published branch/PR, explicitly resume that work rather than create a duplicate.
+5. Every actionable leaf must have exactly one valid `agent:*` label and one valid `status:*` label. Classify backlog leaves separately from parent tracking issues. Route Core composition to Core, module implementation to its owner and independent QA to QA; reserve disjoint test/report paths to avoid concurrent editing.
+6. Update machine-readable manifests/reconciliation records and the human-readable audit with the same scope, current native prerequisites, exact SHA, reason and verified outcome. Comment once per substantive correction. Recheck live queues after application, run `scripts/look-for-issues.sh`, report observed counts (including agents' concurrent claims), and identify the shortest legitimate route for any role still without ready work.
+
+Aim for five to ten independent ready issues per implementation role where remaining scope permits; readiness is evidence, not a quota. Prioritize prerequisites by transitive downstream reach and cross-agent impact. Publish bounded affected-owner contract reviews rather than leaving a proposed contract waiting indefinitely for unnamed sign-off. Escalate only actual unresolved owner business/financial/architectural decisions, with worked examples and explicit alternatives. Routine evidence-backed readiness corrections need no further owner approval.
+
+The full 2026-12-15 audit is in `docs/planning/reconciliation/2026-12-15.json`; `docs/planning/reconcile.py` validates completeness and the combined graph offline, and applies an explicitly reviewed plan with `--apply`. The publisher remains the idempotent creator of new work packages. Neither tool is an unattended readiness oracle or distributed lock.
 
 ## GitHub integration
 

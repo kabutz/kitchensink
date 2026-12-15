@@ -59,7 +59,7 @@ class FixtureGitHub:
 
 class PublicationTest(unittest.TestCase):
     def setUp(self):
-        self.plan = json.loads((publish.HERE / "pilot.json").read_text())
+        self.plan = json.loads((publish.HERE / "fixtures/pilot.json").read_text())
         self.gh = FixtureGitHub(self.plan)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -149,7 +149,7 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual([], self.gh.writes)
 
     def test_assets_proposal_is_not_a_ready_queue_or_a_publishable_manifest(self):
-        self.plan = json.loads((publish.HERE / "assets.json").read_text())
+        self.plan = json.loads((publish.HERE / "fixtures/assets.json").read_text())
         self.plan["review_state"] = "proposed"
         records = {r["id"]: r for r in publish.issues(self.plan)}
         self.assertTrue(all("status:backlog" in r["labels"] for r in records.values()))
@@ -164,7 +164,7 @@ class PublicationTest(unittest.TestCase):
             publish.validate(self.plan)
 
     def test_approved_assets_ready_queue_leaves_decision_dependents_blocked(self):
-        self.plan = json.loads((publish.HERE / "assets.json").read_text())
+        self.plan = json.loads((publish.HERE / "fixtures/assets.json").read_text())
         records = {r["id"]: set(r["labels"]) for r in publish.issues(self.plan)}
         ready = {i for i, tags in records.items() if "status:ready" in tags}
         self.assertEqual({f"KS-19-{n:03d}" for n in range(1, 8)}, ready)

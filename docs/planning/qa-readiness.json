@@ -138,7 +138,8 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review"
     },
     {
       "id": "KS-QA-003",
@@ -192,7 +193,8 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review"
     },
     {
       "id": "KS-QA-004",
@@ -246,7 +248,8 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review"
     },
     {
       "id": "KS-QA-005",
@@ -300,7 +303,8 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review"
     }
   ]
 }

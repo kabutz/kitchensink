@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/04-*.md",
   "epic": {
     "id": "KS-04",
@@ -167,13 +167,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish pricing public-contract drift tests",
-      "assessment": "Pricing books, tiers, contract prices, promotions, tax, FX, shipping and quote simulation are implemented. Bundle standalone pricing and downstream quote persistence remain boundaries.",
+      "objective": "Verify the real PricingService consumer boundaries used by Quotations/Sales/Storefront, persisted pricing snapshots and rounding/FX replay. Existing 30-operation coverage is evidence, not a request for a new interface.",
+      "assessment": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish pricing public-contract drift tests without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify the real PricingService consumer boundaries used by Quotations/Sales/Storefront, persisted pricing snapshots and rounding/FX replay. Existing 30-operation coverage is evidence, not a request for a new interface.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +185,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:pricing"
       ],
       "files": [
-        "erp-pricing/src/main/java"
+        "erp-pricing/src/main/java",
+        "erp-pricing/src/test"
       ],
       "acceptance": [
-        "Observable behavior for finish pricing public-contract drift tests is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify the real PricingService consumer boundaries used by Quotations/Sales/Storefront, persisted pricing snapshots and rounding/FX replay. Existing 30-operation coverage is evidence, not a request for a new interface.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish pricing public-contract drift tests: positive, negative, duplicate and boundary behavior",
@@ -207,12 +205,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-04-004",
@@ -223,13 +224,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify packaged pricing upgrade and restart behavior",
-      "assessment": "Pricing books, tiers, contract prices, promotions, tax, FX, shipping and quote simulation are implemented. Bundle standalone pricing and downstream quote persistence remain boundaries.",
+      "objective": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "assessment": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify packaged pricing upgrade and restart behavior without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +242,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:pricing"
       ],
       "files": [
-        "erp-pricing/src/main/java"
+        "erp-pricing/src/main/resources",
+        "erp-pricing/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify packaged pricing upgrade and restart behavior is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify packaged pricing upgrade and restart behavior: positive, negative, duplicate and boundary behavior",
@@ -263,12 +262,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }

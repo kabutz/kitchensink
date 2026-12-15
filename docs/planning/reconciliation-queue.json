@@ -1,0 +1,2052 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "spec": "specs/00-architecture.md; specs/14-manufacturing.md; specs/15-quality.md; specs/23-workflow.md; specs/24-reporting.md; specs/26-end-to-end.md",
+  "epic": {
+    "id": "KS-REC",
+    "title": "Resolve remaining cross-module contract and acceptance bottlenecks"
+  },
+  "features": [
+    {
+      "id": "KS-REC-F1",
+      "title": "Owner contract decisions and bounded reviews"
+    },
+    {
+      "id": "KS-REC-F2",
+      "title": "Missing producer implementations and Core registration"
+    },
+    {
+      "id": "KS-REC-F3",
+      "title": "Retained financial acceptance and independent QA"
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Integrated source a2e13184e51acdba656fe682c559585e868d0d1e; full audit docs/planning/reconciliation/2026-12-15.json. Pending PRs are not integrated. Numeric gates are enforced as native dependencies by the reconciler after publication.",
+    "preserve": [
+      "Active/review claims, original acceptance through linked residual work, module ownership and published history"
+    ],
+    "completion": [
+      "Behavioral/source evidence at exact SHA, focused tests and licensing as applicable; dispatcher only claims"
+    ],
+    "exclusions": [
+      "No owner merge, business implementation by Planning, speculative interfaces or knowingly failing tests on master"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-REC-001",
+      "feature": "KS-REC-F1",
+      "title": "Review Reporting graph and repeatable-read composition",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Review the existing Reporting proposal: Foundation/Platform/Accounting only, standalone implementation followed by Core registration, no migration for a pure query. Confirm repeatable-read on the single datasource and record accept/revise on #216.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the existing Reporting proposal: Foundation/Platform/Accounting only, standalone implementation followed by Core registration, no migration for a pure query. Confirm repeatable-read on the single datasource and record accept/revise on #216.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-app/src/main/resources/application.properties"
+      ],
+      "acceptance": [
+        "Cite actual transaction manager and JPMS edges; confirm or revise the proposed snapshot semantics.",
+        "No requirement to wait for Workflow or unrelated module registrations; no code or public contract availability claim."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-002",
+      "feature": "KS-REC-F1",
+      "title": "Review Reporting statement meanings and monetary boundaries",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Review the existing FinancialDashboard proposal against current Accounting statements; record Finance accept/revise on #216 with inclusive date, zero-data, reversal, sign and functional-currency examples.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the existing FinancialDashboard proposal against current Accounting statements; record Finance accept/revise on #216 with inclusive date, zero-data, reversal, sign and functional-currency examples.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-accounting/src/main/java"
+      ],
+      "acceptance": [
+        "P&L totals retain source signs and balanceSheet.total is labelled balance check, never assets.",
+        "Record reviewed SHA and any concrete discrepancy; do not edit the shared proposal concurrently."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-003",
+      "feature": "KS-REC-F1",
+      "title": "Review Integration ownership in the fixed-asset posting proposal",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Review the already merged #266 proposal for #29 as Integration; record explicit accept/revise for your owned source, transaction, dimensions and migration responsibilities. Missing acceptance is the blocker, not a pending PR.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the already merged #266 proposal for #29 as Integration; record explicit accept/revise for your owned source, transaction, dimensions and migration responsibilities. Missing acceptance is the blocker, not a pending PR.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:workflow"
+      ],
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "docs/financial-postings.md"
+      ],
+      "acceptance": [
+        "Independently balance EUR 1,200 capitalization, depreciation and disposal/reversal examples; list supported/unsupported source evidence.",
+        "Record scoped acceptance or precise revisions on #29. Do not mark unimplemented Assets/Workflow APIs available."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-004",
+      "feature": "KS-REC-F1",
+      "title": "Review Operations ownership in the fixed-asset posting proposal",
+      "role": "07",
+      "kind": "decision",
+      "objective": "Review the already merged #266 proposal for #29 as Operations; record explicit accept/revise for your owned source, transaction, dimensions and migration responsibilities. Missing acceptance is the blocker, not a pending PR.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the already merged #266 proposal for #29 as Operations; record explicit accept/revise for your owned source, transaction, dimensions and migration responsibilities. Missing acceptance is the blocker, not a pending PR.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "docs/financial-postings.md"
+      ],
+      "acceptance": [
+        "Independently balance EUR 1,200 capitalization, depreciation and disposal/reversal examples; list supported/unsupported source evidence.",
+        "Record scoped acceptance or precise revisions on #29. Do not mark unimplemented Assets/Workflow APIs available."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-005",
+      "feature": "KS-REC-F1",
+      "title": "Review Core ownership in the fixed-asset posting proposal",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Review the already merged #266 proposal for #29 as Core; record explicit accept/revise for your owned source, transaction, dimensions and migration responsibilities. Missing acceptance is the blocker, not a pending PR.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the already merged #266 proposal for #29 as Core; record explicit accept/revise for your owned source, transaction, dimensions and migration responsibilities. Missing acceptance is the blocker, not a pending PR.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "docs/financial-postings.md"
+      ],
+      "acceptance": [
+        "Independently balance EUR 1,200 capitalization, depreciation and disposal/reversal examples; list supported/unsupported source evidence.",
+        "Record scoped acceptance or precise revisions on #29. Do not mark unimplemented Assets/Workflow APIs available."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-006",
+      "feature": "KS-REC-F1",
+      "title": "Review Core transaction semantics for shipment posting and genealogy",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Review docs/agents/integration/workflow-shipment-posting-contract.md for #209 and docs/agents/manufacturing/quality-recall-contract.md for #154/#162: confirm only your owned public API, event dates, signed values, source identity/retries and transaction/DAG boundaries; record accept/revise in GitHub. No new adapter or foreign query.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review docs/agents/integration/workflow-shipment-posting-contract.md for #209 and docs/agents/manufacturing/quality-recall-contract.md for #154/#162: confirm only your owned public API, event dates, signed values, source identity/retries and transaction/DAG boundaries; record accept/revise in GitHub. No new adapter or foreign query.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "docs/module-dependencies.md"
+      ],
+      "acceptance": [
+        "For COGS, agree entity+movement+line source identity, actual physical date, zero-value behavior and rollback into Inventory/Sales/Accounting.",
+        "For genealogy, identify missing producer APIs and costing/evidence prerequisites. Acceptance of text is not implementation availability."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-007",
+      "feature": "KS-REC-F1",
+      "title": "Review Finance COGS semantics for shipment posting and genealogy",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Review docs/agents/integration/workflow-shipment-posting-contract.md for #209 and docs/agents/manufacturing/quality-recall-contract.md for #154/#162: confirm only your owned public API, event dates, signed values, source identity/retries and transaction/DAG boundaries; record accept/revise in GitHub. No new adapter or foreign query.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review docs/agents/integration/workflow-shipment-posting-contract.md for #209 and docs/agents/manufacturing/quality-recall-contract.md for #154/#162: confirm only your owned public API, event dates, signed values, source identity/retries and transaction/DAG boundaries; record accept/revise in GitHub. No new adapter or foreign query.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "docs/module-dependencies.md"
+      ],
+      "acceptance": [
+        "For COGS, agree entity+movement+line source identity, actual physical date, zero-value behavior and rollback into Inventory/Sales/Accounting.",
+        "For genealogy, identify missing producer APIs and costing/evidence prerequisites. Acceptance of text is not implementation availability."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-008",
+      "feature": "KS-REC-F1",
+      "title": "Review Logistics physical-evidence semantics for shipment posting and genealogy",
+      "role": "05",
+      "kind": "decision",
+      "objective": "Review docs/agents/integration/workflow-shipment-posting-contract.md for #209 and docs/agents/manufacturing/quality-recall-contract.md for #154/#162: confirm only your owned public API, event dates, signed values, source identity/retries and transaction/DAG boundaries; record accept/revise in GitHub. No new adapter or foreign query.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review docs/agents/integration/workflow-shipment-posting-contract.md for #209 and docs/agents/manufacturing/quality-recall-contract.md for #154/#162: confirm only your owned public API, event dates, signed values, source identity/retries and transaction/DAG boundaries; record accept/revise in GitHub. No new adapter or foreign query.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:inventory"
+      ],
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "docs/module-dependencies.md"
+      ],
+      "acceptance": [
+        "For COGS, agree entity+movement+line source identity, actual physical date, zero-value behavior and rollback into Inventory/Sales/Accounting.",
+        "For genealogy, identify missing producer APIs and costing/evidence prerequisites. Acceptance of text is not implementation availability."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-009",
+      "feature": "KS-REC-F1",
+      "title": "Agree the non-posting payroll to journal handoff",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Publish a proposed payroll/expense posting map, stable run/source keys, functional-currency amounts, reversal/closed-period policy and Workflow transaction ownership for #184. Obtain Operations/Integration review; no journal implementation.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Publish a proposed payroll/expense posting map, stable run/source keys, functional-currency amounts, reversal/closed-period policy and Workflow transaction ownership for #184. Obtain Operations/Integration review; no journal implementation.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "erp-workforce/src/main/java",
+        "docs/agents/operations/handoff.md",
+        "docs/financial-postings.md"
+      ],
+      "acceptance": [
+        "Distinguish APPROVED_PREVIEW from posted; balance worked salary/expense examples and record unresolved account choices.",
+        "No Payroll/Projects reverse dependency or duplicate Accounting authority."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-010",
+      "feature": "KS-REC-F1",
+      "title": "Resolve the metered mid-cycle proration policy",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Prepare the exact owner decision requested by #14: compare period-total weighted allowance/minimum policy and legacy off-anchor treatment against current SubscriptionService and examples; record an explicit question and deterministic examples for Heinz.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Prepare the exact owner decision requested by #14: compare period-total weighted allowance/minimum policy and legacy off-anchor treatment against current SubscriptionService and examples; record an explicit question and deterministic examples for Heinz.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "erp-subscriptions/src/main/java",
+        "specs/20-subscriptions.md"
+      ],
+      "acceptance": [
+        "Reconcile EUR45, EUR25 cancellation and EUR38 metered examples; state legacy-data treatment and immutable previews.",
+        "Do not implement the proration or infer Heinz approval; #14 remains gated until the policy decision is recorded."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-011",
+      "feature": "KS-REC-F1",
+      "title": "Publish Inventory-owned quality hold and release contract",
+      "role": "05",
+      "kind": "decision",
+      "objective": "Define the real Inventory hold/release availability boundary for #160: same-entity lot/serial/bin identity, held quantity, reservation exclusion, partial release, reason/source and retry/locking/rollback semantics. Submit the concrete contract for Quality/Integration review.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Define the real Inventory hold/release availability boundary for #160: same-entity lot/serial/bin identity, held quantity, reservation exclusion, partial release, reason/source and retry/locking/rollback semantics. Submit the concrete contract for Quality/Integration review.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:inventory"
+      ],
+      "files": [
+        "erp-inventory/src/main/java",
+        "erp-quality/README.md"
+      ],
+      "acceptance": [
+        "Available stock and reservations cannot bypass holds; use worked partial-quantity and concurrent reservation/release examples.",
+        "No Quality-owned shadow stock ledger; no implementation until accepted."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-012",
+      "feature": "KS-REC-F1",
+      "title": "Resolve persisted service scheduling ownership",
+      "role": "06",
+      "kind": "decision",
+      "objective": "Review #168 against ServiceDispatchPlanner and WorkforceService. Publish a contract decision for actual technician booking or an explicitly separate planning operation; identify lawful orchestration owner under the current DAG.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review #168 against ServiceDispatchPlanner and WorkforceService. Publish a contract decision for actual technician booking or an explicitly separate planning operation; identify lawful orchestration owner under the current DAG.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-service/src/main/java",
+        "erp-workforce/src/main/java",
+        "docs/agents/manufacturing/service-ticket-contract.md"
+      ],
+      "acceptance": [
+        "No new Service->Workforce edge without owner-approved DAG change; no duplicate authoritative schedule.",
+        "Separate already implemented ticket lifecycle from missing persisted booking, and record exact acceptance and owner decision required."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "in-progress"
+    },
+    {
+      "id": "KS-REC-013",
+      "feature": "KS-REC-F2",
+      "title": "Register the integrated Service module through Core composition",
+      "role": "01",
+      "kind": "implementation",
+      "objective": "Register current erp-service POM/JPMS/config and V16001-V16005 after #305. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Register current erp-service POM/JPMS/config and V16001-V16005 after #305. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "erp-service/pom.xml"
+      ],
+      "acceptance": [
+        "Named-module application loads ServiceConfiguration and service pages; fresh and licensed-baseline upgrade/restart pass.",
+        "Do not implement Service domain code or assume active #170 is integrated."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 80,
+        "tests": 180,
+        "docs": 30
+      },
+      "depends_on": [],
+      "external_depends_on": [
+        "KS-00-005"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        305
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-014",
+      "feature": "KS-REC-F2",
+      "title": "Register the integrated Quality module through Core composition",
+      "role": "01",
+      "kind": "implementation",
+      "objective": "Register erp-quality and its integrated case-history service/configuration and V15001-V15002 after #305, preserving Core composition ownership.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Register erp-quality and its integrated case-history service/configuration and V15001-V15002 after #305, preserving Core composition ownership.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "erp-quality/pom.xml"
+      ],
+      "acceptance": [
+        "Named-module context loads QualityConfiguration; fresh and licensed-baseline upgrade/restart pass.",
+        "Do not implement inspection/release domain code or claim missing recall functionality."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 80,
+        "tests": 180,
+        "docs": 30
+      },
+      "depends_on": [],
+      "external_depends_on": [
+        "KS-00-005"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        305
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-015",
+      "feature": "KS-REC-F2",
+      "title": "Register the first read-only Reporting implementation",
+      "role": "01",
+      "kind": "implementation",
+      "objective": "After #216 supplies a verified standalone Reporting module, register its actual Foundation/Platform/Accounting graph in root/app composition. The read-only slice needs no migration.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "After #216 supplies a verified standalone Reporting module, register its actual Foundation/Platform/Accounting graph in root/app composition. The read-only slice needs no migration.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "docs/module-dependencies.md"
+      ],
+      "acceptance": [
+        "Named-module context exposes actual ReportingService; source totals and denial cases work without Workflow.",
+        "Do not add unused module edges, empty scaffolding or invented KPI data."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 65,
+        "tests": 130,
+        "docs": 25
+      },
+      "depends_on": [],
+      "external_depends_on": [
+        "KS-24-001"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        216
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-016",
+      "feature": "KS-REC-F2",
+      "title": "Implement atomic shipment confirmation and COGS posting",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:workflow"
+      ],
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "erp-workflow"
+      ],
+      "acceptance": [
+        "Failure between physical issue and journal rolls back Inventory, Sales, Accounting and Workflow evidence; exact retry returns original effects.",
+        "Zero value is explicit NO_VALUE; reject wrong entity/currency/date and conflicting source reuse. No registration changes here."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 700,
+        "tests": 450,
+        "docs": 55
+      },
+      "depends_on": [
+        "KS-REC-006",
+        "KS-REC-007",
+        "KS-REC-008"
+      ],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-006",
+        "KS-REC-007",
+        "KS-REC-008"
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-017",
+      "feature": "KS-REC-F2",
+      "title": "Implement actual work-order component issue and finished receipt",
+      "role": "06",
+      "kind": "implementation",
+      "objective": "Implement bounded actual production-run commands only after #336 reviews and accepted physical/cost contract. Persist links to actual Inventory issue/receipt IDs in one transaction; preserve draft API and test partial runs. If this exceeds 1,000 production LOC, return for another split; do not invent WIP/cost behavior.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Implement bounded actual production-run commands only after #336 reviews and accepted physical/cost contract. Persist links to actual Inventory issue/receipt IDs in one transaction; preserve draft API and test partial runs. If this exceeds 1,000 production LOC, return for another split; do not invent WIP/cost behavior.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-manufacturing",
+        "erp-inventory/src/main/java",
+        "docs/agents/manufacturing/quality-recall-contract.md"
+      ],
+      "acceptance": [
+        "Actual issue/receipt quantities and accepted unit costs conserve; rollback leaves no partial stock/run/history.",
+        "No pure cost preview or caller-asserted genealogy is represented as actual production."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 700,
+        "tests": 430,
+        "docs": 55
+      },
+      "depends_on": [
+        "KS-REC-006",
+        "KS-REC-008",
+        "KS-REC-018"
+      ],
+      "external_depends_on": [
+        "KS-14-005"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        336,
+        "KS-REC-006",
+        "KS-REC-008",
+        "KS-REC-018"
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-018",
+      "feature": "KS-REC-F1",
+      "title": "Agree finished-receipt cost and WIP source semantics",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Resolve the costing prerequisite identified by #336/#154: which exact Inventory issue costs and accepted labor/overhead values support finished receipts, partial/scrap allocations and WIP. Review with Manufacturing/Logistics/Integration, retaining Accounting ownership.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Resolve the costing prerequisite identified by #336/#154: which exact Inventory issue costs and accepted labor/overhead values support finished receipts, partial/scrap allocations and WIP. Review with Manufacturing/Logistics/Integration, retaining Accounting ownership.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "erp-manufacturing/src/main/java",
+        "erp-inventory/src/main/java"
+      ],
+      "acceptance": [
+        "Work a partial-production/scrap example with quantities, currency/rounding and exact source IDs.",
+        "No zero-cost substitute, preview-as-actual or second journal implementation."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-019",
+      "feature": "KS-REC-F2",
+      "title": "Expose persisted production genealogy from actual runs",
+      "role": "06",
+      "kind": "implementation",
+      "objective": "After actual production runs are integrated, expose the bounded same-entity source-to-output genealogy query described in #336, retaining actual Inventory movement/line references, partial-run state and completeness.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "After actual production runs are integrated, expose the bounded same-entity source-to-output genealogy query described in #336, retaining actual Inventory movement/line references, partial-run state and completeness.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-manufacturing",
+        "docs/agents/manufacturing/quality-recall-contract.md"
+      ],
+      "acceptance": [
+        "Multilevel/converging paths, duplicate suppression, depleted lots, missing/denied evidence, paging/as-of consistency and restart are covered.",
+        "No caller-snapshot evidence is promoted to authoritative production."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 400,
+        "tests": 320,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-017"
+      ],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-017"
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-020",
+      "feature": "KS-REC-F2",
+      "title": "Implement stable Inventory trace evidence snapshots",
+      "role": "05",
+      "kind": "implementation",
+      "objective": "Implement the accepted bounded snapshot/read semantics proposed in #336 only after Logistics review. Expose actual depleted/returned movement evidence with an unambiguous watermark and completeness; coordinate any V06002+ through #305.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Implement the accepted bounded snapshot/read semantics proposed in #336 only after Logistics review. Expose actual depleted/returned movement evidence with an unambiguous watermark and completeness; coordinate any V06002+ through #305.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:inventory"
+      ],
+      "files": [
+        "erp-inventory",
+        "docs/agents/manufacturing/quality-recall-contract.md"
+      ],
+      "acceptance": [
+        "Concurrent movement insertion cannot shift/omit pages within one snapshot; wrong entity/token and missing evidence fail explicitly.",
+        "No foreign reads or modified applied migration; fresh and previous-integrated upgrade if schema changes."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 450,
+        "tests": 330,
+        "docs": 40
+      },
+      "depends_on": [
+        "KS-REC-008"
+      ],
+      "external_depends_on": [
+        "KS-00-005"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-008",
+        305
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-021",
+      "feature": "KS-REC-F2",
+      "title": "Expose delivered-lot proof and customer evidence through Fulfillment",
+      "role": "05",
+      "kind": "implementation",
+      "objective": "Implement the accepted #336 delivered evidence query using Fulfillment-owned shipment/proof and actual Inventory links plus customer-account snapshots obtained through the existing Sales edge. Coordinate any additive schema through #305.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Implement the accepted #336 delivered evidence query using Fulfillment-owned shipment/proof and actual Inventory links plus customer-account snapshots obtained through the existing Sales edge. Coordinate any additive schema through #305.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:inventory"
+      ],
+      "files": [
+        "erp-fulfillment",
+        "docs/agents/manufacturing/quality-recall-contract.md"
+      ],
+      "acceptance": [
+        "Confirmed/issued is not delivered; return only genuine delivered proof, customer account and lot/serial lineage with stable paging/completeness.",
+        "No Quality->Sales/CRM edge, recipient-as-customer shortcut or foreign-table query."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 450,
+        "tests": 330,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-008"
+      ],
+      "external_depends_on": [
+        "KS-00-005"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-008",
+        305
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-022",
+      "feature": "KS-REC-F2",
+      "title": "Enforce accepted Inventory quality holds atomically",
+      "role": "05",
+      "kind": "implementation",
+      "objective": "Implement the accepted Inventory hold/release contract after its review and #305; enforce it in availability/reservations and release, with source/history and partial-quantity invariants.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Implement the accepted Inventory hold/release contract after its review and #305; enforce it in availability/reservations and release, with source/history and partial-quantity invariants.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:inventory"
+      ],
+      "files": [
+        "erp-inventory"
+      ],
+      "acceptance": [
+        "Concurrent hold/reservation and partial release cannot expose held stock; rollback/replay/entity tests and file-H2 restart pass.",
+        "Do not edit Quality internals or add a shadow stock ledger."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 650,
+        "tests": 450,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-011"
+      ],
+      "external_depends_on": [
+        "KS-00-005"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-011",
+        305
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-023",
+      "feature": "KS-REC-F2",
+      "title": "Persist receipt-linked inspection plans and findings",
+      "role": "06",
+      "kind": "implementation",
+      "objective": "Implement a bounded Quality-owned receipt inspection use case using actual Inventory receipt reads and current Quality infrastructure from #335: plan/sample criteria, result evidence/history, entity/permission checks and explicit finding-only state. Link #160 for stock enforcement; no release command is exposed here.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Implement a bounded Quality-owned receipt inspection use case using actual Inventory receipt reads and current Quality infrastructure from #335: plan/sample criteria, result evidence/history, entity/permission checks and explicit finding-only state. Link #160 for stock enforcement; no release command is exposed here.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-quality",
+        "erp-inventory/src/main/java"
+      ],
+      "acceptance": [
+        "Missing/foreign receipts reject; valid and failed findings persist and reload with immutable plan/result evidence and exact/conflicting retries.",
+        "Finding is visibly not stock release. Preserve full quarantine/release acceptance in #160; canonical UI registration is KS-REC-014."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 600,
+        "tests": 400,
+        "docs": 45
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-024",
+      "feature": "KS-REC-F3",
+      "title": "Verify expense replay after the pending Payables correction",
+      "role": "04",
+      "kind": "test",
+      "objective": "Retain the expense side of #137 after #135/PR #289 integrates; independently test reference/payload replay, invoice/AP/VAT amounts, entity/permission and rollback.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Retain the expense side of #137 after #135/PR #289 integrates; independently test reference/payload replay, invoice/AP/VAT amounts, entity/permission and rollback.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "erp-payables/src/test",
+        "erp-payables/README.md"
+      ],
+      "acceptance": [
+        "Use a separately named regression file and exact persisted/accounting amounts; no duplicate implementation."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 200,
+        "docs": 20
+      },
+      "depends_on": [],
+      "external_depends_on": [
+        "KS-12-001"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        135
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-025",
+      "feature": "KS-REC-F3",
+      "title": "Integrate payroll and expense source posting through Workflow",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "Retain #184 financial handoff acceptance after the approved payroll map and real Workflow registration. One source-run identity, one journal, atomic source-to-journal evidence, no second payroll authority.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Retain #184 financial handoff acceptance after the approved payroll map and real Workflow registration. One source-run identity, one journal, atomic source-to-journal evidence, no second payroll authority.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:workflow"
+      ],
+      "files": [
+        "erp-workflow",
+        "erp-workforce/src/main/java"
+      ],
+      "acceptance": [
+        "Approved preview alone never claims posted; exact retry/rollback/closed period/reversal evidence is tested."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 550,
+        "tests": 400,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-009"
+      ],
+      "external_depends_on": [
+        "KS-23-001"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-009",
+        207
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-026",
+      "feature": "KS-REC-F3",
+      "title": "Integrate authoritative approved Workforce sources into Projects",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "Retain #176 authoritative approval-source acceptance after the ownership contract: verify approved immutable Workforce time/expense, import exactly once through Projects public APIs, preserving source identity and correction/reversal evidence.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Retain #176 authoritative approval-source acceptance after the ownership contract: verify approved immutable Workforce time/expense, import exactly once through Projects public APIs, preserving source identity and correction/reversal evidence.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:workflow"
+      ],
+      "files": [
+        "erp-workflow",
+        "erp-projects/src/main/java",
+        "erp-workforce/src/main/java"
+      ],
+      "acceptance": [
+        "No Projects->Workforce dependency or duplicated timesheet source; exact retry and transaction rollback are proven."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 450,
+        "tests": 350,
+        "docs": 35
+      },
+      "depends_on": [
+        "KS-REC-027"
+      ],
+      "external_depends_on": [
+        "KS-23-001"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-027",
+        207
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-027",
+      "feature": "KS-REC-F1",
+      "title": "Agree Projects and Workforce approval-source ownership",
+      "role": "07",
+      "kind": "decision",
+      "objective": "Review actual Projects recordApprovedTimeSnapshot/recordApprovedExpenseSnapshot and Workforce approval/reversal APIs; publish the minimal accepted orchestration/source contract for #176 and KS-REC-026.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review actual Projects recordApprovedTimeSnapshot/recordApprovedExpenseSnapshot and Workforce approval/reversal APIs; publish the minimal accepted orchestration/source contract for #176 and KS-REC-026.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-projects/src/main/java",
+        "erp-workforce/src/main/java",
+        "docs/agents/operations/handoff.md"
+      ],
+      "acceptance": [
+        "Local Projects snapshots remain imports, not verified authoritative approval.",
+        "Define source IDs, changed replays, corrections/reversals, permissions and Workflow ownership; record affected-owner acceptance."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-028",
+      "feature": "KS-REC-F3",
+      "title": "Verify independent Service ticket and RMA acceptance boundaries",
+      "role": "03",
+      "kind": "test",
+      "objective": "Independently investigate current standalone Service ticket lifecycle and RMA from merged #338 using public APIs, controlled Clock and file-H2. Do not claim technician/parts/financial integration or edit active #170 files.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Independently investigate current standalone Service ticket lifecycle and RMA from merged #338 using public APIs, controlled Clock and file-H2. Do not claim technician/parts/financial integration or edit active #170 files.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-service/src/main/java",
+        "erp-service/src/test"
+      ],
+      "acceptance": [
+        "Record exact SHA, expiry/reopen/RMA transition, entity/Viewer and retry/rollback evidence in GitHub.",
+        "Any regression is separately named; known-failing reproductions remain isolated/draft with non-closing references."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 250,
+        "docs": 35
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-029",
+      "feature": "KS-REC-F1",
+      "title": "Agree subscription preview to invoice tax and source semantics",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Review the existing persisted subscription preview/contract fields and Receivables producer requirements; propose customer/tax eligibility, stable source key <=60, invoice linkage ownership and reversal/closed-period policy for #13/#210.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the existing persisted subscription preview/contract fields and Receivables producer requirements; propose customer/tax eligibility, stable source key <=60, invoice linkage ownership and reversal/closed-period policy for #13/#210.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "erp-subscriptions/src/main/java",
+        "erp-receivables/src/main/java",
+        "docs/financial-postings.md"
+      ],
+      "acceptance": [
+        "A read-only PREVIEW is not an invoice, tax determination or consumption guarantee.",
+        "Record Core/Integration acceptance separately from API availability; no inferred tax country/category."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-030",
+      "feature": "KS-REC-F3",
+      "title": "Complete subscription financial consumer handoff",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "Retain #13 consumer-signoff and invoicing acceptance after producer read availability and the accepted tax/source contract; implement only through Workflow public orchestration and AR ownership.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Retain #13 consumer-signoff and invoicing acceptance after producer read availability and the accepted tax/source contract; implement only through Workflow public orchestration and AR ownership.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:workflow"
+      ],
+      "files": [
+        "erp-workflow",
+        "erp-subscriptions/src/main/java"
+      ],
+      "acceptance": [
+        "Stable preview identity, currency/customer/tax validation and one period-to-invoice linkage; exact retry and rollback."
+      ],
+      "regressions": [
+        "Observable positive, boundary, denied/entity, exact/conflicting retry, rollback and file-H2 reload cases; no known-failing test may enter master without its correction."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 450,
+        "tests": 350,
+        "docs": 35
+      },
+      "depends_on": [
+        "KS-REC-029"
+      ],
+      "external_depends_on": [
+        "KS-20-008",
+        "KS-23-001"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        13,
+        "KS-REC-029",
+        207
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-031",
+      "feature": "KS-REC-F3",
+      "title": "Complete financially reconciled commercial and failure journeys",
+      "role": "03",
+      "kind": "test",
+      "objective": "Retain full spec26 lead-to-cash/purchase-to-pay and physical-to-journal failure-injection acceptance removed from #234/#237 first independent verification slices. Wait for actual Workflow effects, then assert COGS/accrual/AP/AR/bank and rollback across owners.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Retain full spec26 lead-to-cash/purchase-to-pay and physical-to-journal failure-injection acceptance removed from #234/#237 first independent verification slices. Wait for actual Workflow effects, then assert COGS/accrual/AP/AR/bank and rollback across owners.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test",
+        "specs/26-end-to-end.md"
+      ],
+      "acceptance": [
+        "Known exact quantities and journal/control balances through partials/reversals; no financial completeness claim from physical-only flows."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 500,
+        "docs": 45
+      },
+      "depends_on": [],
+      "external_depends_on": [
+        "KS-23-002",
+        "KS-23-003"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        208,
+        209
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-032",
+      "feature": "KS-REC-F3",
+      "title": "Complete integrated storefront recurring billing and asset journeys",
+      "role": "03",
+      "kind": "test",
+      "objective": "Retain the full posting/refund/proration/capitalization acceptance from #236; first-slice tests of existing non-posting APIs do not satisfy these remaining journeys.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Retain the full posting/refund/proration/capitalization acceptance from #236; first-slice tests of existing non-posting APIs do not satisfy these remaining journeys.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test",
+        "specs/26-end-to-end.md"
+      ],
+      "acceptance": [
+        "Actual payment/refund and renewal proration/asset journals reconcile after upstream contracts/implementations, with retry/failure recovery."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 500,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-030"
+      ],
+      "external_depends_on": [
+        "KS-20-002",
+        "KS-19-010",
+        "KS-23-004"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        14,
+        32,
+        210,
+        "KS-REC-030"
+      ],
+      "reconciliation_status": "blocked"
+    },
+    {
+      "id": "KS-REC-033",
+      "feature": "KS-REC-F1",
+      "title": "Decide Inventory document approval compatibility",
+      "role": "05",
+      "kind": "decision",
+      "objective": "Resolve the remaining approval part of #87: distinguish current administrator posting authorization from a new multi-stage approval gate, naming receipt/transfer/count states, actors, retries and compatibility. Existing history-only implementation may proceed independently.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Resolve the remaining approval part of #87: distinguish current administrator posting authorization from a new multi-stage approval gate, naming receipt/transfer/count states, actors, retries and compatibility. Existing history-only implementation may proceed independently.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:inventory"
+      ],
+      "files": [
+        "erp-inventory/src/main/java",
+        "specs/06-inventory.md"
+      ],
+      "acceptance": [
+        "Preserve direct draft posting unless an explicit intentional compatibility decision is accepted.",
+        "No generic duplicate requirement may silently change cancellation rejection policy."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-034",
+      "feature": "KS-REC-F1",
+      "title": "Decide Procurement approval segregation policy",
+      "role": "05",
+      "kind": "decision",
+      "objective": "Resolve the segregation half of #97 with the existing admin/amount-limit policy, multiple local personas and requisition/order actors. Name exact eligible transitions and whether self-approval is forbidden; obtain owner decision for intentional behavior changes.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Resolve the segregation half of #97 with the existing admin/amount-limit policy, multiple local personas and requisition/order actors. Name exact eligible transitions and whether self-approval is forbidden; obtain owner decision for intentional behavior changes.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:inventory"
+      ],
+      "files": [
+        "erp-procurement/src/main/java",
+        "specs/07-procurement.md"
+      ],
+      "acceptance": [
+        "Off-page actions can be delivered separately under current authorization; no invented implicit role hierarchy.",
+        "Record creator/submitter/approver scenarios and existing-document compatibility."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-035",
+      "feature": "KS-REC-F1",
+      "title": "Decide Treasury payment-batch lifecycle compatibility",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Resolve #144 against the actual SETTLED reference-only createPaymentBatch API: preserve or intentionally change compatibility, define allowed transitions, reservation/reuse of existing AP payment IDs, actor segregation and cancellation/replay.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Resolve #144 against the actual SETTLED reference-only createPaymentBatch API: preserve or intentionally change compatibility, define allowed transitions, reservation/reuse of existing AP payment IDs, actor segregation and cancellation/replay.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "erp-treasury/src/main/java",
+        "specs/13-treasury.md"
+      ],
+      "acceptance": [
+        "No duplicate AP payment or GL posting; preserve existing settled batches.",
+        "Publish explicit proposed contract and owner decisions for changes rather than inventing a draft path in implementation."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    },
+    {
+      "id": "KS-REC-036",
+      "feature": "KS-REC-F1",
+      "title": "Decide quote cancellation lifecycle and compatibility",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Resolve #104 against current QuotationStatus/QuotationService: draft/submitted/approved/accepted revision cancellation, accepted/conversion effects, date/retry/audit semantics and intentional API compatibility. Owner review of business changes is explicit; do not invent a cancelled state in a test task.",
+      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Resolve #104 against current QuotationStatus/QuotationService: draft/submitted/approved/accepted revision cancellation, accepted/conversion effects, date/retry/audit semantics and intentional API compatibility. Owner review of business changes is explicit; do not invent a cancelled state in a test task.",
+        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "erp-quotations/src/main/java",
+        "specs/08-quotations.md"
+      ],
+      "acceptance": [
+        "Define eligible/forbidden states and partial-conversion cases with exact outcomes.",
+        "Keep existing expiry/conversion behavior; publish acceptance before implementation."
+      ],
+      "regressions": [
+        "Review worked examples, negative boundaries, entity/units/currency, transaction/retry semantics and module DAG as applicable; record actual evidence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 60
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready"
+    }
+  ]
+}

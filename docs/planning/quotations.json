@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/08-*.md",
   "epic": {
     "id": "KS-08",
@@ -111,13 +111,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete quote expiry, cancellation and partial conversion boundaries",
-      "assessment": "Quotes, revisions, alternatives, approval, proposals and conversion eligibility are implemented. Sales and stock effects remain Workflow-owned.",
+      "objective": "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
+      "assessment": "#298 is integrated, but no cancellation operation/state exists or agreed compatibility rule was supplied. Expiry/conversion can be verified without inventing cancellation. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete quote expiry, cancellation and partial conversion boundaries without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +129,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:quotations"
       ],
       "files": [
-        "erp-quotations/src/main/java"
+        "erp-quotations/src/main/java",
+        "specs/08-quotations.md"
       ],
       "acceptance": [
-        "Observable behavior for complete quote expiry, cancellation and partial conversion boundaries is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete quote expiry, cancellation and partial conversion boundaries: positive, negative, duplicate and boundary behavior",
@@ -156,7 +154,14 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "#298 is integrated, but no cancellation operation/state exists or agreed compatibility rule was supplied. Expiry/conversion can be verified without inventing cancellation."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-036"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-08-003",
@@ -223,13 +228,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify packaged quotation restart and upgrade behavior",
-      "assessment": "Quotes, revisions, alternatives, approval, proposals and conversion eligibility are implemented. Sales and stock effects remain Workflow-owned.",
+      "objective": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "assessment": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify packaged quotation restart and upgrade behavior without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +246,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:quotations"
       ],
       "files": [
-        "erp-quotations/src/main/java"
+        "erp-quotations/src/main/resources",
+        "erp-quotations/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify packaged quotation restart and upgrade behavior is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify packaged quotation restart and upgrade behavior: positive, negative, duplicate and boundary behavior",
@@ -263,12 +266,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }

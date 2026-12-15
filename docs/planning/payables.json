@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/12-*.md",
   "epic": {
     "id": "KS-12",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete supplier invoice and credit replay safeguards",
-      "assessment": "Payables invoice, matching, approval, credit, payment, disputes, expenses and statements exist. Receipt/stock coupling and Workflow acceptance remain open.",
+      "objective": "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+      "assessment": "Existing draft PR #289 is not integrated and must be resumed, not duplicated. Its Platform #302 fixture blocker and licensing #304 hold are both resolved on master. Only scoped PR correction/verification remains. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete supplier invoice and credit replay safeguards without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,19 @@
       ],
       "role": "04",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Resume existing draft PR/branch; never create a duplicate."
       ],
       "modules": [
         "module:payables"
       ],
       "files": [
-        "erp-payables/src/main/java"
+        "erp-payables/src/test",
+        "erp-acceptance-tests/src/test",
+        "NOTICE.md"
       ],
       "acceptance": [
-        "Observable behavior for complete supplier invoice and credit replay safeguards is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete supplier invoice and credit replay safeguards: positive, negative, duplicate and boundary behavior",
@@ -100,7 +99,10 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-12-002",
@@ -111,13 +113,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish three-way match correction and payment allocation boundaries",
-      "assessment": "Payables invoice, matching, approval, credit, payment, disputes, expenses and statements exist. Receipt/stock coupling and Workflow acceptance remain open.",
+      "objective": "Add a separately named match/allocation boundary test: inclusive tolerance edge, partial receipts, combined quantity/price exception, changed receipt/rematch and over-allocation. Preserve current duplicate payment/invoice pair rejection; do not invent repeat-partial allocation semantics or touch #135 replay methods.",
+      "assessment": "Payables already supplies matching/tolerance/allocation. #135 pending hunks address invoice/credit replay, not matchInvoice or allocatePayment. Separate tests and unchanged policy avoid duplication. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish three-way match correction and payment allocation boundaries without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Add a separately named match/allocation boundary test: inclusive tolerance edge, partial receipts, combined quantity/price exception, changed receipt/rematch and over-allocation. Preserve current duplicate payment/invoice pair rejection; do not invent repeat-partial allocation semantics or touch #135 replay methods.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +131,18 @@
       ],
       "role": "04",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:payables"
       ],
       "files": [
-        "erp-payables/src/main/java"
+        "erp-payables/src/main/java",
+        "erp-payables/src/test"
       ],
       "acceptance": [
-        "Observable behavior for finish three-way match correction and payment allocation boundaries is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Add a separately named match/allocation boundary test: inclusive tolerance edge, partial receipts, combined quantity/price exception, changed receipt/rematch and over-allocation. Preserve current duplicate payment/invoice pair rejection; do not invent repeat-partial allocation semantics or touch #135 replay methods.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish three-way match correction and payment allocation boundaries: positive, negative, duplicate and boundary behavior",
@@ -151,29 +151,30 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-12-003",
       "feature": "KS-12-F2",
-      "title": "Add expense and statement reconciliation regressions",
+      "title": "Verify supplier-statement reconciliation boundaries",
       "spec_refs": [
         "specs/12-*.md",
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add expense and statement reconciliation regressions",
-      "assessment": "Payables invoice, matching, approval, credit, payment, disputes, expenses and statements exist. Receipt/stock coupling and Workflow acceptance remain open.",
+      "objective": "Verify supplier statements independently with inclusive dates, empty supplier, mixed invoices/credits/allocations, entity denial and exact running totals through the existing API in a separately named test. Expense replay acceptance remains KS-REC-024 blocked by #135.",
+      "assessment": "The original combined expense/statement package unnecessarily couples a stable supplier-statement query to pending #289 expense replay. Split those criteria. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add expense and statement reconciliation regressions without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify supplier statements independently with inclusive dates, empty supplier, mixed invoices/credits/allocations, entity denial and exact running totals through the existing API in a separately named test. Expense replay acceptance remains KS-REC-024 blocked by #135.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +188,18 @@
       ],
       "role": "04",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:payables"
       ],
       "files": [
-        "erp-payables/src/main/java"
+        "erp-payables/src/main/java",
+        "erp-payables/src/test"
       ],
       "acceptance": [
-        "Observable behavior for add expense and statement reconciliation regressions is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify supplier statements independently with inclusive dates, empty supplier, mixed invoices/credits/allocations, entity denial and exact running totals through the existing API in a separately named test. Expense replay acceptance remains KS-REC-024 blocked by #135.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add expense and statement reconciliation regressions: positive, negative, duplicate and boundary behavior",
@@ -207,12 +208,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-12-004",

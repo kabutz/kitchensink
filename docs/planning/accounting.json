@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/05-*.md",
   "epic": {
     "id": "KS-05",
@@ -223,13 +223,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify live chart and journal migration upgrade",
-      "assessment": "Accounting chart, dimensions, balanced journals, reversals, trial balance, close, recurring accrual and consolidation exist. Cross-module posting and consumer contracts remain open.",
+      "objective": "Use current licensed migration resources to construct a module file-H2 source at V05002 with custom active/inactive chart rows and draft/posted journals; upgrade to current V05003, preserve amounts, journal IDs/source keys/mappings and verify posting-batch behavior, checksum validation and restart. This is module-only verification, not #305 late canonical discovery.",
+      "assessment": "V05001/V05002/V05003 are present and immutable; no later accounting schema change was specified. A defined incremental module upgrade is independently testable. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify live chart and journal migration upgrade without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Use current licensed migration resources to construct a module file-H2 source at V05002 with custom active/inactive chart rows and draft/posted journals; upgrade to current V05003, preserve amounts, journal IDs/source keys/mappings and verify posting-batch behavior, checksum validation and restart. This is module-only verification, not #305 late canonical discovery.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +241,18 @@
       ],
       "role": "04",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:accounting"
       ],
       "files": [
-        "erp-accounting/src/main/java"
+        "erp-accounting/src/main/resources",
+        "erp-accounting/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify live chart and journal migration upgrade is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Use current licensed migration resources to construct a module file-H2 source at V05002 with custom active/inactive chart rows and draft/posted journals; upgrade to current V05003, preserve amounts, journal IDs/source keys/mappings and verify posting-batch behavior, checksum validation and restart. This is module-only verification, not #305 late canonical discovery.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify live chart and journal migration upgrade: positive, negative, duplicate and boundary behavior",
@@ -263,12 +261,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }
