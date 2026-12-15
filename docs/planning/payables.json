@@ -102,7 +102,8 @@
       "gates": [],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-12-002",
@@ -159,7 +160,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-12-003",
@@ -216,7 +218,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-12-004",
@@ -272,7 +275,9 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     }
   ]
 }

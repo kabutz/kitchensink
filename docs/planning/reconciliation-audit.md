@@ -3,6 +3,112 @@
 
 AI-generated educational planning record. Not production software.
 
+## Final merge/review follow-up and queue snapshot
+
+Final integrated evidence cutoff: `772bd1a4362bd20c0939d1e8b13c287d708f0564`. Issue snapshot through **2026-12-15T19:58:59Z**; the required `scripts/look-for-issues.sh` output is reproduced below. Later dispatch/review/merge activity is outside this bounded snapshot. The initial per-issue audit follows as historical evidence; this follow-up supersedes its older counts, prerequisite status and PR recommendations.
+
+**All 82 original blockers audited; 52 original issues promoted; 38 native edges removed/replaced; 50 bounded work packages published under #342.** #358/#359/#373/#374 were additionally released after their configuration/evidence prerequisites were integrated. The final queue contains 65 ready issues. The original two active and six review claims were preserved; agents have since submitted and claimed independent work.
+
+| Agent | Before R/A/B/V | Before total | After R/A/B/V | After total |
+|---|---:|---:|---:|---:|
+| core | 0/0/24/0 | 24 | 23/1/5/4 | 33 |
+| finance | 0/0/9/0 | 9 | 7/1/6/3 | 17 |
+| logistics | 0/0/7/0 | 7 | 8/0/1/5 | 14 |
+| manufacturing | 0/1/6/2 | 9 | 1/1/8/2 | 12 |
+| operations | 3/1/4/0 | 8 | 9/1/2/0 | 12 |
+| integration | 0/0/23/0 | 28 | 11/1/25/3 | 40 |
+| junie-qa | 0/0/5/4 | 9 | 3/0/3/7 | 13 |
+| ui | 0/0/4/0 | 4 | 3/1/1/0 | 5 |
+
+R/A/B/V = ready / active / blocked / review. Integration’s five initially uncounted issues were genuine licensing backlog leaves: #307/#308/#309 are independent investigations; #310/#311 retain explicit binary/source-distribution compliance gates. No actionable leaf is now missing its one valid agent/status label. Parent epics/features are not implementation assignments.
+
+**Original blocked issues promoted:** [#11](https://github.com/kabutz/kitchensink/issues/11), [#13](https://github.com/kabutz/kitchensink/issues/13), [#27](https://github.com/kabutz/kitchensink/issues/27), [#39](https://github.com/kabutz/kitchensink/issues/39), [#40](https://github.com/kabutz/kitchensink/issues/40), [#42](https://github.com/kabutz/kitchensink/issues/42), [#47](https://github.com/kabutz/kitchensink/issues/47), [#48](https://github.com/kabutz/kitchensink/issues/48), [#49](https://github.com/kabutz/kitchensink/issues/49), [#50](https://github.com/kabutz/kitchensink/issues/50), [#55](https://github.com/kabutz/kitchensink/issues/55), [#57](https://github.com/kabutz/kitchensink/issues/57), [#58](https://github.com/kabutz/kitchensink/issues/58), [#63](https://github.com/kabutz/kitchensink/issues/63), [#65](https://github.com/kabutz/kitchensink/issues/65), [#66](https://github.com/kabutz/kitchensink/issues/66), [#73](https://github.com/kabutz/kitchensink/issues/73), [#74](https://github.com/kabutz/kitchensink/issues/74), [#82](https://github.com/kabutz/kitchensink/issues/82), [#87](https://github.com/kabutz/kitchensink/issues/87), [#90](https://github.com/kabutz/kitchensink/issues/90), [#95](https://github.com/kabutz/kitchensink/issues/95), [#97](https://github.com/kabutz/kitchensink/issues/97), [#98](https://github.com/kabutz/kitchensink/issues/98), [#106](https://github.com/kabutz/kitchensink/issues/106), [#112](https://github.com/kabutz/kitchensink/issues/112), [#119](https://github.com/kabutz/kitchensink/issues/119), [#120](https://github.com/kabutz/kitchensink/issues/120), [#129](https://github.com/kabutz/kitchensink/issues/129), [#135](https://github.com/kabutz/kitchensink/issues/135), [#136](https://github.com/kabutz/kitchensink/issues/136), [#137](https://github.com/kabutz/kitchensink/issues/137), [#143](https://github.com/kabutz/kitchensink/issues/143), [#151](https://github.com/kabutz/kitchensink/issues/151), [#176](https://github.com/kabutz/kitchensink/issues/176), [#184](https://github.com/kabutz/kitchensink/issues/184), [#193](https://github.com/kabutz/kitchensink/issues/193), [#194](https://github.com/kabutz/kitchensink/issues/194), [#226](https://github.com/kabutz/kitchensink/issues/226), [#227](https://github.com/kabutz/kitchensink/issues/227), [#228](https://github.com/kabutz/kitchensink/issues/228), [#234](https://github.com/kabutz/kitchensink/issues/234), [#236](https://github.com/kabutz/kitchensink/issues/236), [#237](https://github.com/kabutz/kitchensink/issues/237), [#238](https://github.com/kabutz/kitchensink/issues/238), [#244](https://github.com/kabutz/kitchensink/issues/244), [#245](https://github.com/kabutz/kitchensink/issues/245), [#246](https://github.com/kabutz/kitchensink/issues/246), [#251](https://github.com/kabutz/kitchensink/issues/251), [#253](https://github.com/kabutz/kitchensink/issues/253), [#254](https://github.com/kabutz/kitchensink/issues/254), [#305](https://github.com/kabutz/kitchensink/issues/305).
+
+**All native edges removed/replaced (dependent → old prerequisite):** #13 → #5, #13 → #6, #14 → #6, #14 → #7, #29 → #348, #29 → #349, #29 → #350, #30 → #305, #31 → #26, #31 → #305, #33 → #23, #33 → #24, #151 → #305, #154 → #153, #154 → #336, #162 → #154, #162 → #161, #162 → #336, #167 → #305, #168 → #357, #207 → #305, #216 → #346, #216 → #347, #235 → #170, #263 → #25, #263 → #33, #264 → #263, #265 → #28, #305 → #304, #358 → #305, #359 → #305, #372 → #352, #372 → #353, #373 → #305, #373 → #353, #374 → #305, #374 → #353, #376 → #305. The mutation journals record each replacement/evidence; adding exact capability gates is distinct from declaring the whole parent complete.
+
+**No native cycle was found.** Both the complete native graph (three batched GitHub GraphQL pages) and the 31-manifest / 194-leaf planning graph are acyclic. The overbroad Reporting→all-Workflow and implementation→registration sequencing was removed; Workflow implementation now precedes Core registration.
+
+### Follow-up evidence and preserved acceptance
+
+- Owner-merged #384 supplies the actual Flyway ordering/validation configuration. #151/#358/#359 now implement/test registration against it; #373/#374 can implement genuine Inventory/Fulfillment evidence readers independently of COGS accounting semantics. #391 retains missing fresh/late-upgrade/schema-equivalence/checksum proof, and #392 independently investigates the reported subscription suite-order failure. Neither test outcome was assumed passed.
+- Completed Reporting reviews #346/#347 requested revision; #393 now owns the cumulative-current-result caveat before #216 implementation. COGS reviews #352/#353 found reservation-date versus actual-confirmation-date and rollback/recovery contradictions; #394 must resolve them with affected owners before #372. A completed review is not an accepted contract.
+- Finance safely checkpointed revision `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6` in draft PR #409. #395 is correctly blocked on Integration #348, Operations #349 and Core #350 accepting/revising that exact SHA. Those reviews are linked natively and comments route the follow-up without resetting claims. #29 requires the accepted revision.
+- Merged #382 supplies real Service part consumption; merged #385 supplies a proposed scheduling ownership document, not a Workforce appointment API. Actual booking is retained in #396 contract → #397 Workforce producer → #398 Workflow orchestration → #168 full acceptance. The remaining cross-module #168 work is owned by Integration.
+- Full Service invoicing is retained in #399 approved-source contract → #400 actual charge-source producer → #401 Workflow invoicing, all required by #235. Full paid/refund Storefront acceptance is retained in #403 immutable-source contract → #404 real source producer → #406 purchase/refund consumer, required by #381. No advisory visit request, caller-asserted complete genealogy, or non-posting calculation substitutes for final acceptance.
+- #209 retains every stock-cost/WIP family, including returns/receipts/production and recovery. The shipment slice #372 cannot close it; #361/#377 and further bounded family splits remain explicit prerequisites.
+- Initial independent splits remain: #137 statement / #363 expense; #176 local Projects validation / #378 authoritative import; #184 local payroll simulation / #375 journals; #234/#237 current contracts / #367 full financial failures; #236 current non-posting boundaries / #381 final paid/refund/proration/asset journey; #154 runs #377 / genealogy #380; #159 registration #359 / receipt-linked findings #362; #13 producer lookup / #366+#379 tax and financial consumer. Original acceptance is retained, not silently narrowed.
+
+### Ten highest-impact remaining bottlenecks
+
+Distinct open transitive dependents are counted once per bottleneck; overlapping chains must not be summed. Equal-impact related owner reviews are grouped.
+
+| Rank | Bottleneck | Downstream | Shortest legitimate action |
+|---:|---|---:|---|
+| 1 | [#351](https://github.com/kabutz/kitchensink/issues/351) | 26 | Core confirms transaction/producer boundaries; record accept/revise. |
+| 2 | [#394](https://github.com/kabutz/kitchensink/issues/394) | 22 | Resolve actual posting date, PACKED/CONFIRMED recovery and atomic rollback boundaries with Finance/Logistics/Core. |
+| 3 | [#372](https://github.com/kabutz/kitchensink/issues/372) | 21 | Implement actual atomic shipment/COGS after the corrected accepted contract. |
+| 4 | [#207](https://github.com/kabutz/kitchensink/issues/207) | 20 | Register actual Workflow after its standalone implementation; no dependency on closure of #305. |
+| 5 | [#336](https://github.com/kabutz/kitchensink/issues/336), [#353](https://github.com/kabutz/kitchensink/issues/353), [#361](https://github.com/kabutz/kitchensink/issues/361) | 11 | Finish evidence-backed production/genealogy and cost/WIP semantics; reviews are not APIs. |
+| 6 | [#348](https://github.com/kabutz/kitchensink/issues/348), [#349](https://github.com/kabutz/kitchensink/issues/349), [#350](https://github.com/kabutz/kitchensink/issues/350) | 11 | Review exact asset revision 89b0260; Operations review remains outstanding. |
+| 7 | [#377](https://github.com/kabutz/kitchensink/issues/377) | 10 | Implement actual component issue/finished receipt with accepted costs and ownership. |
+| 8 | [#395](https://github.com/kabutz/kitchensink/issues/395) | 10 | Obtain exact-SHA acceptance and finalize AP-line allocation/source-consumption contract. |
+| 9 | [#29](https://github.com/kabutz/kitchensink/issues/29) | 9 | Record accepted asset posting map so account/source/acquisition work can proceed. |
+| 10 | [#393](https://github.com/kabutz/kitchensink/issues/393) | 8 | Revise Reporting cumulative-result disclosure, then implement #216 and register #360 to release UI #252. |
+
+### PR priorities and genuine owner decisions
+
+- **Draft #409** has the highest downstream relevance among the current PRs, but needs exact-SHA affected-owner acceptance before Heinz considers integration. Do not treat its proposal as implemented finance APIs.
+- **#408 licensing compatibility** supplies part of the evidence for release gates #310/#311; review its exact dependency versions and stated exclusions.
+- **#402 Payables boundaries**, **#388 Inventory history**, **#407/#410 Fulfillment boundaries**, **#389 commercial QA**, **#405 Service QA** and **#390 operator/developer docs** are current non-draft deliveries. Review their scoped acceptance/CI independently; their merge alone does not provide missing financial or booking producers.
+- **Draft #289/#291** remain the existing Payables/Treasury branches. Finance must complete/revalidate them rather than create duplicates. #289 releases #363 once the actual correction is integrated.
+- #384 and #382/#385 are already owner-merged; they are not outstanding merge recommendations. No PR was approved or merged by Planning.
+- Heinz must resolve weighted allowance/minimum/legacy off-anchor proration policy (#355/#14). Material changes to Treasury batches, quote cancellation and approval segregation (#370/#371/#368/#369) need explicit compatibility choices before implementation. Affected-owner transaction/date/asset acceptance should be resolved by those owners first; escalate only irreconcilable business/architecture choices.
+
+### Queue limits and verification
+
+Ready mix at the captured snapshot: 17 decisions/reviews, 12 implementations, 4 documentation tasks and 32 test/verification tasks. These are bounded new implementation, tests, documentation and real contract decisions; no artificial code or speculative adapters were added to meet a quota. Manufacturing has 1 ready plus 1 active; its shortest route is #399 and the production contracts #336/#351/#353/#361. UI has 3 ready plus 1 active; #393 → #216 → #360 releases the remaining Reporting surface. QA has independent evidence tasks and outstanding reviews; full financial acceptance still needs its real producers.
+
+- 22 planning safety/publisher tests pass. `publish.py --check-all`: 31 manifests / 194 leaves, acyclic. `reconcile.py`: all 82 original blocked cases covered / 140 reconciled nodes, acyclic. Full current native graph has no cycles or actionable ownership/status cardinality errors.
+- No application/Maven tests were executed by this planning audit. Reviewer evidence is attributed to the reviewer; no inspection was represented as a runtime test. `scripts/check-licenses.sh` passed: 1,455 files, zero errors. `git diff --check` passed.
+- Continuous merged/closed prerequisite reconciliation is now mandatory in `specs/agents/09-planning.md`. Event batches, exact integrated evidence, squash-aware checks, serialized mutations and preserved active/review work replace historical-label assumptions.
+
+```text
+AGENT          READY  ACTIVE  BLOCKED  REVIEW  TOTAL
+core           23     1       5        4       33
+finance        7      1       6        3       17
+logistics      8      0       1        5       14
+manufacturing  1      1       8        2       12
+operations     9      1       2        0       12
+integration    11     1       25       3       40
+junie-qa       3      0       3        7       13
+ui             3      1       1        0       5
+```
+
+Machine-readable final snapshot: [2026-12-15-final.json](reconciliation/2026-12-15-final.json). Merge/review corrections: [plan](reconciliation/2026-12-15-merge-delta.json) and [verified mutations](reconciliation/2026-12-15-merge-delta-applied.json).
+
+### Additional work packages published after the initial pass
+
+| Issue / owner | Scope | Current status | Prerequisites |
+|---|---|---|---|
+| [#391](https://github.com/kabutz/kitchensink/issues/391) / integration | Verify the integrated late-migration policy end to end | in-progress | None outstanding |
+| [#392](https://github.com/kabutz/kitchensink/issues/392) / junie-qa | Reproduce subscription pagination suite-order failure | review | None outstanding |
+| [#393](https://github.com/kabutz/kitchensink/issues/393) / integration | Revise the ledger Reporting proposal from completed owner reviews | ready | None outstanding |
+| [#394](https://github.com/kabutz/kitchensink/issues/394) / integration | Resolve COGS date and atomic state-boundary contradictions | ready | None outstanding |
+| [#395](https://github.com/kabutz/kitchensink/issues/395) / finance | Revise asset AP-line allocation and source-consumption contract | blocked | [#348](https://github.com/kabutz/kitchensink/issues/348), [#349](https://github.com/kabutz/kitchensink/issues/349), [#350](https://github.com/kabutz/kitchensink/issues/350) |
+| [#396](https://github.com/kabutz/kitchensink/issues/396) / operations | Specify the authoritative Workforce appointment contract | ready | None outstanding |
+| [#397](https://github.com/kabutz/kitchensink/issues/397) / operations | Implement accepted Workforce appointment availability and booking | blocked | [#396](https://github.com/kabutz/kitchensink/issues/396) |
+| [#398](https://github.com/kabutz/kitchensink/issues/398) / integration | Coordinate actual Service appointments through Workflow | blocked | [#397](https://github.com/kabutz/kitchensink/issues/397), [#207](https://github.com/kabutz/kitchensink/issues/207), [#358](https://github.com/kabutz/kitchensink/issues/358) |
+| [#399](https://github.com/kabutz/kitchensink/issues/399) / manufacturing | Define the verified Service billable-work source contract | ready | None outstanding |
+| [#400](https://github.com/kabutz/kitchensink/issues/400) / manufacturing | Persist the accepted Service billable-work evidence | blocked | [#399](https://github.com/kabutz/kitchensink/issues/399) |
+| [#401](https://github.com/kabutz/kitchensink/issues/401) / integration | Invoice verified Service work exactly once through Workflow | blocked | [#400](https://github.com/kabutz/kitchensink/issues/400), [#207](https://github.com/kabutz/kitchensink/issues/207), [#358](https://github.com/kabutz/kitchensink/issues/358) |
+| [#403](https://github.com/kabutz/kitchensink/issues/403) / core | Define the verified checkout-to-financial-workflow handoff | ready | None outstanding |
+| [#404](https://github.com/kabutz/kitchensink/issues/404) / core | Expose the accepted immutable checkout financial source | blocked | [#403](https://github.com/kabutz/kitchensink/issues/403) |
+| [#406](https://github.com/kabutz/kitchensink/issues/406) / integration | Execute approved simulated checkout and refund through Workflow | blocked | [#404](https://github.com/kabutz/kitchensink/issues/404), [#207](https://github.com/kabutz/kitchensink/issues/207), [#208](https://github.com/kabutz/kitchensink/issues/208), [#209](https://github.com/kabutz/kitchensink/issues/209) |
+
+## Initial full audit (historical snapshot)
+
+The sections below preserve the original audit evidence. The final follow-up above supersedes its counts, old blockers and PR recommendations.
+
 Integrated source: `a2e13184e51acdba656fe682c559585e868d0d1e`. This audit inspected all **82 initially blocked issues**, every open issue’s native prerequisites/comments, merged/open PR metadata and the actual relevant API/implementation/migration/test files. Squash merges were verified by integrated source behavior and merged PR records, not branch ancestry. No application implementation, owner merge, forced history rewrite or active/review reclassification occurred.
 
 **Applied:** 51 blocked → ready corrections; 3 licensing backlog investigations activated; 2 final licensing backlog gates made explicitly blocked; unclassified UI defect #312 classified ready. Published 36 bounded owner-review/producer/residual leaves under epic [#342](https://github.com/kabutz/kitchensink/issues/342) (plus 3 feature parents). Two already-ready Operations upgrade issues received explicit licensed-baseline scope.
