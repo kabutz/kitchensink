@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/00-architecture.md; specs/14-manufacturing.md; specs/15-quality.md; specs/23-workflow.md; specs/24-reporting.md; specs/26-end-to-end.md",
   "epic": {
     "id": "KS-REC",
@@ -22,7 +22,7 @@
     }
   ],
   "shared": {
-    "baseline_dependencies": "Integrated source a2e13184e51acdba656fe682c559585e868d0d1e; full audit docs/planning/reconciliation/2026-12-15.json. Pending PRs are not integrated. Numeric gates are enforced as native dependencies by the reconciler after publication.",
+    "baseline_dependencies": "Initial integrated source a2e13184e51acdba656fe682c559585e868d0d1e; merge/review follow-up at 772bd1a4362bd20c0939d1e8b13c287d708f0564. See reconciliation/2026-12-15*.json and reconciliation-audit.md. Proposals and unmerged PRs are not available implementations.",
     "preserve": [
       "Active/review claims, original acceptance through linked residual work, module ownership and published history"
     ],
@@ -85,7 +85,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-002",
@@ -138,7 +139,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-003",
@@ -191,7 +193,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-004",
@@ -244,7 +247,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-005",
@@ -297,7 +301,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-006",
@@ -351,7 +356,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-007",
@@ -405,7 +411,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-008",
@@ -459,7 +466,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-009",
@@ -513,7 +521,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-010",
@@ -566,7 +575,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-011",
@@ -619,7 +629,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-012",
@@ -673,7 +684,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "in-progress"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-013",
@@ -681,15 +693,14 @@
       "title": "Register the integrated Service module through Core composition",
       "role": "01",
       "kind": "implementation",
-      "objective": "Register current erp-service POM/JPMS/config and V16001-V16005 after #305. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned.",
-      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "objective": "Register current erp-service POM/JPMS/config and V16001-V16007 using integrated #384 policy. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned. Include every migration currently integrated for this module; Service includes V16006-V16007. No domain implementation or missing test pass is implied.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The actual configuration prerequisite is available. Register the current integrated module and prove its own fresh/licensed-upgrade/schema-equivalence acceptance; do not wait for closure of the broader review issue.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "Register current erp-service POM/JPMS/config and V16001-V16005 after #305. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned.",
-        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+        "Register current erp-service POM/JPMS/config and V16001-V16007 using integrated #384 policy. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned. Include every migration currently integrated for this module; Service includes V16006-V16007. No domain implementation or missing test pass is implied."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -724,14 +735,11 @@
         "docs": 30
       },
       "depends_on": [],
-      "external_depends_on": [
-        "KS-00-005"
-      ],
+      "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        305
-      ],
-      "reconciliation_status": "blocked"
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-014",
@@ -739,15 +747,14 @@
       "title": "Register the integrated Quality module through Core composition",
       "role": "01",
       "kind": "implementation",
-      "objective": "Register erp-quality and its integrated case-history service/configuration and V15001-V15002 after #305, preserving Core composition ownership.",
-      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "objective": "Register erp-quality and its integrated case-history service/configuration and V15001-V15002 using integrated #384 policy, preserving Core composition ownership. Include every migration currently integrated for this module; Service includes V16006-V16007. No domain implementation or missing test pass is implied.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The actual configuration prerequisite is available. Register the current integrated module and prove its own fresh/licensed-upgrade/schema-equivalence acceptance; do not wait for closure of the broader review issue.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "Register erp-quality and its integrated case-history service/configuration and V15001-V15002 after #305, preserving Core composition ownership.",
-        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+        "Register erp-quality and its integrated case-history service/configuration and V15001-V15002 using integrated #384 policy, preserving Core composition ownership. Include every migration currently integrated for this module; Service includes V16006-V16007. No domain implementation or missing test pass is implied."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -782,14 +789,11 @@
         "docs": 30
       },
       "depends_on": [],
-      "external_depends_on": [
-        "KS-00-005"
-      ],
+      "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        305
-      ],
-      "reconciliation_status": "blocked"
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-015",
@@ -847,7 +851,8 @@
       "reconciliation_dependencies": [
         216
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-016",
@@ -856,14 +861,13 @@
       "role": "08",
       "kind": "implementation",
       "objective": "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction.",
-      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "assessment": "Finance #352 and Logistics #353 completed with REVISE: stored movementDate is reservation date, PACKED rules contradict, and a later journal failure cannot roll back earlier committed physical effects. #394 must resolve dates/state/concurrency and obtain acceptance, adding any actually missing producer API dependency before implementation.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction.",
-        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+        "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -898,17 +902,18 @@
       },
       "depends_on": [
         "KS-REC-006",
-        "KS-REC-007",
-        "KS-REC-008"
+        "KS-REC-040"
       ],
       "external_depends_on": [],
-      "gates": [],
+      "gates": [
+        "Finance #352 and Logistics #353 completed with REVISE: stored movementDate is reservation date, PACKED rules contradict, and a later journal failure cannot roll back earlier committed physical effects. #394 must resolve dates/state/concurrency and obtain acceptance, adding any actually missing producer API dependency before implementation."
+      ],
       "reconciliation_dependencies": [
         "KS-REC-006",
-        "KS-REC-007",
-        "KS-REC-008"
+        "KS-REC-040"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-017",
@@ -973,7 +978,8 @@
         "KS-REC-008",
         "KS-REC-018"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-018",
@@ -1027,7 +1033,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-019",
@@ -1084,7 +1091,8 @@
       "reconciliation_dependencies": [
         "KS-REC-017"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-020",
@@ -1092,15 +1100,14 @@
       "title": "Implement stable Inventory trace evidence snapshots",
       "role": "05",
       "kind": "implementation",
-      "objective": "Implement the accepted bounded snapshot/read semantics proposed in #336 only after Logistics review. Expose actual depleted/returned movement evidence with an unambiguous watermark and completeness; coordinate any V06002+ through #305.",
-      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "objective": "Implement the accepted bounded snapshot/read semantics proposed in #336 only after Logistics review. Expose actual depleted/returned movement evidence with an unambiguous watermark and completeness; coordinate any V06002+ through #305. Implement the real owner-scoped immutable evidence query over existing data, publishing exact snapshot/permission/completeness semantics in its own PR before consumers use it. Keep existing/pending document-history methods and tests isolated; do not invent genealogy, customer or delivery proof.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. Completed Logistics review #353 confirms the genuine evidence gap and owner boundaries. The producer query implementation can proceed independently of the unrelated COGS date-policy revision and closure of that review issue.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "Implement the accepted bounded snapshot/read semantics proposed in #336 only after Logistics review. Expose actual depleted/returned movement evidence with an unambiguous watermark and completeness; coordinate any V06002+ through #305.",
-        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+        "Implement the accepted bounded snapshot/read semantics proposed in #336 only after Logistics review. Expose actual depleted/returned movement evidence with an unambiguous watermark and completeness; coordinate any V06002+ through #305. Implement the real owner-scoped immutable evidence query over existing data, publishing exact snapshot/permission/completeness semantics in its own PR before consumers use it. Keep existing/pending document-history methods and tests isolated; do not invent genealogy, customer or delivery proof."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -1133,18 +1140,12 @@
         "tests": 330,
         "docs": 40
       },
-      "depends_on": [
-        "KS-REC-008"
-      ],
-      "external_depends_on": [
-        "KS-00-005"
-      ],
+      "depends_on": [],
+      "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        "KS-REC-008",
-        305
-      ],
-      "reconciliation_status": "blocked"
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-021",
@@ -1152,15 +1153,14 @@
       "title": "Expose delivered-lot proof and customer evidence through Fulfillment",
       "role": "05",
       "kind": "implementation",
-      "objective": "Implement the accepted #336 delivered evidence query using Fulfillment-owned shipment/proof and actual Inventory links plus customer-account snapshots obtained through the existing Sales edge. Coordinate any additive schema through #305.",
-      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "objective": "Implement the accepted #336 delivered evidence query using Fulfillment-owned shipment/proof and actual Inventory links plus customer-account snapshots obtained through the existing Sales edge. Coordinate any additive schema through #305. Implement the real owner-scoped immutable evidence query over existing data, publishing exact snapshot/permission/completeness semantics in its own PR before consumers use it. Keep existing/pending document-history methods and tests isolated; do not invent genealogy, customer or delivery proof.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. Completed Logistics review #353 confirms the genuine evidence gap and owner boundaries. The producer query implementation can proceed independently of the unrelated COGS date-policy revision and closure of that review issue.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "Implement the accepted #336 delivered evidence query using Fulfillment-owned shipment/proof and actual Inventory links plus customer-account snapshots obtained through the existing Sales edge. Coordinate any additive schema through #305.",
-        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+        "Implement the accepted #336 delivered evidence query using Fulfillment-owned shipment/proof and actual Inventory links plus customer-account snapshots obtained through the existing Sales edge. Coordinate any additive schema through #305. Implement the real owner-scoped immutable evidence query over existing data, publishing exact snapshot/permission/completeness semantics in its own PR before consumers use it. Keep existing/pending document-history methods and tests isolated; do not invent genealogy, customer or delivery proof."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -1193,18 +1193,12 @@
         "tests": 330,
         "docs": 45
       },
-      "depends_on": [
-        "KS-REC-008"
-      ],
-      "external_depends_on": [
-        "KS-00-005"
-      ],
+      "depends_on": [],
+      "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        "KS-REC-008",
-        305
-      ],
-      "reconciliation_status": "blocked"
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-022",
@@ -1213,14 +1207,13 @@
       "role": "05",
       "kind": "implementation",
       "objective": "Implement the accepted Inventory hold/release contract after its review and #305; enforce it in availability/reservations and release, with source/history and partial-quantity invariants.",
-      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "Implement the accepted Inventory hold/release contract after its review and #305; enforce it in availability/reservations and release, with source/history and partial-quantity invariants.",
-        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+        "Implement the accepted Inventory hold/release contract after its review and #305; enforce it in availability/reservations and release, with source/history and partial-quantity invariants."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -1255,15 +1248,15 @@
       "depends_on": [
         "KS-REC-011"
       ],
-      "external_depends_on": [
-        "KS-00-005"
+      "external_depends_on": [],
+      "gates": [
+        "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required."
       ],
-      "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-011",
-        305
+        "KS-REC-011"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-023",
@@ -1316,7 +1309,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "in-progress",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-024",
@@ -1372,7 +1366,8 @@
       "reconciliation_dependencies": [
         135
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-025",
@@ -1431,7 +1426,8 @@
         "KS-REC-009",
         207
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-026",
@@ -1491,7 +1487,8 @@
         "KS-REC-027",
         207
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-027",
@@ -1545,7 +1542,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-028",
@@ -1598,7 +1596,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-029",
@@ -1652,7 +1651,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-030",
@@ -1713,7 +1713,8 @@
         "KS-REC-029",
         207
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-031",
@@ -1771,7 +1772,8 @@
         208,
         209
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-032",
@@ -1780,14 +1782,13 @@
       "role": "03",
       "kind": "test",
       "objective": "Retain the full posting/refund/proration/capitalization acceptance from #236; first-slice tests of existing non-posting APIs do not satisfy these remaining journeys.",
-      "assessment": "Audited origin/master a2e13184e51acdba656fe682c559585e868d0d1e. The referenced producer/contract exists in the state documented by the full reconciliation record; no unmerged PR is a dependency substitute.",
+      "assessment": "Current simulation/preview/register journeys are independently testable, but full paid/refund checkout needs an accepted immutable Storefront financial source and actual higher-owned execution (#403/#404/#406), in addition to proration/assets/recurring billing.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "Retain the full posting/refund/proration/capitalization acceptance from #236; first-slice tests of existing non-posting APIs do not satisfy these remaining journeys.",
-        "Preserve source ownership, applied migrations, published branches and active/review assignments. Use only actual integrated public APIs."
+        "Retain the full posting/refund/proration/capitalization acceptance from #236; first-slice tests of existing non-posting APIs do not satisfy these remaining journeys."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -1820,21 +1821,26 @@
         "docs": 45
       },
       "depends_on": [
-        "KS-REC-030"
+        "KS-REC-030",
+        "KS-REC-050"
       ],
       "external_depends_on": [
         "KS-20-002",
         "KS-19-010",
         "KS-23-004"
       ],
-      "gates": [],
+      "gates": [
+        "Current simulation/preview/register journeys are independently testable, but full paid/refund checkout needs an accepted immutable Storefront financial source and actual higher-owned execution (#403/#404/#406), in addition to proration/assets/recurring billing."
+      ],
       "reconciliation_dependencies": [
         14,
         32,
         210,
-        "KS-REC-030"
+        "KS-REC-030",
+        "KS-REC-050"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-033",
@@ -1887,7 +1893,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-034",
@@ -1940,7 +1947,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-035",
@@ -1993,7 +2001,8 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-REC-036",
@@ -2046,7 +2055,829 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-037",
+      "feature": "KS-REC-F3",
+      "title": "Verify the integrated late-migration policy end to end",
+      "role": "08",
+      "kind": "test",
+      "objective": "PR #384 integrated out-of-order=true and validate-on-migrate=true, but explicitly did not supply late-location OUT_OF_ORDER history, fresh/upgrade schema equivalence and checksum-rejection proof. Independently verify the actual canonical configuration on disposable file-H2 fresh and licensed-baseline databases, with a test-only late location. Keep fixtures outside the shipped app; record exact SHA and actual results. This review does not itself block writing module registration and its own required fresh/upgrade tests.",
+      "assessment": "Incremental reassessment after owner merge of #384. Configuration is available; its PR reports the remaining verification gap and a reproducible pre-existing suite failure. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/20-subscriptions.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "PR #384 integrated out-of-order=true and validate-on-migrate=true, but explicitly did not supply late-location OUT_OF_ORDER history, fresh/upgrade schema equivalence and checksum-rejection proof. Independently verify the actual canonical configuration on disposable file-H2 fresh and licensed-baseline databases, with a test-only late location. Keep fixtures outside the shipped app; record exact SHA and actual results. This review does not itself block writing module registration and its own required fresh/upgrade tests."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-acceptance-tests/src/test",
+        "erp-app/src/main/resources/application.properties"
+      ],
+      "acceptance": [
+        "PR #384 integrated out-of-order=true and validate-on-migrate=true, but explicitly did not supply late-location OUT_OF_ORDER history, fresh/upgrade schema equivalence and checksum-rejection proof. Independently verify the actual canonical configuration on disposable file-H2 fresh and licensed-baseline databases, with a test-only late location. Keep fixtures outside the shipped app; record exact SHA and actual results. This review does not itself block writing module registration and its own required fresh/upgrade tests.",
+        "Record exact tested SHA and source/target histories or deterministic reproduction evidence; no application implementation, foreign-table writes or known-failing tests on master."
+      ],
+      "regressions": [
+        "Normal/boundary/negative validation with isolated deterministic fixtures; preserve existing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 250,
+        "docs": 35
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "in-progress",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-038",
+      "feature": "KS-REC-F3",
+      "title": "Reproduce subscription pagination suite-order failure",
+      "role": "03",
+      "kind": "test",
+      "objective": "Investigate the concrete PR #384 failure: SubscriptionServiceTest.plansContractsSearchAndOwnership line 128 expects hasNext false but gets true in the 27-test module suite, while the isolated 5-test class passes. Reproduce deterministically at the integrated SHA; distinguish contaminated fixture/search scope from a product pagination defect. Record exact source/data/order evidence. Keep known-failing reproductions isolated/draft, never weaken expected results or silently fix Core business logic.",
+      "assessment": "Incremental reassessment after owner merge of #384. Configuration is available; its PR reports the remaining verification gap and a reproducible pre-existing suite failure. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/20-subscriptions.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "Investigate the concrete PR #384 failure: SubscriptionServiceTest.plansContractsSearchAndOwnership line 128 expects hasNext false but gets true in the 27-test module suite, while the isolated 5-test class passes. Reproduce deterministically at the integrated SHA; distinguish contaminated fixture/search scope from a product pagination defect. Record exact source/data/order evidence. Keep known-failing reproductions isolated/draft, never weaken expected results or silently fix Core business logic."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-subscriptions/src/test/java/org/kitchensink/erp/subscriptions/internal/SubscriptionServiceTest.java",
+        "erp-subscriptions/src/main/java"
+      ],
+      "acceptance": [
+        "Investigate the concrete PR #384 failure: SubscriptionServiceTest.plansContractsSearchAndOwnership line 128 expects hasNext false but gets true in the 27-test module suite, while the isolated 5-test class passes. Reproduce deterministically at the integrated SHA; distinguish contaminated fixture/search scope from a product pagination defect. Record exact source/data/order evidence. Keep known-failing reproductions isolated/draft, never weaken expected results or silently fix Core business logic.",
+        "Record exact tested SHA and source/target histories or deterministic reproduction evidence; no application implementation, foreign-table writes or known-failing tests on master."
+      ],
+      "regressions": [
+        "Normal/boundary/negative validation with isolated deterministic fixtures; preserve existing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 150,
+        "docs": 35
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-039",
+      "feature": "KS-REC-F1",
+      "title": "Revise the ledger Reporting proposal from completed owner reviews",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Core #346 and Finance #347 completed their reviews with REVISE, not unconditional acceptance. Update the Reporting proposal to state that CURRENT-RESULT is cumulative through asOf and is not the selected P&L date-range result. Preserve Accounting source rows/signs/currency and the accepted phase-one graph/read-only repeatable-read design. Obtain explicit Core/Finance acceptance of the revised text and record the exact revision SHA before #216 implementation. No Reporting API is available yet.",
+      "assessment": "Completed affected-owner review evidence now identifies concrete revisions; a status:review issue is not missing drafting work, and closing it does not imply contract acceptance. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/23-workflow.md",
+        "specs/24-reporting.md",
+        "specs/19-assets.md"
+      ],
+      "requirements": [
+        "Core #346 and Finance #347 completed their reviews with REVISE, not unconditional acceptance. Update the Reporting proposal to state that CURRENT-RESULT is cumulative through asOf and is not the selected P&L date-range result. Preserve Accounting source rows/signs/currency and the accepted phase-one graph/read-only repeatable-read design. Obtain explicit Core/Finance acceptance of the revised text and record the exact revision SHA before #216 implementation. No Reporting API is available yet."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-accounting/src/main/java"
+      ],
+      "acceptance": [
+        "Core #346 and Finance #347 completed their reviews with REVISE, not unconditional acceptance. Update the Reporting proposal to state that CURRENT-RESULT is cumulative through asOf and is not the selected P&L date-range result. Preserve Accounting source rows/signs/currency and the accepted phase-one graph/read-only repeatable-read design. Obtain explicit Core/Finance acceptance of the revised text and record the exact revision SHA before #216 implementation. No Reporting API is available yet.",
+        "Record accept/revise decisions and exact revised SHA; keep implementation consumers blocked until the accepted contract and any required producer APIs are actually integrated."
+      ],
+      "regressions": [
+        "Review worked dates/states/amounts, negative/retry/concurrency/rollback examples against actual public APIs."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 110
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-040",
+      "feature": "KS-REC-F1",
+      "title": "Resolve COGS date and atomic state-boundary contradictions",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Finance #352 and Logistics #353 require revision: Inventory shipment movementDate currently comes from reservation.reservedOn, not confirmation date; existing confirmShipment can replay earlier committed physical effects, which cannot be rolled back by a later accounting failure. Reconcile the contradictory PACKED rules. Propose explicit dated-consumption versus honest stored-date policy and new-PACKED confirmation versus separate accounting recovery, with concurrency/rollback/retry examples. Obtain Core/Finance/Logistics acceptance. If a producer conditional/date API is needed, publish/link its owning implementation prerequisite to #372 before releasing the consumer; do not invent an adapter or claim existing void confirmation proves the boundary.",
+      "assessment": "Completed affected-owner review evidence now identifies concrete revisions; a status:review issue is not missing drafting work, and closing it does not imply contract acceptance. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/23-workflow.md",
+        "specs/24-reporting.md",
+        "specs/19-assets.md"
+      ],
+      "requirements": [
+        "Finance #352 and Logistics #353 require revision: Inventory shipment movementDate currently comes from reservation.reservedOn, not confirmation date; existing confirmShipment can replay earlier committed physical effects, which cannot be rolled back by a later accounting failure. Reconcile the contradictory PACKED rules. Propose explicit dated-consumption versus honest stored-date policy and new-PACKED confirmation versus separate accounting recovery, with concurrency/rollback/retry examples. Obtain Core/Finance/Logistics acceptance. If a producer conditional/date API is needed, publish/link its owning implementation prerequisite to #372 before releasing the consumer; do not invent an adapter or claim existing void confirmation proves the boundary."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "erp-fulfillment/src/main/java",
+        "erp-inventory/src/main/java"
+      ],
+      "acceptance": [
+        "Finance #352 and Logistics #353 require revision: Inventory shipment movementDate currently comes from reservation.reservedOn, not confirmation date; existing confirmShipment can replay earlier committed physical effects, which cannot be rolled back by a later accounting failure. Reconcile the contradictory PACKED rules. Propose explicit dated-consumption versus honest stored-date policy and new-PACKED confirmation versus separate accounting recovery, with concurrency/rollback/retry examples. Obtain Core/Finance/Logistics acceptance. If a producer conditional/date API is needed, publish/link its owning implementation prerequisite to #372 before releasing the consumer; do not invent an adapter or claim existing void confirmation proves the boundary.",
+        "Record accept/revise decisions and exact revised SHA; keep implementation consumers blocked until the accepted contract and any required producer APIs are actually integrated."
+      ],
+      "regressions": [
+        "Review worked dates/states/amounts, negative/retry/concurrency/rollback examples against actual public APIs."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 110
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-041",
+      "feature": "KS-REC-F1",
+      "title": "Revise asset AP-line allocation and source-consumption contract",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Integration #348 completed review with a revision request: reconcile partial AP-line allocations with the source-consumed rule and serialize aggregate allocations. Revise the Finance-owned proposal with exact split-line/over-allocation/concurrent-retry examples, source identity and transaction ownership, preserving no second AP/tax posting. Include Operations/Core feedback (#349/#350) and obtain explicit Finance/Operations/Integration/Core acceptance. The revised accepted semantics, not mere review-task closure, gate #29/#30/#31. No runtime API is declared available.",
+      "assessment": "Finance revision 89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6 is safely checkpointed in draft PR #409. Requires exact-SHA Integration/Core re-acceptance and Operations review; prior REVISE findings are not acceptance.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/23-workflow.md",
+        "specs/24-reporting.md",
+        "specs/19-assets.md"
+      ],
+      "requirements": [
+        "Integration #348 completed review with a revision request: reconcile partial AP-line allocations with the source-consumed rule and serialize aggregate allocations. Revise the Finance-owned proposal with exact split-line/over-allocation/concurrent-retry examples, source identity and transaction ownership, preserving no second AP/tax posting. Include Operations/Core feedback (#349/#350) and obtain explicit Finance/Operations/Integration/Core acceptance. The revised accepted semantics, not mere review-task closure, gate #29/#30/#31. No runtime API is declared available."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:accounting"
+      ],
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "erp-payables/src/main/java"
+      ],
+      "acceptance": [
+        "Integration #348 completed review with a revision request: reconcile partial AP-line allocations with the source-consumed rule and serialize aggregate allocations. Revise the Finance-owned proposal with exact split-line/over-allocation/concurrent-retry examples, source identity and transaction ownership, preserving no second AP/tax posting. Include Operations/Core feedback (#349/#350) and obtain explicit Finance/Operations/Integration/Core acceptance. The revised accepted semantics, not mere review-task closure, gate #29/#30/#31. No runtime API is declared available.",
+        "Record accept/revise decisions and exact revised SHA; keep implementation consumers blocked until the accepted contract and any required producer APIs are actually integrated."
+      ],
+      "regressions": [
+        "Review worked dates/states/amounts, negative/retry/concurrency/rollback examples against actual public APIs."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 110
+      },
+      "depends_on": [
+        "KS-REC-003",
+        "KS-REC-004",
+        "KS-REC-005"
+      ],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-003",
+        "KS-REC-004",
+        "KS-REC-005"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-042",
+      "feature": "KS-REC-F1",
+      "title": "Specify the authoritative Workforce appointment contract",
+      "role": "07",
+      "kind": "decision",
+      "objective": "Merged #385 explicitly confirms that scheduleShift is not a service appointment and no booking API exists. Specify the Workforce-owned employee/skill/availability appointment contract, external idempotency key, skill validUntil, entity-zone/DST boundaries, cancellation and overlap/locking semantics using actual Workforce/Platform data. Obtain Operations/Integration/Core acceptance. A Service visit request is not a booking; do not reuse generic shifts as customer appointments.",
+      "assessment": "After #385 the ownership proposal is merged, but the appointment-specific Workforce contract/API and Workflow orchestration are still absent. This retains the real scheduling acceptance of #168. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/16-service.md",
+        "specs/18-workforce.md",
+        "specs/23-workflow.md",
+        "specs/00-architecture.md"
+      ],
+      "requirements": [
+        "Merged #385 explicitly confirms that scheduleShift is not a service appointment and no booking API exists. Specify the Workforce-owned employee/skill/availability appointment contract, external idempotency key, skill validUntil, entity-zone/DST boundaries, cancellation and overlap/locking semantics using actual Workforce/Platform data. Obtain Operations/Integration/Core acceptance. A Service visit request is not a booking; do not reuse generic shifts as customer appointments."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-workforce/src/main/java",
+        "erp-service/src/main/java",
+        "docs/agents/manufacturing/service-ticket-contract.md"
+      ],
+      "acceptance": [
+        "Merged #385 explicitly confirms that scheduleShift is not a service appointment and no booking API exists. Specify the Workforce-owned employee/skill/availability appointment contract, external idempotency key, skill validUntil, entity-zone/DST boundaries, cancellation and overlap/locking semantics using actual Workforce/Platform data. Obtain Operations/Integration/Core acceptance. A Service visit request is not a booking; do not reuse generic shifts as customer appointments.",
+        "Test/record exact source identity, entity, skill/date/DST, cancellation, conflict/concurrency, rollback and reload behavior. Proposed contracts are not available implementations; no known-failing test enters master."
+      ],
+      "regressions": [
+        "Normal, denied/entity, skill expiry, missing/ambiguous time, concurrent overlapping booking, exact/conflicting replay, cancellation and rollback/restart cases."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 70
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-043",
+      "feature": "KS-REC-F2",
+      "title": "Implement accepted Workforce appointment availability and booking",
+      "role": "07",
+      "kind": "implementation",
+      "objective": "After the accepted Workforce appointment contract, implement the actual Workforce-owned booking/cancel/read persistence with stable external source identity, skill/time-zone/leave/overlap checks and atomic locking. Use current integrated migration policy for an additive owned migration and its fresh/upgrade tests. No Service dependency, fake roster or duplicate shift authority.",
+      "assessment": "After #385 the ownership proposal is merged, but the appointment-specific Workforce contract/API and Workflow orchestration are still absent. This retains the real scheduling acceptance of #168. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/16-service.md",
+        "specs/18-workforce.md",
+        "specs/23-workflow.md",
+        "specs/00-architecture.md"
+      ],
+      "requirements": [
+        "After the accepted Workforce appointment contract, implement the actual Workforce-owned booking/cancel/read persistence with stable external source identity, skill/time-zone/leave/overlap checks and atomic locking. Use current integrated migration policy for an additive owned migration and its fresh/upgrade tests. No Service dependency, fake roster or duplicate shift authority."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-workforce/src/main/java",
+        "erp-service/src/main/java",
+        "docs/agents/manufacturing/service-ticket-contract.md"
+      ],
+      "acceptance": [
+        "After the accepted Workforce appointment contract, implement the actual Workforce-owned booking/cancel/read persistence with stable external source identity, skill/time-zone/leave/overlap checks and atomic locking. Use current integrated migration policy for an additive owned migration and its fresh/upgrade tests. No Service dependency, fake roster or duplicate shift authority.",
+        "Test/record exact source identity, entity, skill/date/DST, cancellation, conflict/concurrency, rollback and reload behavior. Proposed contracts are not available implementations; no known-failing test enters master."
+      ],
+      "regressions": [
+        "Normal, denied/entity, skill expiry, missing/ambiguous time, concurrent overlapping booking, exact/conflicting replay, cancellation and rollback/restart cases."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 650,
+        "tests": 450,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-042"
+      ],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-042"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-044",
+      "feature": "KS-REC-F2",
+      "title": "Coordinate actual Service appointments through Workflow",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "After Workforce booking APIs and Workflow registration are integrated, implement actual same-entity ticket-to-employee booking/cancellation with public Service/Workforce APIs, one source key, transactional relationship evidence and failure/retry behavior. Preserve Service ticket/SLA ownership; no Service->Workforce edge and no advisory request represented as booked.",
+      "assessment": "After #385 the ownership proposal is merged, but the appointment-specific Workforce contract/API and Workflow orchestration are still absent. This retains the real scheduling acceptance of #168. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/16-service.md",
+        "specs/18-workforce.md",
+        "specs/23-workflow.md",
+        "specs/00-architecture.md"
+      ],
+      "requirements": [
+        "After Workforce booking APIs and Workflow registration are integrated, implement actual same-entity ticket-to-employee booking/cancellation with public Service/Workforce APIs, one source key, transactional relationship evidence and failure/retry behavior. Preserve Service ticket/SLA ownership; no Service->Workforce edge and no advisory request represented as booked."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:projects"
+      ],
+      "files": [
+        "erp-workflow",
+        "erp-service/src/main/java",
+        "erp-workforce/src/main/java"
+      ],
+      "acceptance": [
+        "After Workforce booking APIs and Workflow registration are integrated, implement actual same-entity ticket-to-employee booking/cancellation with public Service/Workforce APIs, one source key, transactional relationship evidence and failure/retry behavior. Preserve Service ticket/SLA ownership; no Service->Workforce edge and no advisory request represented as booked.",
+        "Test/record exact source identity, entity, skill/date/DST, cancellation, conflict/concurrency, rollback and reload behavior. Proposed contracts are not available implementations; no known-failing test enters master."
+      ],
+      "regressions": [
+        "Normal, denied/entity, skill expiry, missing/ambiguous time, concurrent overlapping booking, exact/conflicting replay, cancellation and rollback/restart cases."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 550,
+        "tests": 400,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-043",
+        "KS-REC-013"
+      ],
+      "external_depends_on": [
+        "KS-23-001"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-043",
+        207,
+        "KS-REC-013"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-045",
+      "feature": "KS-REC-F1",
+      "title": "Define the verified Service billable-work source contract",
+      "role": "06",
+      "kind": "decision",
+      "objective": "Retain the invoice part of spec26 Service acceptance: inspect actual ticket completion, part-consumption movements, installed-asset/customer and covered-charge calculator data and public Receivables contracts. Define the real approved Service-owned charge source, customer/currency/tax evidence, zero-covered-charge outcome, stable source key and correction/reversal rules with Finance/Integration acceptance. Caller-asserted estimate snapshots are not invoice evidence. No Service->Receivables edge or journal implementation.",
+      "assessment": "Ticket/parts/RMA and covered-charge calculation are integrated, but no verified billable Service source or Service-to-AR Workflow exists. The full #235 invoice criterion remains unmet. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/16-service.md",
+        "specs/23-workflow.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "Retain the invoice part of spec26 Service acceptance: inspect actual ticket completion, part-consumption movements, installed-asset/customer and covered-charge calculator data and public Receivables contracts. Define the real approved Service-owned charge source, customer/currency/tax evidence, zero-covered-charge outcome, stable source key and correction/reversal rules with Finance/Integration acceptance. Caller-asserted estimate snapshots are not invoice evidence. No Service->Receivables edge or journal implementation."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-service/src/main/java",
+        "erp-receivables/src/main/java",
+        "specs/26-end-to-end.md"
+      ],
+      "acceptance": [
+        "Retain the invoice part of spec26 Service acceptance: inspect actual ticket completion, part-consumption movements, installed-asset/customer and covered-charge calculator data and public Receivables contracts. Define the real approved Service-owned charge source, customer/currency/tax evidence, zero-covered-charge outcome, stable source key and correction/reversal rules with Finance/Integration acceptance. Caller-asserted estimate snapshots are not invoice evidence. No Service->Receivables edge or journal implementation.",
+        "Record exact quantities/net/tax/currency/source identity and denied/entity, zero-charge, retry/conflict, rollback and persistence behavior. No unimplemented API is marked available."
+      ],
+      "regressions": [
+        "Covered/chargeable/zero charge, actual source references, entity/permission, exact/conflicting source replay, concurrent invoice attempts and failure/restart."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-046",
+      "feature": "KS-REC-F2",
+      "title": "Persist the accepted Service billable-work evidence",
+      "role": "06",
+      "kind": "implementation",
+      "objective": "After the accepted source contract, implement Service-owned approved work/charge facts with actual ticket/parts/warranty references and immutable priced lines/customer/currency evidence. Expose a same-entity public source read for Workflow; preserve preview-versus-approved distinction, exact/conflicting replay, audit, rollback and reload. Do not post AR/GL or infer tax eligibility from an estimate.",
+      "assessment": "Ticket/parts/RMA and covered-charge calculation are integrated, but no verified billable Service source or Service-to-AR Workflow exists. The full #235 invoice criterion remains unmet. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/16-service.md",
+        "specs/23-workflow.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "After the accepted source contract, implement Service-owned approved work/charge facts with actual ticket/parts/warranty references and immutable priced lines/customer/currency evidence. Expose a same-entity public source read for Workflow; preserve preview-versus-approved distinction, exact/conflicting replay, audit, rollback and reload. Do not post AR/GL or infer tax eligibility from an estimate."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-service/src/main/java",
+        "erp-receivables/src/main/java",
+        "specs/26-end-to-end.md"
+      ],
+      "acceptance": [
+        "After the accepted source contract, implement Service-owned approved work/charge facts with actual ticket/parts/warranty references and immutable priced lines/customer/currency evidence. Expose a same-entity public source read for Workflow; preserve preview-versus-approved distinction, exact/conflicting replay, audit, rollback and reload. Do not post AR/GL or infer tax eligibility from an estimate.",
+        "Record exact quantities/net/tax/currency/source identity and denied/entity, zero-charge, retry/conflict, rollback and persistence behavior. No unimplemented API is marked available."
+      ],
+      "regressions": [
+        "Covered/chargeable/zero charge, actual source references, entity/permission, exact/conflicting source replay, concurrent invoice attempts and failure/restart."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 650,
+        "tests": 450,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-045"
+      ],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-045"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-047",
+      "feature": "KS-REC-F3",
+      "title": "Invoice verified Service work exactly once through Workflow",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "After the actual approved Service source and registered Service/Workflow modules exist, coordinate eligibility and Receivables-owned invoice posting with durable source-to-invoice evidence in one transaction. Follow the accepted Finance tax/covered-charge map; zero customer charge is an explicit no-invoice outcome. Keep historical physical parts consumption distinct from effects of the new transaction and never claim rollback of prior committed movements.",
+      "assessment": "Ticket/parts/RMA and covered-charge calculation are integrated, but no verified billable Service source or Service-to-AR Workflow exists. The full #235 invoice criterion remains unmet. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/16-service.md",
+        "specs/23-workflow.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "After the actual approved Service source and registered Service/Workflow modules exist, coordinate eligibility and Receivables-owned invoice posting with durable source-to-invoice evidence in one transaction. Follow the accepted Finance tax/covered-charge map; zero customer charge is an explicit no-invoice outcome. Keep historical physical parts consumption distinct from effects of the new transaction and never claim rollback of prior committed movements."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:quality"
+      ],
+      "files": [
+        "erp-workflow",
+        "erp-service/src/main/java",
+        "erp-receivables/src/main/java"
+      ],
+      "acceptance": [
+        "After the actual approved Service source and registered Service/Workflow modules exist, coordinate eligibility and Receivables-owned invoice posting with durable source-to-invoice evidence in one transaction. Follow the accepted Finance tax/covered-charge map; zero customer charge is an explicit no-invoice outcome. Keep historical physical parts consumption distinct from effects of the new transaction and never claim rollback of prior committed movements.",
+        "Record exact quantities/net/tax/currency/source identity and denied/entity, zero-charge, retry/conflict, rollback and persistence behavior. No unimplemented API is marked available."
+      ],
+      "regressions": [
+        "Covered/chargeable/zero charge, actual source references, entity/permission, exact/conflicting source replay, concurrent invoice attempts and failure/restart."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 550,
+        "tests": 400,
+        "docs": 45
+      },
+      "depends_on": [
+        "KS-REC-046",
+        "KS-REC-013"
+      ],
+      "external_depends_on": [
+        "KS-23-001"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-046",
+        207,
+        "KS-REC-013"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-048",
+      "feature": "KS-REC-F1",
+      "title": "Define the verified checkout-to-financial-workflow handoff",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Retain the paid/refunded part of spec26 and #381 rather than mistaking APPROVED_PENDING_WORKFLOW for payment. Inspect actual persisted Storefront checkout/cart/customer/price/tax/persona data and Sales/AR/Fulfillment public contracts. Define the same-entity immutable checkout source lookup, actor authority, late-price/legacy-data eligibility, stable consumption identity and declined/retry/refund policy with Finance/Integration acceptance. No payment secrets, silent privilege escalation or financial writes in Storefront.",
+      "assessment": "Current Storefront exposes simulation/history, not successful paid/refunded commercial execution. First-slice #194 verification is not the full #381 acceptance. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/21-storefront.md",
+        "specs/23-workflow.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "Retain the paid/refunded part of spec26 and #381 rather than mistaking APPROVED_PENDING_WORKFLOW for payment. Inspect actual persisted Storefront checkout/cart/customer/price/tax/persona data and Sales/AR/Fulfillment public contracts. Define the same-entity immutable checkout source lookup, actor authority, late-price/legacy-data eligibility, stable consumption identity and declined/retry/refund policy with Finance/Integration acceptance. No payment secrets, silent privilege escalation or financial writes in Storefront."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "erp-storefront/src/main/java",
+        "erp-sales/src/main/java",
+        "erp-receivables/src/main/java"
+      ],
+      "acceptance": [
+        "Retain the paid/refunded part of spec26 and #381 rather than mistaking APPROVED_PENDING_WORKFLOW for payment. Inspect actual persisted Storefront checkout/cart/customer/price/tax/persona data and Sales/AR/Fulfillment public contracts. Define the same-entity immutable checkout source lookup, actor authority, late-price/legacy-data eligibility, stable consumption identity and declined/retry/refund policy with Finance/Integration acceptance. No payment secrets, silent privilege escalation or financial writes in Storefront.",
+        "Verify actual persisted source and exact amount/tax/quantity side effects, persona/entity denial, failed/duplicate commands, reversals and reload. No unimplemented API is marked available."
+      ],
+      "regressions": [
+        "Declined, stale/legacy source, changed payload, concurrent last-stock/duplicate execution, partial return/credit/refund and no-double-posting/failure recovery."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-049",
+      "feature": "KS-REC-F2",
+      "title": "Expose the accepted immutable checkout financial source",
+      "role": "01",
+      "kind": "implementation",
+      "objective": "After the accepted handoff, implement the Storefront-owned source read/eligibility and any necessary genuine snapshot persistence, with persona/entity ownership, authoritative captured prices/tax/currency/customer and stable source identity. Unsupported legacy snapshots fail explicitly; no invented historical values, paid-order claim or Storefront->Workflow/AR dependency.",
+      "assessment": "Current Storefront exposes simulation/history, not successful paid/refunded commercial execution. First-slice #194 verification is not the full #381 acceptance. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/21-storefront.md",
+        "specs/23-workflow.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "After the accepted handoff, implement the Storefront-owned source read/eligibility and any necessary genuine snapshot persistence, with persona/entity ownership, authoritative captured prices/tax/currency/customer and stable source identity. Unsupported legacy snapshots fail explicitly; no invented historical values, paid-order claim or Storefront->Workflow/AR dependency."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "erp-storefront/src/main/java",
+        "erp-sales/src/main/java",
+        "erp-receivables/src/main/java"
+      ],
+      "acceptance": [
+        "After the accepted handoff, implement the Storefront-owned source read/eligibility and any necessary genuine snapshot persistence, with persona/entity ownership, authoritative captured prices/tax/currency/customer and stable source identity. Unsupported legacy snapshots fail explicitly; no invented historical values, paid-order claim or Storefront->Workflow/AR dependency.",
+        "Verify actual persisted source and exact amount/tax/quantity side effects, persona/entity denial, failed/duplicate commands, reversals and reload. No unimplemented API is marked available."
+      ],
+      "regressions": [
+        "Declined, stale/legacy source, changed payload, concurrent last-stock/duplicate execution, partial return/credit/refund and no-double-posting/failure recovery."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 450,
+        "tests": 320,
+        "docs": 50
+      },
+      "depends_on": [
+        "KS-REC-048"
+      ],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-048"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+    },
+    {
+      "id": "KS-REC-050",
+      "feature": "KS-REC-F3",
+      "title": "Execute approved simulated checkout and refund through Workflow",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "After the actual checkout source and registered commercial/stock-cost Workflow services are integrated, implement the higher-owned approved-purchase and partial credit/refund simulation against real Sales/Fulfillment/AR operations with durable source-to-order/invoice/receipt/refund identity. Retain declined/no-effect behavior, exact/conflicting retries, authority, tax/quantity limits and real rollback boundaries; no external payment service or duplicate posting. Split before implementation if the bounded reuse of existing commercial operations exceeds 1,000 production LOC.",
+      "assessment": "Current Storefront exposes simulation/history, not successful paid/refunded commercial execution. First-slice #194 verification is not the full #381 acceptance. Source 772bd1a4362bd20c0939d1e8b13c287d708f0564.",
+      "spec_refs": [
+        "specs/21-storefront.md",
+        "specs/23-workflow.md",
+        "specs/26-end-to-end.md"
+      ],
+      "requirements": [
+        "After the actual checkout source and registered commercial/stock-cost Workflow services are integrated, implement the higher-owned approved-purchase and partial credit/refund simulation against real Sales/Fulfillment/AR operations with durable source-to-order/invoice/receipt/refund identity. Retain declined/no-effect behavior, exact/conflicting retries, authority, tax/quantity limits and real rollback boundaries; no external payment service or duplicate posting. Split before implementation if the bounded reuse of existing commercial operations exceeds 1,000 production LOC."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No application implementation for decision/review tasks",
+        "No unrelated refactoring, speculative adapters, foreign-table access or release publication"
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "erp-workflow",
+        "erp-storefront/src/main/java",
+        "erp-receivables/src/main/java"
+      ],
+      "acceptance": [
+        "After the actual checkout source and registered commercial/stock-cost Workflow services are integrated, implement the higher-owned approved-purchase and partial credit/refund simulation against real Sales/Fulfillment/AR operations with durable source-to-order/invoice/receipt/refund identity. Retain declined/no-effect behavior, exact/conflicting retries, authority, tax/quantity limits and real rollback boundaries; no external payment service or duplicate posting. Split before implementation if the bounded reuse of existing commercial operations exceeds 1,000 production LOC.",
+        "Verify actual persisted source and exact amount/tax/quantity side effects, persona/entity denial, failed/duplicate commands, reversals and reload. No unimplemented API is marked available."
+      ],
+      "regressions": [
+        "Declined, stale/legacy source, changed payload, concurrent last-stock/duplicate execution, partial return/credit/refund and no-double-posting/failure recovery."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 700,
+        "tests": 500,
+        "docs": 50
+      },
+      "depends_on": [
+        "KS-REC-049"
+      ],
+      "external_depends_on": [
+        "KS-23-001",
+        "KS-23-002",
+        "KS-23-003"
+      ],
+      "gates": [],
+      "reconciliation_dependencies": [
+        "KS-REC-049",
+        207,
+        208,
+        209
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     }
   ]
 }

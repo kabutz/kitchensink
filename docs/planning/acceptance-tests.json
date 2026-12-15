@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/26-*.md",
   "epic": {
     "id": "KS-26",
@@ -102,7 +102,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-26-002",
@@ -114,10 +115,9 @@
         "docs/implementation-status.md"
       ],
       "objective": "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
-      "assessment": "Manufacturing actual issue/receipt/genealogy and Quality release/recall are missing; module registration alone cannot satisfy the full journey. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Part consumption #382 is integrated, but full manufacturing WIP/stock-ledger and Service invoicing are still absent. The full journey additionally requires actual stock-cost completion #209 and Service source/invoice #399/#400/#401, not just ticket/RMA/covered-charge calculations.",
       "requirements": [
-        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -151,23 +151,25 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
+        "production": 0,
         "tests": 360,
         "docs": 45
       },
       "depends_on": [],
       "gates": [
-        "Manufacturing actual issue/receipt/genealogy and Quality release/recall are missing; module registration alone cannot satisfy the full journey."
+        "Part consumption #382 is integrated, but full manufacturing WIP/stock-ledger and Service invoicing are still absent. The full journey additionally requires actual stock-cost completion #209 and Service source/invoice #399/#400/#401, not just ticket/RMA/covered-charge calculations."
       ],
-      "kind": "implementation",
+      "kind": "test",
       "external_depends_on": [
         "KS-REC-017",
         "KS-15-002",
         "KS-15-004",
         "KS-16-002",
-        "KS-16-004"
+        "KS-23-003",
+        "KS-REC-047"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-26-003",
@@ -224,7 +226,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-26-004",
@@ -282,7 +285,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     },
     {
       "id": "KS-26-005",
@@ -339,7 +343,8 @@
       "gates": [],
       "kind": "documentation",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
     }
   ]
 }
