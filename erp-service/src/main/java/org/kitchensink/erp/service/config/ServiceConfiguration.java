@@ -12,9 +12,11 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.MaintenancePlanService;
 import org.kitchensink.erp.service.api.ServiceRmaService;
+import org.kitchensink.erp.service.api.ServicePartConsumptionService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
 import org.kitchensink.erp.service.internal.JdbcMaintenancePlanService;
+import org.kitchensink.erp.service.internal.JdbcServicePartConsumptionService;
 import org.kitchensink.erp.service.internal.JdbcServiceRmaService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
 import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
@@ -23,7 +25,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for installed assets, maintenance, diagnostic tickets, RMAs, warranty and SLA queries. */
+/** Explicit composition for installed assets, maintenance, tickets, part consumption, RMAs, warranty and SLA queries. */
 @Configuration(proxyBeanMethods = false)
 public class ServiceConfiguration {
     /** Creates Service configuration. */
@@ -123,5 +125,28 @@ public class ServiceConfiguration {
                                                ServiceTicketService tickets,
                                                @Qualifier("serviceClock") Clock clock) {
         return new JdbcServiceRmaService(jdbc, entityWriteLock, platform, catalog, tickets, clock);
+    }
+
+    /**
+     * Creates Service commands that delegate physical stock issues to Inventory.
+     * @param jdbc transaction-aware Service link persistence
+     * @param entityWriteLock shared same-entity Service write lock
+     * @param platform entity access and shared audit
+     * @param catalog public active SKU and base-unit validation
+     * @param inventory sole owner of physical issue and FIFO cost
+     * @param tickets public ticket state and history commands
+     * @param clock deterministic UTC timestamp source
+     * @return ticket-linked part consumption commands and history queries
+     */
+    @Bean
+    public ServicePartConsumptionService servicePartConsumptionService(JdbcTemplate jdbc,
+                                                                       ServiceEntityWriteLock entityWriteLock,
+                                                                       PlatformService platform,
+                                                                       CatalogService catalog,
+                                                                       InventoryService inventory,
+                                                                       ServiceTicketService tickets,
+                                                                       @Qualifier("serviceClock") Clock clock) {
+        return new JdbcServicePartConsumptionService(jdbc, entityWriteLock, platform, catalog, inventory, tickets,
+                clock);
     }
 }
