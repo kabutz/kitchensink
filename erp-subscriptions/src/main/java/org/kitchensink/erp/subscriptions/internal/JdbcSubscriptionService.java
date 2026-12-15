@@ -10,6 +10,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionBillingPreview;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContract;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
+import org.kitchensink.erp.subscriptions.api.SubscriptionDueContract;
 import org.kitchensink.erp.subscriptions.api.SubscriptionHistoryEvent;
 import org.kitchensink.erp.subscriptions.api.SubscriptionPage;
 import org.kitchensink.erp.subscriptions.api.SubscriptionPlan;
@@ -29,6 +30,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
@@ -476,9 +478,7 @@ public class JdbcSubscriptionService implements SubscriptionService {
     public int previewRenewals(Actor actor, long entityId, LocalDate throughDate) {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
-        if (throughDate == null || throughDate.isAfter(LocalDate.now(clock))) {
-            throw new IllegalArgumentException("Renewal preview date cannot be in the future");
-        }
+        requireThroughDate(throughDate);
         List<Long> contractIds = jdbc.queryForList(
                 "SELECT id FROM subscription_contract WHERE entity_id = ? ORDER BY id", Long.class, entityId);
         int created = 0;
@@ -490,6 +490,42 @@ public class JdbcSubscriptionService implements SubscriptionService {
                     + " through " + throughDate + " for entity " + entityId);
         }
         return created;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public SubscriptionPage<SubscriptionDueContract> searchDueContracts(Actor actor, long entityId,
+                                                                         LocalDate asOfDate, String text,
+                                                                         int page, int size) {
+        platform.legalEntity(actor, entityId);
+        requireThroughDate(asOfDate);
+        validatePage(page, size);
+        String query = searchText(text);
+        List<SubscriptionContract> contracts = jdbc.query(CONTRACT_SELECT + """
+                        FROM subscription_contract
+                        WHERE entity_id = ? AND LOCATE(LOWER(?), LOWER(reference)) > 0
+                        ORDER BY reference, id
+                        """, CONTRACT_ROW, entityId, query);
+        List<SubscriptionDueContract> dueContracts = new ArrayList<>();
+        for (SubscriptionContract contract : contracts) {
+            List<DuePeriod> duePeriods = eligiblePeriods(entityId, contract, asOfDate);
+            List<DuePeriod> unpreviewed = duePeriods.stream()
+                    .filter(period -> !period.alreadyPreviewed())
+                    .toList();
+            if (!unpreviewed.isEmpty()) {
+                DuePeriod oldest = unpreviewed.getFirst();
+                dueContracts.add(new SubscriptionDueContract(contract.id(), contract.reference(),
+                        oldest.periodStart(), oldest.dueOn(), unpreviewed.size()));
+            }
+        }
+        long total = dueContracts.size();
+        int from = Math.min(page * size, dueContracts.size());
+        int to = Math.min(from + size, dueContracts.size());
+        return new SubscriptionPage<>(dueContracts.subList(from, to), total,
+                (long) (page + 1) * size < total);
     }
 
     /**
@@ -580,31 +616,16 @@ public class JdbcSubscriptionService implements SubscriptionService {
     private int previewContract(Actor actor, long entityId, long contractId, LocalDate throughDate) {
         SubscriptionContract contract = lockContract(entityId, contractId);
         int created = 0;
-        LocalDate periodStart = latestPeriodStart(entityId, contract);
-        LocalDate due = nextBoundary(contract, periodStart);
-        while (periodStart.isBefore(throughDate.plusDays(1))
-                && (contract.cancelledOn() == null || !periodStart.isAfter(contract.cancelledOn()))) {
-            boolean cancellationInside = contract.cancelledOn() != null
-                    && !contract.cancelledOn().isBefore(periodStart)
-                    && contract.cancelledOn().isBefore(due);
-            if (due.isAfter(throughDate)) {
-                if (!cancellationInside
-                        || contract.cancelledOn().isAfter(throughDate)) {
-                    break;
-                }
+        for (DuePeriod period : eligiblePeriods(entityId, contract, throughDate)) {
+            if (!period.alreadyPreviewed()) {
+                created += createPreview(actor, entityId, contract, period.periodStart(), period.periodEnd(),
+                        period.dueOn());
             }
-            LocalDate periodEnd = cancellationInside ? contract.cancelledOn() : due.minusDays(1);
-            if (!hasPreview(entityId, contractId, periodStart)) {
-                created += createPreview(actor, entityId, contract, periodStart, periodEnd,
-                        cancellationInside ? contract.cancelledOn() : due);
+            if (!period.cancellationInside()) {
+                LocalDate nextDue = anchoredDate(period.dueOn().plusMonths(1), contract.billingDay());
+                jdbc.update("UPDATE subscription_contract SET next_billing_date = ? "
+                        + "WHERE entity_id = ? AND id = ?", nextDue, entityId, contractId);
             }
-            if (cancellationInside) {
-                break;
-            }
-            periodStart = due;
-            due = anchoredDate(due.plusMonths(1), contract.billingDay());
-            jdbc.update("UPDATE subscription_contract SET next_billing_date = ? "
-                    + "WHERE entity_id = ? AND id = ?", due, entityId, contractId);
         }
         if (contract.status() == SubscriptionContractStatus.CANCELLATION_SCHEDULED
                 && contract.cancelledOn() != null && !contract.cancelledOn()
@@ -619,6 +640,52 @@ public class JdbcSubscriptionService implements SubscriptionService {
                     "Subscription contract " + contract.reference() + " cancellation is now effective");
         }
         return created;
+    }
+
+    /**
+     * Calculates scheduled periods through the inclusive cutoff without changing contract or preview state.
+     *
+     * @param entityId owning legal entity
+     * @param contract contract whose billing anchor and cancellation are evaluated
+     * @param throughDate inclusive cutoff date
+     * @return chronological eligible periods, including whether each already has a persisted preview
+     */
+    private List<DuePeriod> eligiblePeriods(long entityId, SubscriptionContract contract, LocalDate throughDate) {
+        List<DuePeriod> periods = new ArrayList<>();
+        LocalDate periodStart = latestPeriodStart(entityId, contract);
+        LocalDate due = nextBoundary(contract, periodStart);
+        while (!periodStart.isAfter(throughDate)
+                && (contract.cancelledOn() == null || !periodStart.isAfter(contract.cancelledOn()))) {
+            boolean cancellationInside = contract.cancelledOn() != null
+                    && !contract.cancelledOn().isBefore(periodStart)
+                    && contract.cancelledOn().isBefore(due);
+            if (due.isAfter(throughDate)
+                    && (!cancellationInside || contract.cancelledOn().isAfter(throughDate))) {
+                break;
+            }
+            LocalDate dueOn = cancellationInside ? contract.cancelledOn() : due;
+            LocalDate periodEnd = cancellationInside ? contract.cancelledOn() : due.minusDays(1);
+            periods.add(new DuePeriod(periodStart, periodEnd, dueOn, cancellationInside,
+                    hasPreview(entityId, contract.id(), periodStart)));
+            if (cancellationInside) {
+                break;
+            }
+            periodStart = due;
+            due = anchoredDate(due.plusMonths(1), contract.billingDay());
+        }
+        return periods;
+    }
+
+    /**
+     * Rejects a missing or future preview cutoff using the configured business clock.
+     *
+     * @param throughDate inclusive cutoff date
+     * @throws IllegalArgumentException if the cutoff is missing or in the future
+     */
+    private void requireThroughDate(LocalDate throughDate) {
+        if (throughDate == null || throughDate.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Renewal preview date cannot be in the future");
+        }
     }
 
     private int createPreview(Actor actor, long entityId, SubscriptionContract contract,
@@ -862,6 +929,19 @@ public class JdbcSubscriptionService implements SubscriptionService {
                 rs.getBigDecimal("usage_units"), moneyAmount(rs.getBigDecimal("amount"), currency),
                 currency, rs.getString("status"));
     };
+
+    /**
+     * A billing interval considered by both the due queue and preview generation.
+     *
+     * @param periodStart first service day
+     * @param periodEnd last service day, inclusive
+     * @param dueOn scheduled billing date or effective cancellation date
+     * @param cancellationInside whether cancellation closes the period before its regular boundary
+     * @param alreadyPreviewed whether this period already has an immutable preview
+     */
+    private record DuePeriod(LocalDate periodStart, LocalDate periodEnd, LocalDate dueOn,
+                             boolean cancellationInside, boolean alreadyPreviewed) {
+    }
 
     private record Rate(String currency, BigDecimal monthlyFee,
                         BigDecimal includedUnits,
