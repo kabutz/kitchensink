@@ -77,6 +77,13 @@ Foundation, Platform and Procurement. The persisted history slice consumes
 Procurement's public supplier lookup and writes only Quality-owned tables; it
 does not add Quality to the app dependency graph or Flyway locations.
 
+`erp-service` remains standalone. It already depends on Catalog, Inventory and
+the ticket/source modules; issue #170 makes Inventory transitive in the JPMS
+descriptor because the new public Service consumption record exposes the
+Inventory-owned movement snapshot. Service uses only `CatalogService` and
+`InventoryService.issue/movement` for parts; it does not add a direct stock
+table read/write or a new module edge.
+
 Integration has proposed a shipment-posting Workflow contract in
 `docs/agents/integration/workflow-shipment-posting-contract.md`, but it is not
 accepted or registered. Spec 00 labels its module map as the direct allowed
@@ -222,11 +229,14 @@ packaged database, through V25001. Fresh-database startup does not prove that an
 existing database whose history already includes V25001 will receive these
 later-arriving lower-version migrations; previous-revision upgrade behavior
 remains unverified.
-Manufacturing V14001–V14004 and Service V16001–V16004 are not registered and
+Manufacturing V14001–V14004 and Service V16001–V16007 are not registered and
 are lower still; their standalone module directories and migrations exist in
-this checkout. Issue #161 adds Quality `V15001`–`V15002` under its namespaced
-resource path, but these module-local migrations are not in canonical app
-Flyway discovery. Do not register these additional lower-version migrations
-or change Flyway ordering until Core, Integration and the owning module agree
-on a deterministic upgrade path and verify it against both a fresh database
-and the previous integrated revision.
+this checkout. Service V16005 adds only Service-owned RMA, estimate-line and
+event persistence; V16006 adds the ticket-to-Inventory movement link, and
+V16007 adds a compact issue-reference sequence. These additions call the
+public Inventory API and do not write Inventory-owned rows directly or add a
+Fulfillment return/posting path. Quality V15001–V15002 are likewise module-local
+and remain outside canonical app discovery. Do not register these additional
+lower-version migrations or change Flyway ordering until Core, Integration and
+the owning modules agree on a deterministic upgrade path and verify it against
+both a fresh database and the previous integrated revision.

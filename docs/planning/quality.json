@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "3f46f9ec6462789349a693dc4ebadfa4a9433b7c",
   "spec": "specs/15-*.md",
   "epic": {
     "id": "KS-15",
@@ -100,14 +100,8 @@
       },
       "depends_on": [],
       "gates": [
-        "Quality #335 case history and V15001-V15002 exist; root/app registration is Core-owned. Generic registration+inspection ownership bundled unrelated responsibilities."
-      ],
-      "kind": "implementation",
-      "external_depends_on": [
-        "KS-REC-014",
-        "KS-REC-023"
-      ],
-      "reconciliation_status": "blocked"
+        "Split into Core registration leaf and Manufacturing domain leaf (shared contract \u00a76)"
+      ]
     },
     {
       "id": "KS-15-002",
@@ -256,18 +250,22 @@
       ],
       "role": "06",
       "coordination": [
-        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
+        "Use integrated #161 / PR #335 infrastructure. Manufacturing owns genealogy under KS-14-005 and the resulting implementation leaves; Logistics owns physical/delivery evidence. Planning rechecks merged APIs and open PR overlap before readiness."
       ],
       "modules": [
         "module:quality"
       ],
       "files": [
-        "docs/agents/manufacturing/quality-recall-contract.md",
-        "erp-quality/src/main/java"
+        "erp-quality/src/main/java",
+        "erp-quality/src/main/resources/META-INF/kitchensink/quality/db/migration",
+        "erp-quality/src/test/java",
+        "erp-quality/README.md"
       ],
       "acceptance": [
-        "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
-        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+        "Given verified source lot A -> subassembly B -> finished lot C with customer delivery of C, one persisted report traces A through B/C to the delivered customer/serial evidence without duplicates, including depleted lots.",
+        "Missing, wrong-entity, denied or incomplete source evidence cannot produce a report claiming complete authoritative genealogy; confirmed shipment is distinguished from delivered evidence.",
+        "Reloading the report after restart preserves its recorded evidence and capture time; later returns/reversals do not silently rewrite history. Exact retry is stable, conflicting retry fails without partial report/audit.",
+        "Focused behavioral and database tests cover accepted producer contracts, permissions and failure recovery; the approved fresh/upgrade migration verification passes. No quarantine, stock or financial effects are implied."
       ],
       "regressions": [
         "Multilevel and converging genealogy; direct-source delivery; duplicate edges/serials; reachable/disconnected cycles; depleted lots",
@@ -280,18 +278,19 @@
         "tests": 500,
         "docs": 60
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-15-003"
+      ],
       "gates": [
-        "#335/#336 text is merged, but actual Manufacturing run genealogy, stable Inventory snapshots and delivered customer evidence are absent. The broader #154 costing/UI package is not the minimal recall dependency."
+        "PR #335 is merged at 3f46f9ec6462789349a693dc4ebadfa4a9433b7c; verify its Quality infrastructure in the new issue baseline and branch from current origin/master. The missing genealogy contract remains blocking.",
+        "KS-14-005 must resolve the public evidence contracts. Replace/supplement the #154 dependency with all resulting producer implementation leaves; accepted documentation alone is not an available API.",
+        "Core must confirm canonical Quality registration and lower-version migration upgrade policy (KS-00-005 / #305 and the split of #159). Use the next unused V15 migration after integrated V15001-V15002 (candidate V15003 only after recheck), never rewrite applied migrations or enable outOfOrder here.",
+        "Re-audit delivered customer/serial evidence and report size after contract acceptance; publish missing owner-scoped prerequisites or split this issue before ready if it exceeds 1,000 production LOC."
       ],
       "external_depends_on": [
-        "KS-REC-019",
-        "KS-REC-020",
-        "KS-REC-021",
-        "KS-REC-014"
-      ],
-      "kind": "implementation",
-      "reconciliation_status": "blocked"
+        "KS-14-004",
+        "KS-14-005"
+      ]
     }
   ]
 }
