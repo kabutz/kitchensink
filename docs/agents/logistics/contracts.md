@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-Status: PROPOSED handoff, pending Core/Finance/Manufacturing/Integration acceptance.
+Status: PROPOSED handoff, pending Core/Finance/Manufacturing/Quality/Integration acceptance.
 Baseline implementation exists at 16edff5a74faaed8de5af7254879f4acc808d6e3.
 This document describes actual APIs, including limitations; it does not certify
 specs 06, 07 or 10 complete.
@@ -72,6 +72,116 @@ searchMovements remains the paginated history search.
 Migration reservations: Inventory V06001–V06999, Procurement V07001–V07999,
 Fulfillment V10001–V10999. Existing module registration is present; this checkpoint
 requires no root wiring or migration. No cross-owner shared files were changed.
+
+## Inventory-owned quality hold/release proposal (KS-REC-011)
+
+**Status: PROPOSED for Inventory, Quality and Integration review.** This is a
+design handoff, not a callable API, migration, or current availability guarantee.
+The reconciliation audit was at `a2e13184e51acdba656fe682c559585e868d0d1e`;
+the reviewed source is `origin/master` at `772bd1a4362bd20c0939d1e8b13c287d708f0564`.
+That source has no Inventory quality-hold command: `InventoryBalance.available`
+and `allocateAvailable` use `on_hand - reserved`. Quality's sample result is not
+a stock release. Issue #160 remains blocked on #362 and #376 as well as acceptance
+of an Inventory enforcement contract.
+
+### Ownership and proposed public surface
+
+Inventory must own the authoritative held quantity, availability calculation,
+hold/release history and audit. Quality owns inspection evidence and decisions;
+it may retain an Inventory hold ID, but must not keep a second held-quantity or
+availability ledger, write Inventory tables, or infer release from
+`SAMPLE_ACCEPTABLE`. Inventory continues to require its existing authorized
+writer and same-entity Platform access; this proposal creates no Quality-role
+bypass.
+
+Candidate `InventoryService` operations (names and DTO remain subject to review):
+
+```java
+InventoryQualityHold placeQualityHold(Actor actor, long entityId, String holdReference,
+                                      long skuId, long binId, String batchCode,
+                                      BigDecimal quantity, String unitCode,
+                                      String sourceReference, String reason);
+InventoryQualityHold releaseQualityHold(Actor actor, long entityId, long holdId,
+                                        String releaseReference, BigDecimal quantity,
+                                        String unitCode, String sourceReference, String reason);
+InventoryQualityHold qualityHold(Actor actor, long entityId, long holdId);
+```
+
+The immutable read snapshot should expose the entity and physical stock identity,
+original, released and remaining base quantities, state, source/reason and
+append-only hold/release events (actor and event time). Resolve the target only
+within `(entityId, binId, skuId, batchCode)`: the batch code is the stored lot
+code for LOT, the serial for SERIAL (exactly one base unit), and `@BULK` for
+BULK, which is an aggregate and must not be presented as lot traceability. Use
+Catalog conversion and existing six-decimal base-unit precision. A required
+source reference identifies the originating Quality inspection/result line; it
+is opaque to Inventory, not a cross-module foreign key. Holds and releases do
+not create movements, change on-hand or FIFO cost, or post currency/journals.
+
+### Availability, atomicity and retries
+
+The accepted Inventory read model must expose held quantity separately (for
+example, `InventoryBalance.qualityHeld`) and calculate `available = onHand -
+reserved - held`; `onHand` remains physical stock and transit remains separate.
+The balance invariant is `0 <= reserved + held <= onHand`. A hold can claim only
+existing, same-entity, unreserved and unheld stock; insufficient quantity,
+foreign/missing bin, SKU or batch, invalid unit/quantity, or an already-reserved
+serial rejects without pre-empting reservations. New reservations, direct
+issues, transfer dispatches and other operations that consume available stock
+must use the same held-aware check. Existing reservations remain fulfillable
+because a valid hold cannot overlap their allocations. Counts or adjustments
+that would violate the balance invariant must fail or use a separately accepted
+Inventory disposition operation.
+
+Inspection-required stock must be held before its first commit as available. For
+receipt/output inspection, the caller must invoke Inventory posting and hold
+creation inside one shared REQUIRED transaction, before commit; a committed
+receipt followed by a later hold has a reservation race and is not quarantine.
+Quality inspection state/history and Inventory hold/release events plus Platform
+audit must likewise commit or roll back together. No `REQUIRES_NEW`, direct SQL,
+or Quality-owned quantity ledger is allowed. A failed or damaged item stays held;
+do not release it into availability and then scrap it in a separate transaction.
+Scrap/disposal requires a separately accepted Inventory-owned physical command.
+
+`holdReference` is the entity-scoped idempotency key: exact normalized retries
+return the original hold without another held quantity, event or audit; changed
+stock identity, quantity/unit, source or reason under that key rejects. The
+line-level `sourceReference` is also unique per entity and stock identity, so a
+changed request key cannot create a duplicate hold for the same Quality finding.
+Each partial release uses a distinct entity/hold-scoped `releaseReference`; an exact
+retry returns the prior result, changed payload rejects, and cumulative releases
+cannot exceed remaining held quantity. A new reference is required for another
+partial release. All hold, release, reservation and stock-consumption writes
+serialize on Inventory's entity lock and affected balance row; quantity, event
+history and audit are one transaction. A failure leaves every side effect
+unchanged.
+
+Worked partial case (base units): `onHand=10, reserved=2, held=0` gives
+`available=8`. Holding 5 gives `held=5, available=3`; reserving 4 fails.
+Releasing 2 gives `held=3, available=5`; reserving 4 then succeeds, leaving
+`reserved=6, held=3, available=1`. No existing reservation was moved, and
+`reserved + held` never exceeds 10.
+
+Worked concurrent case: from `onHand=10, reserved=2, held=5, available=3`, a
+reservation for 4 races a release of 2. If reservation acquires the entity lock
+first it fails and release leaves `held=3, available=5`; if release wins first,
+the reservation succeeds and leaves `reserved=6, held=3, available=1`. Both
+serial orders preserve the balance invariant; neither can spend the same held
+units twice.
+
+### Review gates and evidence
+
+The direct Quality-to-Inventory public API edge is allowed by `specs/15-quality.md`,
+but Quality's current standalone POM/module descriptor does not declare it and
+Quality is outside the root reactor. Add that edge only after acceptance; never
+reverse the dependency or access Inventory internals. This proposal changes no
+source, tests, module graph or migration. Review evidence is source inspection
+at the SHA above: Inventory locks its entity row for reservation/release and
+currently subtracts only reservations; Quality documents the missing gate and
+has no Inventory dependency. No application tests were run for this documentation
+proposal. After acceptance, a separately assigned implementation must test the
+entity/lot/serial/bin and unit boundaries, quantity and retry failures, concurrent
+reserve/release ordering, rollback and persisted reads.
 
 ## Additional verified contracts and limitations
 

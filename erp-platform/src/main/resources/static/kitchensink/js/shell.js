@@ -38,7 +38,14 @@
   const sidebar = document.getElementById("ks-sidebar");
   if (!toggle || !sidebar) return;
 
+  const mobileSidebar = window.matchMedia("(max-width: 991.98px)");
   const compactWidth = window.matchMedia("(min-width: 992px) and (max-width: 1199.98px)");
+  const updateToggleState = () => {
+    const expanded = mobileSidebar.matches
+      ? sidebar.classList.contains("show")
+      : !document.body.classList.contains("ks-sidebar-collapsed");
+    toggle.setAttribute("aria-expanded", String(expanded));
+  };
   try {
     const preference = window.localStorage.getItem("ks-sidebar-collapsed");
     if (preference === "true") document.body.classList.add("ks-sidebar-collapsed");
@@ -48,7 +55,7 @@
   }
 
   toggle.addEventListener("click", () => {
-    if (window.matchMedia("(max-width: 991.98px)").matches) {
+    if (mobileSidebar.matches) {
       const instance = window.bootstrap?.Offcanvas.getOrCreateInstance(sidebar);
       if (instance) instance.toggle();
       return;
@@ -56,6 +63,7 @@
 
     document.body.classList.toggle("ks-sidebar-collapsed");
     document.body.classList.toggle("ks-sidebar-expanded", !document.body.classList.contains("ks-sidebar-collapsed"));
+    updateToggleState();
     try {
       window.localStorage.setItem("ks-sidebar-collapsed", String(document.body.classList.contains("ks-sidebar-collapsed")));
     } catch (error) {
@@ -76,9 +84,14 @@
   if (compactWidth.matches && !document.body.classList.contains("ks-sidebar-expanded")) {
     document.body.classList.add("ks-sidebar-collapsed");
   }
+  updateToggleState();
+  sidebar.addEventListener("shown.bs.offcanvas", updateToggleState);
+  sidebar.addEventListener("hidden.bs.offcanvas", updateToggleState);
+  window.addEventListener("resize", updateToggleState);
   compactWidth.addEventListener("change", (event) => {
     if (event.matches && !document.body.classList.contains("ks-sidebar-expanded")) {
       document.body.classList.add("ks-sidebar-collapsed");
     }
+    updateToggleState();
   });
 })();

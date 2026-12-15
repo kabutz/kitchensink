@@ -16,6 +16,7 @@ import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryDocumentType;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -27,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -457,6 +460,90 @@ class InventoryServiceTest {
         inventory.setBinActive(ADMIN, entityId, secondBin, false);
         assertEquals(false, inventory.bins(VIEWER, entityId).stream()
                 .filter(row -> row.id() == secondBin).findFirst().orElseThrow().active());
+    }
+
+    /** INV-DOC-HISTORY-01: receipt, transfer and count timelines expose persisted revisions by entity. */
+    @Test
+    void documentHistoryReturnsRevisionOrderedReceiptTransferAndCountEvents() {
+        receive(bulkSku, "HISTORY-STOCK", "3", "5", null, null, List.of());
+        long receipt = inventory.createReceipt(ADMIN, entityId, "HISTORY-RCV", bin, DATE,
+                "History receipt", List.of(item(bulkSku, "1", "EA", "6", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, receipt);
+        var receiptHistory = inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.RECEIPT, receipt);
+        assertEquals(2, receiptHistory.size());
+        assertEquals(1, receiptHistory.getFirst().revision());
+        assertNull(receiptHistory.getFirst().fromStatus());
+        assertEquals("DRAFT", receiptHistory.getFirst().toStatus());
+        assertEquals("Receipt created", receiptHistory.getFirst().reason());
+        assertEquals("admin", receiptHistory.getFirst().changedBy());
+        assertNotNull(receiptHistory.getFirst().changedAt());
+        assertEquals(2, receiptHistory.getLast().revision());
+        assertEquals("DRAFT", receiptHistory.getLast().fromStatus());
+        assertEquals("POSTED", receiptHistory.getLast().toStatus());
+
+        long transfer = inventory.createTransfer(ADMIN, entityId, "HISTORY-TR", bin, secondBin, DATE,
+                "History transfer", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        var transferHistory = inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.TRANSFER, transfer);
+        assertEquals(List.of("DRAFT", "DISPATCHED", "RECEIVED"),
+                transferHistory.stream().map(event -> event.toStatus()).toList());
+        assertEquals(List.of(1, 2, 3), transferHistory.stream().map(event -> event.revision()).toList());
+
+        long count = inventory.createCount(ADMIN, entityId, "HISTORY-COUNT", bin, DATE);
+        inventory.cancelCount(ADMIN, entityId, count, "History test cancellation");
+        var countHistory = inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.COUNT, count);
+        assertEquals(List.of("DRAFT", "CANCELLED"), countHistory.stream().map(event -> event.toStatus()).toList());
+        assertEquals("History test cancellation", countHistory.getLast().reason());
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.cancelCount(ADMIN, entityId, count, "History test cancellation"));
+        assertEquals(2, inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.COUNT, count).size());
+
+        long cancelledReceipt = inventory.createReceipt(ADMIN, entityId, "HISTORY-RCV-C", bin, DATE,
+                "Cancelled history receipt", List.of(item(bulkSku, "1", "EA", "4", null, null, List.of())));
+        inventory.cancelReceipt(ADMIN, entityId, cancelledReceipt, "History test receipt cancellation");
+        assertThrows(IllegalArgumentException.class, () -> inventory.cancelReceipt(ADMIN, entityId,
+                cancelledReceipt, "History test receipt cancellation"));
+        assertEquals(2, inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.RECEIPT, cancelledReceipt).size());
+
+        long cancelledTransfer = inventory.createTransfer(ADMIN, entityId, "HISTORY-TR-C", bin, secondBin, DATE,
+                "Cancelled history transfer", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        inventory.cancelTransfer(ADMIN, entityId, cancelledTransfer, "History test transfer cancellation");
+        assertThrows(IllegalArgumentException.class, () -> inventory.cancelTransfer(ADMIN, entityId,
+                cancelledTransfer, "History test transfer cancellation"));
+        assertEquals(2, inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.TRANSFER, cancelledTransfer).size());
+
+        int historyRows = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ?",
+                Integer.class, entityId);
+        assertEquals(transferHistory,
+                inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.TRANSFER, transfer));
+        assertEquals(historyRows, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                + "WHERE entity_id = ?", Integer.class, entityId));
+    }
+
+    /** INV-DOC-HISTORY-01: missing, foreign and inaccessible document histories never leak across entities. */
+    @Test
+    void documentHistoryRejectsMissingForeignAndInaccessibleDocuments() {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "HISTORY-SCOPE", bin, DATE,
+                "Scoped history", List.of(item(bulkSku, "1", "EA", "4", null, null, List.of())));
+        String otherCode = "HISTORY-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other history entity", "EUR");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
+
+        assertEquals("DRAFT", inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.RECEIPT, receipt).getFirst().toStatus());
+        assertThrows(IllegalArgumentException.class, () -> inventory.documentHistory(ADMIN, otherEntity,
+                InventoryDocumentType.RECEIPT, receipt));
+        assertThrows(IllegalArgumentException.class, () -> inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.RECEIPT, Long.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> inventory.documentHistory(VIEWER, entityId,
+                null, receipt));
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class, () -> inventory.documentHistory(VIEWER, otherEntity,
+                InventoryDocumentType.RECEIPT, receipt));
     }
 
     /** Authorization, entity isolation, paging, thresholds and concurrency prevent overselling. */

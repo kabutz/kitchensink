@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This module implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules, plus entity-scoped persisted nonconformance, CAPA and supplier complaint history. Quality remains outside the root reactor and canonical application; the history service has no module-owned screen or integrated HTTP route. Inspection decisions, quarantine/release, authoritative lot genealogy and recalls remain unimplemented.
+This module implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules, entity-scoped persisted nonconformance/CAPA/supplier complaint history, and persisted finding-only plans/results for actual posted receipt lines (`V15003`). Quality remains outside the root reactor and canonical application; the history/inspection services have no module-owned screen or integrated HTTP route. Inventory quarantine/release, authoritative lot genealogy and recalls remain unimplemented; an acceptable finding does not release stock and a rejected finding does not hold it.
 
 ## Inspection sample rule (`QLT-SAMPLE-01`–`QLT-SAMPLE-03`)
 
@@ -19,6 +19,52 @@ Example: with sample size 5, acceptance 1 and rejection 3, two inspected units w
 | QLT-SAMPLE-01 sample size and full census | `performsFullCensusAndTightensAcceptanceForSmallLots` |
 | QLT-SAMPLE-02 partial inspection and acceptance | `keepsPartialSampleInProgress`, `acceptsCompletedSampleAtAcceptanceBoundary` |
 | QLT-SAMPLE-03 reject thresholds and input validation | `rejectsAsSoonAsRejectionNumberIsReached`, `rejectsCompletedSampleBetweenAcceptanceAndRejectionNumbers`, `rejectsInvalidPolicyLotAndObservationCounts` |
+
+## Persisted receipt-line inspection findings (`QLT-INSPECT-01`–`QLT-INSPECT-09`)
+
+`QualityInspectionPlanService` opens a finding-only plan against an actual,
+posted, entity-owned Inventory receipt line read through `InventoryService`.
+It snapshots the immutable receipt reference, selected SKU/unit/lot/expiry,
+quantity/cost evidence and sampling policy in `quality_inspection_plan`.
+Sampling treats an exact positive integer base-unit quantity as the lot size;
+fractional base quantities are rejected because the current sampling contract
+counts discrete units. Inventory remains the source owner and can be re-read
+through the plan's `sourceReceipt`/`sourceLine` values.
+
+- Plans begin `OPEN`. Result requests contain cumulative inspected/defect
+  counts, a required evidence reference and note. Counts must advance
+  monotonically; policy/status is recalculated by the existing
+  `InspectionSamplingCalculator` before an immutable event is appended to
+  `quality_inspection_result`.
+- `IN_PROGRESS`, `SAMPLE_ACCEPTABLE` and `SAMPLE_REJECTED` are Quality findings
+  only. An acceptable result does not release inventory; a rejected result
+  does not quarantine it. No stock, receipt, movement, reservation or cost row
+  is written or changed.
+- Plan and result UUID keys are entity/plan scoped and exact-payload
+  idempotent. Conflicting reuse, decreasing counts, additional results after a
+  terminal finding, missing/draft/foreign receipts, invalid line numbers and
+  missing evidence fail without partial history/audit.
+- Plans/results are administrator-written and entity-authorized for reads.
+  Search uses literal receipt/plan/SKU/lot references with page 0–1000 and size
+  1–100. `V15003` creates Quality-owned plan and append-only result tables;
+  `V15004` removes the unused duplicated unit-cost snapshot;
+  Quality is not yet in canonical app composition or its explicit Flyway path.
+  Core must verify fresh and prior-`V25001` schema equivalence under the
+  configured out-of-order policy before registration. Evidence strings are
+  required operator-entered references, not resolved file attachments. This
+  explicit service API has no Quality HTTP page.
+
+| Rule | Test evidence |
+| --- | --- |
+| QLT-INSPECT-01 actual posted receipt and exact plan retry | `opensPostedReceiptPlanAndReturnsExactRetry` |
+| QLT-INSPECT-02 cumulative partial and accepted result with evidence | `recordsPartialAndAcceptedResultsWithoutReleasingStock` |
+| QLT-INSPECT-03 rejection remains finding-only | `persistsEarlyRejectedFindingWithoutQuarantiningOrReleasingStock` |
+| QLT-INSPECT-04 draft/foreign/missing/fractional source rejection | `rejectsNonPostedForeignMissingAndFractionalReceiptLines` |
+| QLT-INSPECT-05 administrator/entity and changed retry | `enforcesAdminWritesAndRejectsChangedPlanRetry` |
+| QLT-INSPECT-06 transactional audit rollback and recovery | `rollsBackPlanAndResultOnAuditFailureThenRecovers` |
+| QLT-INSPECT-07 literal state-filtered paging | `searchesReceiptPlansWithStateAndPaging` |
+| QLT-INSPECT-08 concurrent exact plan retry | `serializesConcurrentExactPlanRetries` |
+| QLT-INSPECT-09 file-backed plan/result reload | `reloadsInspectionPlanAndResultsAfterFileDatabaseRestart` |
 
 ## Persisted quality record history (`QLT-HISTORY-01`–`QLT-HISTORY-08`)
 
@@ -56,11 +102,13 @@ administrator, while reads delegate selected-entity access to Platform.
   entity/type history linkage and same-entity CAPA parent linkage. No monetary,
   inventory, quarantine, WIP or ledger effect is created by these records.
 
-The focused H2/Flyway suite uses a fixed UTC clock and a file-backed database;
-it covers creation, transition and audit rollback/recovery, concurrent exact
-retries, entity/role checks, constraints, paging and context restart. The
-standalone module test does not prove canonical application startup or an
-upgrade from a database already at `V25001`.
+The focused H2/Flyway suite uses a fixed UTC clock and file-backed databases;
+it covers creation, transitions, audit rollback/recovery, concurrent exact
+retries, entity/role checks, constraints, paging and context restart. It applies
+the module's namespaced migration locations but does not prove canonical app
+startup/discovery or schema equivalence on a fresh and previous-`V25001`
+application database. Core has not yet registered Quality or added its
+explicit Flyway location.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -90,3 +138,10 @@ upgrade from a database already at `V25001`.
 ## Blocked integrations
 
 Inventory currently reports available stock as on-hand less active reservations and exposes no quality quarantine gate. Manufacturing persists draft work-order BOM lineage but has no released production-batch genealogy; Fulfillment shipment/serial lineage has not been wired to Quality. The trace preview therefore cannot prove an actual customer impact, quarantine, release or recall; those workflows remain blocked until owner contracts and atomic availability enforcement are accepted.
+
+The proposed Inventory-owned hold/release boundary is recorded in the
+[logistics contract handoff](../docs/agents/logistics/contracts.md#inventory-owned-quality-holdrelease-proposal-ks-rec-011).
+It is not a callable API and does not change current availability. Do not create
+a Quality-owned stock ledger or treat sample acceptance as release. Issue #160
+remains blocked on its prerequisites (#362 and #376) and acceptance of the
+Inventory enforcement API; this proposal does not change that status.
