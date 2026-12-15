@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
-/** Service asset, maintenance-plan and ticket workflows with warranty/SLA and estimate previews. */
+/** Service asset, maintenance, ticket and RMA workflows with warranty/SLA and non-posting estimate candidates. */
 module org.kitchensink.erp.service {
     requires transitive org.kitchensink.erp.foundation;
     requires org.kitchensink.erp.platform;

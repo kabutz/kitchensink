@@ -222,6 +222,14 @@ packaged database, through V25001. Fresh-database startup does not prove that an
 existing database whose history already includes V25001 will receive these
 later-arriving lower-version migrations; previous-revision upgrade behavior
 remains unverified.
+Manufacturing V14001–V14004 and Service V16001–V16005 are not registered and
+are lower still; their standalone module directories and migrations exist in
+this checkout. Service V16005 adds only Service-owned RMA, estimate-line and
+event persistence; it does not add a Fulfillment return or stock/posting path.
+Quality currently has no migrations. Do not register additional lower-version
+migrations or change Flyway ordering until Core, Integration and the owning
+module agree on a deterministic upgrade path and verify it against both a
+fresh database and the previous integrated revision.
 Manufacturing V14001–V14004 and Service V16001–V16004 are not registered and
 are lower still; their standalone module directories and migrations exist in
 this checkout. Issue #161 adds Quality `V15001`–`V15002` under its namespaced

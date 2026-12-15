@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This module contains evidence-backed installed-asset persistence, pure warranty-eligibility and business-time SLA calculations. Installed assets can be registered only from the exact serialized unit on a delivered Fulfillment shipment; Service resolves its Sales order, CRM customer, Catalog SKU and latest Inventory trace through public APIs. The operator supplies warranty dates with a cited evidence reference because Catalog does not publish a warranty term. Registration does not reserve or change stock, create a ticket, schedule a technician, estimate charges or bill.
+This module contains evidence-backed installed-asset, diagnostic-ticket and RMA persistence, pure warranty-eligibility and business-time SLA calculations, and non-posting covered-charge candidates. Installed assets can be registered only from the exact serialized unit on a delivered Fulfillment shipment; Service resolves its Sales order, CRM customer, Catalog SKU and latest Inventory trace through public APIs. The operator supplies warranty dates with a cited evidence reference because Catalog does not publish a warranty term. Asset registration does not reserve or change stock, create a ticket, schedule a technician, estimate charges or bill.
 
 ## Installed equipment (`SRV-ASSET-01`–`SRV-ASSET-08`)
 
@@ -76,6 +76,61 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-WARRANTY-02 exclusions and ownership | `excludedIssueRemainsChargeableDuringActiveWarrantyDates`, `rejectsDifferentEntityCustomerSkuOrSerial`, `rejectsInvalidAssetTermsAndTicketIdentity` |
 | SRV-SLA-01 business hours/holiday/zone arithmetic | `excludesClosedHoursWeekendsAndConfiguredHolidays`, `resolvesBusinessWindowsInTheCalendarZoneAcrossDaylightSavingChange`, `returnsZeroBusinessTimeOutsideTheWorkingCalendar` |
 | SRV-SLA-02 exact target boundary and validation | `targetBoundaryIsMetAndOneSecondAfterIsBreached`, `rejectsReversedIntervalsInvalidPoliciesAndInvalidCalendars` |
+
+## Service RMA and covered-charge candidates (`SRV-RMA-01`–`SRV-RMA-11`)
+
+- `ServiceRmaService.openRma` creates a persisted RMA from a same-entity,
+  non-cancelled Service ticket. Completed `COMPLETED_NO_PARTS` tickets remain
+  valid sources for a later return. The RMA references the ticket through the
+  public `ServiceTicketService`; customer, asset, serial, Sales order, shipment
+  and warranty evidence remain owned by the immutable ticket snapshot.
+- The request must repeat the ticket's exact warranty snapshot. Part estimates
+  require active same-entity Catalog SKUs and base units. Labor hours, part
+  quantities and operator-entered hourly/part prices use exact `BigDecimal`
+  arithmetic in entity functional currency, with a cited price-evidence
+  reference; no Catalog price or tax calculation is inferred.
+- For `labor = hours × hourly rate`, `parts = Σ(quantity × unit charge)`, and
+  `estimate = labor + parts`, a `COVERED` eligibility snapshot assigns the
+  whole exact estimate to a warranty-review candidate and zero to customer
+  charge. `NOT_YET_ACTIVE`, `EXPIRED` and `EXCLUDED` assign zero to the warranty
+  candidate and the whole estimate to customer-charge review. The allocations
+  always conserve the estimate; they are provisional review values, not a
+  warranty approval, customer liability decision, invoice or journal.
+- RMA states and permitted commands are `REQUESTED → AUTHORIZED` or
+  `REQUESTED → DECLINED`, `AUTHORIZED → RECEIVED`, and `RECEIVED → CLOSED`.
+  `DECLINED` and `CLOSED` are terminal. Recording `RECEIVED` means an operator
+  confirms Service custody only; it does not create an Inventory receipt,
+  reserve/consume parts, or alter the ticket.
+- Entity-scoped request keys and references make exact open retries
+  idempotent; a conflicting payload fails. Each transition has its own
+  entity/RMA-scoped command key and required explanation; exact retries add no
+  event or audit, and changed reuse or out-of-order transitions fail. The
+  Service entity lock serializes changes. RMA, part estimates, event history
+  and Platform audit share one transaction and recover together on failure.
+- `V16005` creates Service-owned `service_rma`, `service_rma_part` and
+  append-only `service_rma_event` tables. Exact decimal strings preserve input
+  precision. Search is literal and entity-scoped over RMA/ticket reference,
+  serial, customer and SKU with bounded 0–1000 paging, page sizes 1–100.
+- This is an explicit Service command/query entry point, not a module-owned
+  screen. Service remains outside the root reactor and canonical app, and
+  `V16005` is not in app Flyway discovery because the integrated database may
+  already be at `V25001`; Core/Integration must approve the fresh/upgrade path
+  before registration. No RMA HTTP route, Inventory return, repair work order,
+  carrier charge, customer billing or financial posting is claimed.
+
+| Rule | Test evidence |
+| --- | --- |
+| SRV-RMA-01 exact covered RMA creation and retry | `opensCoveredRmaAndReturnsExactCreateRetry` |
+| SRV-RMA-02 inclusive coverage, expired/future candidate allocation | `opensCoveredRmaAndReturnsExactCreateRetry`, `allocatesExpiredWarrantyEstimateToCustomerChargeReview` |
+| SRV-RMA-03 authorized, declined, receipt and close transitions | `recordsRmaLifecycleAndRejectsOutOfOrderCommands` |
+| SRV-RMA-04 conflicting retries, source coverage and active Catalog parts | `rejectsChangedRmaRetryDuplicateReferenceAndInvalidSourceData` |
+| SRV-RMA-05 cancelled-ticket rejection and completed-ticket return | `rejectsCancelledTicketButAllowsCompletedTicketAndProtectsEntityOwnership` |
+| SRV-RMA-06 entity/role access | `enforcesEntityAndRoleBoundaries` |
+| SRV-RMA-07 audit rollback and recovery | `rollsBackRmaAndHistoryWhenAuditFailsThenRecovers` |
+| SRV-RMA-08 literal search, state filter and paging | `searchesRmasByTicketEvidenceWithStatusAndPaging` |
+| SRV-RMA-09 file-backed persistence reload | `reloadsRmaEstimateAndHistoryAfterContextRestart` |
+| SRV-RMA-10 concurrent exact create serialization | `serializesConcurrentExactOpenRetries` |
+| SRV-RMA-11 exact labor/part and candidate conservation | `coveredChargeCandidatesConserveLaborAndPartEstimateExactly` |
 
 ## Non-persisting technician dispatch eligibility preview (`SRV-DISPATCH-01`–`SRV-DISPATCH-03`)
 
