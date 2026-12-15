@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "3f46f9ec6462789349a693dc4ebadfa4a9433b7c",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/14-*.md",
   "epic": {
     "id": "KS-14",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Register the existing erp-manufacturing module in the canonical reactor and application and add its migration location",
-      "assessment": "erp-manufacturing builds outside the root reactor and is absent from erp-app POM/JPMS/@Import and spring.flyway.locations. Registration files are Core-owned (shared contract \u00a76); V14001-V14003 need the KS-00-005 ordering policy to upgrade existing databases.",
+      "objective": "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
+      "assessment": "Manufacturing is still outside root/app; V14001-V14004 exist but canonical history already includes V25001 and #305 is not implemented. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Add the module to the root reactor, erp-app POM, module-info, KitchenSinkApplication @Import and readability checks",
-        "Append the manufacturing migration location; do not edit V14001-V14003",
-        "Prove fresh install, upgrade from the licensed baseline and schema equivalence",
-        "Update module-dependencies, Core handoff and implementation status"
+        "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -76,8 +74,7 @@
       ],
       "role": "01",
       "coordination": [
-        "Manufacturing (06) collaborator: module defects via Manufacturing issues",
-        "Integration (08) owner-assigned fresh/upgrade review"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:manufacturing",
@@ -85,20 +82,12 @@
       ],
       "files": [
         "pom.xml",
-        "erp-app/pom.xml",
-        "erp-app/src/main/java/module-info.java",
-        "erp-app/src/main/java/org/kitchensink/erp/app/KitchenSinkApplication.java",
-        "erp-app/src/main/resources/application.properties",
-        "erp-app/src/test/java/org/kitchensink/erp/app",
-        "docs/module-dependencies.md",
-        "docs/agents/core/handoff.md",
-        "docs/implementation-status.md"
+        "erp-app",
+        "erp-manufacturing/pom.xml"
       ],
       "acceptance": [
-        "Reactor builds erp-manufacturing and the context starts with ManufacturingConfiguration",
-        "Fresh database applies V14001-V14003",
-        "Licensed-baseline database upgrades, records OUT_OF_ORDER and re-validates on restart",
-        "Fresh and upgraded manufacturing schemas are equivalent; ./mvnw clean verify passes"
+        "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Context and module readability",
@@ -113,10 +102,14 @@
         "docs": 40
       },
       "depends_on": [],
-      "gates": [],
+      "gates": [
+        "Manufacturing is still outside root/app; V14001-V14004 exist but canonical history already includes V25001 and #305 is not implemented."
+      ],
       "external_depends_on": [
         "KS-00-005"
-      ]
+      ],
+      "kind": "implementation",
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-14-002",
@@ -239,13 +232,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Integrate component issue, receipt and cost variance workflows",
-      "assessment": "Manufacturing BOM, routings and work orders exist in files outside the root reactor. It is not registered or integrated.",
+      "objective": "Retain full execution/cost acceptance as a tracking package. Bounded actual issue/receipt and genealogy implementation are KS-REC-017/019; cost/WIP semantics are KS-REC-018. Do not block recall on unrelated variance UI; no implementation from caller assertions.",
+      "assessment": "#321 and #336 text are integrated, but #336 is still a proposed contract; WorkOrderService is draft/cancel only. Actual production costs, issue/receipt and genealogy are absent. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete integrate component issue, receipt and cost variance workflows without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain full execution/cost acceptance as a tracking package. Bounded actual issue/receipt and genealogy implementation are KS-REC-017/019; cost/WIP semantics are KS-REC-018. Do not block recall on unrelated variance UI; no implementation from caller assertions.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -259,18 +250,18 @@
       ],
       "role": "06",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:manufacturing"
       ],
       "files": [
-        "erp-manufacturing/src/main/java"
+        "erp-manufacturing/src/main/java",
+        "docs/agents/manufacturing/quality-recall-contract.md"
       ],
       "acceptance": [
-        "Observable behavior for integrate component issue, receipt and cost variance workflows is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain full execution/cost acceptance as a tracking package. Bounded actual issue/receipt and genealogy implementation are KS-REC-017/019; cost/WIP semantics are KS-REC-018. Do not block recall on unrelated variance UI; no implementation from caller assertions.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Integrate component issue, receipt and cost variance workflows: positive, negative, duplicate and boundary behavior",
@@ -283,13 +274,17 @@
         "tests": 440,
         "docs": 25
       },
-      "depends_on": [
-        "KS-14-003",
-        "KS-14-005"
-      ],
+      "depends_on": [],
       "gates": [
-        "Planning must re-audit and split production execution/cost/genealogy into bounded leaves after KS-14-005; no implementation claim until upstream contracts, migration ordering and ownership are verified."
-      ]
+        "#321 and #336 text are integrated, but #336 is still a proposed contract; WorkOrderService is draft/cancel only. Actual production costs, issue/receipt and genealogy are absent."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-017",
+        "KS-REC-019",
+        "KS-REC-018"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-14-005",
@@ -350,7 +345,8 @@
         "docs": 130
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review"
     }
   ]
 }

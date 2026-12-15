@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/06-*.md",
   "epic": {
     "id": "KS-06",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete inventory document approval and cancellation history",
-      "assessment": "Inventory warehouses, FIFO, lots, serials, FEFE reservations, transfers, counts, adjustments, reorder and history are implemented. Financial/commercial orchestration is deferred.",
+      "objective": "Expose same-entity receipt/transfer/count history and a real detail timeline over Inventory-owned history. Preserve direct-draft posting and current cancellation retry rejection behavior. New multi-stage approval compatibility remains KS-REC-033.",
+      "assessment": "Inventory already persists document history and direct-draft admin posting. A public read/detail timeline is additive and independent of deciding a new approval lifecycle. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete inventory document approval and cancellation history without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Expose same-entity receipt/transfer/count history and a real detail timeline over Inventory-owned history. Preserve direct-draft posting and current cancellation retry rejection behavior. New multi-stage approval compatibility remains KS-REC-033.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,18 @@
       ],
       "role": "05",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:inventory"
       ],
       "files": [
-        "erp-inventory/src/main/java"
+        "erp-inventory/src/main/java",
+        "erp-inventory/src/main/resources"
       ],
       "acceptance": [
-        "Observable behavior for complete inventory document approval and cancellation history is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Expose same-entity receipt/transfer/count history and a real detail timeline over Inventory-owned history. Preserve direct-draft posting and current cancellation retry rejection behavior. New multi-stage approval compatibility remains KS-REC-033.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete inventory document approval and cancellation history: positive, negative, duplicate and boundary behavior",
@@ -100,7 +98,10 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-06-002",
@@ -223,13 +224,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete inventory restart and migration-upgrade evidence",
-      "assessment": "Inventory warehouses, FIFO, lots, serials, FEFE reservations, transfers, counts, adjustments, reorder and history are implemented. Financial/commercial orchestration is deferred.",
+      "objective": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "assessment": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete inventory restart and migration-upgrade evidence without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +242,18 @@
       ],
       "role": "05",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:inventory"
       ],
       "files": [
-        "erp-inventory/src/main/java"
+        "erp-inventory/src/main/resources",
+        "erp-inventory/src/test"
       ],
       "acceptance": [
-        "Observable behavior for complete inventory restart and migration-upgrade evidence is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete inventory restart and migration-upgrade evidence: positive, negative, duplicate and boundary behavior",
@@ -263,12 +262,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }

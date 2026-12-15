@@ -1,0 +1,2336 @@
+{
+  "repository": "kabutz/kitchensink",
+  "audit_sha": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "source_snapshot": "2026-12-15",
+  "initial_blocked": [
+    11,
+    13,
+    14,
+    27,
+    29,
+    30,
+    31,
+    32,
+    33,
+    39,
+    40,
+    42,
+    47,
+    48,
+    49,
+    50,
+    55,
+    57,
+    58,
+    63,
+    65,
+    66,
+    73,
+    74,
+    82,
+    87,
+    90,
+    95,
+    97,
+    98,
+    104,
+    106,
+    112,
+    119,
+    120,
+    129,
+    135,
+    136,
+    137,
+    143,
+    144,
+    151,
+    154,
+    159,
+    160,
+    162,
+    167,
+    168,
+    176,
+    184,
+    193,
+    194,
+    207,
+    208,
+    209,
+    210,
+    211,
+    216,
+    217,
+    218,
+    219,
+    220,
+    226,
+    227,
+    228,
+    229,
+    234,
+    235,
+    236,
+    237,
+    238,
+    244,
+    245,
+    246,
+    251,
+    252,
+    253,
+    254,
+    263,
+    264,
+    265,
+    305
+  ],
+  "before_counts": {
+    "core": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 24,
+      "review": 0,
+      "backlog": 0,
+      "total": 24
+    },
+    "finance": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 9,
+      "review": 0,
+      "backlog": 0,
+      "total": 9
+    },
+    "logistics": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 7,
+      "review": 0,
+      "backlog": 0,
+      "total": 7
+    },
+    "manufacturing": {
+      "ready": 0,
+      "in-progress": 1,
+      "blocked": 6,
+      "review": 2,
+      "backlog": 0,
+      "total": 9
+    },
+    "operations": {
+      "ready": 3,
+      "in-progress": 1,
+      "blocked": 4,
+      "review": 0,
+      "backlog": 0,
+      "total": 8
+    },
+    "integration": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 23,
+      "review": 0,
+      "backlog": 5,
+      "total": 28
+    },
+    "junie-qa": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 5,
+      "review": 4,
+      "backlog": 0,
+      "total": 9
+    },
+    "ui": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 4,
+      "review": 0,
+      "backlog": 0,
+      "total": 4
+    }
+  },
+  "records": [
+    {
+      "number": 11,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "Public SubscriptionService and isolated test entity support the exact non-posting scenario; DemoData LARGE #270 is merged. A new runtime seed dependency is unnecessary for the allowed isolated fixture.",
+      "scope": "Supply the isolated opt-in public-API fixture with EUR31 base, 10 included, 12 used at 2.50 => EUR36, exact repeat/restart and no unrelated contract mutation. Keep canonical seed wiring outside this issue.",
+      "files": [
+        "erp-subscriptions/src/main/java",
+        "erp-acceptance-tests/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-20-010] Supply an opt-in repeatable subscription teaching scenario",
+      "acceptance": [
+        "Supply the isolated opt-in public-API fixture with EUR31 base, 10 included, 12 used at 2.50 => EUR36, exact repeat/restart and no unrelated contract mutation. Keep canonical seed wiring outside this issue.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "fe38f15c4754c47a1b8fc0d7f8b805112cb3d17da4c96098d18fa0bb84cef224",
+      "observed_status": "ready"
+    },
+    {
+      "number": 13,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "The contract and persisted SubscriptionBillingPreview already exist; an entity-scoped preview lookup and stable subscription-owned source identity can be implemented independently of invoice/tax consumption. Consumer acceptance remains in KS-REC-029/030.",
+      "scope": "Implement read-by-entity/persisted-preview-ID with immutable preview amount/dates/currency/contract identity and deterministic <=60 source key. Preserve PREVIEW status and deny wrong/unknown entity; no tax inference, invoicing or consumption writes. Link the residual consumer work.",
+      "files": [
+        "erp-subscriptions/src/main/java",
+        "erp-subscriptions/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [
+        5,
+        6
+      ],
+      "kind": "implementation",
+      "title": "[KS-20-008] Resolve a renewal preview to a stable billing source",
+      "acceptance": [
+        "Implement read-by-entity/persisted-preview-ID with immutable preview amount/dates/currency/contract identity and deterministic <=60 source key. Preserve PREVIEW status and deny wrong/unknown entity; no tax inference, invoicing or consumption writes. Link the residual consumer work.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "76ee79cee7efe89fac7d8ba29ad93f04286838bfa15bf669de1f90876da14336",
+      "observed_status": "ready"
+    },
+    {
+      "number": 14,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "core",
+      "reason": "Boundary cancellation/overflow prerequisites #6/#7 are integrated, but the explicit metered allowance/minimum and legacy off-anchor owner policy remains undecided.",
+      "scope": "Keep the proration acceptance/examples intact. KS-REC-010 prepares the precise decision; Heinz must accept the policy before implementation.",
+      "files": [
+        "erp-subscriptions/src/main/java",
+        "specs/20-subscriptions.md"
+      ],
+      "dependencies": [
+        "KS-REC-010"
+      ],
+      "old_dependencies": [
+        6,
+        7
+      ],
+      "kind": "implementation",
+      "title": "[KS-20-002] Prorate an upgrade or downgrade from its effective service day",
+      "acceptance": [
+        "Keep the proration acceptance/examples intact. KS-REC-010 prepares the precise decision; Heinz must accept the policy before implementation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "7f70b17e06808e97d05f25fbf2e91847e655efe3c8f4963783a89cb7e7cada9c",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 27,
+      "before": "blocked",
+      "status": "ready",
+      "role": "operations",
+      "reason": "#28 workbench and #25 close/revision changes are integrated; Assets currently lacks the requested detail timelines/accept form. No pending PR changes this module.",
+      "scope": "Complete the existing history/impairment-action MVC scope on the current workbench. Preserve preview-only register semantics and existing confirmation paths.",
+      "files": [
+        "erp-assets/src/main/resources/META-INF/kitchensink/templates/assets/index.html",
+        "erp-assets/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-19-005] Review impairment decisions and service history on the asset detail screen",
+      "acceptance": [
+        "Complete the existing history/impairment-action MVC scope on the current workbench. Preserve preview-only register semantics and existing confirmation paths.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "5ffdafa656f6ad6e72e0931c57d39af859ecc3a36b436167f27f21bf428048fb",
+      "observed_status": "ready"
+    },
+    {
+      "number": 29,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "finance",
+      "reason": "PR #266 is merged (0e3b80a), but the proposal remains PROPOSED and Operations/Integration/Core have not recorded acceptance. The missing work is scoped review, not another draft or merge.",
+      "scope": "Retain all financial source/dimension/transaction acceptance. Obtain the three bounded owner reviews, then record accepted semantics and separately track implementation availability.",
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md"
+      ],
+      "dependencies": [
+        "KS-REC-003",
+        "KS-REC-004",
+        "KS-REC-005"
+      ],
+      "old_dependencies": [],
+      "kind": "decision",
+      "title": "[KS-19-007] Agree the fixed-asset posting map and ownership of acquisition sources",
+      "acceptance": [
+        "Retain all financial source/dimension/transaction acceptance. Obtain the three bounded owner reviews, then record accepted semantics and separately track implementation availability.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "0b000529ceb208a723c4850f62ea3fb13aa7885749151306d71410e1c981cd53",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 30,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "finance",
+      "reason": "AccountRole and V05002 do not include the proposed asset roles; the proposed account-type choices remain unaccepted.",
+      "scope": "Implement the agreed asset account mapping only after #29; #305 must establish upgrade behavior for an additive V05 migration.",
+      "files": [
+        "erp-accounting/src/main/java",
+        "erp-accounting/src/main/resources"
+      ],
+      "dependencies": [
+        29,
+        305
+      ],
+      "old_dependencies": [
+        29
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-008] Resolve asset posting accounts from the selected entity's chart",
+      "acceptance": [
+        "Implement the agreed asset account mapping only after #29; #305 must establish upgrade behavior for an additive V05 migration.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "7199a8c9aa565f40aa60547ea10ebc2b51765707213761ed7799528d9c9a8ecc",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 31,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "operations",
+      "reason": "Assets exposes register/preview histories but no posted event/effective-dimension evidence API; #26 is integrated, #29 semantics remain proposed.",
+      "scope": "Implement the accepted Assets-owned financial event/evidence read and dimension snapshot after #29; preserve no-journal ownership and require #305 for additive canonical migration.",
+      "files": [
+        "erp-assets/src/main/java",
+        "docs/agents/finance/fixed-asset-posting-decision.md"
+      ],
+      "dependencies": [
+        29,
+        305
+      ],
+      "old_dependencies": [
+        26,
+        29
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-009] Read stable, entity-scoped financial facts for one asset event",
+      "acceptance": [
+        "Implement the accepted Assets-owned financial event/evidence read and dimension snapshot after #29; preserve no-journal ownership and require #305 for additive canonical migration.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "485ca52c9e2877c1e1f2be6cdaf312d36fb86156ca88ca3c637b46f999b2e6f3",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 32,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Neither approved asset mapping nor posted source/evidence exists; no Workflow module is integrated.",
+      "scope": "Retain verified AP expense-line capitalization, exact source consumption and atomic journal/state evidence; wait for mapping, source evidence and Workflow composition.",
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "erp-assets/src/main/java",
+        "erp-payables/src/main/java"
+      ],
+      "dependencies": [
+        30,
+        31,
+        207
+      ],
+      "old_dependencies": [
+        30,
+        31
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-010] Capitalize one verified acquisition without booking the purchase twice",
+      "acceptance": [
+        "Retain verified AP expense-line capitalization, exact source consumption and atomic journal/state evidence; wait for mapping, source evidence and Workflow composition.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "111ca6515ffc32959032ce554551e519eb9d5d3a37bcd890a7f7915b5af811f5",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 33,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Register depreciation guards #23/#24 are integrated, but approved-preview-to-journal capitalization linkage is absent.",
+      "scope": "Retain exact accepted depreciation/impairment journal workflow after actual capitalization; do not mistake preview approval for posting.",
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "erp-assets/src/main/java"
+      ],
+      "dependencies": [
+        32
+      ],
+      "old_dependencies": [
+        23,
+        24,
+        32
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-011] Run approved depreciation and impairment charges for a capitalized asset-period",
+      "acceptance": [
+        "Retain exact accepted depreciation/impairment journal workflow after actual capitalization; do not mistake preview approval for posting.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "11b729eab40c9ea7dc949d51e384b74599c0b9e817903719163be92bc9dcf1b6",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 39,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "The erp-architecture path and generic persisted-business checklist were erroneous planning. Existing root/app descriptors and namespaced JAR resources provide a concrete independent architecture-verification surface.",
+      "scope": "Check current named descriptors for internal-package exports/imports, split packages and blanket opens against spec00. Record exact module/package evidence; fix only confirmed Core-owned boundary violations with a regression, or submit bounded review evidence if none exists. Do not register future modules.",
+      "files": [
+        "pom.xml",
+        "erp-app/src/main/java",
+        "docs/module-dependencies.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-00-001] Verify existing JPMS boundaries and report concrete violations",
+      "acceptance": [
+        "Check current named descriptors for internal-package exports/imports, split packages and blanket opens against spec00. Record exact module/package evidence; fix only confirmed Core-owned boundary violations with a regression, or submit bounded review evidence if none exists. Do not register future modules.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "ddbafd23151261d2a4118a6cec9dfc5416e67548722f80e1ef6ed407f028f21b",
+      "observed_status": "ready"
+    },
+    {
+      "number": 40,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "The erp-architecture path and generic persisted-business checklist were erroneous planning. Existing root/app descriptors and namespaced JAR resources provide a concrete independent architecture-verification surface.",
+      "scope": "Add a build-time verifier of current root reactor/app Maven dependencies, app module-info and configuration imports against docs/module-dependencies.md. Missing/mismatched current registration must produce an actionable diagnostic; test valid and intentionally mismatched fixtures. No future module implementation.",
+      "files": [
+        "pom.xml",
+        "erp-app/src/main/java",
+        "docs/module-dependencies.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-00-002] Check reactor, app and JPMS registration consistency",
+      "acceptance": [
+        "Add a build-time verifier of current root reactor/app Maven dependencies, app module-info and configuration imports against docs/module-dependencies.md. Missing/mismatched current registration must produce an actionable diagnostic; test valid and intentionally mismatched fixtures. No future module implementation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "fd36cb4245c2f354c21c983b5f4f0477d5cf0753fb3cdfbbbbd67848b137b050",
+      "observed_status": "ready"
+    },
+    {
+      "number": 42,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "The erp-architecture path and generic persisted-business checklist were erroneous planning. Existing root/app descriptors and namespaced JAR resources provide a concrete independent architecture-verification surface.",
+      "scope": "Add build-time cycle detection for the actual declared Maven/JPMS graph and duplicate resource-path detection in built module JARs. Namespaced paths are expected distinct; test small deterministic acyclic/cyclic/duplicate fixtures. This is not Projects scheduling or new erp-architecture functionality.",
+      "files": [
+        "pom.xml",
+        "erp-app/src/main/java",
+        "docs/module-dependencies.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-00-004] Verify module graph cycles and packaged resource collisions",
+      "acceptance": [
+        "Add build-time cycle detection for the actual declared Maven/JPMS graph and duplicate resource-path detection in built module JARs. Namespaced paths are expected distinct; test small deterministic acyclic/cyclic/duplicate fixtures. This is not Projects scheduling or new erp-architecture functionality.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "cdf0387186dc92a4c2e9dfca10d743a7538caaf0e4bea65e220cfea58af2de24",
+      "observed_status": "ready"
+    },
+    {
+      "number": 47,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Platform has explicit snapshot/readiness entry points and persisted failures, not an accepted scheduler. Automatic scheduling was an unsupported planning expansion.",
+      "scope": "Verify the existing explicit job console success/failure/permission/history/rollback behavior in a separately named Platform test. Produce an exact missing-scheduler decision proposal if autonomous execution is still required; no scheduler or retry semantics are invented.",
+      "files": [
+        "erp-platform/src/main/java",
+        "specs/01-platform.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-01-001] Verify explicit job execution and failure controls",
+      "acceptance": [
+        "Verify the existing explicit job console success/failure/permission/history/rollback behavior in a separately named Platform test. Produce an exact missing-scheduler decision proposal if autonomous execution is still required; no scheduler or retry semantics are invented.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "7c425b54e5b1816216085411cbec9022ddb8cf0573c7d75641b99a2c5674e054",
+      "observed_status": "ready"
+    },
+    {
+      "number": 48,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Platform persona and organization paging already exist, as do Workforce employees. The scope is Platform local personas/units, not a duplicate employee authority.",
+      "scope": "Bounded current-source review of persona/unit paging/filter/permission behavior, inactive/last-page cases and rendered action reachability. Add only a demonstrably missing regression; if criteria are already covered submit exact test/SHA evidence rather than new behavior.",
+      "files": [
+        "erp-platform/src/main/java",
+        "erp-app/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-01-002] Add paged staff and organization administration",
+      "acceptance": [
+        "Bounded current-source review of persona/unit paging/filter/permission behavior, inactive/last-page cases and rendered action reachability. Add only a demonstrably missing regression; if criteria are already covered submit exact test/SHA evidence rather than new behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "985826f46dc1e26eb2bd8fe5474972dc3ad98983ae7799c9f65cb6a6fcc9911d",
+      "observed_status": "ready"
+    },
+    {
+      "number": 49,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Snapshot counts and rollback already exist. No financial or configuration restore workflow is implied; a read-only comparison can use existing stored snapshot values.",
+      "scope": "Add same-entity comparison of two stored configuration snapshots: old/new counts and signed newer-minus-older deltas for each recorded count, zero when equal, deny foreign/unknown IDs. Keep PL-027 each-run creation and transaction rollback unchanged; never restore configuration or add idempotent run semantics.",
+      "files": [
+        "erp-platform/src/main/java",
+        "erp-platform/src/main/resources"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-01-003] Complete configuration snapshot rollback and comparison",
+      "acceptance": [
+        "Add same-entity comparison of two stored configuration snapshots: old/new counts and signed newer-minus-older deltas for each recorded count, zero when equal, deny foreign/unknown IDs. Keep PL-027 each-run creation and transaction rollback unchanged; never restore configuration or add idempotent run semantics.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "97c51a72ad525038bdd63f6cb5ff1845a0b91fbea118f5b74ec585f8ead6e9e6",
+      "observed_status": "ready"
+    },
+    {
+      "number": 50,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "#302/#303 fixed the PL-022 fixture and the actual packaged scenario now revokes and restores membership explicitly. No extra product defect is specified.",
+      "scope": "Review exact current-source packaged Platform isolation/retry/restart and JobFailurePersistenceTest upgrade evidence; record coverage and genuine remaining gaps. This is verification-only: no new scheduler/schema or duplicated passing scenario.",
+      "files": [
+        "erp-acceptance-tests/src/test",
+        "erp-app/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-01-004] Finish packaged platform upgrade and restart evidence",
+      "acceptance": [
+        "Review exact current-source packaged Platform isolation/retry/restart and JobFailurePersistenceTest upgrade evidence; record coverage and genuine remaining gaps. This is verification-only: no new scheduler/schema or duplicated passing scenario.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "791e7c762524428429bd039e2a2940cecb74f2b866fd085e5e4029ba6526938d",
+      "observed_status": "ready"
+    },
+    {
+      "number": 55,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes.",
+      "scope": "Review opportunity amendment/history persistence, identical amendment handling and terminal/negative cases in CrmWorkflowServiceTest.opportunityStagesAndAmendments. Record exact evidence or a reproducible missing regression; do not rewrite implemented APIs.",
+      "files": [
+        "erp-crm/src/main/java",
+        "erp-crm/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-02-001] Add missing opportunity amendment and revision history defects",
+      "acceptance": [
+        "Review opportunity amendment/history persistence, identical amendment handling and terminal/negative cases in CrmWorkflowServiceTest.opportunityStagesAndAmendments. Record exact evidence or a reproducible missing regression; do not rewrite implemented APIs.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "540b6c2ab0d4ead2d1c83aca684600db748c1c828fa6e3886acf01eee52be1d2",
+      "observed_status": "ready"
+    },
+    {
+      "number": 57,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes.",
+      "scope": "Independently review same-entity searchAccounts/workflow searches for literal wildcard input, last/empty/invalid pages, unauthorized entity and deterministic paging. Cross-entity means isolation, not a new aggregate search.",
+      "files": [
+        "erp-crm/src/main/java",
+        "erp-crm/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-02-003] Finish CRM cross-entity search and pagination edge cases",
+      "acceptance": [
+        "Independently review same-entity searchAccounts/workflow searches for literal wildcard input, last/empty/invalid pages, unauthorized entity and deterministic paging. Cross-entity means isolation, not a new aggregate search.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "a727b6c0af69497dc09f5f0959522af5b5e65595b7a664c86358cc522699b248",
+      "observed_status": "ready"
+    },
+    {
+      "number": 58,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes.",
+      "scope": "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
+      "files": [
+        "erp-crm/src/main/java",
+        "erp-crm/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-02-004] Packaged CRM scenario evidence and defect regressions",
+      "acceptance": [
+        "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "a0b36dff73f14e8c5ff5768d841560ac33692791be0a458dbc73807fd74cf0a3",
+      "observed_status": "ready"
+    },
+    {
+      "number": 63,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes.",
+      "scope": "Verify lifecycle transition/history and SUPERSEDES direction, cycle/duplicate rejection, entity access and rollback against existing CatalogServiceTest. No new replacement policy is authorized.",
+      "files": [
+        "erp-catalog/src/main/java",
+        "erp-catalog/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-03-001] Complete catalog lifecycle and replacement history",
+      "acceptance": [
+        "Verify lifecycle transition/history and SUPERSEDES direction, cycle/duplicate rejection, entity access and rollback against existing CatalogServiceTest. No new replacement policy is authorized.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "1a738a679b87089c53b6684c0846f20773d2958103213f30f5047ed5abfdad34",
+      "observed_status": "ready"
+    },
+    {
+      "number": 65,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes.",
+      "scope": "Review product/variant paging and publication draft/active/closed eligibility, especially channel facets before page boundaries. Use current public API and exact dataset expectations; add tests only for proven uncovered behavior.",
+      "files": [
+        "erp-catalog/src/main/java",
+        "erp-catalog/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-03-003] Complete product-to-SKU paging and channel publication regressions",
+      "acceptance": [
+        "Review product/variant paging and publication draft/active/closed eligibility, especially channel facets before page boundaries. Use current public API and exact dataset expectations; add tests only for proven uncovered behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "40f3abdee837f2fe522cec2e06262aaac57a52a9069b45dc23d2fb11ed251e7b",
+      "observed_status": "ready"
+    },
+    {
+      "number": 73,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes.",
+      "scope": "Verify the real PricingService consumer boundaries used by Quotations/Sales/Storefront, persisted pricing snapshots and rounding/FX replay. Existing 30-operation coverage is evidence, not a request for a new interface.",
+      "files": [
+        "erp-pricing/src/main/java",
+        "erp-pricing/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-04-003] Finish pricing public-contract drift tests",
+      "acceptance": [
+        "Verify the real PricingService consumer boundaries used by Quotations/Sales/Storefront, persisted pricing snapshots and rounding/FX replay. Existing 30-operation coverage is evidence, not a request for a new interface.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "4d1c17f1193f865e3267dc3c69f29cac703907ef7450bb8231d686e9ca951f21",
+      "observed_status": "ready"
+    },
+    {
+      "number": 66,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration.",
+      "scope": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "files": [
+        "erp-catalog/src/main/resources",
+        "erp-catalog/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-03-004] Verify catalog restart and upgrade behavior",
+      "acceptance": [
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "20e3d104157bcfe41e5ff6203bbbc8defb5f0f4bb77b49bfa2977a2f4019aa02",
+      "observed_status": "ready"
+    },
+    {
+      "number": 74,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration.",
+      "scope": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "files": [
+        "erp-pricing/src/main/resources",
+        "erp-pricing/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-04-004] Verify packaged pricing upgrade and restart behavior",
+      "acceptance": [
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "dab088911e7563609899b24714fd67a3e098066f2591e9e66067efcc58ab247c",
+      "observed_status": "ready"
+    },
+    {
+      "number": 106,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration.",
+      "scope": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "files": [
+        "erp-quotations/src/main/resources",
+        "erp-quotations/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-08-004] Verify packaged quotation restart and upgrade behavior",
+      "acceptance": [
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "e689095472082a3ac501e12a690f11094d1839fd6b1e79b792f02c927f707002",
+      "observed_status": "ready"
+    },
+    {
+      "number": 90,
+      "before": "blocked",
+      "status": "ready",
+      "role": "logistics",
+      "reason": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration.",
+      "scope": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "files": [
+        "erp-inventory/src/main/resources",
+        "erp-inventory/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-06-004] Complete inventory restart and migration-upgrade evidence",
+      "acceptance": [
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "a5059f8742144f245d60cf5c16f7f6d1d38c398928151857a4b32804be70e045",
+      "observed_status": "ready"
+    },
+    {
+      "number": 82,
+      "before": "blocked",
+      "status": "ready",
+      "role": "finance",
+      "reason": "V05001/V05002/V05003 are present and immutable; no later accounting schema change was specified. A defined incremental module upgrade is independently testable.",
+      "scope": "Use current licensed migration resources to construct a module file-H2 source at V05002 with custom active/inactive chart rows and draft/posted journals; upgrade to current V05003, preserve amounts, journal IDs/source keys/mappings and verify posting-batch behavior, checksum validation and restart. This is module-only verification, not #305 late canonical discovery.",
+      "files": [
+        "erp-accounting/src/main/resources",
+        "erp-accounting/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-05-004] Verify live chart and journal migration upgrade",
+      "acceptance": [
+        "Use current licensed migration resources to construct a module file-H2 source at V05002 with custom active/inactive chart rows and draft/posted journals; upgrade to current V05003, preserve amounts, journal IDs/source keys/mappings and verify posting-batch behavior, checksum validation and restart. This is module-only verification, not #305 late canonical discovery.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "0cf88cbba3484fa91c8addb25383301fc602851f570bc21072537de7c24e5681",
+      "observed_status": "ready"
+    },
+    {
+      "number": 87,
+      "before": "blocked",
+      "status": "ready",
+      "role": "logistics",
+      "reason": "Inventory already persists document history and direct-draft admin posting. A public read/detail timeline is additive and independent of deciding a new approval lifecycle.",
+      "scope": "Expose same-entity receipt/transfer/count history and a real detail timeline over Inventory-owned history. Preserve direct-draft posting and current cancellation retry rejection behavior. New multi-stage approval compatibility remains KS-REC-033.",
+      "files": [
+        "erp-inventory/src/main/java",
+        "erp-inventory/src/main/resources"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-06-001] Complete inventory document approval and cancellation history",
+      "acceptance": [
+        "Expose same-entity receipt/transfer/count history and a real detail timeline over Inventory-owned history. Preserve direct-draft posting and current cancellation retry rejection behavior. New multi-stage approval compatibility remains KS-REC-033.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "22eef0c97a7c249fa30cc98f1ebc02599e606206681b37aa4699278ed1f298bc",
+      "observed_status": "ready"
+    },
+    {
+      "number": 95,
+      "before": "blocked",
+      "status": "ready",
+      "role": "logistics",
+      "reason": "Payables owns actual invoice match/exception workflows (#136); Procurement->Payables would violate the DAG. Existing PO/receipt public snapshots can be independently verified as producer evidence.",
+      "scope": "Verify public Procurement PO/receipt/return identity, quantity/units and immutable references used by matching; document available versus missing historical valuation fields and propose any needed producer follow-up, without duplicate matching state or journal writes. Invoice correction stays #136; posting handoff stays #98.",
+      "files": [
+        "erp-procurement/src/main/java",
+        "erp-payables/src/main/java"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-07-001] Verify Procurement-owned receipt evidence for invoice matching",
+      "acceptance": [
+        "Verify public Procurement PO/receipt/return identity, quantity/units and immutable references used by matching; document available versus missing historical valuation fields and propose any needed producer follow-up, without duplicate matching state or journal writes. Invoice correction stays #136; posting handoff stays #98.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "176da11226fbd1f2897ed979aea18f6756500ec790915fd8ccce15983079403c",
+      "observed_status": "ready"
+    },
+    {
+      "number": 97,
+      "before": "blocked",
+      "status": "ready",
+      "role": "logistics",
+      "reason": "Procurement #96/#290 is integrated; off-page action reachability is independent of adopting a new segregation policy.",
+      "scope": "Make existing submit/decision operations reachable from paged document detail for requisitions/orders using unchanged current administrator/amount-limit authorization. Test actions beyond first page and denial/CSRF. Deliberate self-approval/role changes remain KS-REC-034.",
+      "files": [
+        "erp-procurement/src/main/java",
+        "erp-procurement/src/main/resources"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-07-003] Finish procurement approval segregation and off-page actions",
+      "acceptance": [
+        "Make existing submit/decision operations reachable from paged document detail for requisitions/orders using unchanged current administrator/amount-limit authorization. Test actions beyond first page and denial/CSRF. Deliberate self-approval/role changes remain KS-REC-034.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "90099b0306264443e73991c11ba9f07c8aba629044f49a99cb7a5aeb3f0cca85",
+      "observed_status": "ready"
+    },
+    {
+      "number": 98,
+      "before": "blocked",
+      "status": "ready",
+      "role": "logistics",
+      "reason": "Actual receipt/vendor-return public records and financial posting documentation exist; missing accepted handoff is a documentation/contract task that Logistics can perform without implementing Workflow.",
+      "scope": "Publish an immutable Procurement receipt/vendor-return source handoff proposal: event/line identity, actual quantities/units, price/FX availability, returned quantities and source dates; explicitly identify any missing valuation fields. Obtain Finance/Integration acceptance. No Procurement journal call, foreign-table write or claim of financial availability.",
+      "files": [
+        "erp-procurement/src/main/java",
+        "docs/financial-postings.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "decision",
+      "title": "[KS-07-004] Verify procurement-to-ledger contract handoff",
+      "acceptance": [
+        "Publish an immutable Procurement receipt/vendor-return source handoff proposal: event/line identity, actual quantities/units, price/FX availability, returned quantities and source dates; explicitly identify any missing valuation fields. Obtain Finance/Integration acceptance. No Procurement journal call, foreign-table write or claim of financial availability.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "40d2c94edc5a6532a84ee0e0524e9cb64c71cce3c97d188a7e46e78625e1d239",
+      "observed_status": "ready"
+    },
+    {
+      "number": 104,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "core",
+      "reason": "#298 is integrated, but no cancellation operation/state exists or agreed compatibility rule was supplied. Expiry/conversion can be verified without inventing cancellation.",
+      "scope": "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
+      "files": [
+        "erp-quotations/src/main/java",
+        "specs/08-quotations.md"
+      ],
+      "dependencies": [
+        "KS-REC-036"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-08-002] Complete quote expiry, cancellation and partial conversion boundaries",
+      "acceptance": [
+        "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "cb1a2508fe391e1e80b7b24a6543adaad084c2615850a5ebdfdd94a99b6d7309",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 112,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "#299 is integrated and Sales already implements return bounds/credit revalidation. There is no confirmed missing return workflow.",
+      "scope": "Bounded review of shipped-minus-pending/approved return limits, approval-time revalidation and CRM credit release through existing public APIs, including concurrency/denied entity and exact retries. Add a missing regression only with a precise expected behavior; no new return or credit policy.",
+      "files": [
+        "erp-sales/src/main/java",
+        "erp-sales/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-09-002] Finish return authorization and credit eligibility workflows",
+      "acceptance": [
+        "Bounded review of shipped-minus-pending/approved return limits, approval-time revalidation and CRM credit release through existing public APIs, including concurrency/denied entity and exact retries. Add a missing regression only with a precise expected behavior; no new return or credit policy.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "4abb79601849caacf9b7def911079384ba97a0f91eab68af65aafd6e615a301e",
+      "observed_status": "ready"
+    },
+    {
+      "number": 119,
+      "before": "blocked",
+      "status": "ready",
+      "role": "logistics",
+      "reason": "The sole recorded blocker was unmerged Procurement #290/shared DistributionIT overlap. #290 is merged and Fulfillment has independent module tests.",
+      "scope": "Verify current pick-wave/shipment cancellation lifecycle and entity/history invariants using a separately named Fulfillment test. Preserve existing states and cancellation contract; do not modify shared DistributionIT or invent post-dispatch cancellation.",
+      "files": [
+        "erp-fulfillment/src/main/java",
+        "erp-fulfillment/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-10-001] Complete shipment document lifecycle and cancellation controls",
+      "acceptance": [
+        "Verify current pick-wave/shipment cancellation lifecycle and entity/history invariants using a separately named Fulfillment test. Preserve existing states and cancellation contract; do not modify shared DistributionIT or invent post-dispatch cancellation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "305b8be71d40d43e5c4ca3c2cfd338f3080bf4c59130ff4b59d1a58b33349cea",
+      "observed_status": "ready"
+    },
+    {
+      "number": 120,
+      "before": "blocked",
+      "status": "ready",
+      "role": "logistics",
+      "reason": "#290 is merged. Fulfillment already owns quarantined return receipt/inspection/disposition and exposes immutable physical effects; no refund posting is implied.",
+      "scope": "Verify partial return quarantine excludes available stock until existing disposition, resalable/damaged branches, original issue lineage and exact/conflicting retries. Financial refund orchestration remains #208/#209; do not represent physical return as posted credit/refund.",
+      "files": [
+        "erp-fulfillment/src/main/java",
+        "erp-fulfillment/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-10-002] Add return inspection, quarantine and refund handoff",
+      "acceptance": [
+        "Verify partial return quarantine excludes available stock until existing disposition, resalable/damaged branches, original issue lineage and exact/conflicting retries. Financial refund orchestration remains #208/#209; do not represent physical return as posted credit/refund.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "47bb32afad5ad147c31f4e9f21768145e8458b3c442091b51ba0ebf349c41760",
+      "observed_status": "ready"
+    },
+    {
+      "number": 129,
+      "before": "blocked",
+      "status": "ready",
+      "role": "finance",
+      "reason": "The old temporary Finance correction hold concerns Accounting, not a missing Receivables contract. No pending PR changes Receivables.",
+      "scope": "Verify existing Receivables allocation/refund exact/conflicting retries, bounds, concurrent duplicates, role/entity checks and transactional accounting effects. Do not edit Accounting CSV or global status.",
+      "files": [
+        "erp-receivables/src/main/java",
+        "erp-receivables/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-11-003] Add payment allocation and refund exact-retry safeguards",
+      "acceptance": [
+        "Verify existing Receivables allocation/refund exact/conflicting retries, bounds, concurrent duplicates, role/entity checks and transactional accounting effects. Do not edit Accounting CSV or global status.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "3270d3007b6db2d3053c331bc07580478e352deb0089032e032084d08bdbdcc3",
+      "observed_status": "ready"
+    },
+    {
+      "number": 135,
+      "before": "blocked",
+      "status": "ready",
+      "role": "finance",
+      "reason": "Existing draft PR #289 is not integrated and must be resumed, not duplicated. Its Platform #302 fixture blocker and licensing #304 hold are both resolved on master. Only scoped PR correction/verification remains.",
+      "scope": "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+      "files": [
+        "erp-payables/src/test",
+        "erp-acceptance-tests/src/test",
+        "NOTICE.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-12-001] Complete supplier invoice and credit replay safeguards",
+      "acceptance": [
+        "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "ab96f8f4b52f604b689b811f50f018467b97f514d40a8dccfabb8ca7c414ccf6",
+      "observed_status": "ready"
+    },
+    {
+      "number": 143,
+      "before": "blocked",
+      "status": "ready",
+      "role": "finance",
+      "reason": "Existing draft PR #291 is not integrated and must be resumed, not duplicated. Its Platform #302 fixture blocker and licensing #304 hold are both resolved on master. Only scoped PR correction/verification remains.",
+      "scope": "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+      "files": [
+        "erp-treasury/src/test",
+        "erp-acceptance-tests/src/test",
+        "NOTICE.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-13-001] Complete bank statement import and duplicate-line recovery",
+      "acceptance": [
+        "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "d53ba9f3c9bacf559851b784774aa62961263422c8472fd3da21cc34147d8beb",
+      "observed_status": "ready"
+    },
+    {
+      "number": 136,
+      "before": "blocked",
+      "status": "ready",
+      "role": "finance",
+      "reason": "Payables already supplies matching/tolerance/allocation. #135 pending hunks address invoice/credit replay, not matchInvoice or allocatePayment. Separate tests and unchanged policy avoid duplication.",
+      "scope": "Add a separately named match/allocation boundary test: inclusive tolerance edge, partial receipts, combined quantity/price exception, changed receipt/rematch and over-allocation. Preserve current duplicate payment/invoice pair rejection; do not invent repeat-partial allocation semantics or touch #135 replay methods.",
+      "files": [
+        "erp-payables/src/main/java",
+        "erp-payables/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-12-002] Finish three-way match correction and payment allocation boundaries",
+      "acceptance": [
+        "Add a separately named match/allocation boundary test: inclusive tolerance edge, partial receipts, combined quantity/price exception, changed receipt/rematch and over-allocation. Preserve current duplicate payment/invoice pair rejection; do not invent repeat-partial allocation semantics or touch #135 replay methods.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "ee305c648296bc2f95d0a29f4755439bd3a71021cc63532dee3df5d0918a7f95",
+      "observed_status": "ready"
+    },
+    {
+      "number": 137,
+      "before": "blocked",
+      "status": "ready",
+      "role": "finance",
+      "reason": "The original combined expense/statement package unnecessarily couples a stable supplier-statement query to pending #289 expense replay. Split those criteria.",
+      "scope": "Verify supplier statements independently with inclusive dates, empty supplier, mixed invoices/credits/allocations, entity denial and exact running totals through the existing API in a separately named test. Expense replay acceptance remains KS-REC-024 blocked by #135.",
+      "files": [
+        "erp-payables/src/main/java",
+        "erp-payables/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-12-003] Verify supplier-statement reconciliation boundaries",
+      "acceptance": [
+        "Verify supplier statements independently with inclusive dates, empty supplier, mixed invoices/credits/allocations, entity denial and exact running totals through the existing API in a separately named test. Expense replay acceptance remains KS-REC-024 blocked by #135.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "9d402de1d042a07dbba1f05d7e29e9f0faf1311b096951306aa4d2db34ee8b5b",
+      "observed_status": "ready"
+    },
+    {
+      "number": 144,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "finance",
+      "reason": "Current createPaymentBatch immediately records SETTLED for existing AP payments; no accepted approval/execution/cancellation contract exists. #143 import recovery is unrelated.",
+      "scope": "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
+      "files": [
+        "erp-treasury/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-035"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-13-002] Finish payment batch approval, execution and cancellation boundaries",
+      "acceptance": [
+        "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "5287572090a335429a4e92fcbd4e6039c803807514196f235c5db3e3bb47ab04",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 151,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "core",
+      "reason": "Manufacturing is still outside root/app; V14001-V14004 exist but canonical history already includes V25001 and #305 is not implemented.",
+      "scope": "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "erp-manufacturing/pom.xml"
+      ],
+      "dependencies": [
+        305
+      ],
+      "old_dependencies": [
+        305
+      ],
+      "kind": "implementation",
+      "title": "[KS-14-001] Register manufacturing module and add migration block",
+      "acceptance": [
+        "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "fe5ccc91e39f762de29c06e8ada78a77056eae2f38e31544f0687f456a2c0283",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 154,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "manufacturing",
+      "reason": "#321 and #336 text are integrated, but #336 is still a proposed contract; WorkOrderService is draft/cancel only. Actual production costs, issue/receipt and genealogy are absent.",
+      "scope": "Retain full execution/cost acceptance as a tracking package. Bounded actual issue/receipt and genealogy implementation are KS-REC-017/019; cost/WIP semantics are KS-REC-018. Do not block recall on unrelated variance UI; no implementation from caller assertions.",
+      "files": [
+        "erp-manufacturing/src/main/java",
+        "docs/agents/manufacturing/quality-recall-contract.md"
+      ],
+      "dependencies": [
+        "KS-REC-017",
+        "KS-REC-019",
+        "KS-REC-018"
+      ],
+      "old_dependencies": [
+        153,
+        336
+      ],
+      "kind": "implementation",
+      "title": "[KS-14-004] Integrate component issue, receipt and cost variance workflows",
+      "acceptance": [
+        "Retain full execution/cost acceptance as a tracking package. Bounded actual issue/receipt and genealogy implementation are KS-REC-017/019; cost/WIP semantics are KS-REC-018. Do not block recall on unrelated variance UI; no implementation from caller assertions.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "470fd8f2456d33eb171d52d120619f592080fab2bacc7da7ae9c913de14b36f8",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 159,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "manufacturing",
+      "reason": "Quality #335 case history and V15001-V15002 exist; root/app registration is Core-owned. Generic registration+inspection ownership bundled unrelated responsibilities.",
+      "scope": "Track the original combined acceptance through Core registration KS-REC-014 and independent Quality receipt-inspection KS-REC-023. No Manufacturing edits to root/app are authorized; no existing case service is reimplemented.",
+      "files": [
+        "erp-quality/src/main/java",
+        "pom.xml",
+        "erp-app"
+      ],
+      "dependencies": [
+        "KS-REC-014",
+        "KS-REC-023"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-15-001] Register quality module and integrate inspection ownership",
+      "acceptance": [
+        "Track the original combined acceptance through Core registration KS-REC-014 and independent Quality receipt-inspection KS-REC-023. No Manufacturing edits to root/app are authorized; no existing case service is reimplemented.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "ef54f6c5cb9105d68eb142ef71ad8c196ea0395d6dca483625583eb6f67e08d1",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 160,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "manufacturing",
+      "reason": "Inventory still has no authoritative quality hold/release gate. Failed sample findings cannot prevent reservations via a Quality shadow table.",
+      "scope": "Retain actual quarantine/atomic release acceptance, depending on receipt inspection and the accepted Inventory enforcement API. Do not implement stock holds inside Quality.",
+      "files": [
+        "erp-inventory/src/main/java",
+        "erp-quality/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-022",
+        "KS-REC-023"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-15-002] Implement inspection plans, results and release/quarantine controls",
+      "acceptance": [
+        "Retain actual quarantine/atomic release acceptance, depending on receipt inspection and the accepted Inventory enforcement API. Do not implement stock holds inside Quality.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "1ae6773e9dfc833186a2ed42b34c6b84096ccd960508392267b5fd4bec57f6be",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 162,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "manufacturing",
+      "reason": "#335/#336 text is merged, but actual Manufacturing run genealogy, stable Inventory snapshots and delivered customer evidence are absent. The broader #154 costing/UI package is not the minimal recall dependency.",
+      "scope": "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
+      "files": [
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "erp-quality/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-019",
+        "KS-REC-020",
+        "KS-REC-021",
+        "KS-REC-014"
+      ],
+      "old_dependencies": [
+        161,
+        154,
+        336
+      ],
+      "kind": "implementation",
+      "title": "[KS-15-004] Add recall genealogy and delivered-lot trace reports",
+      "acceptance": [
+        "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "3969009a1c77a0225f12c711d9b7c483c8692577adcff294c749054194a9890a",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 167,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "manufacturing",
+      "reason": "InstalledAssetService and V16001-V16005 already implement domain relationships/RMA; remaining canonical Service registration belongs to Core and waits for ordering.",
+      "scope": "Track original installed-asset/registration acceptance through current source evidence and Core registration KS-REC-013. No duplicate InstalledAssetService or Manufacturing root edits.",
+      "files": [
+        "erp-service/src/main/java",
+        "pom.xml",
+        "erp-app"
+      ],
+      "dependencies": [
+        "KS-REC-013"
+      ],
+      "old_dependencies": [
+        305
+      ],
+      "kind": "implementation",
+      "title": "[KS-16-001] Register service module and complete installed-asset relationships",
+      "acceptance": [
+        "Track original installed-asset/registration acceptance through current source evidence and Core registration KS-REC-013. No duplicate InstalledAssetService or Manufacturing root edits.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "9ae2357a64a24673eb5216a9f028ddb670f6ee5046e6bb8db5ed872ab59126f0",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 168,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "manufacturing",
+      "reason": "Ticket lifecycle is implemented; technician scheduling remains a non-persisting caller-roster preview, and Service has no allowed direct Workforce edge.",
+      "scope": "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
+      "files": [
+        "erp-service/src/main/java",
+        "erp-workforce/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-012"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-16-002] Implement service-ticket lifecycle and technician scheduling",
+      "acceptance": [
+        "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "bf484f4170ddfb86527de6af10f887eef0ab70c2fef14121a25c50577c9e8b2e",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 176,
+      "before": "blocked",
+      "status": "ready",
+      "role": "operations",
+      "reason": "Projects snapshots and Workforce approvals both exist; missing authoritative source integration need not block local immutable snapshot/replay validation.",
+      "scope": "Verify Projects-owned imported time/expense snapshots, exact/conflicting replay, signed bounded corrections, currency/entity and cost summary persistence only. Keep verified Workforce source import in KS-REC-026/027. Do not edit active #177 billing/profitability implementation files; use a separately named test.",
+      "files": [
+        "erp-projects/src/main/java",
+        "erp-projects/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-17-002] Finish approved timesheet and expense immutability",
+      "acceptance": [
+        "Verify Projects-owned imported time/expense snapshots, exact/conflicting replay, signed bounded corrections, currency/entity and cost summary persistence only. Keep verified Workforce source import in KS-REC-026/027. Do not edit active #177 billing/profitability implementation files; use a separately named test.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "12bd561d775d1841bf99364bb32588a32055d745d9237e5e9dddd66ca80c7af3",
+      "observed_status": "ready"
+    },
+    {
+      "number": 184,
+      "before": "blocked",
+      "status": "ready",
+      "role": "operations",
+      "reason": "Workforce has payroll preview approval/cancel/reopen/replay and no journal posting; mapping/Workflow absence blocks financial integration, not local simulation tests.",
+      "scope": "Verify existing payroll preview exact/conflicting replay, period/edit locks, cancelled-run reopen and rollback through Workforce public APIs. Keep visible non-posting state; journal handoff remains KS-REC-009/025. Do not overlap pending expense/reversal work #185.",
+      "files": [
+        "erp-workforce/src/main/java",
+        "erp-workforce/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-18-002] Finish payroll replay, period lock and journal handoff",
+      "acceptance": [
+        "Verify existing payroll preview exact/conflicting replay, period/edit locks, cancelled-run reopen and rollback through Workforce public APIs. Keep visible non-posting state; journal handoff remains KS-REC-009/025. Do not overlap pending expense/reversal work #185.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "0180eef66a209f824adc07f8572775fe84389de32265371bc50f4f1a731635ff",
+      "observed_status": "ready"
+    },
+    {
+      "number": 193,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Sales review #326 is merged; storefront persona-scoped checkout history is independently testable.",
+      "scope": "Verify persona/entity-scoped searchCheckouts/rebuildCartFromCheckout with multiple personas and more than one page; retain non-posting APPROVED_PENDING_WORKFLOW behavior.",
+      "files": [
+        "erp-storefront/src/main/java",
+        "erp-storefront/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-21-003] Add persona ownership and order-history pagination",
+      "acceptance": [
+        "Verify persona/entity-scoped searchCheckouts/rebuildCartFromCheckout with multiple personas and more than one page; retain non-posting APPROVED_PENDING_WORKFLOW behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "b8ac9ba7ceee04aedfd0018a628228f36763cba334fa00ace38e2ac1cfdf4780",
+      "observed_status": "ready"
+    },
+    {
+      "number": 194,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Storefront intentionally exposes DECLINED and APPROVED_PENDING_WORKFLOW only; no refund API exists. Verification should assert that boundary, not invent payment/refund effects.",
+      "scope": "Verify failed simulation, exact/conflicting retry, cart persistence/rebuild and file restart with no reservation, paid order, payment or refund side effects. Full paid/refunded storefront journey remains KS-REC-032 and financial orchestration; this slice cannot claim it.",
+      "files": [
+        "erp-storefront/src/main/java",
+        "erp-storefront/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-21-004] Verify simulated payment, refund and restart behavior",
+      "acceptance": [
+        "Verify failed simulation, exact/conflicting retry, cart persistence/rebuild and file restart with no reservation, paid order, payment or refund side effects. Full paid/refunded storefront journey remains KS-REC-032 and financial orchestration; this slice cannot claim it.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "abc64cf4058210967129255dc5030a7a40c60b1b3108bec0712bf65267933b76",
+      "observed_status": "ready"
+    },
+    {
+      "number": 207,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "core",
+      "reason": "There is no erp-workflow module; registration cannot precede real accepted implementation and is Core-owned, not an Integration root edit.",
+      "scope": "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "docs/agents/integration/workflow-shipment-posting-contract.md"
+      ],
+      "dependencies": [
+        "KS-REC-016",
+        305
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-23-001] Register workflow module and migration block",
+      "acceptance": [
+        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "cd476047ed71eabb6573c35fe805daa8e2378e72d867d3bbc0e91f7f17701a9e",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 208,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Full quote-to-cash/purchase-to-pay orchestration lacks real Workflow source consumption, receipt accrual and approved Procurement valuation/transaction contract. Existing AR/AP journals alone do not provide it.",
+      "scope": "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "docs/financial-postings.md",
+        "erp-procurement/src/main/java"
+      ],
+      "dependencies": [
+        207,
+        209,
+        98
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-23-002] Implement quote-to-cash and purchase-to-pay orchestration",
+      "acceptance": [
+        "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "714f44d678b4271f8085416f56382535f567f91ec43fe0640203e38110cc4cbf",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 209,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Physical shipment/return evidence and Accounting journal APIs exist, but no atomic source-consumption ledger implementation is present.",
+      "scope": "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "erp-fulfillment/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-016",
+        207
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-23-003] Add stock-cost ledger and batch failure recovery",
+      "acceptance": [
+        "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "a5f8e10fea6557db80c891c42b838ca71a3b3d9f0d239f9ad5ecc63ec227a602",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 210,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Stable subscription preview consumption/tax linkage and asset capitalization are absent. Their producers are distinct and may progress independently.",
+      "scope": "Retain full recurring jobs, failure/retry/source linkage and asset/subscription journal acceptance; wait for the real producer read, agreed consumer handoff, capitalization and registered Workflow.",
+      "files": [
+        "erp-subscriptions/src/main/java",
+        "docs/agents/finance/fixed-asset-posting-decision.md"
+      ],
+      "dependencies": [
+        13,
+        "KS-REC-030",
+        32,
+        207
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-23-004] Implement asset and subscription recurring-billing jobs",
+      "acceptance": [
+        "Retain full recurring jobs, failure/retry/source linkage and asset/subscription journal acceptance; wait for the real producer read, agreed consumer handoff, capitalization and registered Workflow.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "da9f2ca323f84a278722cc38ebfcf895f2289b637649d70f2efa24271f34ce61",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 211,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Accounting has fiscal periods/source journals but no registered Workflow close/job evidence yet. Requiring all unrelated business modules is unnecessary.",
+      "scope": "Implement a bounded read-only close checklist and real source-journal links after Workflow registration; fail/label unavailable unsupported sources, no duplicate closing authority.",
+      "files": [
+        "erp-accounting/src/main/java",
+        "docs/agents/integration/workflow-shipment-posting-contract.md"
+      ],
+      "dependencies": [
+        207
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-23-005] Add close checklist and financial source drilldown",
+      "acceptance": [
+        "Implement a bounded read-only close checklist and real source-journal links after Workflow registration; fail/label unavailable unsupported sources, no duplicate closing authority.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "2cd497a3d7491f3b33017cacba55564e08445ad16d67ce5373824e659b6fd165",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 216,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Reporting module is absent, but its ledger-only proposal uses stable Platform/Accounting contracts and needs no Workflow dependency. Only Core/Finance statement/snapshot reviews remain.",
+      "scope": "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-accounting/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-001",
+        "KS-REC-002"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-24-001] Register reporting module and public read APIs",
+      "acceptance": [
+        "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "6ad6ee1cf9fcdfe014ec756234de4c44572563deac04aeaec1427ed8b7818a5d",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 217,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "The first real Reporting query/registration is missing; full operational KPI denominators are not available. Workflow is not required merely to display true ledger results.",
+      "scope": "Deliver exact ledger dashboard/result and balance-check labels only once Reporting is available; retain broader KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md"
+      ],
+      "dependencies": [
+        216,
+        "KS-REC-015"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-24-002] Implement executive dashboard and reconciliation KPIs",
+      "acceptance": [
+        "Deliver exact ledger dashboard/result and balance-check labels only once Reporting is available; retain broader KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "f61d1522603596078cafbb041fe0b309e000d073d4e24c38c6407937d2f84347",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 218,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Departmental public data exist unevenly, but no Reporting module/API or agreed metric denominators are integrated.",
+      "scope": "Implement one named real departmental read/report at a time after the Reporting foundation; specify its actual producer, date/quantity/currency denominator before dispatch. Do not query foreign tables.",
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "specs/24-reporting.md"
+      ],
+      "dependencies": [
+        216
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-24-003] Add departmental reports and parameter validation",
+      "acceptance": [
+        "Implement one named real departmental read/report at a time after the Reporting foundation; specify its actual producer, date/quantity/currency denominator before dispatch. Do not query foreign tables.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "0984a0440e74df8f1019b148cdd690815ae044f3497131755aac91468e4edb2c",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 219,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "No Reporting DTO/route exists yet. CSV serialization is independent of Workflow, but needs the accepted real query to prevent duplicate SQL.",
+      "scope": "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters after query/registration. Unsupported drilldown is explicitly deferred to source-detail contracts.",
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md"
+      ],
+      "dependencies": [
+        216,
+        "KS-REC-015"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-24-004] Add safe CSV export and printable drilldown",
+      "acceptance": [
+        "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters after query/registration. Unsupported drilldown is explicitly deferred to source-detail contracts.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "6e971a98c4ffe7af5cf8940c826873b186dab17aa06ad39ef632b52f90c6415c",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 220,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "The Reporting query is absent, so current QA cannot assert its behavior. Complete unrelated workflow families are not a prerequisite for ledger query tests.",
+      "scope": "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-accounting/src/test"
+      ],
+      "dependencies": [
+        216
+      ],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-24-005] Verify report totals and cross-entity isolation",
+      "acceptance": [
+        "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "bf8dda7eb0d00cbf4106516cd417d7b8657ae3fb8cfc2b94378dab411209cafb",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 226,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "The supposedly blocking #270 is merged and current seed code declares 26 discoverable real/explicitly limited scenarios, already exceeding the request for 20. Do not add 20 duplicate fixtures.",
+      "scope": "Verify at least 20 existing scenario links and exact expected outcomes through Standard/Large public seed APIs, including declared physical-only/non-posting limits and repeat seed. Report unmet scenario families as separate missing implementations; no manifest inflation.",
+      "files": [
+        "erp-demo-data/src/main/java",
+        "erp-demo-data/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-25-002] Add 20 discoverable scenario fixtures with known outcomes",
+      "acceptance": [
+        "Verify at least 20 existing scenario links and exact expected outcomes through Standard/Large public seed APIs, including declared physical-only/non-posting limits and repeat seed. Report unmet scenario families as separate missing implementations; no manifest inflation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "677e98c924ce04b7f2e6aa86c2b870c6517f7cb1bfe2a1f38c7cc74e876969f2",
+      "observed_status": "ready"
+    },
+    {
+      "number": 227,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "#270 is integrated; Standard/Large public seed and context-restart tests exist. No pending PR changes Demo Data.",
+      "scope": "Add separately named seed atomicity/replay/restart regressions, including failed audit rollback and conflicting profile/date. Keep scenario count and production seeding behavior unchanged absent a demonstrated defect.",
+      "files": [
+        "erp-demo-data/src/main/java",
+        "erp-demo-data/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-25-003] Finish repeat-seed, restart and rollback safety",
+      "acceptance": [
+        "Add separately named seed atomicity/replay/restart regressions, including failed audit rollback and conflicting profile/date. Keep scenario count and production seeding behavior unchanged absent a demonstrated defect.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "aee7146b33604caff659b1773f3bff81d9b9930603a9a02e53954a6c35854238",
+      "observed_status": "ready"
+    },
+    {
+      "number": 228,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "#270 is merged and DemoDataService.current/seed plus explicit local reset scripts exist. UI/read summary can use these actual records.",
+      "scope": "Complete real seed summary/recorded fingerprint/count/status display and operator instructions linking the existing approved local reset process. No web database delete/reset endpoint, automatic reset or invented global reconciliation. Test empty/seeded/denied views.",
+      "files": [
+        "erp-demo-data/src/main/java",
+        "erp-demo-data/src/main/resources",
+        "scripts/reset-demo.sh"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-25-004] Publish demo data summary and reset controls",
+      "acceptance": [
+        "Complete real seed summary/recorded fingerprint/count/status display and operator instructions linking the existing approved local reset process. No web database delete/reset endpoint, automatic reset or invented global reconciliation. Test empty/seeded/denied views.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "4f3d7b247bc55e284133190eca840ab7e0b24775f2abf58cfba35b7c5f36e462",
+      "observed_status": "ready"
+    },
+    {
+      "number": 229,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Demo fixture overlap #270 is obsolete, but physical-only demo movements still lack matching journals and no Reporting/Workflow implementation exists.",
+      "scope": "Retain actual stock/ledger/report reconciliation, depending on real stock-cost and Reporting producers. Do not substitute seed counts or physical valuation for posted control balances.",
+      "files": [
+        "erp-demo-data/src/main/java",
+        "docs/financial-postings.md"
+      ],
+      "dependencies": [
+        209,
+        216
+      ],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-25-005] Verify reconciled stock, ledger and reports",
+      "acceptance": [
+        "Retain actual stock/ledger/report reconciliation, depending on real stock-cost and Reporting producers. Do not substitute seed counts or physical valuation for posted control balances.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "612c557028432d6227d52a68cc800806152fdf03bb4fc806895b64a9f4b046ca",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 234,
+      "before": "blocked",
+      "status": "ready",
+      "role": "junie-qa",
+      "reason": "The gate requiring every audited module journey is overbroad. Commercial public APIs and actual AR/AP posting exist; physical COGS/accrual completeness is a separate unavailable workflow.",
+      "scope": "Independently test current Sales/Fulfillment/AR and PO/Payables commercial partial/retry/permission behavior using real APIs and exact AR/AP balances. Use separately named QA tests, not shared DistributionIT edits. Full COGS/accrual/bank/failure reconciliation remains KS-REC-031.",
+      "files": [
+        "erp-acceptance-tests/src/test",
+        "erp-sales/src/main/java",
+        "erp-payables/src/main/java"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-26-001] Add lead-to-cash and purchase-to-pay acceptance journeys",
+      "acceptance": [
+        "Independently test current Sales/Fulfillment/AR and PO/Payables commercial partial/retry/permission behavior using real APIs and exact AR/AP balances. Use separately named QA tests, not shared DistributionIT edits. Full COGS/accrual/bank/failure reconciliation remains KS-REC-031.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "8e40b2f241b4093ac80e86010d3b96720fa092d318daf8ee07448cd23850cdab",
+      "observed_status": "ready"
+    },
+    {
+      "number": 235,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "junie-qa",
+      "reason": "Manufacturing actual issue/receipt/genealogy and Quality release/recall are missing; module registration alone cannot satisfy the full journey.",
+      "scope": "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
+      "files": [
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "erp-service/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-017",
+        160,
+        162,
+        168,
+        170
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-26-002] Add manufacturing, quality and service acceptance journeys",
+      "acceptance": [
+        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "df3112f8a7ddfdcb7bdc0ecdf097d2adce030d7822d8b9c9cca0660d2f52a6a9",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 236,
+      "before": "blocked",
+      "status": "ready",
+      "role": "junie-qa",
+      "reason": "Existing Storefront/Projects/Subscriptions/Assets APIs support independent non-posting acceptance. Missing financial/proration workflows should not block all investigation.",
+      "scope": "Test current checkout simulation, imported project snapshots, anchored subscription renewal/cancellation and asset register previews through real public services with exact boundaries and file reload. No active #177 implementation edits. Full paid/refund/proration/capitalization journey remains KS-REC-032.",
+      "files": [
+        "erp-acceptance-tests/src/test",
+        "specs/26-end-to-end.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-26-003] Add storefront, project, subscription and asset journeys",
+      "acceptance": [
+        "Test current checkout simulation, imported project snapshots, anchored subscription renewal/cancellation and asset register previews through real public services with exact boundaries and file reload. No active #177 implementation edits. Full paid/refund/proration/capitalization journey remains KS-REC-032.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "93d10ba10d6953afbe6b690ee12ead3f0a49bedfa773f0a35a04093db6a2e7e3",
+      "observed_status": "ready"
+    },
+    {
+      "number": 237,
+      "before": "blocked",
+      "status": "ready",
+      "role": "junie-qa",
+      "reason": "Accounting consolidation/period close/reversal and Treasury FX settlement exist and have focused module tests. Unrelated unfinished modules are not prerequisites for independent QA.",
+      "scope": "Independently verify FX settlement, balanced consolidation/elimination and closed-period rejection/open-period reversal through actual public APIs with exact functional currency and entity checks. Missing stock+journal fault-injection remains KS-REC-031.",
+      "files": [
+        "erp-accounting/src/main/java",
+        "erp-treasury/src/main/java",
+        "erp-acceptance-tests/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-26-004] Add FX, intercompany, close and failure/recovery journeys",
+      "acceptance": [
+        "Independently verify FX settlement, balanced consolidation/elimination and closed-period rejection/open-period reversal through actual public APIs with exact functional currency and entity checks. Missing stock+journal fault-injection remains KS-REC-031.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "ffd3616cd988e2f84a9157cdccb46347403dbe63d798efb2094058787a6bf426",
+      "observed_status": "ready"
+    },
+    {
+      "number": 238,
+      "before": "blocked",
+      "status": "ready",
+      "role": "junie-qa",
+      "reason": "A reconciliation matrix must describe incomplete work honestly; waiting for every journey prevents the tracking deliverable itself.",
+      "scope": "Update docs/acceptance-matrix.md and docs/reconciliation-guide.md with exact source SHA/test links, observed passes/failures/unrun cases and the new blocking leaves. This is current evidence, not a final all-green release assertion.",
+      "files": [
+        "docs/acceptance-matrix.md",
+        "docs/reconciliation-guide.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "[KS-26-005] Publish acceptance and reconciliation matrices",
+      "acceptance": [
+        "Update docs/acceptance-matrix.md and docs/reconciliation-guide.md with exact source SHA/test links, observed passes/failures/unrun cases and the new blocking leaves. This is current evidence, not a final all-green release assertion.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "b4ddc8619bdaf3d9fc0019cf548a0cddb0d1335a55ac53b53a532747d648d701",
+      "observed_status": "ready"
+    },
+    {
+      "number": 244,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "Documentation PR #281 is merged. Core global-status ownership is not a runtime dependency and the old Risk inline-tag failure is absent from current source.",
+      "scope": "Audit/update Integration-owned operator/developer/acceptance guidance against current registered modules, exact launch commands and unresolved limitations. Do not create erp-documentation or edit another owner/global status; code doclint fixes route to owners.",
+      "files": [
+        "docs/operator-guide.md",
+        "docs/developer-guide.md",
+        "erp-acceptance-tests/README.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "[KS-27-002] Finish operator and developer module documentation",
+      "acceptance": [
+        "Audit/update Integration-owned operator/developer/acceptance guidance against current registered modules, exact launch commands and unresolved limitations. Do not create erp-documentation or edit another owner/global status; code doclint fixes route to owners.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "4b56ac6b9ed49adcbeaa0f8ecd942ed85ab9d5f33766ceb25d222418ef011326",
+      "observed_status": "ready"
+    },
+    {
+      "number": 245,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "#304/#306 licenses and inventories are integrated and the historical Risk malformed inline tag is gone. Auditing remaining provenance/doclint gaps can proceed without modifying other owners.",
+      "scope": "Run and record current aggregate doclint/provenance evidence, distinguish errors/warnings and route exact owner-scoped fixes as issues. Use Integration-owned audit documentation; license compatibility/notices/source follow-ups are #307-#309. No foreign module fix or license decision is authorized.",
+      "files": [
+        "THIRD-PARTY-NOTICES.md",
+        "docs/third-party-inventory.md",
+        "erp-risk/src/main/java"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "[KS-27-003] Complete Javadoc/doclint and third-party provenance audit",
+      "acceptance": [
+        "Run and record current aggregate doclint/provenance evidence, distinguish errors/warnings and route exact owner-scoped fixes as issues. Use Integration-owned audit documentation; license compatibility/notices/source follow-ups are #307-#309. No foreign module fix or license decision is authorized.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "475ad3023dade437ccf3f5c6673caa31f0bfdd49da2f582d8e2ddaab6ff58bf8",
+      "observed_status": "ready"
+    },
+    {
+      "number": 246,
+      "before": "blocked",
+      "status": "ready",
+      "role": "integration",
+      "reason": "The Subscriptions overflow fixture was repaired by merged #283 and the entity-isolation fixture by #303. Archive preparation is distinct from legal publication/final freeze; uncertain legacy branches must not be used as release sources.",
+      "scope": "Recover the existing issue branch and preserve any unique history; identify a verified current origin/master release-candidate SHA. Prepare/test a reproducible local distribution archive plus freeze checklist; report full verification failures honestly. Binary publication/final freeze remain gated by #310/#311, with no tag/upload. Never reset/rebase an uncertain old branch; coordinate concrete provenance conflict if one remains. This may be completed as bounded archive/checklist review evidence using an isolated checkout of verified origin/master, without editing the uncertain old branch. Never carry unrelated old commits into a new PR; if code changes are needed, identify the exact provenance handoff first.",
+      "files": [
+        "erp-app",
+        "scripts/create-source-archive.sh",
+        "docs/operator-guide.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-27-004] Create distribution archive and release freeze checklist",
+      "acceptance": [
+        "Recover the existing issue branch and preserve any unique history; identify a verified current origin/master release-candidate SHA. Prepare/test a reproducible local distribution archive plus freeze checklist; report full verification failures honestly. Binary publication/final freeze remain gated by #310/#311, with no tag/upload. Never reset/rebase an uncertain old branch; coordinate concrete provenance conflict if one remains.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "8357aa9faf8ae3981dd4518501df4fa0b4a2d0a8019c179d80850ee6e5c161a7",
+      "observed_status": "ready"
+    },
+    {
+      "number": 251,
+      "before": "blocked",
+      "status": "ready",
+      "role": "ui",
+      "reason": "Licensing hold #304 is delivered; footer source notice exists. Recover the published partial #251 checkpoint rather than duplicate it.",
+      "scope": "Complete the UI-owned sidebar accessible state and actual keyboard/viewport validation, preserving footer AGPL/source notice. No domain logic or shared global-status change.",
+      "files": [
+        "erp-platform/src/main/resources",
+        "erp-app/src/test",
+        "docs/ui-testing.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-30-001] Complete shared shell, sidebar, topbar and footer fragments",
+      "acceptance": [
+        "Complete the UI-owned sidebar accessible state and actual keyboard/viewport validation, preserving footer AGPL/source notice. No domain logic or shared global-status change.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "b81969d18896d1367e1dfc485d092cb2d44eec9846357eb81da4585829b5b4f7",
+      "observed_status": "in-progress"
+    },
+    {
+      "number": 252,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "ui",
+      "reason": "No ReportingService is integrated. Seven current dashboard cards honestly report unavailable; inventing values would be incorrect.",
+      "scope": "Implement a precisely bounded ledger panel using actual financialDashboard after query and Core registration; retain other KPIs unavailable until their owner contracts exist. No fabricated numbers.",
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-app/src/main/resources/META-INF/kitchensink/templates/app/dashboard.html"
+      ],
+      "dependencies": [
+        216,
+        "KS-REC-015"
+      ],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "[KS-30-002] Add real executive dashboard and unavailable-state handling",
+      "acceptance": [
+        "Implement a precisely bounded ledger panel using actual financialDashboard after query and Core registration; retain other KPIs unavailable until their owner contracts exist. No fabricated numbers.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "d2f5dc416a118baf31f0747cf77a109e16f0d3d86bf41a7d979ac617b2ad6095",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 253,
+      "before": "blocked",
+      "status": "ready",
+      "role": "ui",
+      "reason": "The named shared fragments already exist; the old erp-ui path and persisted-business criteria were wrong. Their rendering contracts are stable and independently testable.",
+      "scope": "Verify fieldErrors, server-URL pagination and statusBadge allowlist/fallback with a separately named component rendering test, including escaping, empty/errors, previous/next/terminal states. Modify only a proven UI-owned fragment defect. No generic table engine or domain behavior.",
+      "files": [
+        "erp-platform/src/main/resources/META-INF/kitchensink/templates/platform/fragments/components.html",
+        "docs/ui-design-system.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-30-003] Standardize tables, forms, pagination and status components",
+      "acceptance": [
+        "Verify fieldErrors, server-URL pagination and statusBadge allowlist/fallback with a separately named component rendering test, including escaping, empty/errors, previous/next/terminal states. Modify only a proven UI-owned fragment defect. No generic table engine or domain behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "f660a6555a4f8b883355be42c05f9a0feca80eb4c1af002e76903f6936277f7b",
+      "observed_status": "ready"
+    },
+    {
+      "number": 254,
+      "before": "blocked",
+      "status": "ready",
+      "role": "ui",
+      "reason": "Shared navigation/table CSS and named registered routes exist; independent browser investigation needs no new backend or future-module handoff.",
+      "scope": "Audit /dashboard, /crm/accounts, /catalog and /inventory at 360/768/1024/1440 widths with keyboard/focus/labels/overflow and no-JS fallback. Record actual observed evidence in a dedicated UI workbench report; route domain-template defects to owners and leave #251 shell edits isolated.",
+      "files": [
+        "erp-platform/src/main/resources",
+        "docs/ui-testing.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-30-004] Complete accessible navigation and responsive data workbenches",
+      "acceptance": [
+        "Audit /dashboard, /crm/accounts, /catalog and /inventory at 360/768/1024/1440 widths with keyboard/focus/labels/overflow and no-JS fallback. Record actual observed evidence in a dedicated UI workbench report; route domain-template defects to owners and leave #251 shell edits isolated.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "e5a10cf74d4d26abde102d8a480b8d9b2f894d046a19a3b203625e729c7c7621",
+      "observed_status": "ready"
+    },
+    {
+      "number": 263,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "No actual capitalization/posting evidence or confirmed disposal proceeds source exists; #29 is still proposed.",
+      "scope": "Retain actual disposal derecognition/gain/loss, confirmed source and bank-settlement separation; wait for real asset posting foundation.",
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "erp-assets/src/main/java"
+      ],
+      "dependencies": [
+        32,
+        31
+      ],
+      "old_dependencies": [
+        25,
+        33
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-012] Derecognize a disposed asset and record its gain or loss once",
+      "acceptance": [
+        "Retain actual disposal derecognition/gain/loss, confirmed source and bank-settlement separation; wait for real asset posting foundation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "8677752ffe7a387178fc061317f67add88fcb7439d6821be20939055147108ad",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 264,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Assets has no posted evidence/source linkage, and Workflow capitalization/depreciation are missing. Requiring disposal UI completion is unnecessarily broad for an as-of posted-events report.",
+      "scope": "Reconcile only supported actual posted asset events as of the selected date, explicitly reject unsupported sources. Depend on actual source and capitalization/depreciation evidence, not all disposal workflow/UI.",
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "erp-assets/src/main/java"
+      ],
+      "dependencies": [
+        31,
+        32,
+        33
+      ],
+      "old_dependencies": [
+        263
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-013] Reconcile the fixed-asset register to posted ledger balances as of a date",
+      "acceptance": [
+        "Reconcile only supported actual posted asset events as of the selected date, explicitly reject unsupported sources. Depend on actual source and capitalization/depreciation evidence, not all disposal workflow/UI.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "4eb8aad8c8f252b903eb78a415bd646ca39590185242d9d106af2f5035c46f52",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 265,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "The end-to-end fixed-asset posting lifecycle still lacks capitalization, disposal and reconciliation. Register-only scenario is not financial completion.",
+      "scope": "Retain full packaged financial lifecycle/restart acceptance through actual producers and UI; preserve already integrated #28 workbench evidence.",
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md",
+        "erp-acceptance-tests/src/test"
+      ],
+      "dependencies": [
+        27,
+        263,
+        264
+      ],
+      "old_dependencies": [
+        27,
+        28,
+        264
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-014] Prove the asset lifecycle from a packaged file database through restart",
+      "acceptance": [
+        "Retain full packaged financial lifecycle/restart acceptance through actual producers and UI; preserve already integrated #28 workbench evidence.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "e47c7f0bbe7258991c2702121ddda24bfc6ec9c40eee3d6873b458ea20058d7b",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 305,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "#304 delivered by #306; the issue itself records scheduling authorization for Option A unless vetoed. No veto exists. application.properties still lacks the policy.",
+      "scope": "Implement the existing exact configuration/upgrade/schema-equivalence/checksum guards, with bounded Integration review at PR time. Do not register modules or change applied migrations.",
+      "files": [
+        "erp-app/src/main/resources/application.properties",
+        "docs/module-dependencies.md"
+      ],
+      "dependencies": [],
+      "old_dependencies": [
+        304
+      ],
+      "kind": "implementation",
+      "title": "[KS-00-005] Adopt verified ordering for later-arriving lower-version Flyway migrations",
+      "acceptance": [
+        "Implement the existing exact configuration/upgrade/schema-equivalence/checksum guards, with bounded Integration review at PR time. Do not register modules or change applied migrations.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "f95eba889ba4d20e3c245670745d63ee10cff47c60836d8dc34cae07415931d8",
+      "observed_status": "in-progress"
+    },
+    {
+      "number": 307,
+      "before": "backlog",
+      "status": "ready",
+      "role": "integration",
+      "reason": "The #304/#306 inventory and license baseline are integrated. This backlog leaf is an actionable investigation, not a parent or missing label. It can start without declaring the final binary release compliant.",
+      "scope": "Perform exact artifact/version compatibility evidence assessment in a dedicated Integration-owned compatibility report; preserve all upstream alternatives and distinguish technical evidence from legal interpretation. No dependency replacement or compatibility claim without evidence.",
+      "files": [
+        "THIRD-PARTY-NOTICES.md",
+        "docs/third-party-inventory.md",
+        "third-party/licenses"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "Assess exact-version third-party license compatibility",
+      "acceptance": [
+        "Perform exact artifact/version compatibility evidence assessment in a dedicated Integration-owned compatibility report; preserve all upstream alternatives and distinguish technical evidence from legal interpretation. No dependency replacement or compatibility claim without evidence.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "6a0929ade1cd12898b13400af25c4c0ba8ff01b5ff5216994bd1bd7c3fbcf47c",
+      "observed_status": "ready"
+    },
+    {
+      "number": 308,
+      "before": "backlog",
+      "status": "ready",
+      "role": "integration",
+      "reason": "The #304/#306 inventory and license baseline are integrated. This backlog leaf is an actionable investigation, not a parent or missing label. It can start without declaring the final binary release compliant.",
+      "scope": "Complete actual artifact/nested-component license text and attribution inventory and preserve required notices/texts in third-party locations. Work from real integrated inventories and coordinate separate report paths with #307; no relicense or removal of upstream notices.",
+      "files": [
+        "THIRD-PARTY-NOTICES.md",
+        "docs/third-party-inventory.md",
+        "third-party/licenses"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "Complete third-party license texts and attribution",
+      "acceptance": [
+        "Complete actual artifact/nested-component license text and attribution inventory and preserve required notices/texts in third-party locations. Work from real integrated inventories and coordinate separate report paths with #307; no relicense or removal of upstream notices.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "c830e7b81f325db5714a64618726451420f7e22cc1eb9b02fe99a747e3fd6993",
+      "observed_status": "ready"
+    },
+    {
+      "number": 309,
+      "before": "backlog",
+      "status": "ready",
+      "role": "integration",
+      "reason": "The #304/#306 inventory and license baseline are integrated. This backlog leaf is an actionable investigation, not a parent or missing label. It can start without declaring the final binary release compliant.",
+      "scope": "Investigate exact matching source, scripts, hashes and local installation/replacement feasibility in a dedicated source-availability report. Test local source/archive evidence; the binding legal source-offer/publication decision remains #310/#311 after #307.",
+      "files": [
+        "THIRD-PARTY-NOTICES.md",
+        "docs/third-party-inventory.md",
+        "third-party/licenses"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "Verify third-party corresponding-source availability",
+      "acceptance": [
+        "Investigate exact matching source, scripts, hashes and local installation/replacement feasibility in a dedicated source-availability report. Test local source/archive evidence; the binding legal source-offer/publication decision remains #310/#311 after #307.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "44791f826ef64d6b8da5645eaf0bcd5a4afada514988051309dd2b377f496f12",
+      "observed_status": "ready"
+    },
+    {
+      "number": 310,
+      "before": "backlog",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Binary compliance requires the actual compatibility/notices/source findings; the five extra Integration items were backlog leaves, not tracking parents.",
+      "scope": "Retain final byte-level packaging compliance and publication hold until evidence #307/#308/#309 is resolved; local archive preparation may proceed separately in #246.",
+      "files": [
+        "THIRD-PARTY-NOTICES.md",
+        "docs/third-party-runtime-notices.md"
+      ],
+      "dependencies": [
+        307,
+        308,
+        309
+      ],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "Complete binary distribution licensing compliance",
+      "acceptance": [
+        "Retain final byte-level packaging compliance and publication hold until evidence #307/#308/#309 is resolved; local archive preparation may proceed separately in #246.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "cadd9983bf6d8637bd223a0db375c72764be7f7a8bccb1f53e7ce4880afe1a6c",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 311,
+      "before": "backlog",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Final release approval cannot precede legal/package findings or a precise local release candidate archive.",
+      "scope": "Perform final independent source/binary/legal release verification at the exact candidate SHA after #310/#246. Heinz alone authorizes publication.",
+      "files": [
+        "THIRD-PARTY-NOTICES.md",
+        "scripts/create-source-archive.sh"
+      ],
+      "dependencies": [
+        310,
+        246
+      ],
+      "old_dependencies": [],
+      "kind": "documentation",
+      "title": "Perform final release licensing verification",
+      "acceptance": [
+        "Perform final independent source/binary/legal release verification at the exact candidate SHA after #310/#246. Heinz alone authorizes publication.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "2644ba4bd53a13f2ebbc1a12af4018d87781ddca7cfcca1e98862aad4615bc02",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 312,
+      "before": "unclassified",
+      "status": "ready",
+      "role": "ui",
+      "reason": "The reported notification empty-state defect remains observable in source: dashboard.html still combines th:if with th:replace on the empty-state element. It has no ownership/status labels.",
+      "scope": "Reproduce empty/nonempty notification rendering, fix only conditional fragment composition, and add a separately named MVC regression. Preserve notification APIs, actual recipient/entity scope and #251 shell work; no business redesign.",
+      "files": [
+        "erp-app/src/main/resources/META-INF/kitchensink/templates/app/dashboard.html",
+        "erp-app/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "implementation",
+      "title": "Fix dashboard notification empty state alongside existing notifications",
+      "acceptance": [
+        "Reproduce empty/nonempty notification rendering, fix only conditional fragment composition, and add a separately named MVC regression. Preserve notification APIs, actual recipient/entity scope and #251 shell work; no business redesign.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "ad0fd66912b58a902ec2d4ca1029ecfac6de3ab47b0cc025b02410da8d401626",
+      "observed_status": "ready"
+    },
+    {
+      "number": 178,
+      "before": "ready",
+      "status": "ready",
+      "role": "operations",
+      "reason": "This existing ready issue has the same formerly unspecified upgrade-baseline ambiguity as blocked module peers. Clarify the licensed baseline now; no new migration, posting contract or late-location ordering policy is authorized.",
+      "scope": "Verify a disposable file-H2 fixture from the licensed #306 canonical baseline (26f26aa), preserving project/task/dependency/imported-cost identities and amounts across current module reopen. Record exact source/target histories and explicitly label unchanged-schema upgrades. Use a separate Projects-owned fixture/test, not the active #177 billing implementation or shared DistributionIT.",
+      "files": [
+        "erp-projects/src/main/resources",
+        "erp-projects/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-17-004] Verify project migration upgrade and packaged restart behavior",
+      "acceptance": [
+        "Verify a disposable file-H2 fixture from the licensed #306 canonical baseline (26f26aa), preserving project/task/dependency/imported-cost identities and amounts across current module reopen. Record exact source/target histories and explicitly label unchanged-schema upgrades. Use a separate Projects-owned fixture/test, not the active #177 billing implementation or shared DistributionIT.",
+        "Report actual focused test results and exact SHA; no global status edit or modification of active work."
+      ],
+      "body_sha256": "ecf41f2ecfb1d6e9b51272f3d26c9cca35946a052f22ea2e965f218d05c98dae",
+      "observed_status": "ready"
+    },
+    {
+      "number": 186,
+      "before": "ready",
+      "status": "ready",
+      "role": "operations",
+      "reason": "This existing ready issue has the same formerly unspecified upgrade-baseline ambiguity as blocked module peers. Clarify the licensed baseline now; no new migration, posting contract or late-location ordering policy is authorized.",
+      "scope": "Verify a disposable file-H2 fixture from licensed #306 canonical baseline (26f26aa), preserving employee, time/expense, payroll preview status/history and exact values across current module reopen. Record histories and no-op schema upgrades honestly; use a separate Workforce-owned test without editing #185 expense/reversal implementation.",
+      "files": [
+        "erp-workforce/src/main/resources",
+        "erp-workforce/src/test"
+      ],
+      "dependencies": [],
+      "old_dependencies": [],
+      "kind": "test",
+      "title": "[KS-18-004] Verify workforce migration upgrade and packaged restart",
+      "acceptance": [
+        "Verify a disposable file-H2 fixture from licensed #306 canonical baseline (26f26aa), preserving employee, time/expense, payroll preview status/history and exact values across current module reopen. Record histories and no-op schema upgrades honestly; use a separate Workforce-owned test without editing #185 expense/reversal implementation.",
+        "Report actual focused test results and exact SHA; no global status edit or modification of active work."
+      ],
+      "body_sha256": "08f6c5e490b5b2af3c64dbee8b6bf16e104b2f20e1cf0271c0c3c32e2996599e",
+      "observed_status": "ready"
+    }
+  ],
+  "new_ids": [
+    "KS-REC-001",
+    "KS-REC-002",
+    "KS-REC-003",
+    "KS-REC-004",
+    "KS-REC-005",
+    "KS-REC-006",
+    "KS-REC-007",
+    "KS-REC-008",
+    "KS-REC-009",
+    "KS-REC-010",
+    "KS-REC-011",
+    "KS-REC-012",
+    "KS-REC-013",
+    "KS-REC-014",
+    "KS-REC-015",
+    "KS-REC-016",
+    "KS-REC-017",
+    "KS-REC-018",
+    "KS-REC-019",
+    "KS-REC-020",
+    "KS-REC-021",
+    "KS-REC-022",
+    "KS-REC-023",
+    "KS-REC-024",
+    "KS-REC-025",
+    "KS-REC-026",
+    "KS-REC-027",
+    "KS-REC-028",
+    "KS-REC-029",
+    "KS-REC-030",
+    "KS-REC-031",
+    "KS-REC-032",
+    "KS-REC-033",
+    "KS-REC-034",
+    "KS-REC-035",
+    "KS-REC-036"
+  ],
+  "issue_snapshot_max_updated_at": "2026-12-15T19:02:22Z"
+}

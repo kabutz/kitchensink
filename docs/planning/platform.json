@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/01-*.md",
   "epic": {
     "id": "KS-01",
@@ -49,19 +49,17 @@
     {
       "id": "KS-01-001",
       "feature": "KS-01-F1",
-      "title": "Complete background job scheduling and retry controls",
+      "title": "Verify explicit job execution and failure controls",
       "spec_refs": [
         "specs/01-*.md",
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete background job scheduling and retry controls",
-      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "objective": "Verify the existing explicit job console success/failure/permission/history/rollback behavior in a separately named Platform test. Produce an exact missing-scheduler decision proposal if autonomous execution is still required; no scheduler or retry semantics are invented.",
+      "assessment": "Platform has explicit snapshot/readiness entry points and persisted failures, not an accepted scheduler. Automatic scheduling was an unsupported planning expansion. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete background job scheduling and retry controls without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify the existing explicit job console success/failure/permission/history/rollback behavior in a separately named Platform test. Produce an exact missing-scheduler decision proposal if autonomous execution is still required; no scheduler or retry semantics are invented.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:platform"
       ],
       "files": [
-        "erp-platform/src/main/java"
+        "erp-platform/src/main/java",
+        "specs/01-platform.md"
       ],
       "acceptance": [
-        "Observable behavior for complete background job scheduling and retry controls is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify the existing explicit job console success/failure/permission/history/rollback behavior in a separately named Platform test. Produce an exact missing-scheduler decision proposal if autonomous execution is still required; no scheduler or retry semantics are invented.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete background job scheduling and retry controls: positive, negative, duplicate and boundary behavior",
@@ -95,12 +93,15 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 180,
-        "tests": 320,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-01-002",
@@ -111,13 +112,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add paged staff and organization administration",
-      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "objective": "Bounded current-source review of persona/unit paging/filter/permission behavior, inactive/last-page cases and rendered action reachability. Add only a demonstrably missing regression; if criteria are already covered submit exact test/SHA evidence rather than new behavior.",
+      "assessment": "Platform persona and organization paging already exist, as do Workforce employees. The scope is Platform local personas/units, not a duplicate employee authority. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add paged staff and organization administration without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Bounded current-source review of persona/unit paging/filter/permission behavior, inactive/last-page cases and rendered action reachability. Add only a demonstrably missing regression; if criteria are already covered submit exact test/SHA evidence rather than new behavior.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +130,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:platform"
       ],
       "files": [
-        "erp-platform/src/main/java"
+        "erp-platform/src/main/java",
+        "erp-app/src/test"
       ],
       "acceptance": [
-        "Observable behavior for add paged staff and organization administration is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Bounded current-source review of persona/unit paging/filter/permission behavior, inactive/last-page cases and rendered action reachability. Add only a demonstrably missing regression; if criteria are already covered submit exact test/SHA evidence rather than new behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add paged staff and organization administration: positive, negative, duplicate and boundary behavior",
@@ -151,12 +150,15 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-01-003",
@@ -167,13 +169,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete configuration snapshot rollback and comparison",
-      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "objective": "Add same-entity comparison of two stored configuration snapshots: old/new counts and signed newer-minus-older deltas for each recorded count, zero when equal, deny foreign/unknown IDs. Keep PL-027 each-run creation and transaction rollback unchanged; never restore configuration or add idempotent run semantics.",
+      "assessment": "Snapshot counts and rollback already exist. No financial or configuration restore workflow is implied; a read-only comparison can use existing stored snapshot values. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete configuration snapshot rollback and comparison without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Add same-entity comparison of two stored configuration snapshots: old/new counts and signed newer-minus-older deltas for each recorded count, zero when equal, deny foreign/unknown IDs. Keep PL-027 each-run creation and transaction rollback unchanged; never restore configuration or add idempotent run semantics.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +187,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:platform"
       ],
       "files": [
-        "erp-platform/src/main/java"
+        "erp-platform/src/main/java",
+        "erp-platform/src/main/resources"
       ],
       "acceptance": [
-        "Observable behavior for complete configuration snapshot rollback and comparison is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Add same-entity comparison of two stored configuration snapshots: old/new counts and signed newer-minus-older deltas for each recorded count, zero when equal, deny foreign/unknown IDs. Keep PL-027 each-run creation and transaction rollback unchanged; never restore configuration or add idempotent run semantics.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete configuration snapshot rollback and comparison: positive, negative, duplicate and boundary behavior",
@@ -212,7 +212,10 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-01-004",
@@ -223,13 +226,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish packaged platform upgrade and restart evidence",
-      "assessment": "Platform is partial: identity, entities, audit, hierarchy, notification, location, fiscal calendar, number series, snapshots, readiness, job history and attachments exist. Background scheduling and staff/stock/financial orchestration remain incomplete.",
+      "objective": "Review exact current-source packaged Platform isolation/retry/restart and JobFailurePersistenceTest upgrade evidence; record coverage and genuine remaining gaps. This is verification-only: no new scheduler/schema or duplicated passing scenario.",
+      "assessment": "#302/#303 fixed the PL-022 fixture and the actual packaged scenario now revokes and restores membership explicitly. No extra product defect is specified. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish packaged platform upgrade and restart evidence without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Review exact current-source packaged Platform isolation/retry/restart and JobFailurePersistenceTest upgrade evidence; record coverage and genuine remaining gaps. This is verification-only: no new scheduler/schema or duplicated passing scenario.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -241,20 +242,20 @@
         "Invented production accounting or security guarantees",
         "Unrelated refactoring or framework replacement"
       ],
-      "role": "01",
+      "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:platform"
       ],
       "files": [
-        "erp-platform/src/main/java"
+        "erp-acceptance-tests/src/test",
+        "erp-app/src/test"
       ],
       "acceptance": [
-        "Observable behavior for finish packaged platform upgrade and restart evidence is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Review exact current-source packaged Platform isolation/retry/restart and JobFailurePersistenceTest upgrade evidence; record coverage and genuine remaining gaps. This is verification-only: no new scheduler/schema or duplicated passing scenario.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish packaged platform upgrade and restart evidence: positive, negative, duplicate and boundary behavior",
@@ -263,12 +264,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }
