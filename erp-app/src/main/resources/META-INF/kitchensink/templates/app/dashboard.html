@@ -80,8 +80,9 @@
         </div>
         <a class="btn btn-outline-primary btn-sm" th:href="@{/notifications}">View all</a>
       </div>
-      <div th:if="${#lists.isEmpty(recentNotifications)}"
-           th:replace="~{platform/fragments/components :: emptyState('No notifications yet', 'New local notices for this persona and entity will appear here.', null, null)}"></div>
+      <th:block th:if="${#lists.isEmpty(recentNotifications)}">
+        <div th:replace="~{platform/fragments/components :: emptyState('No notifications yet', 'New local notices for this persona and entity will appear here.', null, null)}"></div>
+      </th:block>
       <ul class="ks-notification-list" th:if="${!#lists.isEmpty(recentNotifications)}">
         <li class="ks-notification-item" th:each="notification : ${recentNotifications}">
           <p th:text="${notification.message()}">Notification text</p>
