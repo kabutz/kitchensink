@@ -406,3 +406,22 @@ committed transactions and isolated Flyway/H2 databases: >100 SKUs, >10 reservat
 >20 issues, filters/limits, source scope, role denial, escaping, correction/retries
 and exact stock/FIFO values. No lifecycle, service signature, migration, journal,
 accounting eligibility or shared presentation change is introduced.
+
+## File-backed restart and migration-upgrade evidence
+
+`InventoryFileRestartTest.fileDatabaseReopenPreservesInventoryEvidenceWithoutNewMigrations`
+creates a disposable file-H2 source using the licensed
+`V06001__inventory_stock_control.sql` baseline, writes representative Platform,
+Catalog and Inventory data through public services, closes the source context,
+then reopens the same file with the current module migration set. It compares
+source/target `flyway_schema_history` rows (rank, version, description, type,
+script, checksum and success) and verifies there are no pending migrations.
+`V06001` remains the only Inventory migration, so the current target is an
+explicit no-op schema upgrade; no migration or runtime DDL is introduced.
+
+The restart assertions preserve entity/SKU/warehouse/bin and document IDs,
+posted receipt state and `DRAFT → POSTED` history, active reservation allocation,
+issue movement lines, on-hand/reserved/available `9/2/7`, receipt/issue values
+`45.00/4.50` and FIFO valuation `40.50`. Exact receipt, reservation and issue
+retries return their original IDs; changed and insufficient issue retries leave
+stock/history untouched. Viewer writes and foreign-entity reads remain denied.
