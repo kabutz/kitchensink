@@ -115,10 +115,20 @@ class CatalogServiceTest {
                 "Duplicate barcode", fixture.familyCode(), fixture.categoryCode(), "EA", TrackingPolicy.BULK,
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "SKU-10001", Map.of("COLOR", "RED")));
 
+        int auditBeforeActivation = platform.audit(ADMIN).size();
         catalog.changeLifecycle(ADMIN, 1, root, CatalogLifecycle.ACTIVE);
+        int auditAfterActivation = platform.audit(ADMIN).size();
         catalog.changeLifecycle(ADMIN, 1, root, CatalogLifecycle.ACTIVE);
+        assertEquals(auditAfterActivation, platform.audit(ADMIN).size());
         catalog.changeLifecycle(ADMIN, 1, variant, CatalogLifecycle.ACTIVE);
-        assertEquals(2, catalog.lifecycleHistory(VIEWER, 1, root).size());
+        var activationHistory = catalog.lifecycleHistory(VIEWER, 1, root);
+        assertEquals(2, activationHistory.size());
+        assertNull(activationHistory.getFirst().fromStatus());
+        assertEquals("DRAFT", activationHistory.getFirst().toStatus());
+        assertEquals("DRAFT", activationHistory.get(1).fromStatus());
+        assertEquals("ACTIVE", activationHistory.get(1).toStatus());
+        assertEquals("admin", activationHistory.get(1).actorId());
+        assertEquals(auditBeforeActivation + 1, auditAfterActivation);
         var productVariants = catalog.searchProductVariants(VIEWER, 1,
                 catalog.sku(VIEWER, 1, root).productId(), "pump", 0, 1);
         assertEquals(1, productVariants.entries().size());
@@ -149,9 +159,26 @@ class CatalogServiceTest {
                 variant, RelationshipType.SPARE_COMPATIBLE, null, ""));
         assertThrows(IllegalArgumentException.class, () -> catalog.addRelationship(ADMIN, 1, component,
                 root, RelationshipType.BUNDLE_COMPONENT, BigDecimal.ONE, ""));
-        catalog.addRelationship(ADMIN, 1, root, component, RelationshipType.SUPERSEDES, null, "");
+        int auditBeforeSupersession = platform.audit(ADMIN).size();
+        long supersessionId = catalog.addRelationship(ADMIN, 1, root, component,
+                RelationshipType.SUPERSEDES, null, "");
+        int auditAfterSupersession = platform.audit(ADMIN).size();
+        var supersessions = catalog.relationships(VIEWER, 1, root).stream()
+                .filter(relationship -> relationship.type() == RelationshipType.SUPERSEDES)
+                .toList();
+        assertEquals(1, supersessions.size());
+        assertEquals(supersessionId, supersessions.getFirst().id());
+        assertEquals(root, supersessions.getFirst().sourceSkuId());
+        assertEquals(component, supersessions.getFirst().targetSkuId());
+        assertEquals(auditBeforeSupersession + 1, auditAfterSupersession);
+        assertThrows(IllegalArgumentException.class, () -> catalog.addRelationship(ADMIN, 1, root,
+                component, RelationshipType.SUPERSEDES, null, ""));
         assertThrows(IllegalArgumentException.class, () -> catalog.addRelationship(ADMIN, 1, component,
                 root, RelationshipType.SUPERSEDES, null, ""));
+        assertEquals(1, catalog.relationships(VIEWER, 1, root).stream()
+                .filter(relationship -> relationship.type() == RelationshipType.SUPERSEDES)
+                .count());
+        assertEquals(auditAfterSupersession, platform.audit(ADMIN).size());
         assertThrows(IllegalArgumentException.class, () -> catalog.addRelationship(ADMIN, 1, root,
                 component, RelationshipType.BUNDLE_COMPONENT, null, ""));
         assertThrows(IllegalArgumentException.class, () -> catalog.addRelationship(ADMIN, 1, root,
@@ -159,7 +186,16 @@ class CatalogServiceTest {
 
         catalog.changeLifecycle(ADMIN, 1, root, CatalogLifecycle.INACTIVE);
         catalog.changeLifecycle(ADMIN, 1, root, CatalogLifecycle.DISCONTINUED);
+        var terminalHistory = catalog.lifecycleHistory(VIEWER, 1, root);
+        assertEquals(List.of("DRAFT", "ACTIVE", "INACTIVE", "DISCONTINUED"), terminalHistory.stream()
+                .map(event -> event.toStatus()).toList());
+        assertEquals(List.of("DRAFT", "ACTIVE", "INACTIVE"), terminalHistory.stream().skip(1)
+                .map(event -> event.fromStatus()).toList());
+        assertNull(terminalHistory.getFirst().fromStatus());
+        int auditAtTerminal = platform.audit(ADMIN).size();
         assertThrows(IllegalArgumentException.class, () -> catalog.changeLifecycle(ADMIN, 1, root, CatalogLifecycle.ACTIVE));
+        assertEquals(terminalHistory, catalog.lifecycleHistory(VIEWER, 1, root));
+        assertEquals(auditAtTerminal, platform.audit(ADMIN).size());
     }
 
     /** Checks draft and active publication contents, channel eligibility and historical inactive references. */
@@ -577,6 +613,28 @@ class CatalogServiceTest {
                 () -> catalog.saveImage(ADMIN, 1, first, "large.png", "image/png", new byte[1_048_577]));
         assertThrows(IllegalArgumentException.class,
                 () -> catalog.compareSkus(VIEWER, 1, List.of(first, second, third, fourth, first)));
+    }
+
+    /** Verifies lifecycle history, supersession edges and audit writes roll back together. */
+    @Test
+    void lifecycleAndSupersessionRollbackTogether() {
+        Fixture fixture = fixture("RELATION-ROLLBACK");
+        long source = product(fixture, "ROLLBACK-SOURCE", "Rollback source");
+        long target = product(fixture, "ROLLBACK-TARGET", "Rollback target");
+        var lifecycleBefore = catalog.lifecycleHistory(VIEWER, 1, source);
+        var relationshipsBefore = catalog.relationships(VIEWER, 1, source);
+        int auditBefore = platform.audit(ADMIN).size();
+
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).execute(status -> {
+            catalog.changeLifecycle(ADMIN, 1, source, CatalogLifecycle.ACTIVE);
+            catalog.addRelationship(ADMIN, 1, source, target, RelationshipType.SUPERSEDES, null, "");
+            throw new IllegalStateException("rollback lifecycle and relationship");
+        }));
+
+        assertEquals(CatalogLifecycle.DRAFT, catalog.sku(VIEWER, 1, source).lifecycle());
+        assertEquals(lifecycleBefore, catalog.lifecycleHistory(VIEWER, 1, source));
+        assertEquals(relationshipsBefore, catalog.relationships(VIEWER, 1, source));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
     }
 
     /** Confirms transaction rollback, viewer read-only access and same-entity foreign references. */
