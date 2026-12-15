@@ -162,12 +162,25 @@ Inherent register score: `round(likelihood × impact / 100)` clipped 0–100.
 Risk item: `DRAFT → SUBMITTED → APPROVED|ACCEPTED → MITIGATING → CLOSED`.
 Reject path: `SUBMITTED → REJECTED` (editable again). History is append-only.
 Mitigations require APPROVED/ACCEPTED/MITIGATING; completion needs an evidence
-note.
+note. Mitigation approval is optional to preserve existing behavior: new and
+upgraded tasks begin `NOT_REQUESTED`, and an OPEN task in that state may still be
+completed directly. An administrator may request approval, after which only a
+PENDING task may be approved or rejected. Rejected tasks may be resubmitted;
+PENDING or REJECTED tasks cannot be completed, while APPROVED tasks can. Each
+request, decision and resubmission is recorded with actor, time and note in an
+append-only approval history. Approval state changes, approval history, risk-item
+history and audit records commit or roll back together.
 
 ## Stress scenarios
 
 `runStress` reapplies scoring with FX shock / overdue haircut / obsolete haircut
 and persists a named snapshot with component lines for comparison.
+`compareScenarios` stores an ordered pair of saved snapshots; an exact retry of
+the same ordered pair returns its original comparison, while the reversed pair
+is a separate comparison. Score and component differences are calculated as
+compared minus baseline at four decimal places from the saved snapshots, not
+from live source data. Comparison history is entity-scoped and searchable by
+either scenario name.
 
 ## Operator screens
 
@@ -179,12 +192,19 @@ and persists a named snapshot with component lines for comparison.
 `/risk/overdue` — AR/AP aging  
 `/risk/incidents` — incident register  
 `/risk/scenarios` — stress compare  
+`/risk/scenario-comparisons` — searchable comparison history and component differences
 
 ADMIN writes only; VIEWER reads. CSRF hidden fields on forms.
 
 ## Migration
 
-`V22001__risk.sql` and `V22002__risk_scenario_inputs.sql` (range V22001–V22999).
+`V22001__risk.sql`, `V22002__risk_scenario_inputs.sql` and
+`V22003__risk_mitigation_approval_and_scenario_comparisons.sql` (range
+V22001–V22999). V22003 adds a checked `approval_status` with default
+`NOT_REQUESTED`, append-only mitigation approval history and entity-scoped
+ordered scenario comparison records. Existing mitigations receive the default
+state without synthetic approval-history events; earlier applied migrations are
+unchanged.
 V22002 adds nullable `base_missing_input` / `stressed_missing_input` booleans and CLOB
 `base_missing_input_note` / `stressed_missing_input_note` fields to `risk_scenario_snapshot`.
 Legacy snapshots retain null flags/notes, meaning unknown historical availability. They are
@@ -195,10 +215,10 @@ uses the same entity authorization as `scenario()`. Source errors abort the oper
 
 ### Upgrade from an integrated database at V25001
 
-The integrated application already includes V25001. V22002 arrives below that version, so
-Flyway's normal ordering rejects it as unapplied on an existing integrated database. For this
-upgrade, the integration owner must stop the application, retain a database backup, and start
-once against the intended database with:
+The integrated application already includes V25001. V22002 and V22003 arrive below that
+version, so Flyway's normal ordering rejects them as unapplied on an existing integrated
+database. For this upgrade, the integration owner must stop the application, retain a database
+backup, and start once against the intended database with:
 
 ```sh
 scripts/run.sh --spring.datasource.url=jdbc:h2:file:/absolute/path/to/owned/database \
@@ -210,6 +230,7 @@ out-of-order option. Do not persist the option in application configuration. Thi
 all pending versioned migrations, so the owner must verify the packaged migration set before
 using it. Fresh databases and already-upgraded databases use the normal startup command.
 Existing scores/components stay intact and their historical missing-input metadata stays null.
+Existing mitigations receive the `NOT_REQUESTED` approval status and remain directly completable.
 
 ## Issue #199 rule and regression matrix
 
@@ -231,6 +252,23 @@ upgrade succeeded, and a subsequent default-setting restart retained legacy scor
 and new snapshot metadata/six component lines. This complements the automated module-level
 `RiskSnapshotPersistenceTest`; it does not claim complete risk integration acceptance.
 
+## Issue #201 — KS-22-003 approval and comparison history
+
+| Rule | Behavioral evidence |
+| --- | --- |
+| Approval is optional for existing tasks; only OPEN tasks can request, approve, reject or complete through valid transitions | `RiskServiceTest.mitigationApprovalLifecycleIsOptionalAndAppendOnly`, `RiskWebTest.mitigationApprovalAndScenarioComparisonRoutesWork` |
+| Rejection requires a reason, may be resubmitted, and PENDING/REJECTED tasks cannot complete | `RiskServiceTest.mitigationApprovalLifecycleIsOptionalAndAppendOnly` |
+| Approval status/history and the corresponding risk-item history/audit event share a transaction; legacy rows default to `NOT_REQUESTED` | `RiskSnapshotPersistenceTest.upgradeRollbackAndRestartPreserveInputAssessments`, `RiskSnapshotPersistenceTest.mitigationApprovalAndScenarioComparisonsSurviveRollbackAndRestart` |
+| Ordered comparisons preserve saved source snapshots, exact component deltas, entity isolation, search/paging and retry idempotency | `RiskServiceTest.scenarioComparisonsAreOrderedIdempotentAndEntityScoped`, `RiskWebTest.mitigationApprovalAndScenarioComparisonRoutesWork` |
+| Comparison rollback and persistence reload preserve both snapshots and differences | `RiskSnapshotPersistenceTest.mitigationApprovalAndScenarioComparisonsSurviveRollbackAndRestart` |
+
+Comparison differences use `compared − baseline`, with HALF_UP scale 4. Same ordered
+scenario IDs are idempotent; reversing the order is a distinct record. V22003 is additive;
+existing public contracts and scenario snapshot records remain unchanged.
+Focused verification passed all 27 selected Risk tests, including the file-backed restart
+cases. Packaged `DistributionIT` passed all 19 tests across the 24-module reactor and applied
+V22003 in the packaged application; Risk-specific comparison/approval reload remains covered
+by `RiskSnapshotPersistenceTest` rather than a dedicated packaged endpoint scenario.
 ## Issue #202 currency regression matrix
 
 | Rule | Behavioral evidence |

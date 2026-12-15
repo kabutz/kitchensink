@@ -16,7 +16,8 @@
   <main id="page-main" tabindex="-1" class="container py-4">
   <h1>Scenario stress testing</h1>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+  <nav class="mb-3"><a th:href="@{/risk}">Risk</a> ·
+    <a th:href="@{/risk/scenario-comparisons}">Comparison history</a> · <a th:href="@{/}">Home</a></nav>
   <table class="table table-sm table-striped">
     <thead><tr><th>Name</th><th>As of</th><th>Base</th><th>Stressed</th><th>Band</th></tr></thead>
     <tbody>
@@ -29,6 +30,29 @@
       </tr>
     </tbody>
   </table>
+  <section class="card card-body mb-4" th:if="${actor.role().name() == 'ADMIN' and allScenarios.entries().size() >= 2}">
+    <h2>Compare saved scenarios</h2>
+    <form method="post" th:action="@{/risk/scenarios/compare}" class="row g-2">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <div class="col-md-5">
+        <label class="form-label" for="baselineScenarioId">Baseline</label>
+        <select class="form-select" name="baselineScenarioId" id="baselineScenarioId" required>
+          <option value="" selected disabled>Choose baseline</option>
+          <option th:each="s : ${allScenarios.entries()}" th:value="${s.id()}" th:text="${s.name()}"></option>
+        </select>
+      </div>
+      <div class="col-md-5">
+        <label class="form-label" for="comparedScenarioId">Compared scenario</label>
+        <select class="form-select" name="comparedScenarioId" id="comparedScenarioId" required>
+          <option value="" selected disabled>Choose scenario</option>
+          <option th:each="s : ${allScenarios.entries()}" th:value="${s.id()}" th:text="${s.name()}"></option>
+        </select>
+      </div>
+      <div class="col-md-2 d-flex align-items-end">
+        <button class="btn btn-primary" type="submit">Compare</button>
+      </div>
+    </form>
+  </section>
   <section class="card card-body" th:if="${actor.role().name() == 'ADMIN'}">
     <h2>Run stress scenario</h2>
     <form method="post" th:action="@{/risk/scenarios}" class="row g-2">

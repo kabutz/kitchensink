@@ -43,6 +43,7 @@ is not a production security boundary or an ERP feature baseline.
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Receivables module verification passes 31 tests; JaCoCo is 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. Shared Workflow and Treasury statement reconciliation remain open; see Finance handoff. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
+| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. Issue #201 adds opt-in mitigation approval history and ordered, idempotent scenario comparison history through V22003; 27 focused Risk tests, file-backed restart, and all 19 packaged `DistributionIT` tests pass. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices. Issue #202 pages through FX observations to select the newest eligible direct rate before inverse fallback; 28 focused Risk tests and 20 packaged `DistributionIT` tests pass, including file and process restart checks. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
@@ -55,6 +56,29 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
+### Risk mitigation approvals and scenario comparison history — issue #201 — 2026-12-14
+
+V22003 adds an opt-in mitigation approval lifecycle with append-only request,
+decision and resubmission events. Existing mitigations upgrade to
+`NOT_REQUESTED`, preserving their direct-completion behavior. Approval changes,
+risk-item history and audit entries share the service transaction. Ordered
+scenario comparisons persist references to saved snapshots; repeated ordered
+pairs reuse the existing record and exact four-decimal differences are computed
+as compared minus baseline. No existing public API signature or scenario
+snapshot data was changed.
+
+Java 25 `./mvnw -B -pl erp-risk -am
+-Dtest=RiskServiceTest,RiskWebTest,RiskSnapshotPersistenceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 27 selected Risk tests
+with no failures, errors or skips. This includes migration of a pre-V22003
+mitigation, permission/entity/transition boundaries, rollback/retry, MVC routes,
+and file-backed restart. The first MVC run exposed an accidentally truncated
+`risk/item.html`; the full template was restored and the targeted and combined
+focused reruns passed. The packaged `./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT verify` run also passed all 19 tests across 24 modules;
+the packaged app applied all 67 migrations through V25001, including V22003.
+`DistributionIT` does not exercise this new Risk workflow across restart; the
+Risk-specific file-backed reload is covered by `RiskSnapshotPersistenceTest`.
 ### Risk currency normalization — issue #202 — 2026-12-14
 
 `JdbcRiskService` now scans Pricing's newest-first pages until it finds the most

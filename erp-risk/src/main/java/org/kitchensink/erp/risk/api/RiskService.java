@@ -94,11 +94,27 @@ public interface RiskService {
     /** Completes a mitigation with a required evidence note (append-only history via item). */
     void completeMitigation(Actor actor, long entityId, long mitigationId, String evidenceNote);
 
+    /** Requests approval for an OPEN mitigation; a rejected request may be resubmitted. */
+    void requestMitigationApproval(Actor actor, long entityId, long mitigationId, String note);
+
+    /** Approves a mitigation with PENDING approval. */
+    void approveMitigation(Actor actor, long entityId, long mitigationId, String note);
+
+    /** Rejects a mitigation approval request with a required reason. */
+    void rejectMitigation(Actor actor, long entityId, long mitigationId, String reason);
+
     /** Reads one mitigation. */
     RiskMitigation mitigation(Actor actor, long entityId, long mitigationId);
 
     /** Lists mitigations for a risk item. */
     List<RiskMitigation> mitigations(Actor actor, long entityId, long riskItemId);
+
+    /** Lists current approval states for the mitigations on a risk item. */
+    List<RiskMitigationApproval> mitigationApprovals(Actor actor, long entityId, long riskItemId);
+
+    /** Reads append-only approval history for one mitigation. */
+    List<RiskMitigationApprovalHistory> mitigationApprovalHistory(Actor actor, long entityId,
+                                                                   long mitigationId);
 
     /**
      * Customer credit exposure: open AR + uninvoiced order net only (no double count).
@@ -204,4 +220,18 @@ public interface RiskService {
     /** Searches persisted scenarios by name. */
     RiskPage<StressScenarioResult> searchScenarios(Actor actor, long entityId, String text,
                                                    int page, int size);
+
+    /**
+     * Persists an ordered comparison of two saved scenarios. Differences are compared minus
+     * baseline. An exact retry of the same ordered pair returns its existing history record.
+     */
+    RiskScenarioComparison compareScenarios(Actor actor, long entityId, long baselineScenarioId,
+                                            long comparedScenarioId);
+
+    /** Reads one persisted scenario comparison and its immutable source snapshots. */
+    RiskScenarioComparison scenarioComparison(Actor actor, long entityId, long comparisonId);
+
+    /** Searches persisted scenario comparisons by either scenario name. */
+    RiskPage<RiskScenarioComparison> searchScenarioComparisons(Actor actor, long entityId,
+                                                               String text, int page, int size);
 }
