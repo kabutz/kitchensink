@@ -25,11 +25,17 @@ The app runs from the packaged JPMS distribution, not from Maven's test
 classpath. See the [developer guide](developer-guide.md) for the module-path
 details.
 
-For full release verification, use `./mvnw -B clean verify`; the latest Java
-25 run had one packaged restart timeout after a long Storefront scenario. Its
-isolated retry passed, but the full gate remains failed. This does not block
-the package command above, which builds the local launch distribution without
-running Failsafe.
+For full release verification, use `./mvnw -B clean verify`; it is a release
+gate, not the local launch build. The last recorded root run on `1520560`
+failed when `DistributionIT.pricingQuotePersistsAcrossRestart` timed out
+(12/13 packaged tests passed; the isolated retry passed). A later focused
+acceptance attempt on `6107031` failed
+`AccountingQaReversalInactiveAccountTest.postedJournalRemainsReversibleAfterItsAccountIsDeactivated`
+(19/20 Accounting tests passed) before packaged tests ran. Neither result is
+current green evidence; consult the
+[acceptance matrix](acceptance-matrix.md) for tested revisions and rerun the
+gate on the candidate. The `package` command above assembles the local
+distribution without running Failsafe.
 
 The first page selects the local `viewer` persona. Choose `admin` in the
 persona selector to reveal administrative operations. Any active local persona
@@ -41,15 +47,16 @@ Ordinary application startup does not seed data. To load it explicitly:
 
 1. Select the `admin` persona.
 2. Visit `http://127.0.0.1:8080/demo-data`.
-3. Choose `Small interactive` for the quick dataset or `Standard master data`
-   for the larger master-data profile.
+3. Choose `Small interactive` for the quick dataset, `Standard master data`,
+   or `Large stress data (5× Standard)` for five times the Standard volume.
 4. Keep the example reference date `2026-01-01` or choose a date for the seed.
 5. Submit **Load fictional demo data**. Then select `DEMO-MFG`,
    `DEMO-WHOLESALE`, or `DEMO-RETAIL` in the entity switcher.
 
 The profiles are opt-in and deterministic. Small seeds 1,200 SKUs, 800
 customers and 60 suppliers; Standard seeds 12,000 SKUs, 8,000 customers and
-600 suppliers. Both include curated scenarios, not a volume-scaled financial
+600 suppliers; Large seeds 60,000 SKUs, 40,000 customers and 3,000 suppliers.
+All three include the same curated scenarios, not a volume-scaled financial
 history. See the [Demo Data module guide](../erp-demo-data/README.md) for exact
 counts, scenario details, and what is deliberately not posted.
 
@@ -57,7 +64,8 @@ An identical profile/date/recipe retry in the same database returns its saved
 manifest without repeating the seed. A different profile or date is rejected;
 use a separate fresh database for another variant. Seeding does not reset or
 replace existing data. The command-line alternative is to start with
-`--erp.demo.profile=SMALL` or `--erp.demo.profile=STANDARD` and optionally
+`--erp.demo.profile=SMALL`, `--erp.demo.profile=STANDARD`, or
+`--erp.demo.profile=LARGE` and optionally
 `--erp.demo.reference-date=2026-01-01`; ordinary launches without those
 properties do not seed.
 
