@@ -6,9 +6,9 @@ AI-generated educational example. Not production software.
 ## Registered runtime graph
 
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
-Pricing, Projects, Accounting, Workforce, Assets, Inventory, Procurement,
-Quotations, Sales, Fulfillment, Subscriptions, Storefront, Receivables, Payables,
-Treasury, Risk, Demo Data, app and acceptance-tests.
+Manufacturing, Pricing, Projects, Accounting, Workforce, Assets, Inventory,
+Procurement, Quotations, Sales, Fulfillment, Subscriptions, Storefront,
+Receivables, Payables, Treasury, Risk, Demo Data, app and acceptance-tests.
 Its direct first-party JPMS edges are:
 
 | Module | Direct first-party dependencies |
@@ -17,6 +17,7 @@ Its direct first-party JPMS edges are:
 | platform | foundation |
 | crm | foundation, platform |
 | catalog | foundation, platform |
+| manufacturing | foundation, platform, catalog |
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
@@ -34,8 +35,8 @@ Its direct first-party JPMS edges are:
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
 | demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
-| app | foundation, platform, crm, catalog, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
-| acceptance-tests | app, catalog |
+| app | foundation, platform, crm, catalog, manufacturing, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
+| acceptance-tests | app, accounting, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, receivables, sales |
 
 Maven tests run `ModuleRegistrationConsistencyTest` in `erp-app` to verify every
 registered JPMS edge against this table and check the app POM, descriptor and
@@ -219,11 +220,11 @@ Each prompt owns `Vxx001`–`Vxx999` under a unique
 are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
-Treasury V13001–V13002, Projects V17001–V17005,
-Workforce V18001–V18005, Assets V19001,
-Subscriptions V20001, Risk V22001 and Demo Data V25001. Applied migrations are
-immutable; add a new version for corrections. Storefront owns V21001–V21999 and
-currently ends at V21002. The canonical application uses
+Treasury V13001–V13002, Manufacturing V14001–V14004, Projects V17001–V17005,
+Workforce V18001–V18005, Assets V19001, Subscriptions V20001, Risk V22001 and
+Demo Data V25001. Applied migrations are immutable; add a new version for
+corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
+canonical application uses
 `spring.flyway.out-of-order=true` with migration validation and checksum
 validation enabled. This permits a newly registered migration in a lower
 reserved range to apply after higher-version migrations already present in an
@@ -248,22 +249,20 @@ ignoring Flyway `installed_rank`, timestamps and `OUT_OF_ORDER` state. Keep
 validation enabled so edits to applied migrations fail checksum validation;
 never rename, renumber or edit an applied migration. Do not use
 `ignore-migration-patterns`, `repair`, `baseline`, `clean` or production target
-overrides to bypass migration history. This policy supports the future
-Manufacturing and Service registrations tracked by #151 and #167; it does not
-register those modules or change their migrations.
+overrides to bypass migration history. The Manufacturing registration in this
+Core slice uses this policy for V14001–V14004 without changing its migrations;
+Service registration remains tracked by #167.
 
 The prior integrated revision already included Projects V17001–V17005,
 Workforce V18001 and Assets V19001, as well as Demo Data V25001. Accounting
 V05003 and Workforce V18002–V18005 arrived after that higher version. The Java
 25 clean verify at `f238226` applied 63 registered migrations on a fresh
-packaged database, through V25001. Fresh-database startup does not prove that an
-existing database whose history already includes V25001 will receive these
-later-arriving lower-version migrations; previous-revision upgrade behavior
-remains unverified.
-Manufacturing V14001–V14004, Quality V15001–V15004 and Service V16001–V16007
-are not registered in the root app. They are below the integrated migration
-head but remain discoverable through the configured out-of-order policy once
-Core adds their explicit module paths. Quality V15003–V15004 add receipt-line
+packaged database, through V25001; that run did not test a late-migration
+upgrade. `ManufacturingFlywayRegistrationTest` now compares fresh and licensed
+V25001-baseline Manufacturing DDL and validates out-of-order history on restart.
+Manufacturing V14001–V14004 is registered in the root app and explicit Flyway
+locations. Quality V15001–V15004 and Service V16001–V16007 remain unregistered
+and below the integrated migration head. Quality V15003–V15004 add receipt-line
 plan/result evidence and remove an unused cost copy; Service V16005–V16007 add
 RMA and Inventory issue links.
 Verify both fresh and previous-`V25001` schema equivalence when registering
