@@ -102,6 +102,35 @@ Module/package: `erp-quality` / `org.kitchensink.erp.quality.api`. The independe
 
 These are illustrative deterministic sample rules, not a statistical/industry sampling standard. `SAMPLE_ACCEPTABLE` is not a physical-stock release. The pure API neither proves the source reference exists nor writes history/quarantine. A future entity-scoped adapter must resolve actual Inventory receipts/lots and manufacturing lots through public APIs; Inventory currently has no quality quarantine/release effect, and manufacturing lineage is not persisted here. Therefore actual stock blocking, release atomicity, trace-to-customer and recall remain blocked.
 
+## Persisted nonconformance, CAPA and supplier complaint history — issue #161
+
+Status: implemented as a standalone Quality service slice; Core application
+registration, canonical UI and the lower-version Flyway upgrade path remain
+pending. This is not a complete inspection, quarantine or recall workflow.
+
+`QualityService` creates and reads entity-scoped `NONCONFORMANCE`, `CAPA` and
+`SUPPLIER_COMPLAINT` records. Exact entity/type/reference/payload retries
+return the existing record without duplicate history/audit; conflicting
+payloads fail. CAPAs require a same-entity nonconformance, operator-entered
+owner and due date. New supplier complaints validate the same-entity supplier
+through `ProcurementService.supplierBlocked`; the returned blocked state does
+not prevent complaint history and Quality performs no Procurement write.
+
+Allowed lifecycle paths are documented with rule IDs `QLT-HISTORY-01`–`08` in
+`erp-quality/README.md` and `docs/business-rules.md`. Every create appends an
+initial status event; permitted transitions append immutable history and share
+the Platform audit transaction. Entity-row locking serializes creation and
+state changes. Literal bounded search and typed detail/history reads are
+entity-scoped. `V15001`–`V15002` are module-local migrations; they are not added
+to canonical app discovery because the existing integrated revision already
+applied `V25001` and no deterministic upgrade path has been approved.
+
+`QualityServiceTest` covers positive, invalid, retry, concurrency, entity,
+Viewer, audit rollback/recovery, database-constraint and file-restart cases.
+Supplier, Platform and Clock integration is isolated behind their public
+contracts. Source references are caller-owned snapshots; no receipt,
+inspection, stock, genealogy, financial or customer outcome is asserted.
+
 ## Service warranty, SLA and diagnostic-ticket integration status
 
 Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators, Service-owned installed-asset/diagnostic-ticket persistence, and a non-persisting estimate preview are implemented in `erp-service`; technician dispatch, parts, repair returns, persisted quotes and billing are not.

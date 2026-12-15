@@ -51,6 +51,7 @@ is not a production security boundary or an ERP feature baseline.
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
 | manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed assets, diagnostic ticket/SLA snapshots and issue #169's persisted RMA/history with non-posting covered-charge candidates through module-local V16001–V16005. Service passes 69 focused tests; RMA receipt records Service custody only, not stock or financial effects. Its migrations remain outside app discovery because they are lower than V25001 and the upgrade path is pending. Registration awaits contract review and an owner-approved migration-upgrade path. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sampling/recall previews and adds issue #161's persisted nonconformance, CAPA and supplier complaint history through module-local V15001–V15002; 22 focused tests cover state, retry, entity, role, rollback and file reload. Quality validates new supplier complaints through Procurement and records no stock or monetary effects. Quality's migrations remain outside app Flyway discovery because they are lower than V25001 and the upgrade path is pending. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16004, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
@@ -76,6 +77,29 @@ file-backed restart coverage. `scripts/check-licenses.sh` inspected 1,426
 files with 0 errors. Root app startup, HTTP/CSRF behavior and upgrade from the
 integrated `V25001` revision were not run because Service is unregistered and
 the required deterministic migration plan is not approved.
+### Quality nonconformance, CAPA and supplier complaint history — issue #161 — 2026-12-15
+
+Quality adds module-owned persisted records and append-only lifecycle history
+through `QualityService`, using `V15001`–`V15002` and the public Procurement
+supplier lookup. The history slice validates same-entity CAPA/supplier
+references, exact create/transition retries, entity and role access, and
+transactional Platform audit; it creates no stock, quarantine or monetary
+effects. The migration resources remain outside canonical app Flyway discovery
+pending the Core/Integration upgrade plan for databases already at `V25001`.
+
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-quality/pom.xml verify javadoc:javadoc` passed all 22 Quality tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+applied the Platform and Quality migrations in temporary file-backed H2
+contexts, including restart reload. Prerequisite install
+`./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-pl erp-procurement -am install` succeeded across 8 projects; Procurement's
+30 tests passed. `scripts/check-licenses.sh` inspected 1,425 files with 0
+errors. Root packaged-app startup and existing-`V25001` upgrade checks were not
+run because the modules are not registered and no deterministic migration path
+is approved.
 
 ### Treasury reconciliation and packaged restart — issue #146 — 2026-12-14
 
