@@ -335,6 +335,19 @@ Inventory, Accounting or Platform-owned tables. Receiving and vendor returns
 do not post stock or financial effects; Workflow prompt 23 owns that future
 integration.
 
+Quality owns its `quality_record` and append-only `quality_record_history`
+tables introduced by `V15001`–`V15002`. Records and events are entity-scoped;
+CAPAs reference a same-entity nonconformance, and database constraints keep
+history type/status aligned with its parent. New supplier complaints validate
+the supplier through Procurement's public `supplierBlocked` query; a blocked
+supplier remains eligible for complaint history. Quality stores the supplier
+ID and caller-supplied source reference, not a supplier-name or receipt
+snapshot. Quality does not write Procurement, Inventory, Fulfillment,
+Manufacturing, Accounting or Platform tables; its history operations create no
+quarantine, stock, WIP or financial effects. Inspection, quarantine/release
+and real recall remain unimplemented pending accepted source-lineage and stock
+availability contracts.
+
 Quotations owns its `quotation_*` policy, quote/revision, line, alternative,
 acceptance, conversion-eligibility and history tables introduced by V08001.
 Quote records are entity-scoped; customer and SKU references are validated
