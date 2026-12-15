@@ -57,8 +57,10 @@ and inform recipients how to obtain it; preserve notices. The
 and [published source JAR](https://repo.maven.apache.org/maven2/com/h2database/h2/2.5.252/h2-2.5.252-sources.jar)
 are upstream sources for this version; a distributor must ensure those links
 remain available or provide an equivalent copy. The unmodified binary and
-the MPL and EPL texts are supplied. H2 is provided **AS IS**, without
-warranty or liability as stated in the applicable license.
+the MPL and EPL texts are supplied. The exact versioned H2 license page is
+also copied unchanged to `third-party/licenses/H2-2.5.252-LICENSE.html`. H2 is
+provided **AS IS**, without warranty or liability as stated in the applicable
+license.
 
 The shipped JAR also contains `org.h2.compress.CompressLZF`. The header in
 the corresponding 2.5.252 source file credits Marc Alexander Lehmann and
@@ -90,7 +92,10 @@ confirmed incompatibility.
 manifests name the EPL-2.0 and LGPL-2.1 licenses; the
 [tagged upstream license](https://github.com/qos-ch/logback/blob/v_1.6.6/logback-classic/LICENSE.txt)
 expressly offers either. We identify the LGPL-2.1 option and supply its full
-text, preserving the alternative. The [FSF license list](https://www.gnu.org/licenses/license-list.en.html#LGPLv2.1)
+text, preserving the alternative. The exact v_1.6.6 `LICENSE.txt` files for
+classic and core are identical and copied unchanged to
+`third-party/licenses/Logback-1.6.6-LICENSE.txt`. The
+[FSF license list](https://www.gnu.org/licenses/license-list.en.html#LGPLv2.1)
 describes LGPL 2.1 as GPLv3-compatible; Logback's
 [licensing guidance](https://logback.qos.ch/license.html) expressly offers
 LGPL for GPL-bound distributors. This establishes an upstream-identified
