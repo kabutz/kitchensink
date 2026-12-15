@@ -102,6 +102,21 @@ Integration have not approved the required migration plan.
 pre-existing missing SPDX header in unchanged `scripts/look-for-issues.sh`
 (reported once for the working tree and once for the staged index); see issue
 #337. All new Service files carry the required license/provenance headers.
+### Service billable-work source contract — issue #399 — 2026-12-15
+
+Service inspection confirms that tickets, part-consumption movements and
+covered-charge estimates exist, but none is an approved billable-work source.
+The proposed contract in `docs/agents/manufacturing/service-ticket-contract.md`
+defines immutable completion evidence, actual labor/part links, coverage and
+zero-charge outcomes, customer/currency/tax evidence, source-key retries and
+corrections. `ReceivableInvoiceSourceType` remains `SALES`/`MANUAL`; no Service
+invoice, direct Receivables edge or journal path is implemented. Finance and
+Integration acceptance remains pending; #168 stays blocked on #398 actual
+Workforce/Workflow appointment booking, and the cited reconciliation file was
+not present at the audited source SHA. No build/tests were run for this
+documentation-only decision; `git diff --check` and license verification are
+recorded in the Manufacturing status checkpoint.
+
 ### Quality nonconformance, CAPA and supplier complaint history — issue #161 — 2026-12-15
 
 Quality adds module-owned persisted records and append-only lifecycle history

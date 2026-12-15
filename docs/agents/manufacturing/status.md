@@ -3,6 +3,15 @@
 
 AI-generated educational example. Not production software.
 
+## Issue #399 checkpoint — 2026-12-15
+
+- Dispatcher assignment is confirmed for `[KS-REC-045] Define the verified Service billable-work source contract`; branch: `issue/399-ks-rec-045-define-the-verified-service-billable-work-source-cont`; verified base/source: `4216931d776200d76ff63e32888d42990061a43c` (`origin/master`).
+- The proposal in `docs/agents/manufacturing/service-ticket-contract.md` treats `ServiceBillableWork` as a future Service-owned immutable completion source, with actual labor/part links, approved coverage/charge outcome, customer/currency/tax evidence, a stable entity source key, zero-charge no-invoice behavior and append-only correction links. It is PROPOSED, not an available API.
+- The contract now records proposed coverage/no-charge/chargeable cases, exact retry/conflict, entity/evidence denial, rollback/recovery and posted-invoice correction cases. `ReceivableInvoiceSourceType` is only `SALES`/`MANUAL`; Finance/Integration must accept any Service source type and tax/pricing authority. No implementation or tests were added.
+- Workflow is the only allowed future coordinator of Service and Receivables; no Service→Receivables edge or journal path is proposed. Current ticket completion is `COMPLETED_NO_PARTS`; part consumption does not complete work. Finance/Integration must accept price/tax, source type, zero-charge, retry and reversal semantics before #168 can implement or mark billable work ready.
+- The latest owner direction on #168 rejects a ServiceVisitProposal as a substitute for actual technician booking; #168 remains blocked on #398. This billable-work contract does not narrow or replace that scheduling acceptance.
+- The issue cites `docs/planning/reconciliation/2026-12-15.json`, but the path is absent from the audited checkout. No code, tests, migration or application behavior was added; the missing audit record and owner decisions are being reported in GitHub. `git diff --check` passed and `scripts/check-licenses.sh` inspected 1,462 files with 0 errors.
+
 ## Issue #170 checkpoint — 2026-12-15
 
 - Dispatcher assignment is confirmed for `[KS-16-004] Add parts consumption, SLA and preventive-maintenance history`; PR [#382](https://github.com/kabutz/kitchensink/pull/382) is published and linked to issue #170; implementation commit `70a41d1` is on `issue/170-ks-16-004-add-parts-consumption-sla-and-preventive-maintenance-h`.
