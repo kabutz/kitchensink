@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quality.api.QualityHistoryEvent;
@@ -61,6 +62,7 @@ class QualityServiceTest {
     private AnnotationConfigApplicationContext context;
     private JdbcTemplate jdbc;
     private PlatformService platform;
+    private InventoryService inventory;
     private ProcurementService procurement;
     private QualityService service;
     private Path databaseFile;
@@ -361,11 +363,13 @@ class QualityServiceTest {
 
         platform = mock(PlatformService.class);
         when(platform.legalEntity(any(Actor.class), anyLong())).thenReturn(null);
+        inventory = mock(InventoryService.class);
         procurement = mock(ProcurementService.class);
         when(procurement.supplierBlocked(any(Actor.class), anyLong(), anyLong())).thenReturn(false);
         context = new AnnotationConfigApplicationContext();
         context.registerBean(JdbcTemplate.class, () -> jdbc);
         context.registerBean(PlatformService.class, () -> platform);
+        context.registerBean(InventoryService.class, () -> inventory);
         context.registerBean(ProcurementService.class, () -> procurement);
         context.registerBean(Clock.class, () -> Clock.fixed(NOW, ZoneOffset.UTC));
         context.registerBean(PlatformTransactionManager.class, () -> new JdbcTransactionManager(dataSource));
