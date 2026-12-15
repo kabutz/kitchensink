@@ -1,0 +1,19 @@
+[
+  {
+    "number": 151,
+    "result": "clarified delivered ordering prerequisite"
+  },
+  {
+    "number": 235,
+    "result": "classified QA acceptance as test"
+  },
+  {
+    "number": 395,
+    "result": "recorded exact-SHA review gates",
+    "added": [
+      348,
+      349,
+      350
+    ]
+  }
+]

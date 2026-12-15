@@ -73,3 +73,11 @@ The first five ready issues per role are live in GitHub and can be selected with
 - [Complete per-issue audit, queue counts and bottlenecks](reconciliation-audit.md); [reviewed plan](reconciliation/2026-12-15.json); [verified mutation journal](reconciliation/2026-12-15-applied.json); [observed final snapshot](reconciliation/2026-12-15-after.json). Reporting/Workflow bootstrap dependencies and true Inventory/production/financial ownership gates are explicit.
 - Continuous reconciliation is now part of `specs/agents/09-planning.md`. Validation: 22 planning safety tests pass; 31 manifests / 180 leaves and the full native graph are acyclic; license check passes for 1,435 files after adding the mandatory reporting-helper SPDX header. No application behavior or master changed.
 - Planning's independent history is preserved. The audit is also delivered from a clean review branch based on `origin/master` to avoid prior squash-integration conflicts without synchronization merge commits or rewriting published history.
+
+### Merge/review follow-up and final snapshot — 2026-12-15
+
+- Integrated evidence 772bd1a4362bd20c0939d1e8b13c287d708f0564; issue snapshot 2026-12-15T19:58:59Z. All 82 original blocked cases audited; 52 promoted; 38 native edges removed/replaced; 50 bounded work packages published.
+- Current counts: 65 ready / 6 active / 51 blocked / 24 review. All actionable leaves have exactly one valid owner/status; full native graph acyclic. Concurrent agents own the active/review transitions.
+- Recent owner merges released #151/#358/#359/#373/#374. Completed REVISE reviews now gate real corrected contracts, and actual booking/Service billing/Storefront financial residuals are explicit. #395 exact-SHA review follow-ups are coordinated without resetting claims.
+- [Final per-role counts, all promotions/removals, retained acceptance, top ten bottlenecks and PR priorities](reconciliation-audit.md); [machine-readable snapshot](reconciliation/2026-12-15-final.json). Historical sections above are superseded where marked.
+- Planning changes only; 22 tests pass; 31 manifests / 194 leaves and 140 reconciled nodes validate. License check: 1,455 files, zero errors; diff check passes. Final work is published on independent feature/planning without merge/reset/force-push.
