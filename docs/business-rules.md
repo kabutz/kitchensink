@@ -436,3 +436,24 @@ Checkout records do not transition after creation: the only outcomes are
 or remove local contents rather than creating financial documents. The
 approved status is a safe intermediate state until Workflow creates the Sales
 order and stock reservation atomically.
+
+## Quality history rules
+
+| ID | Rule | Evidence |
+| --- | --- | --- |
+| QLT-HISTORY-01 | A record reference is unique per entity and type. References are normalized to uppercase; an exact create retry with the same normalized payload returns the original record, while changed content is rejected without another history or audit event. | `QualityServiceTest.persistsNonconformanceAndDoesNotDuplicateExactCreateRetries`, `QualityServiceTest.serializesConcurrentExactCreateRetries` |
+| QLT-HISTORY-02 | A CAPA requires a same-entity nonconformance, owner text and due date. A new supplier complaint validates its supplier through Procurement's entity-scoped public lookup; blocked status does not prevent complaint history, and Quality performs no Procurement write. | `QualityServiceTest.linksCapaToNonconformanceAndRejectsInvalidOrDuplicateTransitions`, `QualityServiceTest.recordsSupplierComplaintLifecycleAndPagedSearch` |
+| QLT-HISTORY-03 | Nonconformance, CAPA and supplier complaint use distinct allowed status sets and transition paths; all other transitions are rejected. An exact retry of the latest target status and note is a no-op. | `QualityServiceTest.enforcesNonconformanceTransitionPathAndExactTransitionRetry`, `QualityServiceTest.linksCapaToNonconformanceAndRejectsInvalidOrDuplicateTransitions`, `QualityServiceTest.recordsSupplierComplaintLifecycleAndPagedSearch` |
+| QLT-HISTORY-04 | Creation appends one initial event; each permitted transition appends prior/new status, note, local actor and injected-clock time. Record state, history and Platform audit join one transaction, so audit failure leaves no partial record or status change. | `QualityServiceTest.persistsNonconformanceAndDoesNotDuplicateExactCreateRetries`, `QualityServiceTest.rollsBackCreationWhenSharedAuditFailsAndAllowsRetry` |
+| QLT-HISTORY-05 | Reads require selected-entity access and writes require ADMIN. Record detail/history and literal case-insensitive search are entity/type scoped; page is 0–1000 and size 1–100. Source references remain caller-owned strings, not validated receipt or inspection records. | `QualityServiceTest.enforcesEntityIsolationAndViewerWriteDenial`, `QualityServiceTest.recordsSupplierComplaintLifecycleAndPagedSearch`, `QualityServiceTest.rejectsInvalidDraftShapesAndHistoryNotes` |
+| QLT-HISTORY-06 | Persisted status values must apply to the record type; supplier complaints require a supplier ID and history rows must match parent entity/type/ID. CAPA parent linkage is same-entity and history is ordered append-only. | `QualityServiceTest.rejectsTypeMismatchedStatusesSupplierIdsAndHistoryLinksInDatabase`, `QualityServiceTest.linksCapaToNonconformanceAndRejectsInvalidOrDuplicateTransitions` |
+| QLT-HISTORY-07 | The file-backed database preserves records and ordered history across context restart. This module slice records no monetary amount and causes no inspection, quarantine, stock, WIP or ledger effect. | `QualityServiceTest.reloadsSupplierComplaintAndHistoryAfterContextRestart` |
+
+The focused test fixture uses a fixed UTC clock. Nonconformance transitions are
+`OPEN → UNDER_REVIEW → ACTION_REQUIRED → UNDER_REVIEW`, then
+`UNDER_REVIEW → RESOLVED → CLOSED`; `UNDER_REVIEW → RESOLVED` is also allowed.
+CAPA transitions are `OPEN → IN_PROGRESS → COMPLETED → VERIFIED → CLOSED`.
+Supplier complaints move `OPEN → AWAITING_SUPPLIER → SUPPLIER_RESPONDED`, may
+return to `AWAITING_SUPPLIER` or resolve, and close from `RESOLVED`. Quality
+history is a safe recordkeeping slice, not inspection disposition, quarantine
+or a cross-module stock/financial workflow.
