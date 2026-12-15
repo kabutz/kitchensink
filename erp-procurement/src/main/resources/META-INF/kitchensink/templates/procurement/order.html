@@ -12,6 +12,20 @@
   <main id="page-main" tabindex="-1" class="container py-4">
   <h1 th:text="${'Purchase order ' + order.reference()}"></h1>
   <p th:text="${order.supplierName() + ' — ' + order.status() + ' — ' + order.total() + ' ' + order.currency()}"></p>
+  <section class="mb-3" th:if="${actor.role().name() == 'ADMIN'}" aria-labelledby="order-approval-actions-heading">
+    <h2 id="order-approval-actions-heading">Approval actions</h2>
+    <form th:if="${order.status() == 'DRAFT'}" method="post"
+          th:action="@{/procurement/orders/{id}/submit(id=${order.id()})}">
+      <button class="btn btn-primary" type="submit">Submit for approval</button>
+    </form>
+    <form th:if="${order.status() == 'SUBMITTED'}" method="post"
+          th:action="@{/procurement/orders/{id}/decision(id=${order.id()})}">
+      <label for="orderDecisionNote">Decision note</label>
+      <input class="form-control" id="orderDecisionNote" name="note" required>
+      <button class="btn btn-success mt-2" type="submit" name="decision" value="APPROVE">Approve</button>
+      <button class="btn btn-danger mt-2" type="submit" name="decision" value="REJECT">Reject</button>
+    </form>
+  </section>
   <table class="table"><thead><tr><th>Line</th><th>SKU</th><th>Ordered</th><th>Received</th><th>Returned</th><th>Cancelled</th><th>Outstanding</th><th>Unit price</th><th>Est. landed cost</th></tr></thead>
     <tbody><tr th:each="line : ${order.lines()}" th:attr="data-line-number=${line.lineNumber()}"><td th:text="${line.lineNumber()}"></td>
       <td th:text="${line.skuCode() + ' — ' + line.description()}"></td><td th:text="${line.orderedQuantity() + ' ' + line.unitCode()}"></td>
