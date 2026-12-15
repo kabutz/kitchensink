@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-Status: PROPOSED for owner review. This Service-owned slice builds on the installed-asset API in `d17efae` and the public SLA/warranty rule values already present in the module. It now includes a non-persisting estimate preview, but does not claim technician dispatch, parts use, manufacturing work orders, repair returns, persisted quotes/customer approval, or billing.
+Status: PROPOSED for owner review. This `ServiceTicketService` slice builds on the installed-asset API in `d17efae` and the public SLA/warranty rule values already present in the module. It includes a non-persisting estimate preview; ticket commands themselves do not claim technician dispatch, parts consumption, manufacturing work orders, repair returns, persisted quotes/customer approval, or billing.
 
 ## Proposed public API
 
@@ -27,7 +27,7 @@ ServiceTicketService.slaStatus(
 
 ## State and effect boundary
 
-Initial state is `OPEN`. Allowed commands: `OPEN -> IN_PROGRESS` (`START_WORK`); `OPEN -> CANCELLED` (`CANCEL`); `IN_PROGRESS -> WAITING_FOR_PARTS` (`WAIT_FOR_PARTS`); `WAITING_FOR_PARTS -> IN_PROGRESS` (`RESUME_WORK`); `IN_PROGRESS -> COMPLETED_NO_PARTS` (`COMPLETE_NO_PARTS`); `COMPLETED_NO_PARTS -> OPEN` (`REOPEN`). `CANCELLED` is terminal. Exact transition-command-key retries return the current ticket without another event/audit; changed content with the same key fails. Work notes are append-only and independently idempotent. There is deliberately no command that claims parts were consumed or a parts-based repair was completed.
+Initial state is `OPEN`. Allowed commands: `OPEN -> IN_PROGRESS` (`START_WORK`); `OPEN -> CANCELLED` (`CANCEL`); `IN_PROGRESS -> WAITING_FOR_PARTS` (`WAIT_FOR_PARTS`); `WAITING_FOR_PARTS -> IN_PROGRESS` (`RESUME_WORK`); `IN_PROGRESS -> COMPLETED_NO_PARTS` (`COMPLETE_NO_PARTS`); `COMPLETED_NO_PARTS -> OPEN` (`REOPEN`). `CANCELLED` is terminal. Exact transition-command-key retries return the current ticket without another event/audit; changed content with the same key fails. Work notes are append-only and independently idempotent. The ticket state machine does not itself issue parts or claim a parts-based repair is complete.
 
 `COMPLETE_NO_PARTS` is for diagnosis or labour-only work and has no Inventory, Fulfillment, Manufacturing, or accounting effect. `WAITING_FOR_PARTS` records only the Service ticket state; it does not reserve or promise stock. Warranty eligibility is a snapshot, not an authorization to bill or guarantee payment. SLA checks use the per-ticket policy/calendar supplied from the cited agreement and `Clock`; a query takes an explicit measurement instant for deterministic results. Inclusive business-hour boundaries retain the existing calculator semantics.
 
@@ -62,3 +62,108 @@ Example: an administrator opens ticket key `T-44` for Service asset `81` with is
 - Verify exact retry, changed retry, ticket history reload, reopen history, duplicate completion, invalid transitions, warranty expiry/exclusion at opening, SLA exact boundary/time-zone/holiday behavior, foreign entity/asset rejection, paging/search, audit rollback and same-entity concurrent command idempotency.
 - Core must register the module, expose navigation/security/CSRF, and coordinate migration ordering; do not modify owner-owned root/app wiring here.
 - Remain PROPOSED until owner review. Technician skills/overlap scheduling, actual parts rollback/consumption, work orders, return outcomes, persisted estimate/customer-approval workflows and Finance/Workflow billing remain separate slices; the preview above does not implement these effects.
+
+## Technician scheduling ownership decision — issue #357
+
+Audit base: `a2e13184e51acdba656fe682c559585e868d0d1e`. The implemented
+`ServiceTicketService` lifecycle (open, transition, reopen, cancel, notes,
+SLA/history) is available at that SHA; technician booking is not. The
+`ServiceDispatchPlanner` remains an ephemeral, non-persisting eligibility
+preview over caller-supplied technician/skill/booking snapshots. Its
+`ASSIGNABLE` result means only “eligible under these supplied snapshots”; it
+does not identify an authoritative roster, reserve time or book an employee.
+
+### Ownership decision (proposed; owner approval required)
+
+Do not add a direct Service→Workforce dependency or a second Service-owned
+technician calendar. Service remains authoritative for ticket state and SLA;
+Workforce remains authoritative for employee identity, skill assessments and
+employee time commitments. The lawful cross-module orchestrator under the
+current direct-dependency DAG is **Workflow**, whose allowed dependencies
+include both Service and Workforce. Workflow is not implemented or registered
+in the root reactor/application, so no actual ticket-to-technician booking is
+available today. The ticket-lifecycle acceptance in #168 is complete; its
+persisted booking criterion remains blocked.
+
+| Operation | Owner | Current meaning |
+| --- | --- | --- |
+| Ticket state, warranty-at-opening and SLA evidence | Service | Implemented at the audited SHA; no technician assignment is implied. |
+| Requested visit window/proposal | Service | Recommended separate draft record; request/history only, no employee, reservation or booked state. Pending owner approval. |
+| Employee shift/calendar commitment | Workforce | `scheduleShift` is the authoritative generic shift command, not a Service appointment API. |
+| Actual ticket-to-technician appointment | Workflow coordinating Service and Workforce | Lawful future owner under the current DAG; unavailable until Workflow is registered and Workforce approves an appointment-specific contract. |
+
+The recommended bounded Service planning operation is a persisted,
+non-authoritative `ServiceVisitProposal`, separate from the ticket lifecycle.
+Its request may record the ticket, an entity-scoped request key, a desired
+`[startAt, endAt)` visit window and operator note. The immutable proposal and
+its history may have `REQUESTED` and `CANCELLED` states only. It has no
+technician ID, Workforce shift ID, `ASSIGNED`, `BOOKED` or `CONFIRMED` state;
+creating or cancelling it reserves no time and does not advance the ticket.
+`ServiceDispatchPlanner` remains a separate ephemeral candidate preview and
+its supplied roster/booking results are not persisted into the proposal.
+
+If the owner selects this path, the proposed public API is:
+
+```java
+ServiceVisitProposalService.createProposal(
+    Actor actor, long entityId, long ticketId, ServiceVisitProposalRequest request)
+    -> ServiceVisitProposal
+ServiceVisitProposalService.proposal(Actor actor, long entityId, long proposalId)
+    -> ServiceVisitProposal
+ServiceVisitProposalService.searchProposals(
+    Actor actor, long entityId, long ticketId, int page, int size) -> ServiceVisitProposalPage
+ServiceVisitProposalService.cancelProposal(
+    Actor actor, long entityId, long proposalId, String requestKey, String reason)
+    -> ServiceVisitProposal
+```
+
+`ServiceVisitProposalRequest` contains an entity-scoped idempotency key, exact
+desired start/end instants and a bounded customer/dispatcher note. It contains
+no employee ID, skill qualification claim, Workforce shift ID or assignment
+state. The proposal validates the same-entity ticket through
+`ServiceTicketService`, enforces `startAt < endAt`, and records append-only
+`REQUESTED`/`CANCELLED` history and Platform audit in one Service transaction.
+Exact request retries return the original proposal; changed payload reuse
+fails. It is not an authorization, confirmed appointment, availability
+reservation, technician assignment, dispatch or SLA guarantee. The project
+owner must explicitly accept this narrower scope before #168 can close its
+scheduling requirement; otherwise #168 remains blocked on the Workforce/
+Workflow prerequisite.
+
+Actual ticket-to-technician booking remains a separate cross-module feature.
+When authorized, Workflow—not Service—would validate the same-entity ticket,
+coordinate a Workforce-owned appointment/availability command, and persist
+the ticket-to-booking relationship under one idempotency key. It must join the
+same local transaction (or document an owner-approved compensation) and must
+not treat a proposal or planner preview as a booking. Workforce may add an
+appointment-specific contract; reusing `scheduleShift` for customer visits
+would conflate employee work shifts with appointments.
+
+### Current Workforce API gap
+
+`WorkforceService.employees(Actor, long)`,
+`skillAssessments(Actor, long, long)`, `shifts(Actor, long)`,
+`scheduleShift(Actor, long, long, LocalDateTime, LocalDateTime)` and
+`cancelShift(Actor, long, long, String)` are available. `scheduleShift` owns a
+generic employee shift and enforces overlap, 11-hour rest and 12-hour maximum
+duration under an employee lock; it is not a Service appointment. It has no
+external source/ticket reference or request idempotency key, rejects an exact
+duplicate interval as overlap, and does not validate Service-required skills.
+Skill assessments are returned as historical snapshots, so a booking contract
+must define the qualifying assessment as of the requested work date and the
+inclusive `validUntil` boundary. Workforce shift times are `LocalDateTime`,
+while Service preview windows are `Instant`; entity-zone and daylight-saving
+gap/overlap conversion must be specified before adapting the preview.
+
+### Contract and owner gate
+
+Owner acceptance is required for the proposed non-authoritative Service
+proposal to satisfy #168's safe intermediate scheduling scope. If actual
+booking is required instead, keep #168 blocked until Workforce approves an
+appointment-specific public contract with a stable external idempotency key,
+entity/employee scope, skill-assessment boundary, entity-time-zone and
+daylight-saving rules, and cancellation/rollback behavior. Workflow must be
+registered and own the cross-module relationship using only its permitted
+Service/Workforce edges. Do not add a Service→Workforce edge without explicit
+architecture approval, and do not claim actual assignment from the existing
+preview. No production API, migration or test is added by #357.
