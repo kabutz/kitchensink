@@ -37,4 +37,15 @@
       <button class="btn btn-secondary mt-2" type="submit">Cancel draft</button>
     </form>
   </div>
+  <section class="mt-4" aria-labelledby="document-history-heading">
+    <h2 id="document-history-heading">Document history</h2>
+    <ol class="list-group list-group-numbered">
+      <li class="list-group-item" th:each="event : ${history}">
+        <strong th:text="${event.fromStatus() == null ? 'Created as ' + event.toStatus() : event.fromStatus() + ' → ' + event.toStatus()}"></strong>
+        <p class="mb-1 text-body-secondary" th:text="${event.changedBy() + ' · ' + historyTimeFormatter.format(event.changedAt().atZone(entityZone))}"></p>
+        <p class="mb-0" th:text="${event.reason()}"></p>
+      </li>
+    </ol>
+    <p class="text-body-secondary" th:if="${#lists.isEmpty(history)}">No lifecycle changes recorded.</p>
+  </section>
 </main></body></html>
