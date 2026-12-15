@@ -575,7 +575,7 @@ class FulfillmentServiceTest {
                 () -> fulfillment.searchReturns(VIEWER, 1, "", null, 0, 101));
     }
 
-    /** FF-STOCK-01/02: public effects expose immutable signed costs and original issue genealogy. */
+    /** FF-STOCK-01/02: physical disposition exposes stock effects without implying a Sales credit or refund. */
     @Test
     void stockEffectReadsExposeExactIssueRestockAndScrapWithoutPosting() throws Exception {
         long wave = fulfillment.createPickWave(ADMIN, 1, "FF-EFFECT-WAVE-" + suffix, orderId,
@@ -613,6 +613,7 @@ class FulfillmentServiceTest {
                 "FF-EFFECT-SOURCE-" + suffix, "Partial customer return",
                 List.of(new SalesReturnLineRequest(1, new BigDecimal("0.5"))));
         sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        var approvedReturn = sales.returnAuthorization(VIEWER, 1, authorization);
         long scrap = fulfillment.receiveReturn(ADMIN, 1, "FF-EFFECT-SCRAP-" + suffix, authorization,
                 List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
         assertTrue(fulfillment.returnStockEffects(VIEWER, 1, scrap).isEmpty());
@@ -652,6 +653,7 @@ class FulfillmentServiceTest {
         fulfillment.postReturnDisposition(ADMIN, 1, restock, binId, DATE);
         assertEquals(issueEffects, fulfillment.shipmentStockEffects(VIEWER, 1, shipment));
         assertEquals(returned, fulfillment.returnStockEffects(VIEWER, 1, restock).getFirst());
+        assertEquals(approvedReturn, sales.returnAuthorization(VIEWER, 1, authorization));
         assertEquals(value, inventory.valuation(VIEWER, 1, null));
         assertEquals(history, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history WHERE entity_id = 1",
                 Integer.class));
