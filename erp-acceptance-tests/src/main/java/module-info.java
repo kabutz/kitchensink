@@ -6,4 +6,5 @@ module org.kitchensink.erp.acceptance.tests {
     requires org.kitchensink.erp.catalog;
     requires java.net.http;
     requires java.management;
+    requires java.sql;
 }
