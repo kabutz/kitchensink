@@ -138,3 +138,10 @@ explicit Flyway location.
 ## Blocked integrations
 
 Inventory currently reports available stock as on-hand less active reservations and exposes no quality quarantine gate. Manufacturing persists draft work-order BOM lineage but has no released production-batch genealogy; Fulfillment shipment/serial lineage has not been wired to Quality. The trace preview therefore cannot prove an actual customer impact, quarantine, release or recall; those workflows remain blocked until owner contracts and atomic availability enforcement are accepted.
+
+The proposed Inventory-owned hold/release boundary is recorded in the
+[logistics contract handoff](../docs/agents/logistics/contracts.md#inventory-owned-quality-holdrelease-proposal-ks-rec-011).
+It is not a callable API and does not change current availability. Do not create
+a Quality-owned stock ledger or treat sample acceptance as release. Issue #160
+remains blocked on its prerequisites (#362 and #376) and acceptance of the
+Inventory enforcement API; this proposal does not change that status.
