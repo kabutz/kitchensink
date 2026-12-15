@@ -49,6 +49,14 @@ AI-generated educational example. Not production software.
 - `/manufacturing/schedule` now lists same-entity centers/routes, offers audited admin work-center and route-revision forms, and previews complete allocations or all-or-nothing capacity shortages from supplied windows. `MFG-SCHED-UI-01–04` verify page setup, bounds, entity denial, shortages and no reservation/order/audit effects.
 - After the safe master sync, Inventory adds an authorized movement lookup and terminal transfer reversal; Logistics still marks partial reservation consumption and general inspection quarantine as open contracts, so neither dependent stock workflow is unblocked.
 
+## Issue #336 checkpoint — 2026-12-15
+
+- Dispatcher assignment is confirmed for `[KS-14-005] Agree evidence-backed production genealogy and recall read contracts`; branch: `issue/336-ks-14-005-agree-evidence-backed-production-genealogy-and-recall`. This checkpoint records a documentation-only proposal. Manufacturing/Quality's role-level position accepts Manufacturing-owned actual issue/receipt genealogy and Quality-owned immutable reports as the direction, but no cross-module contract is AVAILABLE until Logistics, Integration and Core review it in GitHub.
+- The proposal in `docs/agents/manufacturing/quality-recall-contract.md` audits existing public APIs, defines proposed Manufacturing production-run/genealogy and Quality report signatures, sets evidence completeness/pagination and worked partial-production expectations, and identifies missing Logistics-owned Inventory trace snapshots, receipt compensation, Fulfillment customer-account delivery lookup and coordinated migration discovery.
+- Quality has no allowed direct Sales/CRM edge; delivered customer-account identity must arrive through Fulfillment's approved Sales boundary. No adapters, module edges, migrations, UI, app wiring or tests were added in issue #336.
+- Planning follow-up: recheck #153's merged MRP predecessor and its `V14004` migration, then re-audit blocked #154 and split producer execution, genealogy and cost leaves if the agreed scope exceeds 1,000 production LOC; keep blocked #162 until all producer/evidence leaves and fresh/previous-`V25001` migration gates are accepted and merged.
+- Verification is documentation-only: `scripts/check-licenses.sh` and `git diff --check` are the applicable checks; no build or tests are required. Follow-up review evidence is recorded in GitHub issues #154, #162 and #336.
+
 ## Historical checkpoints
 
 - Branch: `feature/manufacturing`
