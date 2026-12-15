@@ -1121,6 +1121,22 @@ also stop at the unrelated malformed inline tag in
 pending and owns the separate promotion/coupon edits; the Pricing summary row
 was left untouched to avoid overlapping its status update.
 
+### Treasury FX settlement regressions — issue #145 — 2026-12-14
+
+Added isolated verification for one-cent realized FX losses and gains, the
+zero-difference no-journal boundary, mapped EXPENSE/CASH and CASH/REVENUE journal
+lines, exact idempotent retries, conflicting payload rejection, entity-scoped
+source keys, Viewer denial and late-audit rollback/recovery. The records and
+balances are reloaded through the Treasury and Accounting services after
+persistence. Java 25
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest,TreasuryFxSettlementTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 18 Treasury tests with
+0 failures/errors/skips after successful compilation of the 15-module reactor.
+No migration or public API signature changed. There is no Treasury transfer
+restart scenario in the current packaged `DistributionIT`; its 19-test suite
+passed as part of the 24-module reactor, providing packaged distribution and
+restart regression coverage but not FX-transfer persistence across restart.
+
 ## Agent execution policy alignment — 2026-12-14
 
 The high-throughput policy is reflected in the root, Copilot, shared-contract,
