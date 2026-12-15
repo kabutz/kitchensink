@@ -5,11 +5,14 @@ package org.kitchensink.erp.inventory.web;
 import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.inventory.api.InventoryDocumentType;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -26,6 +29,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 /** Provides local warehouse, stock, receiving, transfer, reservation and count workflows. */
 @Controller
 public class InventoryController {
+    private static final DateTimeFormatter HISTORY_TIME_FORMAT = DateTimeFormatter.ISO_ZONED_DATE_TIME;
+
     private final InventoryService inventory;
     private final PlatformService platform;
     private final CatalogService catalog;
@@ -154,7 +159,13 @@ public class InventoryController {
     @GetMapping("/inventory/receipts/{id}")
     public String receipt(@PathVariable long id, HttpSession session, Model model) {
         try {
-            model.addAttribute("receipt", inventory.receipt(actor(session), entityId(session), id));
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("receipt", inventory.receipt(actor, entityId, id));
+            model.addAttribute("history", inventory.documentHistory(actor, entityId,
+                    InventoryDocumentType.RECEIPT, id));
+            model.addAttribute("entityZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
+            model.addAttribute("historyTimeFormatter", HISTORY_TIME_FORMAT);
             return "inventory/receipt";
         } catch (IllegalArgumentException ex) {
             throw notFoundOrBadRequest(ex);
@@ -273,7 +284,13 @@ public class InventoryController {
     @GetMapping("/inventory/transfers/{id}")
     public String transfer(@PathVariable long id, HttpSession session, Model model) {
         try {
-            model.addAttribute("transfer", inventory.transfer(actor(session), entityId(session), id));
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("transfer", inventory.transfer(actor, entityId, id));
+            model.addAttribute("history", inventory.documentHistory(actor, entityId,
+                    InventoryDocumentType.TRANSFER, id));
+            model.addAttribute("entityZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
+            model.addAttribute("historyTimeFormatter", HISTORY_TIME_FORMAT);
             return "inventory/transfer";
         } catch (IllegalArgumentException ex) {
             throw notFoundOrBadRequest(ex);
@@ -342,7 +359,13 @@ public class InventoryController {
     @GetMapping("/inventory/counts/{id}")
     public String count(@PathVariable long id, HttpSession session, Model model) {
         try {
-            model.addAttribute("count", inventory.count(actor(session), entityId(session), id));
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("count", inventory.count(actor, entityId, id));
+            model.addAttribute("history", inventory.documentHistory(actor, entityId,
+                    InventoryDocumentType.COUNT, id));
+            model.addAttribute("entityZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
+            model.addAttribute("historyTimeFormatter", HISTORY_TIME_FORMAT);
             return "inventory/count";
         } catch (IllegalArgumentException ex) {
             throw notFoundOrBadRequest(ex);

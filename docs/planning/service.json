@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/16-*.md",
   "epic": {
     "id": "KS-16",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Register service module and complete installed-asset relationships",
-      "assessment": "Service is outside the reactor. It has migrations and diagnostic snapshots but incomplete ticket, warranty, scheduling and parts workflows.",
+      "objective": "Track original installed-asset/registration acceptance through current source evidence and Core registration KS-REC-013. No duplicate InstalledAssetService or Manufacturing root edits.",
+      "assessment": "InstalledAssetService and V16001-V16005 already implement domain relationships/RMA; remaining canonical Service registration belongs to Core and waits for ordering. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete register service module and complete installed-asset relationships without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Track original installed-asset/registration acceptance through current source evidence and Core registration KS-REC-013. No duplicate InstalledAssetService or Manufacturing root edits.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,19 @@
       ],
       "role": "06",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:service"
       ],
       "files": [
-        "erp-service/src/main/java"
+        "erp-service/src/main/java",
+        "pom.xml",
+        "erp-app"
       ],
       "acceptance": [
-        "Observable behavior for register service module and complete installed-asset relationships is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Track original installed-asset/registration acceptance through current source evidence and Core registration KS-REC-013. No duplicate InstalledAssetService or Manufacturing root edits.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Register service module and complete installed-asset relationships: positive, negative, duplicate and boundary behavior",
@@ -101,11 +100,13 @@
       },
       "depends_on": [],
       "gates": [
-        "Split into Core registration leaf and Manufacturing domain leaf (shared contract §6)"
+        "InstalledAssetService and V16001-V16005 already implement domain relationships/RMA; remaining canonical Service registration belongs to Core and waits for ordering."
       ],
       "external_depends_on": [
-        "KS-00-005"
-      ]
+        "KS-REC-013"
+      ],
+      "kind": "implementation",
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-16-002",
@@ -116,13 +117,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Implement service-ticket lifecycle and technician scheduling",
-      "assessment": "Service is outside the reactor. It has migrations and diagnostic snapshots but incomplete ticket, warranty, scheduling and parts workflows.",
+      "objective": "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
+      "assessment": "Ticket lifecycle is implemented; technician scheduling remains a non-persisting caller-roster preview, and Service has no allowed direct Workforce edge. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete implement service-ticket lifecycle and technician scheduling without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -136,18 +135,18 @@
       ],
       "role": "06",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:service"
       ],
       "files": [
-        "erp-service/src/main/java"
+        "erp-service/src/main/java",
+        "erp-workforce/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for implement service-ticket lifecycle and technician scheduling is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Implement service-ticket lifecycle and technician scheduling: positive, negative, duplicate and boundary behavior",
@@ -161,7 +160,14 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "Ticket lifecycle is implemented; technician scheduling remains a non-persisting caller-roster preview, and Service has no allowed direct Workforce edge."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-012"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-16-003",
@@ -217,7 +223,8 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review"
     },
     {
       "id": "KS-16-004",
@@ -273,7 +280,8 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review"
     }
   ]
 }

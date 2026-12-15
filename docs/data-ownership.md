@@ -336,16 +336,18 @@ do not post stock or financial effects; Workflow prompt 23 owns that future
 integration.
 
 Quality owns its `quality_record` and append-only `quality_record_history`
-tables introduced by `V15001`–`V15002`. Records and events are entity-scoped;
-CAPAs reference a same-entity nonconformance, and database constraints keep
-history type/status aligned with its parent. New supplier complaints validate
-the supplier through Procurement's public `supplierBlocked` query; a blocked
-supplier remains eligible for complaint history. Quality stores the supplier
-ID and caller-supplied source reference, not a supplier-name or receipt
-snapshot. Quality does not write Procurement, Inventory, Fulfillment,
-Manufacturing, Accounting or Platform tables; its history operations create no
-quarantine, stock, WIP or financial effects. Inspection, quarantine/release
-and real recall remain unimplemented pending accepted source-lineage and stock
+tables introduced by `V15001`–`V15002`, plus receipt-line plan/result tables in
+`V15003`. `V15004` removes the unused cost copy from plan rows; receipt cost
+remains Inventory-owned. Case records, plans and events are entity-scoped;
+CAPAs reference a same-entity nonconformance, and constraints keep history
+type/status aligned. New supplier complaints validate suppliers through
+Procurement's public `supplierBlocked` query; blocked suppliers remain eligible
+for complaint history. Inspection plans resolve a posted receipt/line through
+Inventory's public API and retain only the selected non-cost receipt-line
+snapshot. Quality does not write Inventory, Procurement, Fulfillment,
+Manufacturing, Accounting or Platform-owned tables. `SAMPLE_ACCEPTABLE` is not
+a stock release and `SAMPLE_REJECTED` is not quarantine; holds, release and
+real recall remain unimplemented pending accepted source-lineage and Inventory
 availability contracts.
 
 Quotations owns its `quotation_*` policy, quote/revision, line, alternative,
@@ -383,19 +385,29 @@ or Receivables documents. Order/return changes and Platform audit/history are
 committed in one local database transaction; Workflow prompt 23 is the future
 boundary for coordinated return receipts, receivables and financial postings.
 
-Service owns the `service_*` installed-asset, diagnostic-ticket, maintenance
-and RMA tables introduced by V16001–V16005. Installed assets and tickets
+Service owns the `service_*` installed-asset, diagnostic-ticket, maintenance,
+RMA and ticket-to-Inventory link tables introduced by V16001–V16006; V16007
+adds a compact Inventory-reference sequence. Installed assets and tickets
 retain immutable same-entity customer, Catalog, Sales, shipment and warranty
 references validated through public APIs. `service_rma` references its
 Service-owned ticket by `(entity_id, ticket_id)`; RMA part-estimate lines and
 append-only command events belong only to Service. Exact candidate amounts use
 the ticket's warranty snapshot and operator-provided evidence-backed prices;
 they do not authorize warranty coverage or customer liability. RMA receipt
-records Service custody only. Service audit/state writes are transactional and
-use the Service entity lock; no Service RMA operation writes Inventory stock,
-Fulfillment returns, Sales orders, Receivables invoices or Accounting journals.
-`V16005` is module-local and remains outside canonical Flyway discovery pending
-an approved upgrade path for databases whose history already contains V25001.
+records Service custody only.
+
+`ServicePartConsumptionService` validates ticket/Catalog identity through
+public APIs, then delegates the physical issue and FIFO valuation to
+`InventoryService.issue` in the same entity-locked transaction as the ticket
+start/resume, Platform audit and Service-owned request/movement link. Service
+stores no stock quantities, layers or costs; link reads resolve the immutable
+movement through `InventoryService.movement`. Failed inventory, ticket or audit
+steps roll back the whole issue transaction. This does not create an Inventory
+return, replacement receipt, customer charge or ledger posting. Service state
+and RMA writes do not directly modify Fulfillment returns, Sales orders,
+Receivables invoices or Accounting journals. `V16005`–`V16007` remain
+module-local and outside canonical Flyway discovery pending an approved
+upgrade path for databases whose history already contains V25001.
 
 Storefront owns its `storefront_*` carts, wish lists, checkout simulations and
 line snapshots, introduced by V21001 and extended by V21002. Rows are scoped

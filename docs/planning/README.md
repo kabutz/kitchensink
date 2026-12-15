@@ -9,7 +9,7 @@ AI-generated educational example. Not production software.
 | 20 — Subscriptions | [Implementation audit](subscriptions-audit.md) · [reviewed backlog](pilot.json) · [issue mapping](issue-mapping.json) | Published. The record below describes the original review; GitHub is authoritative for current status. |
 | 00–18, 21–30 | [Live backlog progress](progress.md) · [permanent issue mapping](issue-mapping.json) | Published in GitHub issues #35–#262, subject to live `status:*` reconciliation. |
 
-The permanent planning authorization allows reviewed manifests to be published directly. Manifests start with `review_state: "approved"` only after the audit and combined graph are complete. The historical Subscriptions manifest and its digest are unchanged.
+The permanent planning authorization allows reviewed manifests to be published directly. Manifests start with `review_state: "approved"` only after the audit and combined graph are complete. Historical Subscriptions publication expectations are preserved as test fixtures; current manifests and the reconciliation overlay reflect the live backlog.
 
 ## Subscriptions pilot: published backlog
 
@@ -109,3 +109,22 @@ Recheck existing issues, PRs and outstanding branches first, including conceptua
 The script targets only `kabutz/kitchensink`. It reads paginated open **and closed** issues; every new issue gets a permanent body marker and module/priority/size/type/status labels. It creates parents before children and prerequisites before dependents, using database IDs (not issue numbers) for native relationships. New leaves with any outstanding prerequisite or unresolved decision start `status:blocked`; only leaves verified unblocked on the audited baseline start `status:ready`. Parents stay in backlog. For another authorized module, pass `--manifest PATH` to validate and publish that exact manifest.
 
 The publisher checkpoints the mapping immediately after each creation and paces writes sequentially. On interruption, rerun with the same approved manifest: confirmed markers are adopted, missing relations are added, and closed or human-edited issues are not reopened, relabeled or overwritten. A conflicting marker or mapping, unsupported relation endpoint, moved master, rate limit or permission failure stops the run. For a rate limit, wait until GitHub's retry/reset time; for conflicting records, reconcile them before restarting rather than making replacement issues.
+
+## Continuous reconciliation
+
+Follow the [planning agent reconciliation contract](../../specs/agents/09-planning.md#continuous-dependency-reconciliation--mandatory-normal-planning-work) at session start and after prerequisite closure/merge. Compare actual integrated APIs/tests and merged PRs, including squash merges; labels and ancestry alone do not establish readiness. A merged PROPOSED contract is not an implemented API.
+
+The [2026-12-15 full audit](reconciliation/2026-12-15.json) records every initially blocked issue, its specific evidence, bounded scope and minimal native prerequisites. The [follow-up queue](reconciliation-queue.json) retains split acceptance and missing owner reviews/producer implementations. The reviewed overlay supersedes historical generic manifest assessments; it is not permission for automatic promotion from a closed dependency alone.
+
+```sh
+python3 docs/planning/publish.py --check-all
+python3 docs/planning/reconcile.py            # offline completeness and combined graph
+python3 -B -m unittest discover -s docs/planning -p 'test_*.py'
+# After human/agent source inspection and idempotent publication of new packages:
+python3 docs/planning/reconcile.py --apply    # direct corrections; shared dispatcher lock
+scripts/look-for-issues.sh
+```
+
+Application re-reads each issue under the dispatcher lock, preserves active/review/closed issues and concurrently revised bodies, applies native edges before readiness, retains original publication text as historical context, and writes a read-back journal. It does not merge code, claim work or infer readiness. Each issue mutation releases the lock before the next, allowing implementation dispatch between changes. If a lock or API update fails, reconcile the recorded outcome before resuming; never delete another session's lock.
+
+Publisher regression tests use the frozen historical Subscriptions/Assets inputs in `fixtures/` so updating live queues does not change the publisher safety tests or their expected outcomes. The combined-graph test still validates all current manifests.

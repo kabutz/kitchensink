@@ -575,7 +575,7 @@ class FulfillmentServiceTest {
                 () -> fulfillment.searchReturns(VIEWER, 1, "", null, 0, 101));
     }
 
-    /** FF-STOCK-01/02: public effects expose immutable signed costs and original issue genealogy. */
+    /** FF-STOCK-01/02: physical disposition exposes stock effects without implying a Sales credit or refund. */
     @Test
     void stockEffectReadsExposeExactIssueRestockAndScrapWithoutPosting() throws Exception {
         long wave = fulfillment.createPickWave(ADMIN, 1, "FF-EFFECT-WAVE-" + suffix, orderId,
@@ -613,6 +613,7 @@ class FulfillmentServiceTest {
                 "FF-EFFECT-SOURCE-" + suffix, "Partial customer return",
                 List.of(new SalesReturnLineRequest(1, new BigDecimal("0.5"))));
         sales.decideReturn(ADMIN, 1, authorization, true, "Approved");
+        var approvedReturn = sales.returnAuthorization(VIEWER, 1, authorization);
         long scrap = fulfillment.receiveReturn(ADMIN, 1, "FF-EFFECT-SCRAP-" + suffix, authorization,
                 List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
         assertTrue(fulfillment.returnStockEffects(VIEWER, 1, scrap).isEmpty());
@@ -652,6 +653,7 @@ class FulfillmentServiceTest {
         fulfillment.postReturnDisposition(ADMIN, 1, restock, binId, DATE);
         assertEquals(issueEffects, fulfillment.shipmentStockEffects(VIEWER, 1, shipment));
         assertEquals(returned, fulfillment.returnStockEffects(VIEWER, 1, restock).getFirst());
+        assertEquals(approvedReturn, sales.returnAuthorization(VIEWER, 1, authorization));
         assertEquals(value, inventory.valuation(VIEWER, 1, null));
         assertEquals(history, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history WHERE entity_id = 1",
                 Integer.class));
@@ -705,6 +707,11 @@ class FulfillmentServiceTest {
 
         sales.releaseReservation(ADMIN, 1, secondReservationId, "Simulated downstream reservation loss.");
         InventoryBalance beforeIssue = stockBalance();
+        int historyBeforeFailure = jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'SHIPMENT' AND document_id = ?",
+                Integer.class, shipmentId);
+        int auditBeforeFailure = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        var shipmentHistoryBeforeFailure = fulfillment.shipment(VIEWER, 1, shipmentId).history();
         assertThrows(IllegalArgumentException.class,
                 () -> fulfillment.confirmShipment(ADMIN, 1, shipmentId));
 
@@ -716,6 +723,11 @@ class FulfillmentServiceTest {
         assertEquals("ACTIVE", sales.reservations(VIEWER, 1, orderId).stream()
                 .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow().status());
         assertEquals("PACKED", fulfillment.shipment(VIEWER, 1, shipmentId).status());
+        assertEquals(shipmentHistoryBeforeFailure, fulfillment.shipment(VIEWER, 1, shipmentId).history());
+        assertEquals(historyBeforeFailure, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'SHIPMENT' AND document_id = ?",
+                Integer.class, shipmentId));
+        assertEquals(auditBeforeFailure, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
     }
 
     /** Verifies failed packing, missing references, entity isolation, search bounds and wave cancellation. */
@@ -738,6 +750,100 @@ class FulfillmentServiceTest {
                         .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow()
                         .inventoryReservationId()).status());
         assertNotEquals(0, fulfillment.searchPickWaves(VIEWER, 1, "FF-CANCEL", null, 0, 10).total());
+    }
+
+    /** FF-WAVE-CANCEL-01: cancellation history, entity access and shipment state remain consistent on retries. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void waveCancellationIsEntityScopedIdempotentAndPreservesShipmentHistory() {
+        long cancelledWave = fulfillment.createPickWave(ADMIN, 1, "FF-CANCEL-EVIDENCE-W-" + suffix,
+                orderId, List.of(firstReservationId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history WHERE entity_id = 1 "
+                + "AND document_type = 'PICK_WAVE' AND document_id = ?", Integer.class, cancelledWave));
+        assertThrows(SecurityException.class,
+                () -> fulfillment.cancelPickWave(VIEWER, 1, cancelledWave, "Viewer cannot cancel."));
+        assertEquals(PickWaveStatus.DRAFT, fulfillment.pickWave(VIEWER, 1, cancelledWave).status());
+
+        String otherCode = "FF-CANCEL-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other cancellation books", "GBP");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.pickWave(ADMIN, otherEntity, cancelledWave));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, otherEntity, cancelledWave, "Wrong entity."));
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class,
+                () -> fulfillment.pickWave(VIEWER, otherEntity, cancelledWave));
+        assertThrows(SecurityException.class,
+                () -> fulfillment.cancelPickWave(VIEWER, otherEntity, cancelledWave, "Wrong entity."));
+
+        fulfillment.releasePickWave(ADMIN, 1, cancelledWave);
+        assertEquals(PickWaveStatus.OPEN, fulfillment.pickWave(VIEWER, 1, cancelledWave).status());
+        InventoryBalance beforeCancellation = stockBalance();
+        fulfillment.cancelPickWave(ADMIN, 1, cancelledWave, "Order re-planned.");
+        assertEquals(PickWaveStatus.CANCELLED, fulfillment.pickWave(VIEWER, 1, cancelledWave).status());
+        var releasedReservation = sales.reservations(VIEWER, 1, orderId).stream()
+                .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow();
+        assertEquals("RELEASED", releasedReservation.status());
+        assertEquals("RELEASED", inventory.reservation(VIEWER, 1,
+                releasedReservation.inventoryReservationId()).status());
+        assertEquals(List.of("DRAFT", "OPEN", "CANCELLED"), jdbc.queryForList("SELECT to_status "
+                + "FROM fulfillment_document_history WHERE entity_id = 1 AND document_type = 'PICK_WAVE' "
+                + "AND document_id = ? ORDER BY occurred_at, id", String.class, cancelledWave));
+        assertEquals("OPEN", jdbc.queryForObject("SELECT from_status FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ? "
+                + "AND to_status = 'CANCELLED'", String.class, cancelledWave));
+        assertEquals("admin", jdbc.queryForObject("SELECT actor_id FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ? "
+                + "AND to_status = 'CANCELLED'", String.class, cancelledWave));
+        assertEquals("Order re-planned.", jdbc.queryForObject("SELECT detail FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ? "
+                + "AND to_status = 'CANCELLED'", String.class, cancelledWave));
+        InventoryBalance afterCancellation = stockBalance();
+        assertEquals(beforeCancellation.onHand(), afterCancellation.onHand());
+        assertEquals(beforeCancellation.reserved().subtract(BigDecimal.ONE.setScale(6)), afterCancellation.reserved());
+
+        int historyAfterCancellation = jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ?",
+                Integer.class, cancelledWave);
+        int auditAfterCancellation = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        fulfillment.cancelPickWave(ADMIN, 1, cancelledWave, "Order re-planned.");
+        assertEquals(historyAfterCancellation, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ?",
+                Integer.class, cancelledWave));
+        assertEquals(auditAfterCancellation, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createShipment(ADMIN, 1,
+                "FF-CANCELLED-SHIP-" + suffix, cancelledWave, "Receiving desk", "10 Example Street",
+                "Bonn", "53111", "DE"));
+        assertEquals(0, fulfillment.searchShipments(VIEWER, 1, "FF-CANCELLED-SHIP-" + suffix,
+                null, 0, 10).total());
+
+        long pickedWave = fulfillment.createPickWave(ADMIN, 1, "FF-CANCEL-SHIP-W-" + suffix,
+                orderId, List.of(secondReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, pickedWave);
+        fulfillment.recordPick(ADMIN, 1, pickedWave, 1, BigDecimal.ONE);
+        long shipmentId = openPackedShipment(pickedWave, "FF-CANCEL-SHIP-" + suffix);
+        var packedShipment = fulfillment.shipment(VIEWER, 1, shipmentId);
+        assertEquals(List.of("PACKING", "PACKED"), packedShipment.history().stream()
+                .map(event -> event.toStatus()).toList());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, 1, pickedWave, "Already picked."));
+        assertEquals(PickWaveStatus.PICKED, fulfillment.pickWave(VIEWER, 1, pickedWave).status());
+        assertEquals(packedShipment, fulfillment.shipment(VIEWER, 1, shipmentId));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.shipment(ADMIN, otherEntity, shipmentId));
+        assertThrows(SecurityException.class, () -> fulfillment.shipment(VIEWER, otherEntity, shipmentId));
+
+        fulfillment.confirmShipment(ADMIN, 1, shipmentId);
+        fulfillment.dispatchShipment(ADMIN, 1, shipmentId);
+        var dispatchedShipment = fulfillment.shipment(VIEWER, 1, shipmentId);
+        assertEquals("IN_TRANSIT", dispatchedShipment.status());
+        assertEquals(List.of("PACKING", "PACKED", "CONFIRMED", "IN_TRANSIT"),
+                dispatchedShipment.history().stream().map(event -> event.toStatus()).toList());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, 1, pickedWave, "Already dispatched."));
+        assertEquals(dispatchedShipment, fulfillment.shipment(VIEWER, 1, shipmentId));
     }
 
     /** FF-RETURN-VALID-01: malformed null payloads reject with a business error and preserve retry eligibility. */

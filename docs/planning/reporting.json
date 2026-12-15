@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/24-*.md",
   "epic": {
     "id": "KS-24",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Register reporting module and public read APIs",
-      "assessment": "No erp-reporting module is implemented or registered. The executive dashboard and module reports need real public-service data.",
+      "objective": "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
+      "assessment": "Reporting module is absent, but its ledger-only proposal uses stable Platform/Accounting contracts and needs no Workflow dependency. Only Core/Finance statement/snapshot reviews remain. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete register reporting module and public read apis without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:reporting"
       ],
       "files": [
-        "erp-reporting/src/main/java"
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-accounting/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for register reporting module and public read apis is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Register reporting module and public read APIs: positive, negative, duplicate and boundary behavior",
@@ -101,8 +99,14 @@
       },
       "depends_on": [],
       "gates": [
-        "Workflow and reporting public-service contracts"
-      ]
+        "Reporting module is absent, but its ledger-only proposal uses stable Platform/Accounting contracts and needs no Workflow dependency. Only Core/Finance statement/snapshot reviews remain."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-001",
+        "KS-REC-002"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-24-002",
@@ -113,13 +117,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Implement executive dashboard and reconciliation KPIs",
-      "assessment": "No erp-reporting module is implemented or registered. The executive dashboard and module reports need real public-service data.",
+      "objective": "Deliver exact ledger dashboard/result and balance-check labels only once Reporting is available; retain broader KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
+      "assessment": "The first real Reporting query/registration is missing; full operational KPI denominators are not available. Workflow is not required merely to display true ledger results. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete implement executive dashboard and reconciliation kpis without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Deliver exact ledger dashboard/result and balance-check labels only once Reporting is available; retain broader KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -133,18 +135,17 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:reporting"
       ],
       "files": [
-        "erp-reporting/src/main/java"
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md"
       ],
       "acceptance": [
-        "Observable behavior for implement executive dashboard and reconciliation kpis is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Deliver exact ledger dashboard/result and balance-check labels only once Reporting is available; retain broader KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Implement executive dashboard and reconciliation KPIs: positive, negative, duplicate and boundary behavior",
@@ -157,10 +158,17 @@
         "tests": 360,
         "docs": 45
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-24-001"
+      ],
       "gates": [
-        "Workflow and reporting public-service contracts"
-      ]
+        "The first real Reporting query/registration is missing; full operational KPI denominators are not available. Workflow is not required merely to display true ledger results."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-015"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-24-003",
@@ -171,13 +179,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add departmental reports and parameter validation",
-      "assessment": "No erp-reporting module is implemented or registered. The executive dashboard and module reports need real public-service data.",
+      "objective": "Implement one named real departmental read/report at a time after the Reporting foundation; specify its actual producer, date/quantity/currency denominator before dispatch. Do not query foreign tables.",
+      "assessment": "Departmental public data exist unevenly, but no Reporting module/API or agreed metric denominators are integrated. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add departmental reports and parameter validation without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Implement one named real departmental read/report at a time after the Reporting foundation; specify its actual producer, date/quantity/currency denominator before dispatch. Do not query foreign tables.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -191,18 +197,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:reporting"
       ],
       "files": [
-        "erp-reporting/src/main/java"
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "specs/24-reporting.md"
       ],
       "acceptance": [
-        "Observable behavior for add departmental reports and parameter validation is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Implement one named real departmental read/report at a time after the Reporting foundation; specify its actual producer, date/quantity/currency denominator before dispatch. Do not query foreign tables.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add departmental reports and parameter validation: positive, negative, duplicate and boundary behavior",
@@ -215,10 +221,15 @@
         "tests": 400,
         "docs": 55
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-24-001"
+      ],
       "gates": [
-        "Workflow and reporting public-service contracts"
-      ]
+        "Departmental public data exist unevenly, but no Reporting module/API or agreed metric denominators are integrated."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-24-004",
@@ -229,13 +240,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add safe CSV export and printable drilldown",
-      "assessment": "No erp-reporting module is implemented or registered. The executive dashboard and module reports need real public-service data.",
+      "objective": "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters after query/registration. Unsupported drilldown is explicitly deferred to source-detail contracts.",
+      "assessment": "No Reporting DTO/route exists yet. CSV serialization is independent of Workflow, but needs the accepted real query to prevent duplicate SQL. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add safe csv export and printable drilldown without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters after query/registration. Unsupported drilldown is explicitly deferred to source-detail contracts.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -249,18 +258,17 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:reporting"
       ],
       "files": [
-        "erp-reporting/src/main/java"
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md"
       ],
       "acceptance": [
-        "Observable behavior for add safe csv export and printable drilldown is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters after query/registration. Unsupported drilldown is explicitly deferred to source-detail contracts.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add safe CSV export and printable drilldown: positive, negative, duplicate and boundary behavior",
@@ -273,10 +281,17 @@
         "tests": 440,
         "docs": 25
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-24-001"
+      ],
       "gates": [
-        "Workflow and reporting public-service contracts"
-      ]
+        "No Reporting DTO/route exists yet. CSV serialization is independent of Workflow, but needs the accepted real query to prevent duplicate SQL."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-015"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-24-005",
@@ -287,13 +302,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify report totals and cross-entity isolation",
-      "assessment": "No erp-reporting module is implemented or registered. The executive dashboard and module reports need real public-service data.",
+      "objective": "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
+      "assessment": "The Reporting query is absent, so current QA cannot assert its behavior. Complete unrelated workflow families are not a prerequisite for ledger query tests. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify report totals and cross-entity isolation without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -307,18 +320,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:reporting"
       ],
       "files": [
-        "erp-reporting/src/main/java"
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-accounting/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify report totals and cross-entity isolation is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify report totals and cross-entity isolation: positive, negative, duplicate and boundary behavior",
@@ -327,14 +340,19 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 340,
-        "tests": 480,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-24-001"
+      ],
       "gates": [
-        "Workflow and reporting public-service contracts"
-      ]
+        "The Reporting query is absent, so current QA cannot assert its behavior. Complete unrelated workflow families are not a prerequisite for ledger query tests."
+      ],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "blocked"
     }
   ]
 }

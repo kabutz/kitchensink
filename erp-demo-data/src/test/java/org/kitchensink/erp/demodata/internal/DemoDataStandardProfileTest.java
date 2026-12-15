@@ -33,6 +33,7 @@ class DemoDataStandardProfileTest {
 
         assertEquals("master-and-scenarios-v9", run.version());
         assertEquals(DemoProfile.STANDARD, run.profile());
+        DemoScenarioManifestAssertions.assertManifest(run, 100);
         assertEquals(3, run.entities());
         assertEquals(12_000, run.skus());
         assertEquals(8_000, run.customers());
@@ -72,6 +73,8 @@ class DemoDataStandardProfileTest {
         assertEquals(600, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
+        assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(run, demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
         assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 }

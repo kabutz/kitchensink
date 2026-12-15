@@ -25,6 +25,8 @@ import org.kitchensink.erp.inventory.api.InventoryBalance;
 import org.kitchensink.erp.inventory.api.InventoryBin;
 import org.kitchensink.erp.inventory.api.InventoryCount;
 import org.kitchensink.erp.inventory.api.InventoryCountLine;
+import org.kitchensink.erp.inventory.api.InventoryDocumentHistory;
+import org.kitchensink.erp.inventory.api.InventoryDocumentType;
 import org.kitchensink.erp.inventory.api.InventoryLot;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
 import org.kitchensink.erp.inventory.api.InventoryMovementLine;
@@ -914,6 +916,35 @@ public class JdbcInventoryService implements InventoryService {
                 entityId, countId);
         return new InventoryCount(header.id(), header.entityId(), header.reference(), header.binId(),
                 header.binCode(), header.date(), header.status(), lines);
+    }
+
+    @Override
+    public List<InventoryDocumentHistory> documentHistory(Actor actor, long entityId,
+                                                           InventoryDocumentType documentType, long documentId) {
+        authorizeRead(actor, entityId);
+        if (documentType == null || documentId < 1) {
+            throw new IllegalArgumentException("Inventory document identity is invalid.");
+        }
+        int documentExists = switch (documentType) {
+            case RECEIPT -> jdbc.queryForObject("SELECT COUNT(*) FROM inventory_receipt "
+                    + "WHERE entity_id = ? AND id = ?", Integer.class, entityId, documentId);
+            case TRANSFER -> jdbc.queryForObject("SELECT COUNT(*) FROM inventory_transfer "
+                    + "WHERE entity_id = ? AND id = ?", Integer.class, entityId, documentId);
+            case COUNT -> jdbc.queryForObject("SELECT COUNT(*) FROM inventory_count "
+                    + "WHERE entity_id = ? AND id = ?", Integer.class, entityId, documentId);
+        };
+        if (documentExists == 0) {
+            throw new IllegalArgumentException("Inventory document not found.");
+        }
+        return List.copyOf(jdbc.query("SELECT entity_id, document_type, document_id, revision, from_status, "
+                        + "to_status, changed_by, changed_at, reason FROM inventory_document_history "
+                        + "WHERE entity_id = ? AND document_type = ? AND document_id = ? ORDER BY revision",
+                (rs, row) -> new InventoryDocumentHistory(rs.getLong("entity_id"),
+                        InventoryDocumentType.valueOf(rs.getString("document_type")),
+                        rs.getLong("document_id"), rs.getInt("revision"), rs.getString("from_status"),
+                        rs.getString("to_status"), rs.getString("changed_by"),
+                        rs.getTimestamp("changed_at").toInstant(), rs.getString("reason")),
+                entityId, documentType.name(), documentId));
     }
 
     @Override

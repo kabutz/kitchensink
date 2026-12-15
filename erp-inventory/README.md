@@ -43,6 +43,14 @@ Document transitions:
 | Count | DRAFT → POSTED or CANCELLED | Posting applies recorded variances and records movement/history atomically. |
 | Movement | Immutable after posting | Correct an issue with a bounded return or compensating adjustment/transfer; no posted movement is edited or deleted. |
 
+Receipt, transfer and count detail pages show a revision-ordered status timeline
+from `inventory_document_history`, including the stored actor, event time rendered
+in the entity timezone and reason. `InventoryService.documentHistory(actor, entityId, documentType,
+documentId)` checks entity access and document ownership and returns only these
+three document types; reservation history is not exposed by this query. The
+timeline is lifecycle history, not a new approval gate or a per-field audit of
+draft count-line edits.
+
 Only administrators mutate inventory. Read access is checked through Platform
 for every entity-scoped operation, and each mutation plus its Platform audit
 event shares a local transaction. Entity-row locking serializes balance
@@ -113,6 +121,7 @@ Changed selections under the same key fail without creating another movement.
 | INV-IDEM-02 | InventoryServiceTest.issueRetryChecksSelectionsAndAggregatesRepeatedSkuLines: grouped quantity retry, changed date/bin/lot/serial rejected |
 | INV-ALLOC-01 | InventoryServiceTest.inactiveStorageCannotSatisfyReservationsAndFailureLeavesNoAllocation: disabled bin/warehouse, no failed reservation, recovery |
 | INV-ALLOC-02 | InventoryServiceTest.concurrentReservationsRejectOversell: synchronized competing requests, one succeeds, exact reserved/available balances |
+| INV-DOC-HISTORY-01 | InventoryServiceTest.documentHistoryReturnsRevisionOrderedReceiptTransferAndCountEvents and documentHistoryRejectsMissingForeignAndInaccessibleDocuments; InventoryWebTest.receiptTransferAndCountDetailsRenderStatusHistory |
 
 Existing tests also cover FIFO partial depletion, conversion, lot expiry, serial
 uniqueness, transfers, counts, adjustments, returns, permission/entity checks and

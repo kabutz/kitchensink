@@ -1,0 +1,574 @@
+{
+  "audit_sha": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "before_counts": {
+    "core": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 24,
+      "review": 0,
+      "backlog": 0,
+      "total": 24
+    },
+    "finance": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 9,
+      "review": 0,
+      "backlog": 0,
+      "total": 9
+    },
+    "logistics": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 7,
+      "review": 0,
+      "backlog": 0,
+      "total": 7
+    },
+    "manufacturing": {
+      "ready": 0,
+      "in-progress": 1,
+      "blocked": 6,
+      "review": 2,
+      "backlog": 0,
+      "total": 9
+    },
+    "operations": {
+      "ready": 3,
+      "in-progress": 1,
+      "blocked": 4,
+      "review": 0,
+      "backlog": 0,
+      "total": 8
+    },
+    "integration": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 23,
+      "review": 0,
+      "backlog": 5,
+      "total": 28
+    },
+    "junie-qa": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 5,
+      "review": 4,
+      "backlog": 0,
+      "total": 9
+    },
+    "ui": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 4,
+      "review": 0,
+      "backlog": 0,
+      "total": 4
+    }
+  },
+  "after_counts": {
+    "core": {
+      "ready": 23,
+      "in-progress": 1,
+      "blocked": 7,
+      "review": 0,
+      "backlog": 0,
+      "total": 31
+    },
+    "finance": {
+      "ready": 12,
+      "in-progress": 0,
+      "blocked": 4,
+      "review": 0,
+      "backlog": 0,
+      "total": 16
+    },
+    "logistics": {
+      "ready": 11,
+      "in-progress": 0,
+      "blocked": 3,
+      "review": 0,
+      "backlog": 0,
+      "total": 14
+    },
+    "manufacturing": {
+      "ready": 1,
+      "in-progress": 1,
+      "blocked": 8,
+      "review": 3,
+      "backlog": 0,
+      "total": 13
+    },
+    "operations": {
+      "ready": 8,
+      "in-progress": 1,
+      "blocked": 1,
+      "review": 0,
+      "backlog": 0,
+      "total": 10
+    },
+    "integration": {
+      "ready": 13,
+      "in-progress": 0,
+      "blocked": 21,
+      "review": 0,
+      "backlog": 0,
+      "total": 34
+    },
+    "junie-qa": {
+      "ready": 5,
+      "in-progress": 0,
+      "blocked": 3,
+      "review": 4,
+      "backlog": 0,
+      "total": 12
+    },
+    "ui": {
+      "ready": 3,
+      "in-progress": 1,
+      "blocked": 1,
+      "review": 0,
+      "backlog": 0,
+      "total": 5
+    }
+  },
+  "promoted": [
+    11,
+    13,
+    27,
+    39,
+    40,
+    42,
+    47,
+    48,
+    49,
+    50,
+    55,
+    57,
+    58,
+    63,
+    65,
+    66,
+    73,
+    74,
+    82,
+    87,
+    90,
+    95,
+    97,
+    98,
+    106,
+    112,
+    119,
+    120,
+    129,
+    135,
+    136,
+    137,
+    143,
+    176,
+    184,
+    193,
+    194,
+    226,
+    227,
+    228,
+    234,
+    236,
+    237,
+    238,
+    244,
+    245,
+    246,
+    251,
+    253,
+    254,
+    305
+  ],
+  "removed_edges": [
+    [
+      13,
+      5
+    ],
+    [
+      13,
+      6
+    ],
+    [
+      14,
+      6
+    ],
+    [
+      14,
+      7
+    ],
+    [
+      31,
+      26
+    ],
+    [
+      33,
+      23
+    ],
+    [
+      33,
+      24
+    ],
+    [
+      154,
+      153
+    ],
+    [
+      154,
+      336
+    ],
+    [
+      162,
+      154
+    ],
+    [
+      162,
+      161
+    ],
+    [
+      162,
+      336
+    ],
+    [
+      167,
+      305
+    ],
+    [
+      263,
+      25
+    ],
+    [
+      263,
+      33
+    ],
+    [
+      264,
+      263
+    ],
+    [
+      265,
+      28
+    ],
+    [
+      305,
+      304
+    ]
+  ],
+  "initial_blocked_count": 82,
+  "new_leaves": 36,
+  "new_ready_leaves": [
+    346,
+    347,
+    348,
+    349,
+    350,
+    351,
+    352,
+    353,
+    354,
+    355,
+    356,
+    357,
+    361,
+    362,
+    364,
+    365,
+    366,
+    368,
+    369,
+    370,
+    371
+  ],
+  "classification_errors": [],
+  "protected": [],
+  "native_cycles": [],
+  "ranked_bottlenecks": [
+    {
+      "number": 305,
+      "downstream": 29,
+      "title": "[KS-00-005] Adopt verified ordering for later-arriving lower-version Flyway migrations"
+    },
+    {
+      "number": 353,
+      "downstream": 24,
+      "title": "[KS-REC-008] Review Logistics physical-evidence semantics for shipment posting and genealogy"
+    },
+    {
+      "number": 351,
+      "downstream": 22,
+      "title": "[KS-REC-006] Review Core transaction semantics for shipment posting and genealogy"
+    },
+    {
+      "number": 352,
+      "downstream": 17,
+      "title": "[KS-REC-007] Review Finance COGS semantics for shipment posting and genealogy"
+    },
+    {
+      "number": 372,
+      "downstream": 16,
+      "title": "[KS-REC-016] Implement atomic shipment confirmation and COGS posting"
+    },
+    {
+      "number": 207,
+      "downstream": 15,
+      "title": "[KS-23-001] Register workflow module and migration block"
+    },
+    {
+      "number": 348,
+      "downstream": 10,
+      "title": "[KS-REC-003] Review Integration ownership in the fixed-asset posting proposal"
+    },
+    {
+      "number": 349,
+      "downstream": 10,
+      "title": "[KS-REC-004] Review Operations ownership in the fixed-asset posting proposal"
+    },
+    {
+      "number": 350,
+      "downstream": 10,
+      "title": "[KS-REC-005] Review Core ownership in the fixed-asset posting proposal"
+    },
+    {
+      "number": 29,
+      "downstream": 9,
+      "title": "[KS-19-007] Agree the fixed-asset posting map and ownership of acquisition sources"
+    },
+    {
+      "number": 346,
+      "downstream": 8,
+      "title": "[KS-REC-001] Review Reporting graph and repeatable-read composition"
+    },
+    {
+      "number": 347,
+      "downstream": 8,
+      "title": "[KS-REC-002] Review Reporting statement meanings and monetary boundaries"
+    },
+    {
+      "number": 30,
+      "downstream": 7,
+      "title": "[KS-19-008] Resolve asset posting accounts from the selected entity's chart"
+    },
+    {
+      "number": 31,
+      "downstream": 7,
+      "title": "[KS-19-009] Read stable, entity-scoped financial facts for one asset event"
+    },
+    {
+      "number": 216,
+      "downstream": 7,
+      "title": "[KS-24-001] Register reporting module and public read APIs"
+    },
+    {
+      "number": 32,
+      "downstream": 6,
+      "title": "[KS-19-010] Capitalize one verified acquisition without booking the purchase twice"
+    },
+    {
+      "number": 336,
+      "downstream": 5,
+      "title": "[KS-14-005] Agree evidence-backed production genealogy and recall read contracts"
+    },
+    {
+      "number": 361,
+      "downstream": 5,
+      "title": "[KS-REC-018] Agree finished-receipt cost and WIP source semantics"
+    },
+    {
+      "number": 377,
+      "downstream": 4,
+      "title": "[KS-REC-017] Implement actual work-order component issue and finished receipt"
+    },
+    {
+      "number": 13,
+      "downstream": 3,
+      "title": "[KS-20-008] Resolve a renewal preview to a stable billing source"
+    },
+    {
+      "number": 209,
+      "downstream": 3,
+      "title": "[KS-23-003] Add stock-cost ledger and batch failure recovery"
+    },
+    {
+      "number": 356,
+      "downstream": 3,
+      "title": "[KS-REC-011] Publish Inventory-owned quality hold and release contract"
+    },
+    {
+      "number": 359,
+      "downstream": 3,
+      "title": "[KS-REC-014] Register the integrated Quality module through Core composition"
+    },
+    {
+      "number": 360,
+      "downstream": 3,
+      "title": "[KS-REC-015] Register the first read-only Reporting implementation"
+    },
+    {
+      "number": 362,
+      "downstream": 3,
+      "title": "[KS-REC-023] Persist receipt-linked inspection plans and findings"
+    },
+    {
+      "number": 366,
+      "downstream": 3,
+      "title": "[KS-REC-029] Agree subscription preview to invoice tax and source semantics"
+    },
+    {
+      "number": 380,
+      "downstream": 3,
+      "title": "[KS-REC-019] Expose persisted production genealogy from actual runs"
+    },
+    {
+      "number": 33,
+      "downstream": 2,
+      "title": "[KS-19-011] Run approved depreciation and impairment charges for a capitalized asset-period"
+    },
+    {
+      "number": 98,
+      "downstream": 2,
+      "title": "[KS-07-004] Verify procurement-to-ledger contract handoff"
+    },
+    {
+      "number": 307,
+      "downstream": 2,
+      "title": "Assess exact-version third-party license compatibility"
+    },
+    {
+      "number": 308,
+      "downstream": 2,
+      "title": "Complete third-party license texts and attribution"
+    },
+    {
+      "number": 309,
+      "downstream": 2,
+      "title": "Verify third-party corresponding-source availability"
+    },
+    {
+      "number": 355,
+      "downstream": 2,
+      "title": "[KS-REC-010] Resolve the metered mid-cycle proration policy"
+    },
+    {
+      "number": 357,
+      "downstream": 2,
+      "title": "[KS-REC-012] Resolve persisted service scheduling ownership"
+    },
+    {
+      "number": 373,
+      "downstream": 2,
+      "title": "[KS-REC-020] Implement stable Inventory trace evidence snapshots"
+    },
+    {
+      "number": 374,
+      "downstream": 2,
+      "title": "[KS-REC-021] Expose delivered-lot proof and customer evidence through Fulfillment"
+    },
+    {
+      "number": 376,
+      "downstream": 2,
+      "title": "[KS-REC-022] Enforce accepted Inventory quality holds atomically"
+    },
+    {
+      "number": 379,
+      "downstream": 2,
+      "title": "[KS-REC-030] Complete subscription financial consumer handoff"
+    },
+    {
+      "number": 14,
+      "downstream": 1,
+      "title": "[KS-20-002] Prorate an upgrade or downgrade from its effective service day"
+    },
+    {
+      "number": 27,
+      "downstream": 1,
+      "title": "[KS-19-005] Review impairment decisions and service history on the asset detail screen"
+    },
+    {
+      "number": 135,
+      "downstream": 1,
+      "title": "[KS-12-001] Complete supplier invoice and credit replay safeguards"
+    },
+    {
+      "number": 160,
+      "downstream": 1,
+      "title": "[KS-15-002] Implement inspection plans, results and release/quarantine controls"
+    },
+    {
+      "number": 162,
+      "downstream": 1,
+      "title": "[KS-15-004] Add recall genealogy and delivered-lot trace reports"
+    },
+    {
+      "number": 168,
+      "downstream": 1,
+      "title": "[KS-16-002] Implement service-ticket lifecycle and technician scheduling"
+    },
+    {
+      "number": 170,
+      "downstream": 1,
+      "title": "[KS-16-004] Add parts consumption, SLA and preventive-maintenance history"
+    },
+    {
+      "number": 208,
+      "downstream": 1,
+      "title": "[KS-23-002] Implement quote-to-cash and purchase-to-pay orchestration"
+    },
+    {
+      "number": 210,
+      "downstream": 1,
+      "title": "[KS-23-004] Implement asset and subscription recurring-billing jobs"
+    },
+    {
+      "number": 246,
+      "downstream": 1,
+      "title": "[KS-27-004] Create distribution archive and release freeze checklist"
+    },
+    {
+      "number": 263,
+      "downstream": 1,
+      "title": "[KS-19-012] Derecognize a disposed asset and record its gain or loss once"
+    },
+    {
+      "number": 264,
+      "downstream": 1,
+      "title": "[KS-19-013] Reconcile the fixed-asset register to posted ledger balances as of a date"
+    },
+    {
+      "number": 310,
+      "downstream": 1,
+      "title": "Complete binary distribution licensing compliance"
+    },
+    {
+      "number": 354,
+      "downstream": 1,
+      "title": "[KS-REC-009] Agree the non-posting payroll to journal handoff"
+    },
+    {
+      "number": 358,
+      "downstream": 1,
+      "title": "[KS-REC-013] Register the integrated Service module through Core composition"
+    },
+    {
+      "number": 364,
+      "downstream": 1,
+      "title": "[KS-REC-027] Agree Projects and Workforce approval-source ownership"
+    },
+    {
+      "number": 370,
+      "downstream": 1,
+      "title": "[KS-REC-035] Decide Treasury payment-batch lifecycle compatibility"
+    },
+    {
+      "number": 371,
+      "downstream": 1,
+      "title": "[KS-REC-036] Decide quote cancellation lifecycle and compatibility"
+    }
+  ],
+  "open_leaf_count": 135,
+  "issue_snapshot_max_updated_at": "2026-12-15T19:02:22Z"
+}

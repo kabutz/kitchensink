@@ -267,7 +267,7 @@ on-hand quantity is not a trace prerequisite.
 | Logistics / Inventory | Stable trace snapshot/pagination; explicit production issue retry contract; accepted compensation for finished-receipt corrections; functional-currency/WIP cost input contract. |
 | Logistics / Fulfillment | Complete shipment/serial evidence search, customer-account snapshot, delivery proof and stable pagination; return/reversal lookup for a known production serial. |
 | Quality | Persisted immutable report reader/writer, bounded evidence aggregation, role/entity checks, complete-vs-incomplete errors, retry and historical report retention. |
-| Core / Integration | Register module APIs only after review; agree deterministic fresh and populated previous-`V25001` upgrade/discovery, no out-of-order workaround. Recheck candidate Manufacturing `V14005` and Quality `V15003` at implementation time. |
+| Core / Integration | Register module APIs only after review; verify explicit paths on fresh and populated previous-`V25001` databases under the configured out-of-order policy. Recheck candidate Manufacturing `V14005` and Quality `V15005` at implementation time. |
 | Planning | Split #154 into independent producer execution, genealogy and cost leaves if its agreed production scope exceeds 1,000 production LOC; attach all merged producer/evidence/migration prerequisites to #162 before marking it Ready. |
 
 Rule IDs proposed for future leaves: `MFG-GENEALOGY-01` actual movement linkage;

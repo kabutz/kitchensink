@@ -50,14 +50,38 @@ is not a production security boundary or an ERP feature baseline.
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed assets, diagnostic ticket/SLA snapshots and issue #169's persisted RMA/history with non-posting covered-charge candidates through module-local V16001–V16005. Service passes 69 focused tests; RMA receipt records Service custody only, not stock or financial effects. Its migrations remain outside app discovery because they are lower than V25001 and the upgrade path is pending. Registration awaits contract review and an owner-approved migration-upgrade path. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sampling/recall previews and adds issue #161's persisted nonconformance, CAPA and supplier complaint history through module-local V15001–V15002; 22 focused tests cover state, retry, entity, role, rollback and file reload. Quality validates new supplier complaints through Procurement and records no stock or monetary effects. Quality's migrations remain outside app Flyway discovery because they are lower than V25001 and the upgrade path is pending. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16004, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sample/recall previews, issue #335's persisted nonconformance/CAPA/supplier history through V15001–V15002, and issue #362's receipt-linked finding-only inspection plans/results through V15003–V15004; all 31 Quality tests pass, and findings do not release or quarantine stock. Service includes delivered-shipment installed assets, tickets/SLA, maintenance, RMA/candidate history and issue #170's Inventory-backed ticket parts links through V16001–V16007; all 77 Service tests pass, with Inventory as the sole physical/FIFO-cost owner. Root/app registration and fresh/previous-`V25001` schema verification remain Core/Integration gates under the configured out-of-order policy. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Quality receipt-line inspection plans and findings — issue #362 — 2026-12-15
+
+`QualityInspectionPlanService` opens receipt-line sampling plans and appends
+evidence-backed cumulative results using the existing pure sample calculator.
+It reads only actual posted Inventory receipts through `InventoryService`;
+Quality persists plan/policy/result evidence under `V15003`–`V15004`, but does not
+change Inventory availability. `SAMPLE_ACCEPTABLE` is not release and
+`SAMPLE_REJECTED` is not quarantine. The service is a module API with no
+Quality HTTP route.
+
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-quality/pom.xml verify javadoc:javadoc` passed all 31 Quality tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+applied the Platform/Catalog/Inventory/Quality migrations through `V15004` in
+temporary databases. `QualityInspectionPlanServiceTest` verifies actual receipt
+ownership, partial/accepted/rejected results, evidence, retries, role/entity
+checks, audit rollback/recovery, concurrency, paging, stock invariance and
+file-backed restart. The app still lacks Quality composition and an explicit
+Flyway location; Core must register and verify fresh and prior-`V25001` schema
+equivalence under the configured out-of-order policy.
+
+`scripts/check-licenses.sh` inspected 1,473 files with 0 errors. All new
+Quality files carry SPDX/provenance headers.
 
 ### Service RMA and covered-charge candidates — issue #169 — 2026-12-15
 
@@ -77,6 +101,32 @@ file-backed restart coverage. `scripts/check-licenses.sh` inspected 1,426
 files with 0 errors. Root app startup, HTTP/CSRF behavior and upgrade from the
 integrated `V25001` revision were not run because Service is unregistered and
 the required deterministic migration plan is not approved.
+### Service ticket part consumption — issue #170 / PR #382 — 2026-12-15
+`ServicePartConsumptionService.consumeParts` now delegates physical quantity
+issues and FIFO valuation to `InventoryService.issue`, then stores a
+ticket/entity-scoped request fingerprint and movement link. Successful issues
+start or resume the Service ticket in the same transaction as the Service
+link and Platform audit. Exact retries read the existing movement; changed
+payloads, invalid roles/entities, inactive SKUs, terminal tickets or
+insufficient stock do not create another movement. `V16006` owns the link and
+`V16007` provides compact Inventory-safe issue references; Inventory remains
+the stock and cost owner.
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-service/pom.xml verify javadoc:javadoc` passed all 77 Service tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+applied all 34 Platform/Catalog/Inventory/Service migrations through
+`V16007`. `ServicePartConsumptionServiceTest` provides eight focused
+integration regressions for FIFO, explicit lot/serial, shortage/audit rollback,
+retry, permissions, concurrency and file-backed shutdown/reopen. The full
+module suite also passes existing SLA and preventive-maintenance history
+tests. Root app startup, HTTP/CSRF, and upgrade from the prior integrated
+`V25001` revision remain unverified because Service is unregistered and Core/
+Integration have not approved the required migration plan.
+`scripts/check-licenses.sh` inspected 1,451 files but exited 1 for the
+pre-existing missing SPDX header in unchanged `scripts/look-for-issues.sh`
+(reported once for the working tree and once for the staged index); see issue
+#337. All new Service files carry the required license/provenance headers.
 ### Quality nonconformance, CAPA and supplier complaint history — issue #161 — 2026-12-15
 
 Quality adds module-owned persisted records and append-only lifecycle history

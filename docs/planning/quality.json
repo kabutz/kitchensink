@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "3f46f9ec6462789349a693dc4ebadfa4a9433b7c",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/15-*.md",
   "epic": {
     "id": "KS-15",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Register quality module and integrate inspection ownership",
-      "assessment": "Quality is outside the reactor and mainly provides inspection-sampling rules. The inspection, quarantine and recall work remains incomplete.",
+      "objective": "Track the original combined acceptance through Core registration KS-REC-014 and independent Quality receipt-inspection KS-REC-023. No Manufacturing edits to root/app are authorized; no existing case service is reimplemented.",
+      "assessment": "Quality #335 case history and V15001-V15002 exist; root/app registration is Core-owned. Generic registration+inspection ownership bundled unrelated responsibilities. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete register quality module and integrate inspection ownership without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Track the original combined acceptance through Core registration KS-REC-014 and independent Quality receipt-inspection KS-REC-023. No Manufacturing edits to root/app are authorized; no existing case service is reimplemented.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,19 @@
       ],
       "role": "06",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:quality"
       ],
       "files": [
-        "erp-quality/src/main/java"
+        "erp-quality/src/main/java",
+        "pom.xml",
+        "erp-app"
       ],
       "acceptance": [
-        "Observable behavior for register quality module and integrate inspection ownership is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Track the original combined acceptance through Core registration KS-REC-014 and independent Quality receipt-inspection KS-REC-023. No Manufacturing edits to root/app are authorized; no existing case service is reimplemented.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Register quality module and integrate inspection ownership: positive, negative, duplicate and boundary behavior",
@@ -101,8 +100,14 @@
       },
       "depends_on": [],
       "gates": [
-        "Split into Core registration leaf and Manufacturing domain leaf (shared contract \u00a76)"
-      ]
+        "Quality #335 case history and V15001-V15002 exist; root/app registration is Core-owned. Generic registration+inspection ownership bundled unrelated responsibilities."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-014",
+        "KS-REC-023"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-15-002",
@@ -113,13 +118,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Implement inspection plans, results and release/quarantine controls",
-      "assessment": "Quality is outside the reactor and mainly provides inspection-sampling rules. The inspection, quarantine and recall work remains incomplete.",
+      "objective": "Retain actual quarantine/atomic release acceptance, depending on receipt inspection and the accepted Inventory enforcement API. Do not implement stock holds inside Quality.",
+      "assessment": "Inventory still has no authoritative quality hold/release gate. Failed sample findings cannot prevent reservations via a Quality shadow table. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete implement inspection plans, results and release/quarantine controls without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain actual quarantine/atomic release acceptance, depending on receipt inspection and the accepted Inventory enforcement API. Do not implement stock holds inside Quality.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -133,18 +136,18 @@
       ],
       "role": "06",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:quality"
       ],
       "files": [
+        "erp-inventory/src/main/java",
         "erp-quality/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for implement inspection plans, results and release/quarantine controls is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain actual quarantine/atomic release acceptance, depending on receipt inspection and the accepted Inventory enforcement API. Do not implement stock holds inside Quality.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Implement inspection plans, results and release/quarantine controls: positive, negative, duplicate and boundary behavior",
@@ -158,7 +161,15 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "Inventory still has no authoritative quality hold/release gate. Failed sample findings cannot prevent reservations via a Quality shadow table."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-022",
+        "KS-REC-023"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-15-003",
@@ -225,14 +236,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add recall genealogy and delivered-lot trace reports",
-      "assessment": "At master 14cfef69da0c5abdbc6acaf1836eaa66539ebc21, the Quality recall calculator is a pure caller-asserted preview. No producer-owned Manufacturing genealogy read contract exists. PR #335 (#161), now merged at 3f46f9ec6462789349a693dc4ebadfa4a9433b7c, adds Quality JDBC/Flyway/JPMS configuration and V15001-V15002. Earlier ready publication omitted these prerequisites; the dispatcher assignment was safely blocked without application changes.",
+      "objective": "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
+      "assessment": "#335/#336 text is merged, but actual Manufacturing run genealogy, stable Inventory snapshots and delivered customer evidence are absent. The broader #154 costing/UI package is not the minimal recall dependency. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Persist evidence-backed recall genealogy and delivered-lot reports through public same-entity Manufacturing, Inventory and Fulfillment contracts. Preserve source event identifiers, capture time, lifecycle/delivery state and immutable historical report evidence.",
-        "Validate referenced entity/SKU/lot/serial ownership through producer APIs; paginate complete evidence. Never treat caller-supplied snapshot assertions or physical shipment issue alone as authoritative genealogy or proof of delivery.",
-        "Traverse multilevel component-to-output genealogy, deduplicate converging paths and shipment/serial evidence, reject relevant cycles, and distinguish incomplete/unavailable evidence from a complete empty result.",
-        "Preserve public APIs, provide permission/entity checks and exact/conflicting retry behavior, and document report meaning, source consistency and limitations.",
-        "Add additive Quality-owned persistence only after the migration gate; verify fresh DB, populated previous-revision upgrade and file-backed reload/restart without touching foreign tables."
+        "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -248,22 +256,18 @@
       ],
       "role": "06",
       "coordination": [
-        "Use integrated #161 / PR #335 infrastructure. Manufacturing owns genealogy under KS-14-005 and the resulting implementation leaves; Logistics owns physical/delivery evidence. Planning rechecks merged APIs and open PR overlap before readiness."
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:quality"
       ],
       "files": [
-        "erp-quality/src/main/java",
-        "erp-quality/src/main/resources/META-INF/kitchensink/quality/db/migration",
-        "erp-quality/src/test/java",
-        "erp-quality/README.md"
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "erp-quality/src/main/java"
       ],
       "acceptance": [
-        "Given verified source lot A -> subassembly B -> finished lot C with customer delivery of C, one persisted report traces A through B/C to the delivered customer/serial evidence without duplicates, including depleted lots.",
-        "Missing, wrong-entity, denied or incomplete source evidence cannot produce a report claiming complete authoritative genealogy; confirmed shipment is distinguished from delivered evidence.",
-        "Reloading the report after restart preserves its recorded evidence and capture time; later returns/reversals do not silently rewrite history. Exact retry is stable, conflicting retry fails without partial report/audit.",
-        "Focused behavioral and database tests cover accepted producer contracts, permissions and failure recovery; the approved fresh/upgrade migration verification passes. No quarantine, stock or financial effects are implied."
+        "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Multilevel and converging genealogy; direct-source delivery; duplicate edges/serials; reachable/disconnected cycles; depleted lots",
@@ -276,19 +280,18 @@
         "tests": 500,
         "docs": 60
       },
-      "depends_on": [
-        "KS-15-003"
-      ],
+      "depends_on": [],
       "gates": [
-        "PR #335 is merged at 3f46f9ec6462789349a693dc4ebadfa4a9433b7c; verify its Quality infrastructure in the new issue baseline and branch from current origin/master. The missing genealogy contract remains blocking.",
-        "KS-14-005 must resolve the public evidence contracts. Replace/supplement the #154 dependency with all resulting producer implementation leaves; accepted documentation alone is not an available API.",
-        "Core must confirm canonical Quality registration and lower-version migration upgrade policy (KS-00-005 / #305 and the split of #159). Use the next unused V15 migration after integrated V15001-V15002 (candidate V15003 only after recheck), never rewrite applied migrations or enable outOfOrder here.",
-        "Re-audit delivered customer/serial evidence and report size after contract acceptance; publish missing owner-scoped prerequisites or split this issue before ready if it exceeds 1,000 production LOC."
+        "#335/#336 text is merged, but actual Manufacturing run genealogy, stable Inventory snapshots and delivered customer evidence are absent. The broader #154 costing/UI package is not the minimal recall dependency."
       ],
       "external_depends_on": [
-        "KS-14-004",
-        "KS-14-005"
-      ]
+        "KS-REC-019",
+        "KS-REC-020",
+        "KS-REC-021",
+        "KS-REC-014"
+      ],
+      "kind": "implementation",
+      "reconciliation_status": "blocked"
     }
   ]
 }

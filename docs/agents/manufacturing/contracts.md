@@ -104,9 +104,10 @@ These are illustrative deterministic sample rules, not a statistical/industry sa
 
 ## Persisted nonconformance, CAPA and supplier complaint history — issue #161
 
-Status: implemented as a standalone Quality service slice; Core application
-registration, canonical UI and the lower-version Flyway upgrade path remain
-pending. This is not a complete inspection, quarantine or recall workflow.
+Status: implemented as a standalone Quality case-history slice. Core
+application/UI registration and explicit Flyway discovery remain pending.
+Issue #362 adds a separate finding-only receipt-inspection API in `V15003`–`V15004`;
+neither slice is a stock-disposition or recall workflow.
 
 `QualityService` creates and reads entity-scoped `NONCONFORMANCE`, `CAPA` and
 `SUPPLIER_COMPLAINT` records. Exact entity/type/reference/payload retries
@@ -121,15 +122,31 @@ Allowed lifecycle paths are documented with rule IDs `QLT-HISTORY-01`–`08` in
 initial status event; permitted transitions append immutable history and share
 the Platform audit transaction. Entity-row locking serializes creation and
 state changes. Literal bounded search and typed detail/history reads are
-entity-scoped. `V15001`–`V15002` are module-local migrations; they are not added
-to canonical app discovery because the existing integrated revision already
-applied `V25001` and no deterministic upgrade path has been approved.
+entity-scoped. Case/inspection migrations `V15001`–`V15004` remain module-local; the app
+does not yet register Quality or add its explicit Flyway path.
 
-`QualityServiceTest` covers positive, invalid, retry, concurrency, entity,
-Viewer, audit rollback/recovery, database-constraint and file-restart cases.
-Supplier, Platform and Clock integration is isolated behind their public
-contracts. Source references are caller-owned snapshots; no receipt,
-inspection, stock, genealogy, financial or customer outcome is asserted.
+`QualityServiceTest` covers case creation/state, retries, concurrency,
+entity/role checks, audit rollback, schema constraints and file restart.
+Case source-reference strings remain caller-owned; the case service does not
+resolve receipts or change stock.
+
+## Receipt inspection plans and findings — issue #362
+
+Status: implemented as a standalone, finding-only Quality API through
+`QualityInspectionPlanService` and `V15003`–`V15004`. It reads posted receipt/line
+evidence through `InventoryService.receipt`; the source receipt remains
+Inventory-owned. It persists sample policy, immutable line snapshot, evidence
+references and cumulative results with exact plan/result retry keys, monotonic
+counts, same-entity authorization and transactional Platform audit.
+
+`QualityInspectionPlanServiceTest` covers posted/draft/foreign/fractional
+sources, partial/accepted/rejected results, evidence, retries, role/entity
+checks, audit rollback, concurrency, paging, stock invariance and file restart.
+The configured out-of-order migration policy is available, but Quality is not
+in the root module composition or explicit Flyway path; Core must register it
+and verify fresh and previous-`V25001` schema equivalence. There is no Quality
+HTTP route. Findings never release stock or create quarantine; authoritative
+genealogy, trace-to-customer and recall remain unclaimed.
 
 ## Evidence-backed production genealogy and delivered-lot recall — issue #336
 
@@ -163,13 +180,13 @@ genealogy and cost work if its agreed production scope exceeds 1,000
 production LOC, then attach the merged producer/evidence/migration leaves as
 prerequisites of #162 before readiness. Core/Integration must approve the
 fresh-database and previous-`V25001` migration path before proposed
-`V14005`/`V15003` work is ready. This contract remains PROPOSED until
+`V14005`/`V15005` work is ready. This contract remains PROPOSED until
 Manufacturing, Quality, Logistics and Integration record acceptance in GitHub
 and the implementation leaves are merged.
 
 ## Service warranty, SLA and diagnostic-ticket integration status
 
-Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators, Service-owned installed-asset/diagnostic-ticket persistence, and a non-persisting estimate preview are implemented in `erp-service`; technician dispatch, parts, repair returns, persisted quotes and billing are not.
+Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators, Service-owned installed-asset/diagnostic-ticket persistence, and a non-persisting estimate preview are implemented in `erp-service`; issue #170 adds ticket-linked parts issue through Inventory's public API. Technician dispatch, repair returns, persisted quotes and billing remain unimplemented.
 
 Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warranty entry point is `WarrantyCoverageCalculator.evaluate(InstalledAssetSnapshot, WarrantyEvaluationRequest) -> WarrantyCoverageResult`:
 
@@ -178,7 +195,7 @@ Module/package: `erp-service` / `org.kitchensink.erp.service.api`. The pure warr
 - Entity, account, SKU and serial must match or evaluation fails with `IllegalArgumentException`. Coverage endpoints are inclusive; precedence is `NOT_YET_ACTIVE`, `EXPIRED`, `EXCLUDED`, then `COVERED`.
 - The calculator result is a coverage classification only; it creates no work order, estimate, reservation, parts consumption or invoice. `InstalledAssetService` persists a snapshot only after resolving the customer through the source Sales order/CRM account and validating the delivered serialized Fulfillment effect against the latest Inventory trace. Warranty dates/exclusions and evidence references are supplied by an administrator because Catalog has no published warranty term.
 
-The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Instant measuredAt, ServiceSlaPolicy, BusinessHoursCalendar) -> ServiceSlaEvaluation`. `BusinessHoursCalendar(ZoneId, Set<DayOfWeek>, LocalTime opensAt, LocalTime closesAt, Set<LocalDate> holidays)` defines one same-day local work window; overnight windows and breaks are not modeled. It sums exact elapsed `Duration` intersections with working, non-holiday windows after resolving local boundaries with Java `atZone`. The positive `ServiceSlaPolicy(Duration targetBusinessTime)` is met through the exact target boundary; `breached` becomes true only when elapsed business time is greater than the target. Reversed instants and invalid calendars/policies are rejected. `ServiceTicketService` persists the evidenced SLA/calendar snapshot, opening warranty classification, append-only diagnostic ticket history and exact business-time SLA query. Technician assignment, dispatch, actual parts effects and billing remain outside this slice.
+The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Instant measuredAt, ServiceSlaPolicy, BusinessHoursCalendar) -> ServiceSlaEvaluation`. `BusinessHoursCalendar(ZoneId, Set<DayOfWeek>, LocalTime opensAt, LocalTime closesAt, Set<LocalDate> holidays)` defines one same-day local work window; overnight windows and breaks are not modeled. It sums exact elapsed `Duration` intersections with working, non-holiday windows after resolving local boundaries with Java `atZone`. The positive `ServiceSlaPolicy(Duration targetBusinessTime)` is met through the exact target boundary; `breached` becomes true only when elapsed business time is greater than the target. Reversed instants and invalid calendars/policies are rejected. `ServiceTicketService` persists the evidenced SLA/calendar snapshot, opening warranty classification, append-only diagnostic ticket history and exact business-time SLA query. Technician assignment, dispatch, repair returns and billing remain outside this slice; issue #170 handles actual parts issues through the Inventory API.
 
 ### Service estimate preview — safe intermediate operation
 
@@ -223,6 +240,51 @@ future/expired review, active SKU validation, full state paths, conflicts,
 entity/role checks, rollback/recovery, bounded search, concurrent retry and
 file-backed restart. Service has no RMA-specific HTTP page/route and claims no
 parts reservation/consumption, repair work order, carrier charge or billing.
+
+## Ticket-linked Inventory part consumption — issue #170
+
+Status: implemented as a standalone Service service/API slice. `V16006` owns
+the ticket-to-movement link and canonical request fingerprint; `V16007` owns a
+monotonic sequence for Inventory-safe compact issue references. Existing
+ticket/SLA snapshots (`V16003`) and preventive-maintenance plans/history
+(`V16004`) are preserved. No root reactor/app or migration-order registration
+is claimed.
+
+`ServicePartConsumptionService.consumeParts(Actor, long entityId, long ticketId,
+ServicePartConsumptionRequest)` is administrator-only. Lines carry an active
+same-entity Catalog SKU, quantity in a Catalog-convertible unit and optional
+exact lot/serial/memo selections. Service validates Catalog SKU lifecycle and
+unit conversion, then delegates the stock issue to the public
+`InventoryService.issue`; Inventory owns physical quantities, FIFO layers,
+actual cost, movement lines and availability. Service does not duplicate stock
+or costing rows. The returned `ServicePartConsumption` links the ticket to the
+exact committed Inventory movement; reads call `InventoryService.movement`.
+
+A UUID request key and persisted SHA-256 fingerprint cover the entity, ticket,
+bin/date, description and normalized lines. An exact retry reads the original
+movement without reissuing or revalidating mutable Catalog/bin status; changed
+payload reuse fails. `SVP` plus a Service-generated base-36 sequence creates a
+unique issue reference within Inventory's 20-character bound. The sequence may
+skip values on rollback; it is not itself a business identifier.
+
+Only `OPEN` tickets transition to `IN_PROGRESS` after a successful issue;
+`WAITING_FOR_PARTS` resumes after successful issue; an `IN_PROGRESS` ticket
+remains in progress. Cancelled or `COMPLETED_NO_PARTS` tickets reject new
+issues. Exact historical retries return before current-state checks. The
+Inventory issue, ticket command, Service link and Platform audit share one
+Service entity-locked transaction; insufficient stock, invalid ticket state,
+or audit failure rolls back the movement and link. This command does not create
+a return, repair work order, customer charge, invoice or journal.
+
+The focused H2 suite uses actual Platform, Catalog, Inventory and Service
+services. `ServicePartConsumptionServiceTest` covers bulk FIFO valuation,
+explicit lot/serial issue, partial-allocation rollback/recovery, audit rollback,
+changed and exact retries (including after SKU deactivation), entity/role
+denial, history paging, concurrent requests and file-backed database
+shutdown/reopen. The full Service module suite also preserves existing
+inclusive SLA and preventive-maintenance lifecycle tests. These lower-version
+Service migrations remain outside canonical app discovery pending the
+Core/Integration plan for fresh and previous-`V25001` upgrades.
 
 ## Persisted BOM revision API — implemented here; cross-module proposal pending review
 

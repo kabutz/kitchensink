@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/18-*.md",
   "epic": {
     "id": "KS-18",
@@ -111,13 +111,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish payroll replay, period lock and journal handoff",
-      "assessment": "Workforce is partial with employee, leave, time, payroll preview and reimbursement slices. Downstream posting and reversal acceptance remain open.",
+      "objective": "Verify existing payroll preview exact/conflicting replay, period/edit locks, cancelled-run reopen and rollback through Workforce public APIs. Keep visible non-posting state; journal handoff remains KS-REC-009/025. Do not overlap pending expense/reversal work #185.",
+      "assessment": "Workforce has payroll preview approval/cancel/reopen/replay and no journal posting; mapping/Workflow absence blocks financial integration, not local simulation tests. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish payroll replay, period lock and journal handoff without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify existing payroll preview exact/conflicting replay, period/edit locks, cancelled-run reopen and rollback through Workforce public APIs. Keep visible non-posting state; journal handoff remains KS-REC-009/025. Do not overlap pending expense/reversal work #185.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +129,18 @@
       ],
       "role": "07",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:workforce"
       ],
       "files": [
-        "erp-workforce/src/main/java"
+        "erp-workforce/src/main/java",
+        "erp-workforce/src/test"
       ],
       "acceptance": [
-        "Observable behavior for finish payroll replay, period lock and journal handoff is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify existing payroll preview exact/conflicting replay, period/edit locks, cancelled-run reopen and rollback through Workforce public APIs. Keep visible non-posting state; journal handoff remains KS-REC-009/025. Do not overlap pending expense/reversal work #185.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish payroll replay, period lock and journal handoff: positive, negative, duplicate and boundary behavior",
@@ -151,12 +149,15 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-18-003",
@@ -212,7 +213,8 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-18-004",
@@ -223,13 +225,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify workforce migration upgrade and packaged restart",
-      "assessment": "Workforce is partial with employee, leave, time, payroll preview and reimbursement slices. Downstream posting and reversal acceptance remain open.",
+      "objective": "Verify a disposable file-H2 fixture from licensed #306 canonical baseline (26f26aa), preserving employee, time/expense, payroll preview status/history and exact values across current module reopen. Record histories and no-op schema upgrades honestly; use a separate Workforce-owned test without editing #185 expense/reversal implementation.",
+      "assessment": "This existing ready issue has the same formerly unspecified upgrade-baseline ambiguity as blocked module peers. Clarify the licensed baseline now; no new migration, posting contract or late-location ordering policy is authorized. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify workforce migration upgrade and packaged restart without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify a disposable file-H2 fixture from licensed #306 canonical baseline (26f26aa), preserving employee, time/expense, payroll preview status/history and exact values across current module reopen. Record histories and no-op schema upgrades honestly; use a separate Workforce-owned test without editing #185 expense/reversal implementation.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +243,18 @@
       ],
       "role": "07",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:workforce"
       ],
       "files": [
-        "erp-workforce/src/main/java"
+        "erp-workforce/src/main/resources",
+        "erp-workforce/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify workforce migration upgrade and packaged restart is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify a disposable file-H2 fixture from licensed #306 canonical baseline (26f26aa), preserving employee, time/expense, payroll preview status/history and exact values across current module reopen. Record histories and no-op schema upgrades honestly; use a separate Workforce-owned test without editing #185 expense/reversal implementation.",
+        "Report actual focused test results and exact SHA; no global status edit or modification of active work."
       ],
       "regressions": [
         "Verify workforce migration upgrade and packaged restart: positive, negative, duplicate and boundary behavior",
@@ -263,12 +263,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }

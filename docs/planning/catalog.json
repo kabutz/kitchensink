@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/03-*.md",
   "epic": {
     "id": "KS-03",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete catalog lifecycle and replacement history",
-      "assessment": "Catalog products, families, categories, attributes, units, variants, barcodes, publication, search facets and import exist. Remaining gaps are downstream commercial or UI defects.",
+      "objective": "Verify lifecycle transition/history and SUPERSEDES direction, cycle/duplicate rejection, entity access and rollback against existing CatalogServiceTest. No new replacement policy is authorized.",
+      "assessment": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete catalog lifecycle and replacement history without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify lifecycle transition/history and SUPERSEDES direction, cycle/duplicate rejection, entity access and rollback against existing CatalogServiceTest. No new replacement policy is authorized.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:catalog"
       ],
       "files": [
-        "erp-catalog/src/main/java"
+        "erp-catalog/src/main/java",
+        "erp-catalog/src/test"
       ],
       "acceptance": [
-        "Observable behavior for complete catalog lifecycle and replacement history is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify lifecycle transition/history and SUPERSEDES direction, cycle/duplicate rejection, entity access and rollback against existing CatalogServiceTest. No new replacement policy is authorized.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete catalog lifecycle and replacement history: positive, negative, duplicate and boundary behavior",
@@ -95,12 +93,15 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 180,
-        "tests": 320,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-03-002",
@@ -167,13 +168,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete product-to-SKU paging and channel publication regressions",
-      "assessment": "Catalog products, families, categories, attributes, units, variants, barcodes, publication, search facets and import exist. Remaining gaps are downstream commercial or UI defects.",
+      "objective": "Review product/variant paging and publication draft/active/closed eligibility, especially channel facets before page boundaries. Use current public API and exact dataset expectations; add tests only for proven uncovered behavior.",
+      "assessment": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete product-to-sku paging and channel publication regressions without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Review product/variant paging and publication draft/active/closed eligibility, especially channel facets before page boundaries. Use current public API and exact dataset expectations; add tests only for proven uncovered behavior.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +186,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:catalog"
       ],
       "files": [
-        "erp-catalog/src/main/java"
+        "erp-catalog/src/main/java",
+        "erp-catalog/src/test"
       ],
       "acceptance": [
-        "Observable behavior for complete product-to-sku paging and channel publication regressions is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Review product/variant paging and publication draft/active/closed eligibility, especially channel facets before page boundaries. Use current public API and exact dataset expectations; add tests only for proven uncovered behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete product-to-SKU paging and channel publication regressions: positive, negative, duplicate and boundary behavior",
@@ -207,12 +206,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-03-004",
@@ -223,13 +225,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify catalog restart and upgrade behavior",
-      "assessment": "Catalog products, families, categories, attributes, units, variants, barcodes, publication, search facets and import exist. Remaining gaps are downstream commercial or UI defects.",
+      "objective": "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+      "assessment": "The original issue lacked a source upgrade revision and conflated restart with late lower-version discovery. Select the licensed #306 baseline (26f26aa) and current canonical baseline; existing restart and module migrations are integrated. This verifies preserved data even where the module schema is unchanged, and does not authorize an invented migration. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify catalog restart and upgrade behavior without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +243,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:catalog"
       ],
       "files": [
-        "erp-catalog/src/main/java"
+        "erp-catalog/src/main/resources",
+        "erp-catalog/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify catalog restart and upgrade behavior is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Build an isolated file-H2 fixture from the licensed baseline migration resources, persist representative entity-owned module records, reopen with the current module and verify exact identities/state/history/amounts plus denial/retry behavior. Record source/target histories and explicitly report no-op schema upgrades. Use a separately named module-owned test; canonical late-location discovery belongs exclusively to #305. No shared DistributionIT edit or new migration is required.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify catalog restart and upgrade behavior: positive, negative, duplicate and boundary behavior",
@@ -263,12 +263,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }
