@@ -1,12 +1,37 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# KitchenSink ERP — continuous issue assignment (v4)
+# KitchenSink ERP — continuous issue assignment (v5)
 
 ## Install
 
-Use the repository's current `AGENTS.md`, `scripts/assign-issue.sh` and `specs/agents/` files as the source of truth. Keep related IDE/agent instructions and generated prompts consistent with them. Make policy changes on an authorized branch and submit a PR; only the project owner merges to master. Preserve existing issue branches and worktrees. Do not use the former merge-all script for issue branches.
+Use the repository's current `AGENTS.md`, `scripts/assign-issue.sh` and `specs/agents/` files as the source of truth. Keep related IDE/agent instructions and generated prompts consistent with them. Make policy changes on an authorized branch and submit a PR; only the project owner merges to master. Preserve existing issue branches and worktrees.
 
 Use `chmod +x scripts/assign-issue.sh` if necessary. The dispatcher requires Git, authenticated GitHub CLI and jq. Run it from a KitchenSink worktree. Dry run: `./scripts/assign-issue.sh core --next --dry-run`. Actual claim: `./scripts/assign-issue.sh core --next`.
 
 One in-progress issue per role; any number of genuine review issues do not block an independent claim. Agents check pending PRs only for dependency or file conflicts and address review corrections at safe checkpoints. The planner maintains readiness and coordinates label changes with dispatch. This is a local shared-Git-directory lock, not a distributed lock. Do not run competing claim mechanisms or multiple implementation sessions for the same role. A dispatcher does not launch agents or keep them running after a session ends.
 
 Review-only assignments can submit evidence rather than PRs. Owner alone merges to master. The planning agent retains the standing mandate in AGENTS.md. Existing functional specs, tests and architectural constraints remain unchanged.
+
+## Home branches and issue recovery
+
+Every implementation role has a permanent `feature/<agent>` home branch, including `feature/junie-qa`. These are parking branches, not implementation branches. After committing/pushing all issue changes, publishing/linking the PR and setting `status:review`, verify a clean checkout, return to the home branch, and run `./scripts/sync-worktrees.sh --current`. Immediately claim the next independent ready issue. If none exists, remain on the clean home branch; outstanding PRs do not block dispatch.
+
+For incomplete active issues, inspect assignment comments, PR heads and local/remote refs and recover the original issue branch. A title/slug change or restarted session never authorizes a duplicate branch. New issues always branch from freshly fetched `origin/master`, even if the home could not fast-forward. Preserve unique home commits for owner reconciliation.
+
+## Safe synchronization
+
+`scripts/sync-worktrees.sh` is the single synchronization implementation. `scripts/fast-forward.sh` forwards to it for compatibility. It fetches `origin/master` and fast-forwards only clean, recognized implementation homes. It never switches branches, creates commits, merges into master, pushes or hard-resets. It reports and skips dirty checkouts, all issue branches, detached/unrecognized branches and divergent/ahead homes. Planning's independent `feature/planning` branch and unpublished work are always preserved.
+
+```sh
+# Discover registered linked worktrees (macOS or Linux):
+./scripts/sync-worktrees.sh
+# One independent Docker checkout, or the agent's own parking checkout:
+./scripts/sync-worktrees.sh --current
+# Owner-controlled synchronization of independent clones:
+./scripts/sync-worktrees.sh /workspace/core /workspace/junie-qa
+# Isolated Git scenario tests, no network or other agents' worktrees:
+python3 -B -m unittest discover -s scripts -p 'test_sync_worktrees.py'
+```
+
+Skipped worktrees are reported with successful exit status; invalid paths, failed fetches or failed fast-forwards exit nonzero. No sibling directory names are assumed. Older macOS Git without NUL-delimited discovery reports/skips exceptional paths that cannot be represented safely; pass such a checkout explicitly or use `--current`. Paths containing spaces are supported in discovery on both old and new Git. Planning can manually fast-forward at a clean checkpoint only if no unique work would be lost; otherwise preserve it for owner coordination, without merge commits or rewriting history.
+
+The macOS Junie launcher uses linked worktrees and the same lifecycle prompt. Linux/Docker agents use the role specifications directly. Synchronization works per clone, but assignment locking is local: independent clones must send claims through one owner-controlled/shared dispatcher checkout. Never rely on isolated container locks to prevent duplicate assignments.

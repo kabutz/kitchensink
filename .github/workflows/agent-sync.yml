@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# AI-generated educational example. Not production software.
+name: Agent synchronization scripts
+on:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/agent-sync.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/agent-sync.yml'
+permissions:
+  contents: read
+jobs:
+  sync-scenarios:
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Bash syntax
+        run: /bin/bash -n scripts/sync-worktrees.sh scripts/fast-forward.sh scripts/assign-issue.sh scripts/launch-junie-agents.sh
+      - name: Exercise isolated Git scenarios
+        run: python3 -B -m unittest discover -s scripts -p 'test_sync_worktrees.py'
