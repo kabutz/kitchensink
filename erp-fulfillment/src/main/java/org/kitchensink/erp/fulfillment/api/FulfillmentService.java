@@ -102,6 +102,42 @@ public interface FulfillmentService {
     FulfillmentPage<Shipment> searchShipments(Actor actor, long entityId, String text,
                                                ShipmentStatus status, int page, int size);
 
+    /**
+     * Opens an entity-scoped snapshot of committed tracking events at or below the inclusive cutoff.
+     * The token binds the highest visible tracking-event ID so later delivery proofs cannot shift pages.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @param asOf inclusive cutoff for persisted and carrier-reported delivery times
+     * @return immutable snapshot metadata and opaque paging token
+     * @throws IllegalArgumentException if the entity or cutoff is invalid
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    FulfillmentDeliveryEvidenceSnapshot openDeliveredEvidenceSnapshot(Actor actor, long entityId, Instant asOf);
+
+    /**
+     * Reads exact SKU/batch/serial shipment lines only when an immutable Inventory issue link and matching
+     * persisted DELIVERED event/proof exist. Account identity/name come from the Sales order snapshot; the
+     * recipient is delivery proof only. No delivered matches is a complete empty page. BULK is UNTRACEABLE;
+     * an identity with no committed Inventory movement evidence is UNAVAILABLE.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity, equal to the snapshot token's entity
+     * @param skuId exact Catalog SKU identity
+     * @param batchCode canonical Inventory batch/lot code; serial batches use the stored serial as this value
+     * @param serialCode canonical serial, or null for lot-tracked stock
+     * @param snapshotToken token returned by {@link #openDeliveredEvidenceSnapshot(Actor, long, Instant)}
+     * @param page zero-based page from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return immutable page with exact total and explicit completeness
+     * @throws IllegalArgumentException for invalid identity, page bounds or malformed/foreign token
+     * @throws SecurityException if the actor cannot read this entity
+     * @throws IllegalStateException if Sales or Inventory links conflict with persisted Fulfillment evidence
+     */
+    DeliveredShipmentEvidencePage searchDeliveredEvidence(Actor actor, long entityId, long skuId,
+                                                           String batchCode, String serialCode,
+                                                           String snapshotToken, int page, int size);
+
     /** Adds a package to an editable shipment.
      * @param actor current persona
      * @param entityId owning legal entity
