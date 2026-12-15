@@ -42,6 +42,8 @@ is not a production security boundary or an ERP feature baseline.
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Receivables module verification passes 31 tests; JaCoCo is 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. Shared Workflow and Treasury statement reconciliation remain open; see Finance handoff. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
+| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
+| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. 24 Risk tests pass; module coverage is 83.16% line / 83.61% branch; internal is 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. Issue #201 adds opt-in mitigation approval history and ordered, idempotent scenario comparison history through V22003; 27 focused Risk tests, file-backed restart, and all 19 packaged `DistributionIT` tests pass. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices. Issue #202 pages through FX observations to select the newest eligible direct rate before inverse fallback; 28 focused Risk tests and 20 packaged `DistributionIT` tests pass, including file and process restart checks. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
@@ -56,6 +58,27 @@ is not a production security boundary or an ERP feature baseline.
 
 ## Verified results
 
+### Treasury reconciliation and packaged restart — issue #146 — 2026-12-14
+
+`JdbcTreasuryService.reconcileReport` now includes open bank charges and transfer
+legs in the selected entity, bank account and currency. It bounds candidates by
+charge/transfer date, subtracts active match amounts, and leaves statement and
+mapped-CASH balance calculations unchanged. No migration or public API signature
+changed.
+
+`TreasuryServiceTest` covers signed inflow/outflow matching, partial remainders,
+pre-date exclusion, exact and conflicting source-key retries, invalid-target
+recovery, entity isolation, and Viewer denial. Java 25
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 16 tests. The packaged
+`DistributionIT#treasuryPartialTransferReconciliationPersistsAcrossPackagedRestart`
+scenario imported and partially matched a transfer statement, then verified the
+remaining transfer target and match after an application restart; its test
+passed in the 24-module reactor. This is targeted restart evidence, not a full
+`DistributionIT` suite run. An initial packaged attempt exposed an incorrect
+assumption that a duplicate statement source key replays; the existing contract
+rejects duplicates, and the final scenario instead verifies invalid-match
+recovery without changing that contract.
 ### Risk mitigation approvals and scenario comparison history — issue #201 — 2026-12-14
 
 V22003 adds an opt-in mitigation approval lifecycle with append-only request,

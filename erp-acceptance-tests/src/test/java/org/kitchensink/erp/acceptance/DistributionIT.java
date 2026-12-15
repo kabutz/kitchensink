@@ -3632,6 +3632,110 @@ class DistributionIT {
         assertCoverage(subscriptionService.getBranchCounter(), 0.85, "Subscriptions service branch");
     }
 
+    /** A partially matched transfer and statement remain reconcilable after a packaged restart. */
+    @Test
+    void treasuryPartialTransferReconciliationPersistsAcrossPackagedRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("treasury-reconciliation-server.log");
+        Process server = start(port, log);
+        String transferReference = "DIST-RECON-TRANSFER";
+        String statementReference = "DIST-RECON-STATEMENT";
+        String transferId;
+        String statementId;
+        URI reconciliationUri;
+        try {
+            HttpResponse<String> page = awaitServer(client, base, server);
+            assertEquals(200, page.statusCode());
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(page.body())).statusCode());
+            page = get(client, base);
+            assertEquals(302, post(client, base.resolve("/fiscal-period"),
+                    "name=FY30-DIST-RECON&startsOn=2030-01-01&endsOn=2030-12-31&_csrf="
+                            + csrf(page.body())).statusCode());
+
+            HttpResponse<String> treasuryPage = get(client, base.resolve("/treasury"));
+            String bankId = idFromLocation(post(client, base.resolve("/treasury/accounts"),
+                    "code=DIST-RECON-A&name=Distribution+Reconciliation+A&currency=EUR"
+                            + "&ibanSimulated=SIMDISTRECON0001&_csrf=" + csrf(treasuryPage.body())),
+                    "/treasury/accounts/");
+            treasuryPage = get(client, base.resolve("/treasury"));
+            String peerBankId = idFromLocation(post(client, base.resolve("/treasury/accounts"),
+                    "code=DIST-RECON-B&name=Distribution+Reconciliation+B&currency=EUR"
+                            + "&ibanSimulated=SIMDISTRECON0002&_csrf=" + csrf(treasuryPage.body())),
+                    "/treasury/accounts/");
+
+            HttpResponse<String> transferPage = get(client, base.resolve("/treasury/transfers"));
+            String transferBody = "reference=" + transferReference + "&sourceKey=DIST-RECON-TRANSFER-KEY"
+                    + "&fromBankAccountId=" + bankId + "&toBankAccountId=" + peerBankId
+                    + "&fromAmount=10.00&toAmount=10.00&functionalFrom=10.00&functionalTo=10.00"
+                    + "&transferDate=2030-06-15&_csrf=" + csrf(transferPage.body());
+            transferId = idFromLocation(post(client, base.resolve("/treasury/transfers"), transferBody),
+                    "/treasury/transfers/");
+            assertEquals(transferId, idFromLocation(post(client, base.resolve("/treasury/transfers"), transferBody),
+                    "/treasury/transfers/"));
+
+            String csv = "bookingDate,valueDate,amount,currency,counterparty,reference,externalId\n"
+                    + "2030-06-15,2030-06-15,-4.00,EUR,Counterparty," + transferReference
+                    + ",DIST-RECON-EXT\n";
+            String statementBody = "bankAccountId=" + bankId + "&statementReference=" + statementReference
+                    + "&statementDate=2030-06-15&openingBalance=0.00&closingBalance=-4.00"
+                    + "&csvContent=" + URLEncoder.encode(csv, java.nio.charset.StandardCharsets.UTF_8)
+                    + "&sourceKey=DIST-RECON-STATEMENT-KEY&_csrf=" + csrf(treasuryPage.body());
+            statementId = idFromLocation(post(client, base.resolve("/treasury/statements"), statementBody),
+                    "/treasury/statements/");
+
+            HttpResponse<String> statementPage = get(client, base.resolve("/treasury/statements/" + statementId));
+            Matcher lineAction = Pattern.compile("action=\"/treasury/statements/" + Pattern.quote(statementId)
+                    + "/lines/(\\d+)/match\"").matcher(statementPage.body());
+            assertTrue(lineAction.find(), statementPage.body());
+            String matchPath = "/treasury/statements/" + statementId + "/lines/" + lineAction.group(1) + "/match";
+            assertEquals(302, post(client, base.resolve(matchPath), "targetType=TRANSFER_OUT&targetId="
+                    + Long.MAX_VALUE + "&amount=4.00&_csrf=" + csrf(statementPage.body())).statusCode());
+            statementPage = get(client, base.resolve("/treasury/statements/" + statementId));
+            assertTrue(statementPage.body().contains("UNMATCHED"), statementPage.body());
+            assertTrue(statementPage.body().contains("0.00"), statementPage.body());
+            assertEquals(302, post(client, base.resolve(matchPath), "targetType=TRANSFER_OUT&targetId="
+                    + transferId + "&amount=4.00&_csrf=" + csrf(statementPage.body())).statusCode());
+
+            statementPage = get(client, base.resolve("/treasury/statements/" + statementId));
+            assertTrue(statementPage.body().contains("MATCHED"), statementPage.body());
+            assertTrue(statementPage.body().contains("4.00"), statementPage.body());
+            reconciliationUri = base.resolve("/treasury/reconcile?bankAccountId=" + bankId
+                    + "&asOf=2030-06-15");
+            HttpResponse<String> report = get(client, reconciliationUri);
+            assertTrue(report.body().contains("-4.00"), report.body());
+            assertTrue(report.body().contains("TRANSFER_OUT #" + transferId + " 6.00 " + transferReference),
+                    report.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> restarted = awaitServer(client, base, server);
+            assertEquals(200, restarted.statusCode());
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(restarted.body())).statusCode());
+            HttpResponse<String> statementPage = get(client, base.resolve("/treasury/statements/" + statementId));
+            assertTrue(statementPage.body().contains(statementReference), statementPage.body());
+            assertTrue(statementPage.body().contains("MATCHED"), statementPage.body());
+            assertTrue(statementPage.body().contains("4.00"), statementPage.body());
+            HttpResponse<String> report = get(client, reconciliationUri);
+            assertEquals(200, report.statusCode());
+            assertTrue(report.body().contains("-4.00"), report.body());
+            assertTrue(report.body().contains("TRANSFER_OUT #" + transferId + " 6.00 " + transferReference),
+                    report.body());
+        } finally {
+            stop(server);
+        }
+    }
+
     private static HttpResponse<String> upload(HttpClient client, URI uri, String token,
                                                String filename, String content) throws Exception {
         String boundary = "kitchensink-test-boundary";
