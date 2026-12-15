@@ -1,16 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# KitchenSink ERP — Issue-driven agent specifications (v4)
+# KitchenSink ERP — Issue-driven agent specifications (v5)
 
 This pack defines the eight implementation roles and their shared contract. It does not replace the numbered functional specifications or UI design assets. Planning maintains the ready backlog; each agent obtains its next issue through the shared dispatcher.
 
 ## Migration (owner)
 
-1. Pause the old agent sessions. Review and preserve existing uncommitted changes and commits on the legacy `feature/*` branches. Do not reset or discard them. Let the planning agent reconcile implemented/unmerged work with the new backlog. Integrate only reviewed, verified slices; do not run the old merge-all-feature-worktrees script indiscriminately.
+1. Pause the old agent sessions. Review and preserve existing uncommitted changes and commits on existing `feature/*` home branches. Do not reset or discard them. Let the planning agent reconcile implemented/unmerged work with the new backlog. Integrate only reviewed, verified slices.
 2. Copy `specs/agents/` into the repository, replacing the eight named role files and `00-shared-contract.md`. If an obsolete `03-qa.md` also exists, retire or update it after checking references; the canonical name in this pack is `03-junie-qa.md`. Update any old agent README or startup prompts that refer to the former contract/filename.
 3. Keep root, IDE and agent-specific instructions consistent with the shared contract. Submit policy changes through a PR; only the project owner merges to master. Do not restart old open-ended prompts.
 4. Install/authenticate `gh` if required (`gh auth login`, `gh auth status`); do not put tokens in the repo. Configure GitHub project statuses/labels and branch protection as appropriate. The pack does not create GitHub issues, labels or CI workflows.
 5. Implementation agents obtain one active leaf issue at a time using `./scripts/assign-issue.sh <role> --next`. Keep existing worktrees; start each new issue from verified `origin/master`, and resume an existing branch for its review corrections.
-6. Submit PRs after appropriate targeted verification; do not wait for full CI, owner approval or merge before requesting another independent ready issue. Integration and CI own full-reactor verification. Only the owner merges to master.
+6. Commit/push the issue branch and submit the PR after appropriate targeted verification, set `status:review`, then return to permanent home `feature/<agent>` (`feature/junie-qa` for QA). Run `./scripts/sync-worktrees.sh --current` to fetch/fast-forward from `origin/master`, and immediately request independent work. If none is ready, remain on the clean home branch. Homes are parking branches, not implementation branches; do not wait for full CI, owner approval or merge before requesting another independent ready issue. Integration and CI own full-reactor verification. Only the owner merges to master.
 
 ## Role files
 
@@ -27,9 +27,11 @@ This pack defines the eight implementation roles and their shared contract. It d
 
 ## Startup prompt (substitute actual role filename and issue number)
 
-> Read `AGENTS.md`, `specs/agents/00-shared-contract.md` and `specs/agents/04-finance.md`. Use `./scripts/assign-issue.sh finance --next` to claim the next ready issue. Verify its prerequisites and scope, preserve prior work, and implement only that issue in your dedicated worktree on a new issue branch from verified master (or resume its existing branch). Run focused tests, submit a concise PR with acceptance and test evidence, link it and mark it `status:review`, then immediately request the next independent issue. Do not wait for the PR to merge or push to master.
+> Read `AGENTS.md`, `specs/agents/00-shared-contract.md` and `specs/agents/04-finance.md`. Use `./scripts/assign-issue.sh finance --next` to claim the next ready issue. Verify its prerequisites and scope, preserve prior work, and implement only that issue in your dedicated worktree on a new issue branch from freshly fetched `origin/master` (or recover its existing local/remote branch for an incomplete active issue). Run focused tests, submit a concise PR with acceptance and test evidence, link it and mark it `status:review`, then park on `feature/finance`, run `./scripts/sync-worktrees.sh --current` and immediately request the next independent issue. If none exists, remain on the clean home branch. Do not wait for the PR to merge or push to master.
 
 For review tasks, explicitly identify the issue and PR, and request a review only. Example numbers are illustrative, not live issue assignments.
+
+Synchronization never creates merge commits or changes master. It skips dirty/active issue/divergent homes and planning's independent/unpublished work. See [synchronization usage](../../README-automatic-assignment.md#safe-synchronization) for linked worktrees and independent Docker clones. Independent clones must coordinate claims through one shared/owner-controlled dispatcher; local locks are not distributed.
 
 ## Measurement convention
 
