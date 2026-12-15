@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This module contains evidence-backed installed-asset, diagnostic-ticket and RMA persistence, pure warranty-eligibility and business-time SLA calculations, and non-posting covered-charge candidates. Installed assets can be registered only from the exact serialized unit on a delivered Fulfillment shipment; Service resolves its Sales order, CRM customer, Catalog SKU and latest Inventory trace through public APIs. The operator supplies warranty dates with a cited evidence reference because Catalog does not publish a warranty term. Asset registration does not reserve or change stock, create a ticket, schedule a technician, estimate charges or bill.
+This module contains evidence-backed installed-asset, diagnostic-ticket and RMA persistence, Inventory-owned ticket part issues, pure warranty-eligibility and business-time SLA calculations, and non-posting covered-charge candidates. Installed assets can be registered only from the exact serialized unit on a delivered Fulfillment shipment; Service resolves its Sales order, CRM customer, Catalog SKU and latest Inventory trace through public APIs. The operator supplies warranty dates with a cited evidence reference because Catalog does not publish a warranty term. Asset registration does not reserve or change stock, create a ticket, schedule a technician, estimate charges or bill.
 
 ## Installed equipment (`SRV-ASSET-01`–`SRV-ASSET-08`)
 
@@ -131,6 +131,49 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-RMA-09 file-backed persistence reload | `reloadsRmaEstimateAndHistoryAfterContextRestart` |
 | SRV-RMA-10 concurrent exact create serialization | `serializesConcurrentExactOpenRetries` |
 | SRV-RMA-11 exact labor/part and candidate conservation | `coveredChargeCandidatesConserveLaborAndPartEstimateExactly` |
+
+## Ticket-linked Inventory part consumption (`SRV-PARTS-01`–`SRV-PARTS-08`)
+
+- `ServicePartConsumptionService.consumeParts` accepts an administrator's
+  entity-owned ticket, source bin, movement date and bounded part lines. The
+  ticket must not be `CANCELLED` or `COMPLETED_NO_PARTS`; `OPEN` starts work
+  after a successful issue, `WAITING_FOR_PARTS` resumes it, and an
+  `IN_PROGRESS` ticket remains in progress.
+- Each line resolves an active same-entity Catalog SKU and validates its unit
+  through `CatalogService.convertQuantity`. Inventory revalidates physical
+  bin/availability and owns unit conversion, lot/serial selection, FIFO layer
+  consumption, movement IDs and actual issue cost. Service writes no stock
+  balance, cost layer or issue line of its own.
+- A canonical UUID request key and SHA-256 fingerprint cover the ticket,
+  entity, bin, date, description and normalized part selections. An exact
+  retry returns the linked immutable Inventory movement without reissuing
+  stock, even if a SKU/bin is later inactive; changed payload reuse fails.
+  `V16007` supplies a collision-free compact `SVP` + base-36 sequence reference
+  within Inventory's 20-character bound.
+- The Service-owned `service_part_consumption` row links the request key,
+  ticket, bin/date and exact Inventory reference/movement ID. `consumption` and
+  paged `history` read movement details through `InventoryService.movement`;
+  `InventoryMovement` remains authoritative for actual quantities, lots,
+  serials, FIFO cost and line-level evidence.
+- Inventory issue, the optional ticket start/resume command, the Service link
+  and Platform audit share one entity-locked transaction. Validation, stock
+  shortage, ticket transition or audit failure rolls back every participant;
+  receipt/return, chargeable billing and accounting are separate operations.
+- `V16006` adds the entity/ticket-scoped immutable link and request fingerprint;
+  `V16007` adds the short-reference sequence. Both are module-local and not in
+  canonical Flyway discovery because they arrive below integrated `V25001`.
+  Service remains outside the root reactor and no parts HTTP route is claimed.
+
+| Rule | Test evidence |
+| --- | --- |
+| SRV-PARTS-01 exact FIFO issue, actual cost and ticket start | `postsFifoConsumptionAndRetriesWithoutReissuingStock` |
+| SRV-PARTS-02 explicit lot/serial selection | `consumesExplicitLotAndSerialSelectionsThroughInventory` |
+| SRV-PARTS-03 shortage rollback and ticket waiting/resume | `rollsBackPartialIssueAndRecoversAfterMissingStockArrives` |
+| SRV-PARTS-04 audit rollback and safe retry | `rollsBackInventoryAndTicketWhenServiceAuditFailsThenRecovers` |
+| SRV-PARTS-05 changed/inactive/Viewer/entity denial | `rejectsChangedRetryInactiveSkuAndViewerWithoutSideEffects` |
+| SRV-PARTS-06 bounded ticket history and detail ownership | `readsTicketConsumptionHistoryWithStablePaging` |
+| SRV-PARTS-07 concurrent exact issue retry | `serializesConcurrentExactConsumptionRetries` |
+| SRV-PARTS-08 file-backed link/movement reload | `reloadsServiceLinkAndInventoryMovementAfterFileDatabaseRestart` |
 
 ## Non-persisting technician dispatch eligibility preview (`SRV-DISPATCH-01`–`SRV-DISPATCH-03`)
 

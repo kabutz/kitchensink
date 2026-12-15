@@ -6,7 +6,7 @@ module org.kitchensink.erp.service {
     requires org.kitchensink.erp.platform;
     requires org.kitchensink.erp.catalog;
     requires org.kitchensink.erp.crm;
-    requires org.kitchensink.erp.inventory;
+    requires transitive org.kitchensink.erp.inventory;
     requires org.kitchensink.erp.sales;
     requires org.kitchensink.erp.fulfillment;
     requires spring.context;

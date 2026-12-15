@@ -53,6 +53,7 @@ class DemoDataLargeProfileTest {
                 assertEquals(large, run.profile());
                 assertEquals(3, run.entities());
                 assertEquals(60_000, run.skus());
+                DemoScenarioManifestAssertions.assertManifest(run, 500);
                 assertEquals(40_000, run.customers());
                 assertEquals(3_000, run.suppliers());
                 assertEquals(6, run.warehouses());
@@ -78,6 +79,7 @@ class DemoDataLargeProfileTest {
                 assertEquals(run, demo.current(ADMIN).orElseThrow());
                 assertEquals(run, demo.seed(ADMIN, large, DATE));
                 assertEquals(60_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
+                assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
                 assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
             }
             try (var restarted = application().run()) {

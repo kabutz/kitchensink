@@ -383,19 +383,29 @@ or Receivables documents. Order/return changes and Platform audit/history are
 committed in one local database transaction; Workflow prompt 23 is the future
 boundary for coordinated return receipts, receivables and financial postings.
 
-Service owns the `service_*` installed-asset, diagnostic-ticket, maintenance
-and RMA tables introduced by V16001–V16005. Installed assets and tickets
+Service owns the `service_*` installed-asset, diagnostic-ticket, maintenance,
+RMA and ticket-to-Inventory link tables introduced by V16001–V16006; V16007
+adds a compact Inventory-reference sequence. Installed assets and tickets
 retain immutable same-entity customer, Catalog, Sales, shipment and warranty
 references validated through public APIs. `service_rma` references its
 Service-owned ticket by `(entity_id, ticket_id)`; RMA part-estimate lines and
 append-only command events belong only to Service. Exact candidate amounts use
 the ticket's warranty snapshot and operator-provided evidence-backed prices;
 they do not authorize warranty coverage or customer liability. RMA receipt
-records Service custody only. Service audit/state writes are transactional and
-use the Service entity lock; no Service RMA operation writes Inventory stock,
-Fulfillment returns, Sales orders, Receivables invoices or Accounting journals.
-`V16005` is module-local and remains outside canonical Flyway discovery pending
-an approved upgrade path for databases whose history already contains V25001.
+records Service custody only.
+
+`ServicePartConsumptionService` validates ticket/Catalog identity through
+public APIs, then delegates the physical issue and FIFO valuation to
+`InventoryService.issue` in the same entity-locked transaction as the ticket
+start/resume, Platform audit and Service-owned request/movement link. Service
+stores no stock quantities, layers or costs; link reads resolve the immutable
+movement through `InventoryService.movement`. Failed inventory, ticket or audit
+steps roll back the whole issue transaction. This does not create an Inventory
+return, replacement receipt, customer charge or ledger posting. Service state
+and RMA writes do not directly modify Fulfillment returns, Sales orders,
+Receivables invoices or Accounting journals. `V16005`–`V16007` remain
+module-local and outside canonical Flyway discovery pending an approved
+upgrade path for databases whose history already contains V25001.
 
 Storefront owns its `storefront_*` carts, wish lists, checkout simulations and
 line snapshots, introduced by V21001 and extended by V21002. Rows are scoped
