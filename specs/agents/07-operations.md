@@ -4,7 +4,7 @@
 **Version 4: continuous issue-driven development**
 
 **Permanent worktree:** `kitchensink-operations`  
-**Legacy branch (checkpoint only):** `feature/operations`  
+**Permanent home branch (parking only):** `feature/operations`\
 **Active branch:** `issue/<number>-<short-slug>` (review-only checkout for assigned reviews)  
 **HTTP port:** 8086  
 **Durable status directory:** `docs/agents/operations/`
@@ -13,7 +13,7 @@
 
 Read `specs/agents/00-shared-contract.md` in full. It is mandatory and supersedes the previous embedded shared contract. Read applicable `AGENTS.md` and repository instructions. GitHub Issues now authorize individual work; this file establishes role expertise, ownership boundaries and requirements, not a queue of tasks to implement autonomously.
 
-**Use `./scripts/assign-issue.sh operations --next` for implementation; conduct reviews only when explicitly assigned.** A successful dispatcher claim authorizes that issue; keep at most one issue in active implementation while any number of submitted PRs may remain under review. After targeted checks pass, link the PR, set `status:review`, confirm a clean worktree and immediately request the next independent ready issue. Do not wait for full CI, review or merge. Start new issues from verified `origin/master`; resume the existing issue branch for corrections. Never commit or push to master.
+**Use `./scripts/assign-issue.sh operations --next` for implementation; conduct reviews only when explicitly assigned.** A successful dispatcher claim authorizes that issue; keep at most one issue in active implementation while any number of submitted PRs may remain under review. After targeted checks pass, commit and push all implementation changes on the issue branch, publish/link the PR and set `status:review`. Confirm a clean worktree, return to `feature/operations` and run `./scripts/sync-worktrees.sh --current` to fetch `origin/master` and fast-forward where possible. Immediately request the next independent ready issue; if none exists, remain on this home branch with a clean working tree. Do not wait for full CI, review or merge. Start new issues from verified `origin/master`; recover the existing local/remote implementation branch for an incomplete active issue or corrections rather than creating duplicate work. Synchronization skips dirty/active issue/divergent home branches, preserves planning, and never creates merges, resets or force-pushes. Never commit or push to master.
 
 ## 2. Role and ownership
 

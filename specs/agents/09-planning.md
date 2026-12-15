@@ -29,6 +29,12 @@ Limits of authority: the planning agent may create and maintain GitHub issues, l
 
 The assignment is complete only when every original functional specification has been audited and all identified outstanding work has been published to GitHub. A locally prepared backlog is not a completed deliverable.
 
+## Synchronization and implementation-agent lifecycle
+
+Implementation agents park on permanent `feature/<agent>` homes (including `feature/junie-qa`) after pushing an issue branch, publishing its PR and setting `status:review`. They fetch/fast-forward from `origin/master`, then immediately dispatch independent work; an empty queue leaves a clean home checkout. Incomplete active issues recover their existing branches. Maintain this lifecycle in planning tools and prompts.
+
+Planning's `feature/planning` is an independent work branch, not an implementation parking branch. `scripts/sync-worktrees.sh` always skips it, preserving published and unpublished work. Never merge origin/master into it or rewrite its history for synchronization. A manual fast-forward is permitted only at a clean checkpoint with no unique work; otherwise preserve the branch and coordinate with the owner. No synchronization creates merge commits or changes master. Linked macOS worktrees and independent Linux/Docker clones use the same synchronization script; independent clones must coordinate dispatch through one shared/owner-controlled dispatcher.
+
 ## Repository analysis
 
 Read all original functional specifications, architecture specifications, UI specifications, agent assignments and implementation status documents.
