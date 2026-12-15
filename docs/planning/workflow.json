@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/23-*.md",
   "epic": {
     "id": "KS-23",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Register workflow module and migration block",
-      "assessment": "No erp-workflow module or migration is registered. Workflow must coordinate cross-module effects without bypassing module ownership.",
+      "objective": "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+      "assessment": "There is no erp-workflow module; registration cannot precede real accepted implementation and is Core-owned, not an Integration root edit. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete register workflow module and migration block without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -73,20 +71,21 @@
         "Invented production accounting or security guarantees",
         "Unrelated refactoring or framework replacement"
       ],
-      "role": "08",
+      "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:workflow"
       ],
       "files": [
-        "erp-workflow/src/main/java"
+        "pom.xml",
+        "erp-app",
+        "docs/agents/integration/workflow-shipment-posting-contract.md"
       ],
       "acceptance": [
-        "Observable behavior for register workflow module and migration block is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Register workflow module and migration block: positive, negative, duplicate and boundary behavior",
@@ -101,8 +100,14 @@
       },
       "depends_on": [],
       "gates": [
-        "Owner-approved workflow contract and module registration"
-      ]
+        "There is no erp-workflow module; registration cannot precede real accepted implementation and is Core-owned, not an Integration root edit."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-016",
+        "KS-00-005"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-23-002",
@@ -113,13 +118,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Implement quote-to-cash and purchase-to-pay orchestration",
-      "assessment": "No erp-workflow module or migration is registered. Workflow must coordinate cross-module effects without bypassing module ownership.",
+      "objective": "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
+      "assessment": "Full quote-to-cash/purchase-to-pay orchestration lacks real Workflow source consumption, receipt accrual and approved Procurement valuation/transaction contract. Existing AR/AP journals alone do not provide it. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete implement quote-to-cash and purchase-to-pay orchestration without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -133,18 +136,19 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:workflow"
       ],
       "files": [
-        "erp-workflow/src/main/java"
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "docs/financial-postings.md",
+        "erp-procurement/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for implement quote-to-cash and purchase-to-pay orchestration is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Implement quote-to-cash and purchase-to-pay orchestration: positive, negative, duplicate and boundary behavior",
@@ -157,10 +161,18 @@
         "tests": 360,
         "docs": 45
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-23-001",
+        "KS-23-003"
+      ],
       "gates": [
-        "Owner-approved workflow contract and module registration"
-      ]
+        "Full quote-to-cash/purchase-to-pay orchestration lacks real Workflow source consumption, receipt accrual and approved Procurement valuation/transaction contract. Existing AR/AP journals alone do not provide it."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-07-004"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-23-003",
@@ -171,13 +183,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add stock-cost ledger and batch failure recovery",
-      "assessment": "No erp-workflow module or migration is registered. Workflow must coordinate cross-module effects without bypassing module ownership.",
+      "objective": "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
+      "assessment": "Physical shipment/return evidence and Accounting journal APIs exist, but no atomic source-consumption ledger implementation is present. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add stock-cost ledger and batch failure recovery without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -191,18 +201,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:workflow"
       ],
       "files": [
-        "erp-workflow/src/main/java"
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "erp-fulfillment/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for add stock-cost ledger and batch failure recovery is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add stock-cost ledger and batch failure recovery: positive, negative, duplicate and boundary behavior",
@@ -215,10 +225,17 @@
         "tests": 400,
         "docs": 55
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-23-001"
+      ],
       "gates": [
-        "Owner-approved workflow contract and module registration"
-      ]
+        "Physical shipment/return evidence and Accounting journal APIs exist, but no atomic source-consumption ledger implementation is present."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-016"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-23-004",
@@ -229,13 +246,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Implement asset and subscription recurring-billing jobs",
-      "assessment": "No erp-workflow module or migration is registered. Workflow must coordinate cross-module effects without bypassing module ownership.",
+      "objective": "Retain full recurring jobs, failure/retry/source linkage and asset/subscription journal acceptance; wait for the real producer read, agreed consumer handoff, capitalization and registered Workflow.",
+      "assessment": "Stable subscription preview consumption/tax linkage and asset capitalization are absent. Their producers are distinct and may progress independently. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete implement asset and subscription recurring-billing jobs without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain full recurring jobs, failure/retry/source linkage and asset/subscription journal acceptance; wait for the real producer read, agreed consumer handoff, capitalization and registered Workflow.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -249,18 +264,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:workflow"
       ],
       "files": [
-        "erp-workflow/src/main/java"
+        "erp-subscriptions/src/main/java",
+        "docs/agents/finance/fixed-asset-posting-decision.md"
       ],
       "acceptance": [
-        "Observable behavior for implement asset and subscription recurring-billing jobs is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain full recurring jobs, failure/retry/source linkage and asset/subscription journal acceptance; wait for the real producer read, agreed consumer handoff, capitalization and registered Workflow.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Implement asset and subscription recurring-billing jobs: positive, negative, duplicate and boundary behavior",
@@ -273,10 +288,19 @@
         "tests": 440,
         "docs": 25
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-23-001"
+      ],
       "gates": [
-        "Owner-approved workflow contract and module registration"
-      ]
+        "Stable subscription preview consumption/tax linkage and asset capitalization are absent. Their producers are distinct and may progress independently."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-20-008",
+        "KS-REC-030",
+        "KS-19-010"
+      ],
+      "reconciliation_status": "blocked"
     },
     {
       "id": "KS-23-005",
@@ -287,13 +311,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add close checklist and financial source drilldown",
-      "assessment": "No erp-workflow module or migration is registered. Workflow must coordinate cross-module effects without bypassing module ownership.",
+      "objective": "Implement a bounded read-only close checklist and real source-journal links after Workflow registration; fail/label unavailable unsupported sources, no duplicate closing authority.",
+      "assessment": "Accounting has fiscal periods/source journals but no registered Workflow close/job evidence yet. Requiring all unrelated business modules is unnecessary. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add close checklist and financial source drilldown without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Implement a bounded read-only close checklist and real source-journal links after Workflow registration; fail/label unavailable unsupported sources, no duplicate closing authority.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -307,18 +329,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:workflow"
       ],
       "files": [
-        "erp-workflow/src/main/java"
+        "erp-accounting/src/main/java",
+        "docs/agents/integration/workflow-shipment-posting-contract.md"
       ],
       "acceptance": [
-        "Observable behavior for add close checklist and financial source drilldown is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Implement a bounded read-only close checklist and real source-journal links after Workflow registration; fail/label unavailable unsupported sources, no duplicate closing authority.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add close checklist and financial source drilldown: positive, negative, duplicate and boundary behavior",
@@ -331,10 +353,15 @@
         "tests": 480,
         "docs": 35
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-23-001"
+      ],
       "gates": [
-        "Owner-approved workflow contract and module registration"
-      ]
+        "Accounting has fiscal periods/source journals but no registered Workflow close/job evidence yet. Requiring all unrelated business modules is unnecessary."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "blocked"
     }
   ]
 }

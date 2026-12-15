@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/17-*.md",
   "epic": {
     "id": "KS-17",
@@ -111,13 +111,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish approved timesheet and expense immutability",
-      "assessment": "Projects has registered project, task, milestone, resource and billing-preview slices. Accepted upstream integrations and packaged upgrade evidence remain open.",
+      "objective": "Verify Projects-owned imported time/expense snapshots, exact/conflicting replay, signed bounded corrections, currency/entity and cost summary persistence only. Keep verified Workforce source import in KS-REC-026/027. Do not edit active #177 billing/profitability implementation files; use a separately named test.",
+      "assessment": "Projects snapshots and Workforce approvals both exist; missing authoritative source integration need not block local immutable snapshot/replay validation. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish approved timesheet and expense immutability without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify Projects-owned imported time/expense snapshots, exact/conflicting replay, signed bounded corrections, currency/entity and cost summary persistence only. Keep verified Workforce source import in KS-REC-026/027. Do not edit active #177 billing/profitability implementation files; use a separately named test.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +129,18 @@
       ],
       "role": "07",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:projects"
       ],
       "files": [
-        "erp-projects/src/main/java"
+        "erp-projects/src/main/java",
+        "erp-projects/src/test"
       ],
       "acceptance": [
-        "Observable behavior for finish approved timesheet and expense immutability is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify Projects-owned imported time/expense snapshots, exact/conflicting replay, signed bounded corrections, currency/entity and cost summary persistence only. Keep verified Workforce source import in KS-REC-026/027. Do not edit active #177 billing/profitability implementation files; use a separately named test.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish approved timesheet and expense immutability: positive, negative, duplicate and boundary behavior",
@@ -151,12 +149,15 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     },
     {
       "id": "KS-17-003",
@@ -212,7 +213,8 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "in-progress"
     },
     {
       "id": "KS-17-004",
@@ -223,13 +225,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify project migration upgrade and packaged restart behavior",
-      "assessment": "Projects has registered project, task, milestone, resource and billing-preview slices. Accepted upstream integrations and packaged upgrade evidence remain open.",
+      "objective": "Verify a disposable file-H2 fixture from the licensed #306 canonical baseline (26f26aa), preserving project/task/dependency/imported-cost identities and amounts across current module reopen. Record exact source/target histories and explicitly label unchanged-schema upgrades. Use a separate Projects-owned fixture/test, not the active #177 billing implementation or shared DistributionIT.",
+      "assessment": "This existing ready issue has the same formerly unspecified upgrade-baseline ambiguity as blocked module peers. Clarify the licensed baseline now; no new migration, posting contract or late-location ordering policy is authorized. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify project migration upgrade and packaged restart behavior without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify a disposable file-H2 fixture from the licensed #306 canonical baseline (26f26aa), preserving project/task/dependency/imported-cost identities and amounts across current module reopen. Record exact source/target histories and explicitly label unchanged-schema upgrades. Use a separate Projects-owned fixture/test, not the active #177 billing implementation or shared DistributionIT.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +243,18 @@
       ],
       "role": "07",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:projects"
       ],
       "files": [
-        "erp-projects/src/main/java"
+        "erp-projects/src/main/resources",
+        "erp-projects/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify project migration upgrade and packaged restart behavior is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify a disposable file-H2 fixture from the licensed #306 canonical baseline (26f26aa), preserving project/task/dependency/imported-cost identities and amounts across current module reopen. Record exact source/target histories and explicitly label unchanged-schema upgrades. Use a separate Projects-owned fixture/test, not the active #177 billing implementation or shared DistributionIT.",
+        "Report actual focused test results and exact SHA; no global status edit or modification of active work."
       ],
       "regressions": [
         "Verify project migration upgrade and packaged restart behavior: positive, negative, duplicate and boundary behavior",
@@ -263,12 +263,15 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "ready"
     }
   ]
 }

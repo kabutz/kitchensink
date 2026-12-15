@@ -1,0 +1,2195 @@
+[
+  {
+    "number": 346,
+    "result": "reconciled",
+    "labels": [
+      "status:ready",
+      "agent:core",
+      "size:docs-only",
+      "type:decision",
+      "module:module:architecture",
+      "priority:p0"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 347,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:finance",
+      "size:docs-only",
+      "type:decision",
+      "module:module:accounting"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 348,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:integration",
+      "size:docs-only",
+      "type:decision",
+      "module:module:workflow"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 349,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:operations",
+      "size:docs-only",
+      "type:decision",
+      "module:module:projects"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 350,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:core",
+      "size:docs-only",
+      "type:decision",
+      "module:module:architecture"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 351,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:core",
+      "size:docs-only",
+      "type:decision",
+      "module:module:architecture"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 352,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:finance",
+      "size:docs-only",
+      "type:decision",
+      "module:module:accounting"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 353,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:logistics",
+      "size:docs-only",
+      "type:decision",
+      "module:module:inventory"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 354,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:finance",
+      "size:docs-only",
+      "type:decision",
+      "module:module:accounting"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 355,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:core",
+      "size:docs-only",
+      "type:decision",
+      "module:module:architecture"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 356,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:logistics",
+      "size:docs-only",
+      "type:decision",
+      "module:module:inventory"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 357,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:manufacturing",
+      "size:docs-only",
+      "type:decision",
+      "module:module:quality"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 358,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:S",
+      "status:blocked",
+      "type:implementation",
+      "agent:core",
+      "module:module:architecture"
+    ],
+    "dependencies": [
+      305
+    ],
+    "removed": [],
+    "added": [
+      305
+    ]
+  },
+  {
+    "number": 359,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:S",
+      "status:blocked",
+      "type:implementation",
+      "agent:core",
+      "module:module:architecture"
+    ],
+    "dependencies": [
+      305
+    ],
+    "removed": [],
+    "added": [
+      305
+    ]
+  },
+  {
+    "number": 360,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:S",
+      "status:blocked",
+      "type:implementation",
+      "agent:core",
+      "module:module:architecture"
+    ],
+    "dependencies": [
+      216
+    ],
+    "removed": [],
+    "added": [
+      216
+    ]
+  },
+  {
+    "number": 372,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      351,
+      352,
+      353
+    ],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 377,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:quality"
+    ],
+    "dependencies": [
+      336,
+      351,
+      353,
+      361
+    ],
+    "removed": [],
+    "added": [
+      336
+    ]
+  },
+  {
+    "number": 361,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:finance",
+      "size:docs-only",
+      "type:decision",
+      "module:module:accounting"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 380,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:quality"
+    ],
+    "dependencies": [
+      377
+    ],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 373,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:logistics",
+      "module:module:inventory"
+    ],
+    "dependencies": [
+      305,
+      353
+    ],
+    "removed": [],
+    "added": [
+      305
+    ]
+  },
+  {
+    "number": 374,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:logistics",
+      "module:module:inventory"
+    ],
+    "dependencies": [
+      305,
+      353
+    ],
+    "removed": [],
+    "added": [
+      305
+    ]
+  },
+  {
+    "number": 376,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:logistics",
+      "module:module:inventory"
+    ],
+    "dependencies": [
+      305,
+      356
+    ],
+    "removed": [],
+    "added": [
+      305
+    ]
+  },
+  {
+    "number": 362,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:ready",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:quality"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 363,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:test-only",
+      "status:blocked",
+      "type:test",
+      "agent:finance",
+      "module:module:accounting"
+    ],
+    "dependencies": [
+      135
+    ],
+    "removed": [],
+    "added": [
+      135
+    ]
+  },
+  {
+    "number": 375,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      207,
+      354
+    ],
+    "removed": [],
+    "added": [
+      207
+    ]
+  },
+  {
+    "number": 378,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      207,
+      364
+    ],
+    "removed": [],
+    "added": [
+      207
+    ]
+  },
+  {
+    "number": 364,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:operations",
+      "size:docs-only",
+      "type:decision",
+      "module:module:projects"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 365,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:test-only",
+      "status:ready",
+      "type:test",
+      "agent:junie-qa",
+      "module:module:projects"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 366,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:finance",
+      "size:docs-only",
+      "type:decision",
+      "module:module:accounting"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 379,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      13,
+      207,
+      366
+    ],
+    "removed": [],
+    "added": [
+      13,
+      207
+    ]
+  },
+  {
+    "number": 367,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:test-only",
+      "status:blocked",
+      "type:test",
+      "agent:junie-qa",
+      "module:module:projects"
+    ],
+    "dependencies": [
+      208,
+      209
+    ],
+    "removed": [],
+    "added": [
+      208,
+      209
+    ]
+  },
+  {
+    "number": 381,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:test-only",
+      "status:blocked",
+      "type:test",
+      "agent:junie-qa",
+      "module:module:projects"
+    ],
+    "dependencies": [
+      14,
+      32,
+      210,
+      379
+    ],
+    "removed": [],
+    "added": [
+      14,
+      32,
+      210
+    ]
+  },
+  {
+    "number": 368,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:logistics",
+      "size:docs-only",
+      "type:decision",
+      "module:module:inventory"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 369,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:logistics",
+      "size:docs-only",
+      "type:decision",
+      "module:module:inventory"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 370,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:finance",
+      "size:docs-only",
+      "type:decision",
+      "module:module:accounting"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 371,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:core",
+      "size:docs-only",
+      "type:decision",
+      "module:module:architecture"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 11,
+    "result": "reconciled",
+    "labels": [
+      "module:demo-data",
+      "module:subscriptions",
+      "priority:p3",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:integration"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 13,
+    "result": "reconciled",
+    "labels": [
+      "module:subscriptions",
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:core"
+    ],
+    "dependencies": [],
+    "removed": [
+      5,
+      6
+    ],
+    "added": []
+  },
+  {
+    "number": 14,
+    "result": "reconciled",
+    "labels": [
+      "module:acceptance-tests",
+      "module:subscriptions",
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:core"
+    ],
+    "dependencies": [
+      355
+    ],
+    "removed": [
+      6,
+      7
+    ],
+    "added": [
+      355
+    ]
+  },
+  {
+    "number": 27,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:operations",
+      "module:assets"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 29,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:blocked",
+      "agent:finance",
+      "module:accounting",
+      "module:assets",
+      "module:workflow",
+      "size:docs-only",
+      "type:decision"
+    ],
+    "dependencies": [
+      348,
+      349,
+      350
+    ],
+    "removed": [],
+    "added": [
+      348,
+      349,
+      350
+    ]
+  },
+  {
+    "number": 30,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:finance",
+      "module:accounting"
+    ],
+    "dependencies": [
+      29,
+      305
+    ],
+    "removed": [],
+    "added": [
+      305
+    ]
+  },
+  {
+    "number": 31,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:operations",
+      "module:assets"
+    ],
+    "dependencies": [
+      29,
+      305
+    ],
+    "removed": [
+      26
+    ],
+    "added": [
+      305
+    ]
+  },
+  {
+    "number": 32,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:accounting",
+      "module:assets",
+      "module:payables",
+      "module:workflow"
+    ],
+    "dependencies": [
+      30,
+      31,
+      207
+    ],
+    "removed": [],
+    "added": [
+      207
+    ]
+  },
+  {
+    "number": 33,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:accounting",
+      "module:assets",
+      "module:workflow"
+    ],
+    "dependencies": [
+      32
+    ],
+    "removed": [
+      23,
+      24
+    ],
+    "added": []
+  },
+  {
+    "number": 39,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:architecture"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 40,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:architecture"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 42,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:architecture"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 47,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:platform"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 48,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:platform"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 49,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:core",
+      "module:module:platform"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 50,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:integration",
+      "module:module:platform"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 55,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:crm"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 57,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:crm"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 58,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:integration",
+      "module:module:crm"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 63,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:catalog"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 65,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:catalog"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 73,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:pricing"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 66,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:catalog"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 74,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:pricing"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 106,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:quotations"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 90,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:logistics",
+      "module:module:inventory"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 82,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:finance",
+      "module:module:accounting"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 87,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:logistics",
+      "module:module:inventory"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 95,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:logistics",
+      "module:module:procurement"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 97,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:logistics",
+      "module:module:procurement"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 98,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "agent:logistics",
+      "type:decision",
+      "module:module:procurement"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 104,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:core",
+      "module:module:quotations"
+    ],
+    "dependencies": [
+      371
+    ],
+    "removed": [],
+    "added": [
+      371
+    ]
+  },
+  {
+    "number": 112,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:sales"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 119,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:logistics",
+      "module:module:fulfillment"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 120,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:logistics",
+      "module:module:fulfillment"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 129,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:finance",
+      "module:module:receivables"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 135,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:finance",
+      "module:module:payables"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 143,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:finance",
+      "module:module:treasury"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 136,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:finance",
+      "module:module:payables"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 137,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:finance",
+      "module:module:payables"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 144,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:finance",
+      "module:module:treasury"
+    ],
+    "dependencies": [
+      370
+    ],
+    "removed": [],
+    "added": [
+      370
+    ]
+  },
+  {
+    "number": 151,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:S",
+      "status:blocked",
+      "type:implementation",
+      "agent:core",
+      "module:module:architecture",
+      "module:module:manufacturing"
+    ],
+    "dependencies": [
+      305
+    ],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 154,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:manufacturing"
+    ],
+    "dependencies": [
+      361,
+      377,
+      380
+    ],
+    "removed": [
+      153,
+      336
+    ],
+    "added": [
+      361,
+      377,
+      380
+    ]
+  },
+  {
+    "number": 159,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:quality"
+    ],
+    "dependencies": [
+      359,
+      362
+    ],
+    "removed": [],
+    "added": [
+      359,
+      362
+    ]
+  },
+  {
+    "number": 160,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:quality"
+    ],
+    "dependencies": [
+      362,
+      376
+    ],
+    "removed": [],
+    "added": [
+      362,
+      376
+    ]
+  },
+  {
+    "number": 162,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:quality"
+    ],
+    "dependencies": [
+      359,
+      373,
+      374,
+      380
+    ],
+    "removed": [
+      154,
+      161,
+      336
+    ],
+    "added": [
+      359,
+      373,
+      374,
+      380
+    ]
+  },
+  {
+    "number": 167,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:service"
+    ],
+    "dependencies": [
+      358
+    ],
+    "removed": [
+      305
+    ],
+    "added": [
+      358
+    ]
+  },
+  {
+    "number": 168,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:manufacturing",
+      "module:module:service"
+    ],
+    "dependencies": [
+      357
+    ],
+    "removed": [],
+    "added": [
+      357
+    ]
+  },
+  {
+    "number": 176,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:operations",
+      "module:module:projects"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 184,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:operations",
+      "module:module:workforce"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 193,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:storefront"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 194,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:core",
+      "module:module:storefront"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 207,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:core",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      305,
+      372
+    ],
+    "removed": [],
+    "added": [
+      305,
+      372
+    ]
+  },
+  {
+    "number": 208,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      98,
+      207,
+      209
+    ],
+    "removed": [],
+    "added": [
+      98,
+      207,
+      209
+    ]
+  },
+  {
+    "number": 209,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      207,
+      372
+    ],
+    "removed": [],
+    "added": [
+      207,
+      372
+    ]
+  },
+  {
+    "number": 210,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      13,
+      32,
+      207,
+      379
+    ],
+    "removed": [],
+    "added": [
+      13,
+      32,
+      207,
+      379
+    ]
+  },
+  {
+    "number": 211,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:workflow"
+    ],
+    "dependencies": [
+      207
+    ],
+    "removed": [],
+    "added": [
+      207
+    ]
+  },
+  {
+    "number": 216,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:reporting"
+    ],
+    "dependencies": [
+      346,
+      347
+    ],
+    "removed": [],
+    "added": [
+      346,
+      347
+    ]
+  },
+  {
+    "number": 217,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:reporting"
+    ],
+    "dependencies": [
+      216,
+      360
+    ],
+    "removed": [],
+    "added": [
+      216,
+      360
+    ]
+  },
+  {
+    "number": 218,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:reporting"
+    ],
+    "dependencies": [
+      216
+    ],
+    "removed": [],
+    "added": [
+      216
+    ]
+  },
+  {
+    "number": 219,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:module:reporting"
+    ],
+    "dependencies": [
+      216,
+      360
+    ],
+    "removed": [],
+    "added": [
+      216,
+      360
+    ]
+  },
+  {
+    "number": 220,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:L",
+      "status:blocked",
+      "type:test",
+      "agent:integration",
+      "module:module:reporting"
+    ],
+    "dependencies": [
+      216
+    ],
+    "removed": [],
+    "added": [
+      216
+    ]
+  },
+  {
+    "number": 226,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:integration",
+      "module:module:demo-data"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 227,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:integration",
+      "module:module:demo-data"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 228,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:integration",
+      "module:module:demo-data"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 229,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:L",
+      "status:blocked",
+      "type:test",
+      "agent:integration",
+      "module:module:demo-data"
+    ],
+    "dependencies": [
+      209,
+      216
+    ],
+    "removed": [],
+    "added": [
+      209,
+      216
+    ]
+  },
+  {
+    "number": 234,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:junie-qa",
+      "module:module:acceptance-tests"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 235,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:junie-qa",
+      "module:module:acceptance-tests"
+    ],
+    "dependencies": [
+      160,
+      162,
+      168,
+      170,
+      377
+    ],
+    "removed": [],
+    "added": [
+      160,
+      162,
+      168,
+      170,
+      377
+    ]
+  },
+  {
+    "number": 236,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:junie-qa",
+      "module:module:acceptance-tests"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 237,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:junie-qa",
+      "module:module:acceptance-tests"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 238,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:L",
+      "status:ready",
+      "agent:junie-qa",
+      "module:module:acceptance-tests",
+      "type:documentation"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 244,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "agent:integration",
+      "module:module:documentation",
+      "type:documentation"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 245,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "agent:integration",
+      "module:module:documentation",
+      "type:documentation"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 246,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:integration",
+      "module:module:documentation"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 251,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:ready",
+      "type:implementation",
+      "agent:ui",
+      "module:module:ui"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 252,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "size:M",
+      "status:blocked",
+      "type:implementation",
+      "agent:ui",
+      "module:module:ui"
+    ],
+    "dependencies": [
+      216,
+      360
+    ],
+    "removed": [],
+    "added": [
+      216,
+      360
+    ]
+  },
+  {
+    "number": 253,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:ui",
+      "module:module:ui"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 254,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:ui",
+      "module:module:ui"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 263,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:accounting",
+      "module:assets",
+      "module:workflow"
+    ],
+    "dependencies": [
+      31,
+      32
+    ],
+    "removed": [
+      25,
+      33
+    ],
+    "added": [
+      31,
+      32
+    ]
+  },
+  {
+    "number": 264,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:L",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration",
+      "module:accounting",
+      "module:assets",
+      "module:workflow"
+    ],
+    "dependencies": [
+      31,
+      32,
+      33
+    ],
+    "removed": [
+      263
+    ],
+    "added": [
+      31,
+      32,
+      33
+    ]
+  },
+  {
+    "number": 265,
+    "result": "reconciled",
+    "labels": [
+      "module:acceptance-tests",
+      "priority:p2",
+      "size:test-only",
+      "status:blocked",
+      "type:implementation",
+      "agent:integration"
+    ],
+    "dependencies": [
+      27,
+      263,
+      264
+    ],
+    "removed": [
+      28
+    ],
+    "added": [
+      263
+    ]
+  },
+  {
+    "number": 305,
+    "result": "reconciled",
+    "labels": [
+      "size:S",
+      "status:ready",
+      "type:implementation",
+      "agent:core",
+      "module:module:architecture",
+      "priority:p0"
+    ],
+    "dependencies": [],
+    "removed": [
+      304
+    ],
+    "added": []
+  },
+  {
+    "number": 307,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:integration",
+      "type:documentation"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 308,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:integration",
+      "type:documentation"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 309,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "agent:integration",
+      "type:documentation"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 310,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:blocked",
+      "agent:integration",
+      "type:documentation"
+    ],
+    "dependencies": [
+      307,
+      308,
+      309
+    ],
+    "removed": [],
+    "added": [
+      307,
+      308,
+      309
+    ]
+  },
+  {
+    "number": 311,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:blocked",
+      "agent:integration",
+      "type:documentation"
+    ],
+    "dependencies": [
+      246,
+      310
+    ],
+    "removed": [],
+    "added": [
+      246,
+      310
+    ]
+  },
+  {
+    "number": 312,
+    "result": "reconciled",
+    "labels": [
+      "priority:p1",
+      "status:ready",
+      "type:implementation",
+      "agent:ui"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 178,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:operations",
+      "module:module:projects"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  },
+  {
+    "number": 186,
+    "result": "reconciled",
+    "labels": [
+      "priority:p2",
+      "size:M",
+      "status:ready",
+      "type:test",
+      "agent:operations",
+      "module:module:workforce"
+    ],
+    "dependencies": [],
+    "removed": [],
+    "added": []
+  }
+]
