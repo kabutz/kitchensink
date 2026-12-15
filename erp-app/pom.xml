@@ -12,6 +12,9 @@
   </parent>
   <artifactId>erp-app</artifactId>
   <dependencies>
+    <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-foundation</artifactId><version>${project.version}</version>
+    </dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-demo-data</artifactId><version>${project.version}</version></dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-platform</artifactId><version>${project.version}</version>
