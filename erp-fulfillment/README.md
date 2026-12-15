@@ -141,6 +141,7 @@ and retry tests cannot leave return records for later test methods.
 | Rules | Verified behavior | Test |
 | --- | --- | --- |
 | FF-WAVE-VALID-01 | Null/duplicate/oversized/missing reservation selections roll back; exact retries, short/over picks and partial-wave cancellation preserve active reservations | waveSelectionAndPickingBoundariesPreserveReservations |
+| FF-WAVE-CANCEL-01 | Open-wave cancellation releases Sales and Inventory reservations once; entity-scoped history/audit is stable on retry, and late wave cancellation leaves packed/in-transit shipment history unchanged | waveCancellationIsEntityScopedIdempotentAndPreservesShipmentHistory |
 | FF-PACK-VALID-01 | 0.4 + 0.6 units split across parcels; remove/correct/repack, quote weight retries, overpack refusal and frozen packing preserve stock | parcelContentCorrectionAndRateWeightRetriesPreservePhysicalStock |
 | FF-TRACK-VALID-01 | Manual exception resolution, invalid/missing delivery proof, exact delivery retries preserve one physical issue | manualExceptionAndDeliveryValidationPreserveShipmentIssue |
 | FF-FREIGHT-01 / FF-TRACKING-02 | Exact selected quote remains visible after dispatch; split reservations preserve remaining quantity; tracking search finds an older shipment off-page | splitShipmentRetainsFreightQuoteAndOffPageTracking |
