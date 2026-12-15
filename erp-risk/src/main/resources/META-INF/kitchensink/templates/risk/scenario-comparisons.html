@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Scenario comparison history - KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Scenario comparison history</h1>
+    <nav class="mb-3"><a th:href="@{/risk/scenarios}">Scenarios</a> ·
+      <a th:href="@{/risk}">Risk</a> · <a th:href="@{/}">Home</a></nav>
+    <form method="get" th:action="@{/risk/scenario-comparisons}" class="row g-2 mb-3">
+      <div class="col-md-8"><input class="form-control" name="text" th:value="${text}"
+                                    placeholder="Scenario name"></div>
+      <div class="col-md-2"><button class="btn btn-primary" type="submit">Search</button></div>
+    </form>
+    <table class="table table-sm table-striped">
+      <thead><tr><th>Compared</th><th>Baseline score</th><th>Compared score</th>
+        <th>Base difference</th><th>Stressed difference</th><th>Created</th></tr></thead>
+      <tbody>
+        <tr th:each="c : ${comparisons.entries()}">
+          <td><a th:href="@{/risk/scenario-comparisons/{id}(id=${c.id()})}"
+                 th:text="${c.baselineScenario().name() + ' → ' + c.comparedScenario().name()}"></a></td>
+          <td th:text="${c.baselineScenario().baseScore()}"></td>
+          <td th:text="${c.comparedScenario().baseScore()}"></td>
+          <td th:text="${c.baseScoreDifference()}"></td>
+          <td th:text="${c.stressedScoreDifference()}"></td>
+          <td th:text="${c.createdAt()}"></td>
+        </tr>
+      </tbody>
+    </table>
+    <nav aria-label="Comparison pages">
+      <a class="btn btn-outline-secondary btn-sm" th:if="${page > 0}"
+         th:href="@{/risk/scenario-comparisons(text=${text},page=${page - 1})}">Previous</a>
+      <a class="btn btn-outline-secondary btn-sm" th:if="${comparisons.hasNext()}"
+         th:href="@{/risk/scenario-comparisons(text=${text},page=${page + 1})}">Next</a>
+    </nav>
+  </main>
+  <footer>AI-generated educational example. Not production software.</footer>
+</body>
+</html>

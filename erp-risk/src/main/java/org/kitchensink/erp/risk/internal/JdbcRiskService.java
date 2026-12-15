@@ -50,7 +50,12 @@ import org.kitchensink.erp.risk.api.RiskItem;
 import org.kitchensink.erp.risk.api.RiskItemHistory;
 import org.kitchensink.erp.risk.api.RiskItemStatus;
 import org.kitchensink.erp.risk.api.RiskMitigation;
+import org.kitchensink.erp.risk.api.RiskMitigationApproval;
+import org.kitchensink.erp.risk.api.RiskMitigationApprovalHistory;
+import org.kitchensink.erp.risk.api.RiskMitigationApprovalStatus;
 import org.kitchensink.erp.risk.api.RiskPage;
+import org.kitchensink.erp.risk.api.RiskScenarioComparison;
+import org.kitchensink.erp.risk.api.RiskScenarioComparisonLine;
 import org.kitchensink.erp.risk.api.RiskScoreComponents;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.risk.api.RiskSettings;
@@ -423,6 +428,11 @@ public final class JdbcRiskService implements RiskService {
         if (!"OPEN".equals(mitigation.status())) {
             throw new IllegalArgumentException("Only OPEN mitigations may be completed.");
         }
+        RiskMitigationApprovalStatus approvalStatus = loadMitigationApproval(entityId, mitigationId).status();
+        if (approvalStatus == RiskMitigationApprovalStatus.PENDING
+                || approvalStatus == RiskMitigationApprovalStatus.REJECTED) {
+            throw new IllegalArgumentException("Pending or rejected mitigations cannot be completed.");
+        }
         String evidence = text(evidenceNote, 2000, "evidence note");
         jdbc.update("UPDATE risk_mitigation SET status = 'COMPLETED', evidence_note = ?, "
                         + "completed_at = CURRENT_TIMESTAMP, completed_by = ? "
@@ -432,6 +442,61 @@ public final class JdbcRiskService implements RiskService {
         appendHistory(entityId, mitigation.riskItemId(), item.status(), item.status(),
                 "Mitigation " + mitigationId + " completed", actor.id());
         audit(actor, "Risk mitigation " + mitigationId + " completed");
+    }
+
+    @Override
+    @Transactional
+    public void requestMitigationApproval(Actor actor, long entityId, long mitigationId, String note) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        if (!"OPEN".equals(mitigation.status())) {
+            throw new IllegalArgumentException("Only OPEN mitigations may request approval.");
+        }
+        RiskMitigationApprovalStatus from = loadMitigationApproval(entityId, mitigationId).status();
+        if (from != RiskMitigationApprovalStatus.NOT_REQUESTED
+                && from != RiskMitigationApprovalStatus.REJECTED) {
+            throw new IllegalArgumentException("Only unrequested or rejected mitigations may be resubmitted.");
+        }
+        String requestNote = note == null || note.isBlank()
+                ? "Approval requested" : text(note, 400, "approval note");
+        updateMitigationApproval(entityId, mitigationId, from, RiskMitigationApprovalStatus.PENDING,
+                requestNote, actor);
+    }
+
+    @Override
+    @Transactional
+    public void approveMitigation(Actor actor, long entityId, long mitigationId, String note) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        if (!"OPEN".equals(mitigation.status())) {
+            throw new IllegalArgumentException("Only OPEN mitigations may be approved.");
+        }
+        RiskMitigationApprovalStatus from = loadMitigationApproval(entityId, mitigationId).status();
+        if (from != RiskMitigationApprovalStatus.PENDING) {
+            throw new IllegalArgumentException("Only PENDING mitigations may be approved.");
+        }
+        String approvalNote = note == null || note.isBlank() ? "Approved" : text(note, 400, "approval note");
+        updateMitigationApproval(entityId, mitigationId, from, RiskMitigationApprovalStatus.APPROVED,
+                approvalNote, actor);
+    }
+
+    @Override
+    @Transactional
+    public void rejectMitigation(Actor actor, long entityId, long mitigationId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        if (!"OPEN".equals(mitigation.status())) {
+            throw new IllegalArgumentException("Only OPEN mitigations may be rejected.");
+        }
+        RiskMitigationApprovalStatus from = loadMitigationApproval(entityId, mitigationId).status();
+        if (from != RiskMitigationApprovalStatus.PENDING) {
+            throw new IllegalArgumentException("Only PENDING mitigations may be rejected.");
+        }
+        updateMitigationApproval(entityId, mitigationId, from, RiskMitigationApprovalStatus.REJECTED,
+                text(reason, 400, "rejection reason"), actor);
     }
 
     @Override
@@ -449,6 +514,29 @@ public final class JdbcRiskService implements RiskService {
         return jdbc.query("SELECT * FROM risk_mitigation WHERE entity_id = ? AND risk_item_id = ? "
                         + "ORDER BY id",
                 (rs, row) -> mapMitigation(rs), entityId, riskItemId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RiskMitigationApproval> mitigationApprovals(Actor actor, long entityId, long riskItemId) {
+        authorizeRead(actor, entityId);
+        loadItem(entityId, riskItemId);
+        return jdbc.query("SELECT id, approval_status FROM risk_mitigation WHERE entity_id = ? "
+                        + "AND risk_item_id = ? ORDER BY id",
+                (rs, row) -> new RiskMitigationApproval(rs.getLong("id"),
+                        RiskMitigationApprovalStatus.valueOf(rs.getString("approval_status"))),
+                entityId, riskItemId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RiskMitigationApprovalHistory> mitigationApprovalHistory(Actor actor, long entityId,
+                                                                         long mitigationId) {
+        authorizeRead(actor, entityId);
+        loadMitigation(entityId, mitigationId);
+        return jdbc.query("SELECT * FROM risk_mitigation_approval_history WHERE entity_id = ? "
+                        + "AND mitigation_id = ? ORDER BY id",
+                (rs, row) -> mapMitigationApprovalHistory(rs), entityId, mitigationId);
     }
 
     @Override
@@ -774,6 +862,65 @@ public final class JdbcRiskService implements RiskService {
         List<StressScenarioResult> rows = new ArrayList<>();
         for (Long id : ids) {
             rows.add(loadScenario(entityId, id));
+        }
+        return new RiskPage<>(rows, hasNext);
+    }
+
+    @Override
+    @Transactional
+    public RiskScenarioComparison compareScenarios(Actor actor, long entityId, long baselineScenarioId,
+                                                    long comparedScenarioId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        if (baselineScenarioId == comparedScenarioId) {
+            throw new IllegalArgumentException("Choose two different scenarios to compare.");
+        }
+        loadScenario(entityId, baselineScenarioId);
+        loadScenario(entityId, comparedScenarioId);
+        List<Long> existing = jdbc.query("SELECT id FROM risk_scenario_comparison WHERE entity_id = ? "
+                        + "AND baseline_scenario_id = ? AND compared_scenario_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, baselineScenarioId, comparedScenarioId);
+        if (!existing.isEmpty()) {
+            return loadScenarioComparison(entityId, existing.getFirst());
+        }
+        long id = insertId("INSERT INTO risk_scenario_comparison (entity_id, baseline_scenario_id, "
+                        + "compared_scenario_id, created_by) VALUES (?, ?, ?, ?)",
+                entityId, baselineScenarioId, comparedScenarioId, actor.id());
+        audit(actor, "Risk scenario comparison " + id + " created");
+        return loadScenarioComparison(entityId, id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RiskScenarioComparison scenarioComparison(Actor actor, long entityId, long comparisonId) {
+        authorizeRead(actor, entityId);
+        return loadScenarioComparison(entityId, comparisonId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RiskPage<RiskScenarioComparison> searchScenarioComparisons(Actor actor, long entityId,
+                                                                      String text, int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = boundSize(size);
+        int offset = boundPage(page) * pageSize;
+        String needle = like(text);
+        List<Long> ids = jdbc.query("SELECT c.id FROM risk_scenario_comparison c "
+                        + "JOIN risk_scenario_snapshot baseline ON baseline.entity_id = c.entity_id "
+                        + "AND baseline.id = c.baseline_scenario_id "
+                        + "JOIN risk_scenario_snapshot compared ON compared.entity_id = c.entity_id "
+                        + "AND compared.id = c.compared_scenario_id "
+                        + "WHERE c.entity_id = ? AND (LOWER(baseline.name) LIKE ? "
+                        + "OR LOWER(compared.name) LIKE ? OR CAST(c.id AS VARCHAR) LIKE ?) "
+                        + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, needle, needle, needle, pageSize + 1, offset);
+        boolean hasNext = ids.size() > pageSize;
+        if (hasNext) {
+            ids = ids.subList(0, pageSize);
+        }
+        List<RiskScenarioComparison> rows = new ArrayList<>();
+        for (Long id : ids) {
+            rows.add(loadScenarioComparison(entityId, id));
         }
         return new RiskPage<>(rows, hasNext);
     }
@@ -1139,6 +1286,21 @@ public final class JdbcRiskService implements RiskService {
                 entityId, riskItemId, from == null ? null : from.name(), to.name(), note, actorId);
     }
 
+    private void updateMitigationApproval(long entityId, long mitigationId,
+                                          RiskMitigationApprovalStatus from,
+                                          RiskMitigationApprovalStatus to, String note, Actor actor) {
+        jdbc.update("UPDATE risk_mitigation SET approval_status = ? WHERE entity_id = ? AND id = ?",
+                to.name(), entityId, mitigationId);
+        jdbc.update("INSERT INTO risk_mitigation_approval_history (entity_id, mitigation_id, "
+                        + "from_status, to_status, note, actor_id) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, mitigationId, from.name(), to.name(), note, actor.id());
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        RiskItem item = loadItem(entityId, mitigation.riskItemId());
+        appendHistory(entityId, item.id(), item.status(), item.status(),
+                "Mitigation " + mitigationId + " approval " + to.name(), actor.id());
+        audit(actor, "Risk mitigation " + mitigationId + " approval " + to.name());
+    }
+
     private RiskSettings loadSettings(long entityId) {
         List<RiskSettings> rows = jdbc.query("SELECT * FROM risk_settings WHERE entity_id = ?",
                 (rs, row) -> new RiskSettings(entityId, rs.getBigDecimal("w_credit"),
@@ -1182,6 +1344,18 @@ public final class JdbcRiskService implements RiskService {
         return rows.getFirst();
     }
 
+    private RiskMitigationApproval loadMitigationApproval(long entityId, long mitigationId) {
+        List<RiskMitigationApproval> rows = jdbc.query(
+                "SELECT id, approval_status FROM risk_mitigation WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new RiskMitigationApproval(rs.getLong("id"),
+                        RiskMitigationApprovalStatus.valueOf(rs.getString("approval_status"))),
+                entityId, mitigationId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Risk mitigation not found.");
+        }
+        return rows.getFirst();
+    }
+
     private StressScenarioResult loadScenario(long entityId, long scenarioId) {
         List<StressScenarioResult> headers = jdbc.query(
                 "SELECT * FROM risk_scenario_snapshot WHERE entity_id = ? AND id = ?",
@@ -1206,6 +1380,36 @@ public final class JdbcRiskService implements RiskService {
             throw new IllegalArgumentException("Stress scenario not found.");
         }
         return headers.getFirst();
+    }
+
+    private RiskScenarioComparison loadScenarioComparison(long entityId, long comparisonId) {
+        List<RiskScenarioComparison> rows = jdbc.query(
+                "SELECT * FROM risk_scenario_comparison WHERE entity_id = ? AND id = ?",
+                (rs, row) -> {
+                    StressScenarioResult baseline = loadScenario(entityId, rs.getLong("baseline_scenario_id"));
+                    StressScenarioResult compared = loadScenario(entityId, rs.getLong("compared_scenario_id"));
+                    List<RiskScenarioComparisonLine> lines = new ArrayList<>();
+                    for (StressScenarioLine baselineLine : baseline.lines()) {
+                        StressScenarioLine comparedLine = compared.lines().stream()
+                                .filter(line -> line.componentCode().equals(baselineLine.componentCode()))
+                                .findFirst().orElseThrow(() -> new IllegalStateException(
+                                        "Compared scenario is missing component "
+                                                + baselineLine.componentCode() + "."));
+                        lines.add(new RiskScenarioComparisonLine(baselineLine.componentCode(),
+                                baselineLine.baseValue(), comparedLine.baseValue(),
+                                scale4(comparedLine.baseValue().subtract(baselineLine.baseValue())),
+                                baselineLine.stressedValue(), comparedLine.stressedValue(),
+                                scale4(comparedLine.stressedValue().subtract(baselineLine.stressedValue()))));
+                    }
+                    return new RiskScenarioComparison(rs.getLong("id"), entityId, baseline, compared,
+                            scale4(compared.baseScore().subtract(baseline.baseScore())),
+                            scale4(compared.stressedScore().subtract(baseline.stressedScore())),
+                            rs.getString("created_by"), rs.getTimestamp("created_at").toInstant(), lines);
+                }, entityId, comparisonId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Risk scenario comparison not found.");
+        }
+        return rows.getFirst();
     }
 
     private RiskItem mapItem(ResultSet rs) throws SQLException {
@@ -1247,6 +1451,14 @@ public final class JdbcRiskService implements RiskService {
                 rs.getString("status"), rs.getString("evidence_note"), rs.getString("created_by"),
                 rs.getTimestamp("created_at").toInstant(),
                 completed == null ? null : completed.toInstant(), rs.getString("completed_by"));
+    }
+
+    private RiskMitigationApprovalHistory mapMitigationApprovalHistory(ResultSet rs) throws SQLException {
+        String from = rs.getString("from_status");
+        return new RiskMitigationApprovalHistory(rs.getLong("id"), rs.getLong("mitigation_id"),
+                from == null ? null : RiskMitigationApprovalStatus.valueOf(from),
+                RiskMitigationApprovalStatus.valueOf(rs.getString("to_status")), rs.getString("note"),
+                rs.getString("actor_id"), rs.getTimestamp("occurred_at").toInstant());
     }
 
     private RiskCreditLimit mapCreditLimit(ResultSet rs) throws SQLException {
