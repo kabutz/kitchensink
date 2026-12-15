@@ -11,7 +11,18 @@ the named-module distribution with `--erp.demo.profile=SMALL`,
 After loading, select DEMO-MFG, DEMO-WHOLESALE or DEMO-RETAIL in the entity switcher.
 Existing entities and records are preserved. Repeating the same recipe/date/profile
 returns the original manifest without recreating stock. Different parameters fail;
-use a separate database for another profile. No automatic reset or deletion exists.
+use a separate database for another profile. No automatic reset is available.
+
+## Resetting the local default database
+
+The demo page has no reset endpoint and does not delete database files. To reset
+the default local database, stop the application and, from the repository root
+after packaging, run [`scripts/reset-demo.sh`](../scripts/reset-demo.sh) with
+`--confirm`. On Windows use [`scripts/reset-demo.cmd`](../scripts/reset-demo.cmd)
+with the same flag. The guarded scripts remove only `kitchensink.mv.db` and its
+trace file from the resolved default data root; they do not reset a separately
+configured datasource. Back up data you need to keep and follow the
+[operator backup/reset guide](../docs/operator-guide.md#back-up-and-restore-local-data).
 
 The first usable spec 25 slice includes:
 
