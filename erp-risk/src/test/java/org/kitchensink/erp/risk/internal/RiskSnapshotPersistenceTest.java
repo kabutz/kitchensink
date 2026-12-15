@@ -27,6 +27,7 @@ import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.risk.api.StressScenarioInputs;
@@ -167,6 +168,61 @@ class RiskSnapshotPersistenceTest {
             var concentration = context.getBean(RiskService.class).concentration(VIEWER, 1, DATE);
             assertEquals(new BigDecimal("0.00"), concentration.shares().getFirst().openApFunctional());
             assertEquals(new BigDecimal("250.00"), concentration.totalOpenFunctional());
+        }
+    }
+
+    /** A foreign-currency receivable and its as-of conversion survive a file-database restart. */
+    @Test
+    void fxNormalizedExposureAndScenarioSurviveRestart() {
+        long customerId;
+        long invoiceId;
+        long scenarioId;
+        BigDecimal baseScore;
+        BigDecimal stressedScore;
+        try (var context = open()) {
+            var platform = context.getBean(PlatformService.class);
+            if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30-FX"))) {
+                platform.createFiscalPeriod(ADMIN, 1, "FY30-FX", LocalDate.of(2030, 1, 1),
+                        LocalDate.of(2030, 12, 31));
+            }
+            var crm = context.getBean(CrmService.class);
+            customerId = crm.createAccount(ADMIN, 1, "PERSIST-FX-CUSTOMER", "Persistent FX customer",
+                    org.kitchensink.erp.crm.api.AccountType.ORGANIZATION, null, "PERSIST-FX-EXTERNAL", null);
+            crm.setCreditStatus(ADMIN, 1, customerId, org.kitchensink.erp.crm.api.CreditStatus.APPROVED);
+            var pricing = context.getBean(PricingService.class);
+            pricing.createTaxCategory(ADMIN, 1, "PERSIST-FX-VAT", "Persistent FX VAT");
+            pricing.createTaxRule(ADMIN, 1, "PERSIST-FX-VAT", new BigDecimal("20.00"), false,
+                    LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+            pricing.setFxRate(ADMIN, 1, "USD", "EUR", DATE, new BigDecimal("0.800000"));
+            var receivables = context.getBean(ReceivablesService.class);
+            receivables.configurePaymentTerms(ADMIN, 1, 30);
+            invoiceId = receivables.createManualInvoice(ADMIN, 1, "PERSIST-FX-INVOICE",
+                    "PERSIST-FX-INVOICE-KEY", customerId, "USD", DATE, "DE",
+                    java.util.List.of(new ManualInvoiceLineRequest(null, "Foreign-currency receivable",
+                            BigDecimal.ONE, new BigDecimal("100.00"), "PERSIST-FX-VAT")));
+            receivables.postInvoice(ADMIN, 1, invoiceId);
+            var risk = context.getBean(RiskService.class);
+            assertEquals(new BigDecimal("96.00"), risk.exposure(VIEWER, 1, customerId, DATE).openArFunctional());
+            var scenario = risk.runStress(ADMIN, 1, "PERSIST-FX-SCENARIO", DATE,
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+            scenarioId = scenario.id();
+            baseScore = scenario.baseScore();
+            stressedScore = scenario.stressedScore();
+        }
+        try (var context = open()) {
+            var risk = context.getBean(RiskService.class);
+            var receivables = context.getBean(ReceivablesService.class);
+            assertEquals(invoiceId, receivables.createManualInvoice(ADMIN, 1, "PERSIST-FX-INVOICE",
+                    "PERSIST-FX-INVOICE-KEY", customerId, "USD", DATE, "DE",
+                    java.util.List.of(new ManualInvoiceLineRequest(null, "Foreign-currency receivable",
+                            BigDecimal.ONE, new BigDecimal("100.00"), "PERSIST-FX-VAT"))));
+            assertEquals(new BigDecimal("96.00"), risk.exposure(VIEWER, 1, customerId, DATE).openArFunctional());
+            assertEquals(new BigDecimal("9.60"),
+                    risk.fxSensitivity(VIEWER, 1, DATE, new BigDecimal("10.00")).pnlSensitivity());
+            var scenario = risk.scenario(VIEWER, 1, scenarioId);
+            assertEquals(baseScore, scenario.baseScore());
+            assertEquals(stressedScore, scenario.stressedScore());
+            assertEquals(6, scenario.lines().size());
         }
     }
 

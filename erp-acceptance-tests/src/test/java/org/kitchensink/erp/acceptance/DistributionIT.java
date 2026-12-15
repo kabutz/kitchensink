@@ -112,6 +112,52 @@ class DistributionIT {
         }
     }
 
+    /** A persisted Risk scenario and its exact scores remain readable after a packaged restart. */
+    @Test
+    void riskScenarioPersistsAcrossPackagedRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        String scenarioName = "RISK-DISTRIBUTION-RESTART";
+        String scenarioId;
+        List<String> expectedScores;
+        Process server = start(port, temporary.resolve("risk-restart-first.log"));
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> scenarios = get(client, base.resolve("/risk/scenarios"));
+            assertEquals(200, scenarios.statusCode());
+            assertTrue(scenarios.body().contains("Run stress scenario"));
+            String body = "name=" + URLEncoder.encode(scenarioName, StandardCharsets.UTF_8)
+                    + "&asOf=2030-06-15&fxShock=10&overdueHaircut=20&obsoleteHaircut=30&_csrf="
+                    + csrf(scenarios.body());
+            HttpResponse<String> created = post(client, base.resolve("/risk/scenarios"), body);
+            scenarioId = idFromLocation(created, "/risk/scenarios/");
+            HttpResponse<String> detail = get(client, base.resolve("/risk/scenarios/" + scenarioId));
+            assertEquals(200, detail.statusCode());
+            assertTrue(detail.body().contains(scenarioName));
+            expectedScores = scenarioScores(detail.body());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, temporary.resolve("risk-restart-second.log"));
+        try {
+            awaitServer(client, base, server);
+            HttpResponse<String> detail = get(client, base.resolve("/risk/scenarios/" + scenarioId));
+            assertEquals(200, detail.statusCode());
+            assertTrue(detail.body().contains(scenarioName));
+            assertEquals(expectedScores, scenarioScores(detail.body()));
+        } finally {
+            stop(server);
+        }
+    }
+
     /**
      * A local notification remains in the inbox and does not connect to a configured SMTP sink.
      * @throws Exception if the child process or HTTP exchange fails
@@ -3686,6 +3732,13 @@ class DistributionIT {
         Matcher matcher = CSRF.matcher(html);
         assertTrue(matcher.find(), "CSRF token missing");
         return URLEncoder.encode(matcher.group(1), StandardCharsets.UTF_8);
+    }
+
+    private static List<String> scenarioScores(String html) {
+        Matcher matcher = Pattern.compile("(?s)Base <strong>([^<]+)</strong> → stressed\\s*<strong>([^<]+)</strong>")
+                .matcher(html);
+        assertTrue(matcher.find(), html);
+        return List.of(matcher.group(1), matcher.group(2));
     }
 
     private static void assertReturnedQuantity(String html, int lineNumber, String expected) {
