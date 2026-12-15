@@ -85,9 +85,17 @@ its own disposable file database; the automated module regression covers the sam
 ## Currency / FX
 
 Amounts normalize to the legal entity functional currency using Pricing FX
-observations (`searchFxRates`, as-of ≤ date; inverse used when only the reverse
-pair exists). If a rate is missing, that amount is **excluded** and
-`missingFx=true` with the currency pair listed.
+observations. For each pair, the service walks Pricing's newest-first bounded pages until it
+finds the newest rate with `rate.asOf <= asOf`; it never uses a future quote merely because it
+appears on the first page. An eligible direct quote is preferred; only when none exists does it
+use the newest eligible reverse-pair quote. A direct quote is target-currency units per source
+unit and converts as `amount × rate`; an inverse quote converts as `amount ÷ reverseRate` using
+`DECIMAL64`. Each converted monetary amount is rounded HALF_UP to two decimals. If neither pair
+has an eligible rate, that amount is **excluded** and `missingFx=true` with the pair listed.
+
+Example: USD 120.00 at USD→EUR 0.800000 converts to EUR 96.00. With only EUR→USD 0.800000,
+USD 120.00 converts to EUR 150.00. A 10% shock on either normalized balance yields the exact
+illustrative sensitivities of EUR 9.60 and EUR 15.00, respectively.
 
 ## Scoring formula
 
@@ -222,3 +230,19 @@ integrated-baseline migrations: default startup rejected pending V22002, the doc
 upgrade succeeded, and a subsequent default-setting restart retained legacy scores/null metadata
 and new snapshot metadata/six component lines. This complements the automated module-level
 `RiskSnapshotPersistenceTest`; it does not claim complete risk integration acceptance.
+
+## Issue #202 currency regression matrix
+
+| Rule | Behavioral evidence |
+| --- | --- |
+| The newest eligible direct quote wins even when 100 future observations precede it; exact `asOf` is included and future-only rates are excluded | `RiskCurrencyNormalizationTest.directQuoteLookupFindsEligibleRateBeyondFirstPageAndHonorsAsOfBoundaries` |
+| The inverse pair is paged when there is no eligible direct quote; inverse conversion and shock sensitivity use exact decimal results | `RiskCurrencyNormalizationTest.inverseQuoteLookupFindsEligibleRateBeyondFirstPage` |
+| FX observations and source-key invoice retries are entity-scoped; viewer writes and cross-entity reads reject | `RiskCurrencyNormalizationTest.currencyRatesAndInvoiceRetriesRemainEntityScoped` |
+| Required FX source failure creates no scenario; retry recovers without a partial snapshot | `RiskCurrencyNormalizationTest.failedFxSourceDoesNotPersistScenarioAndRetryRecovers` |
+| Normalized AR and a saved scenario remain unchanged after file database reload | `RiskSnapshotPersistenceTest.fxNormalizedExposureAndScenarioSurviveRestart` |
+| A packaged process restart preserves the exact scenario scores and detail route | `DistributionIT.riskScenarioPersistsAcrossPackagedRestart` |
+
+The first regression run observed EUR 111.11 because future direct observations hid the
+eligible USD→EUR quote and an older inverse quote was used. The corrected result for USD 120
+at USD→EUR 0.800000 is EUR 96.00; with only EUR→USD 0.800000 the inverse result is EUR 150.00.
+All 28 focused Risk tests and all 20 packaged `DistributionIT` tests passed.
