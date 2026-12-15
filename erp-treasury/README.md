@@ -72,6 +72,13 @@ difference **5.00** loss journal; EUR book −100.00; USD book +110.00.
 Screen: `/treasury/fx-differences` (from/to amounts, functional amounts, difference,
 journal link).
 
+The signed difference is `functionalFrom - functionalTo`: positive means a loss,
+negative means a gain, and zero does not create an FX journal. For example,
+functional amounts 50.00 / 50.01 post a one-cent gain (Dr CASH 0.01 / Cr REVENUE
+0.01). An exact entity/source-key retry returns the saved transfer without
+changing balances or creating another journal; a retry with a changed payload
+rejects.
+
 ## Forecast
 
 Bank reconciliation uses a **signed** mapped-CASH book balance

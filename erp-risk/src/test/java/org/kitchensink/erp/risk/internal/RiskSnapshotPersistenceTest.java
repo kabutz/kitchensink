@@ -27,7 +27,9 @@ import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.risk.api.RiskMitigationApprovalStatus;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.risk.api.StressScenarioInputs;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -49,12 +51,21 @@ class RiskSnapshotPersistenceTest {
     @Test
     void upgradeRollbackAndRestartPreserveInputAssessments() {
         long legacyId;
+        long legacyRiskItemId;
+        long legacyMitigationId;
         try (var context = open("--spring.flyway.target=22001")) {
             var jdbc = context.getBean(JdbcTemplate.class);
             jdbc.update("INSERT INTO risk_scenario_snapshot (entity_id, name, as_of, fx_shock, "
                     + "overdue_haircut, obsolete_haircut, base_score, stressed_score, band, created_by) "
                     + "VALUES (1, 'LEGACY', ?, 0, 0, 0, 12, 12, 'LOW', 'admin')", DATE);
             legacyId = jdbc.queryForObject("SELECT id FROM risk_scenario_snapshot WHERE name='LEGACY'", Long.class);
+            var risk = context.getBean(RiskService.class);
+            legacyRiskItemId = risk.createRiskItem(ADMIN, 1, "OPS", "Legacy mitigation item",
+                    "Existing task must remain optional", 30, 40);
+            risk.submitRiskItem(ADMIN, 1, legacyRiskItemId);
+            risk.approveRiskItem(ADMIN, 1, legacyRiskItemId, "Approved");
+            legacyMitigationId = risk.createMitigation(ADMIN, 1, legacyRiskItemId,
+                    "Legacy mitigation", "Created before V22003", null, DATE);
         }
         long scenarioId;
         StressScenarioInputs expected;
@@ -64,6 +75,9 @@ class RiskSnapshotPersistenceTest {
             assertEquals(new StressScenarioInputs(legacyId, null, null, null, null),
                     risk.scenarioInputs(VIEWER, 1, legacyId));
             assertEquals(new BigDecimal("12.0000"), risk.scenario(VIEWER, 1, legacyId).baseScore());
+            assertEquals(RiskMitigationApprovalStatus.NOT_REQUESTED,
+                    risk.mitigationApprovals(VIEWER, 1, legacyRiskItemId).getFirst().status());
+            assertTrue(risk.mitigationApprovalHistory(VIEWER, 1, legacyMitigationId).isEmpty());
             var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
                 risk.runStress(ADMIN, 1, "RECOVER", DATE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
@@ -167,6 +181,134 @@ class RiskSnapshotPersistenceTest {
             var concentration = context.getBean(RiskService.class).concentration(VIEWER, 1, DATE);
             assertEquals(new BigDecimal("0.00"), concentration.shares().getFirst().openApFunctional());
             assertEquals(new BigDecimal("250.00"), concentration.totalOpenFunctional());
+        }
+    }
+
+    /** Approval history and ordered scenario comparisons roll back atomically and survive reload. */
+    @Test
+    void mitigationApprovalAndScenarioComparisonsSurviveRollbackAndRestart() {
+        long mitigationId;
+        long riskItemId;
+        long baselineScenarioId;
+        long comparedScenarioId;
+        long comparisonId;
+        try (var context = open()) {
+            var risk = context.getBean(RiskService.class);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            riskItemId = risk.createRiskItem(ADMIN, 1, "OPS", "Persisted approval", "Control review", 40, 50);
+            risk.submitRiskItem(ADMIN, 1, riskItemId);
+            risk.approveRiskItem(ADMIN, 1, riskItemId, "Approved for mitigation");
+            mitigationId = risk.createMitigation(ADMIN, 1, riskItemId, "Review controls",
+                    "Collect evidence", "admin", DATE.plusDays(5));
+            risk.requestMitigationApproval(ADMIN, 1, mitigationId, "Review the control plan");
+
+            assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
+                risk.approveMitigation(ADMIN, 1, mitigationId, "Rolled-back approval");
+                throw new IllegalStateException("Abort approval decision");
+            }));
+            assertEquals(RiskMitigationApprovalStatus.PENDING,
+                    risk.mitigationApprovals(VIEWER, 1, riskItemId).getFirst().status());
+            assertEquals(1, risk.mitigationApprovalHistory(VIEWER, 1, mitigationId).size());
+            risk.approveMitigation(ADMIN, 1, mitigationId, "Approved after review");
+
+            risk.configureWeights(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE);
+            long firstIncident = risk.createIncident(ADMIN, 1, null,
+                    "Baseline incident", "Historical severity", 20, DATE);
+            baselineScenarioId = risk.runStress(ADMIN, 1, "PERSIST-BASE", DATE,
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO).id();
+            risk.closeIncident(ADMIN, 1, firstIncident);
+            long secondIncident = risk.createIncident(ADMIN, 1, null,
+                    "Compared incident", "Changed severity", 50, DATE);
+            comparedScenarioId = risk.runStress(ADMIN, 1, "PERSIST-COMPARED", DATE,
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO).id();
+
+            assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
+                risk.compareScenarios(ADMIN, 1, baselineScenarioId, comparedScenarioId);
+                throw new IllegalStateException("Abort comparison record");
+            }));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM risk_scenario_comparison",
+                    Integer.class));
+            var comparison = risk.compareScenarios(ADMIN, 1, baselineScenarioId, comparedScenarioId);
+            comparisonId = comparison.id();
+            assertEquals(new BigDecimal("30.0000"), comparison.baseScoreDifference());
+            assertEquals(comparisonId,
+                    risk.compareScenarios(ADMIN, 1, baselineScenarioId, comparedScenarioId).id());
+            risk.closeIncident(ADMIN, 1, secondIncident);
+        }
+        try (var context = open()) {
+            var risk = context.getBean(RiskService.class);
+            assertEquals("OPEN", risk.mitigation(VIEWER, 1, mitigationId).status());
+            assertEquals(RiskMitigationApprovalStatus.APPROVED,
+                    risk.mitigationApprovals(VIEWER, 1, riskItemId).getFirst().status());
+            var approvalHistory = risk.mitigationApprovalHistory(VIEWER, 1, mitigationId);
+            assertEquals(2, approvalHistory.size());
+            assertEquals(RiskMitigationApprovalStatus.APPROVED, approvalHistory.getLast().toStatus());
+            var comparison = risk.scenarioComparison(VIEWER, 1, comparisonId);
+            assertEquals(baselineScenarioId, comparison.baselineScenario().id());
+            assertEquals(comparedScenarioId, comparison.comparedScenario().id());
+            assertEquals(new BigDecimal("20.0000"), comparison.baselineScenario().baseScore());
+            assertEquals(new BigDecimal("50.0000"), comparison.comparedScenario().baseScore());
+            assertEquals(new BigDecimal("30.0000"), comparison.baseScoreDifference());
+            assertEquals(6, comparison.lines().size());
+            assertEquals(1, risk.searchScenarioComparisons(VIEWER, 1, "PERSIST-BASE", 0, 10)
+                    .entries().size());
+        }
+    }
+  
+    /** A foreign-currency receivable and its as-of conversion survive a file-database restart. */
+    @Test
+    void fxNormalizedExposureAndScenarioSurviveRestart() {
+        long customerId;
+        long invoiceId;
+        long scenarioId;
+        BigDecimal baseScore;
+        BigDecimal stressedScore;
+        try (var context = open()) {
+            var platform = context.getBean(PlatformService.class);
+            if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30-FX"))) {
+                platform.createFiscalPeriod(ADMIN, 1, "FY30-FX", LocalDate.of(2030, 1, 1),
+                        LocalDate.of(2030, 12, 31));
+            }
+            var crm = context.getBean(CrmService.class);
+            customerId = crm.createAccount(ADMIN, 1, "PERSIST-FX-CUSTOMER", "Persistent FX customer",
+                    org.kitchensink.erp.crm.api.AccountType.ORGANIZATION, null, "PERSIST-FX-EXTERNAL", null);
+            crm.setCreditStatus(ADMIN, 1, customerId, org.kitchensink.erp.crm.api.CreditStatus.APPROVED);
+            var pricing = context.getBean(PricingService.class);
+            pricing.createTaxCategory(ADMIN, 1, "PERSIST-FX-VAT", "Persistent FX VAT");
+            pricing.createTaxRule(ADMIN, 1, "PERSIST-FX-VAT", new BigDecimal("20.00"), false,
+                    LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+            pricing.setFxRate(ADMIN, 1, "USD", "EUR", DATE, new BigDecimal("0.800000"));
+            var receivables = context.getBean(ReceivablesService.class);
+            receivables.configurePaymentTerms(ADMIN, 1, 30);
+            invoiceId = receivables.createManualInvoice(ADMIN, 1, "PERSIST-FX-INVOICE",
+                    "PERSIST-FX-INVOICE-KEY", customerId, "USD", DATE, "DE",
+                    java.util.List.of(new ManualInvoiceLineRequest(null, "Foreign-currency receivable",
+                            BigDecimal.ONE, new BigDecimal("100.00"), "PERSIST-FX-VAT")));
+            receivables.postInvoice(ADMIN, 1, invoiceId);
+            var risk = context.getBean(RiskService.class);
+            assertEquals(new BigDecimal("96.00"), risk.exposure(VIEWER, 1, customerId, DATE).openArFunctional());
+            var scenario = risk.runStress(ADMIN, 1, "PERSIST-FX-SCENARIO", DATE,
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+            scenarioId = scenario.id();
+            baseScore = scenario.baseScore();
+            stressedScore = scenario.stressedScore();
+        }
+        try (var context = open()) {
+            var risk = context.getBean(RiskService.class);
+            var receivables = context.getBean(ReceivablesService.class);
+            assertEquals(invoiceId, receivables.createManualInvoice(ADMIN, 1, "PERSIST-FX-INVOICE",
+                    "PERSIST-FX-INVOICE-KEY", customerId, "USD", DATE, "DE",
+                    java.util.List.of(new ManualInvoiceLineRequest(null, "Foreign-currency receivable",
+                            BigDecimal.ONE, new BigDecimal("100.00"), "PERSIST-FX-VAT"))));
+            assertEquals(new BigDecimal("96.00"), risk.exposure(VIEWER, 1, customerId, DATE).openArFunctional());
+            assertEquals(new BigDecimal("9.60"),
+                    risk.fxSensitivity(VIEWER, 1, DATE, new BigDecimal("10.00")).pnlSensitivity());
+            var scenario = risk.scenario(VIEWER, 1, scenarioId);
+            assertEquals(baseScore, scenario.baseScore());
+            assertEquals(stressedScore, scenario.stressedScore());
+            assertEquals(6, scenario.lines().size());
         }
     }
 

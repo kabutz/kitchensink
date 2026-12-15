@@ -4,6 +4,7 @@ package org.kitchensink.erp.risk.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +38,7 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.CustomerCreditExposure;
 import org.kitchensink.erp.risk.api.RiskBand;
 import org.kitchensink.erp.risk.api.RiskItemStatus;
+import org.kitchensink.erp.risk.api.RiskMitigationApprovalStatus;
 import org.kitchensink.erp.risk.api.RiskScoreComponents;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.risk.api.StressScenarioResult;
@@ -795,6 +797,79 @@ class RiskServiceTest {
         assertEquals(RiskItemStatus.REJECTED, risk.riskItem(VIEWER, 1, rejectId).status());
     }
 
+    /** Mitigation approval is opt-in, append-only, retryable after rejection and entity-scoped. */
+    @Test
+    void mitigationApprovalLifecycleIsOptionalAndAppendOnly() {
+        long itemId = risk.createRiskItem(ADMIN, 1, "OPS", "Approval path " + suffix, "doc", 40, 50);
+        risk.submitRiskItem(ADMIN, 1, itemId);
+        risk.approveRiskItem(ADMIN, 1, itemId, "Approved for mitigation");
+        long mitigationId = risk.createMitigation(ADMIN, 1, itemId, "Review controls",
+                "Review the control evidence", "admin", DATE.plusDays(5));
+
+        assertEquals(RiskMitigationApprovalStatus.NOT_REQUESTED,
+                risk.mitigationApprovals(VIEWER, 1, itemId).getFirst().status());
+        assertTrue(risk.mitigationApprovalHistory(VIEWER, 1, mitigationId).isEmpty());
+        assertThrows(SecurityException.class,
+                () -> risk.requestMitigationApproval(VIEWER, 1, mitigationId, "viewer request"));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.requestMitigationApproval(ADMIN, 1, mitigationId, "x".repeat(401)));
+
+        risk.requestMitigationApproval(ADMIN, 1, mitigationId, "Please review the plan");
+        assertEquals(RiskMitigationApprovalStatus.PENDING,
+                risk.mitigationApprovals(VIEWER, 1, itemId).getFirst().status());
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.requestMitigationApproval(ADMIN, 1, mitigationId, "duplicate"));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.completeMitigation(ADMIN, 1, mitigationId, "Completed too early"));
+        assertThrows(SecurityException.class,
+                () -> risk.approveMitigation(VIEWER, 1, mitigationId, "viewer approval"));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.rejectMitigation(ADMIN, 1, mitigationId, " "));
+        assertEquals(1, risk.mitigationApprovalHistory(VIEWER, 1, mitigationId).size());
+
+        risk.rejectMitigation(ADMIN, 1, mitigationId, "Add a completion date");
+        assertEquals(RiskMitigationApprovalStatus.REJECTED,
+                risk.mitigationApprovals(VIEWER, 1, itemId).getFirst().status());
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.completeMitigation(ADMIN, 1, mitigationId, "Still rejected"));
+        risk.requestMitigationApproval(ADMIN, 1, mitigationId, "Updated with a completion date");
+        risk.approveMitigation(ADMIN, 1, mitigationId, "Plan accepted");
+        assertEquals(RiskMitigationApprovalStatus.APPROVED,
+                risk.mitigationApprovals(VIEWER, 1, itemId).getFirst().status());
+        var history = risk.mitigationApprovalHistory(VIEWER, 1, mitigationId);
+        assertEquals(4, history.size());
+        assertEquals(RiskMitigationApprovalStatus.NOT_REQUESTED, history.get(0).fromStatus());
+        assertEquals(RiskMitigationApprovalStatus.PENDING, history.get(0).toStatus());
+        assertEquals("Please review the plan", history.get(0).note());
+        assertEquals(RiskMitigationApprovalStatus.PENDING, history.get(1).fromStatus());
+        assertEquals(RiskMitigationApprovalStatus.REJECTED, history.get(1).toStatus());
+        assertEquals("admin", history.get(1).actorId());
+        assertEquals(RiskMitigationApprovalStatus.REJECTED, history.get(2).fromStatus());
+        assertEquals(RiskMitigationApprovalStatus.PENDING, history.get(2).toStatus());
+        assertEquals(RiskMitigationApprovalStatus.APPROVED, history.getLast().toStatus());
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.approveMitigation(ADMIN, 1, mitigationId, "duplicate approval"));
+        risk.completeMitigation(ADMIN, 1, mitigationId, "Evidence attached");
+        assertEquals("COMPLETED", risk.mitigation(VIEWER, 1, mitigationId).status());
+        assertEquals(4, risk.mitigationApprovalHistory(VIEWER, 1, mitigationId).size());
+
+        String entityCode = "RK-MIT-ENTITY-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Mitigation approval entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, entityCode);
+        long otherItemId = risk.createRiskItem(ADMIN, otherEntityId, "OPS",
+                "Other mitigation " + suffix, "doc", 30, 30);
+        risk.submitRiskItem(ADMIN, otherEntityId, otherItemId);
+        risk.approveRiskItem(ADMIN, otherEntityId, otherItemId, "Approved");
+        long otherMitigationId = risk.createMitigation(ADMIN, otherEntityId, otherItemId,
+                "Other plan", "Other entity plan", null, DATE);
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.mitigationApprovalHistory(ADMIN, 1, otherMitigationId));
+        platform.setViewerEntityAccess(ADMIN, otherEntityId, false);
+        assertThrows(SecurityException.class,
+                () -> risk.mitigationApprovals(VIEWER, otherEntityId, otherItemId));
+    }
+
     /** Stress snapshots persist exact score lines and reject duplicate entity names. */
     @Test
     void stressScenarioPersistsExactScoreAndRejectsDuplicateName() {
@@ -898,6 +973,70 @@ class RiskServiceTest {
                 () -> risk.searchScenarios(VIEWER, 1, "x".repeat(101), 0, 10));
         assertThrows(IllegalArgumentException.class,
                 () -> risk.searchScenarios(VIEWER, 1, "", -1, 10));
+    }
+
+    /** Scenario comparisons preserve ordered snapshots and exact component deltas. */
+    @Test
+    void scenarioComparisonsAreOrderedIdempotentAndEntityScoped() {
+        risk.configureWeights(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE);
+        long firstIncident = risk.createIncident(ADMIN, 1, null,
+                "Comparison first " + suffix, "First snapshot input", 20, DATE);
+        var baseline = risk.runStress(ADMIN, 1, "CMP-BASE-" + suffix, DATE,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        risk.closeIncident(ADMIN, 1, firstIncident);
+        long secondIncident = risk.createIncident(ADMIN, 1, null,
+                "Comparison second " + suffix, "Second snapshot input", 50, DATE);
+        var compared = risk.runStress(ADMIN, 1, "CMP-COMPARED-" + suffix, DATE,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+
+        assertThrows(SecurityException.class,
+                () -> risk.compareScenarios(VIEWER, 1, baseline.id(), compared.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.compareScenarios(ADMIN, 1, baseline.id(), baseline.id()));
+        var comparison = risk.compareScenarios(ADMIN, 1, baseline.id(), compared.id());
+        assertEquals(new BigDecimal("30.0000"), comparison.baseScoreDifference());
+        assertEquals(new BigDecimal("30.0000"), comparison.stressedScoreDifference());
+        assertEquals(new BigDecimal("20.0000"), comparison.baselineScenario().baseScore());
+        assertEquals(new BigDecimal("50.0000"), comparison.comparedScenario().baseScore());
+        var incidentDifference = comparison.lines().stream()
+                .filter(line -> line.componentCode().equals("INCIDENT")).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("20.0000"), incidentDifference.baselineBaseValue());
+        assertEquals(new BigDecimal("50.0000"), incidentDifference.comparedBaseValue());
+        assertEquals(new BigDecimal("30.0000"), incidentDifference.baseDifference());
+        assertEquals(new BigDecimal("30.0000"), incidentDifference.stressedDifference());
+        assertEquals(comparison.id(), risk.compareScenarios(ADMIN, 1, baseline.id(), compared.id()).id());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM risk_scenario_comparison "
+                        + "WHERE entity_id = 1 AND baseline_scenario_id = ? AND compared_scenario_id = ?",
+                Integer.class, baseline.id(), compared.id()));
+
+        var reversed = risk.compareScenarios(ADMIN, 1, compared.id(), baseline.id());
+        assertNotEquals(comparison.id(), reversed.id());
+        assertEquals(new BigDecimal("-30.0000"), reversed.baseScoreDifference());
+        assertEquals(comparison.id(), risk.scenarioComparison(VIEWER, 1, comparison.id()).id());
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.scenarioComparison(ADMIN, 1, Long.MAX_VALUE));
+
+        String entityCode = "RK-CMP-ENTITY-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Comparison entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, entityCode);
+        var otherScenario = risk.runStress(ADMIN, otherEntityId, "CMP-OTHER-" + suffix, DATE,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.compareScenarios(ADMIN, 1, baseline.id(), otherScenario.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.scenarioComparison(ADMIN, otherEntityId, comparison.id()));
+
+        var firstPage = risk.searchScenarioComparisons(VIEWER, 1, "CMP-BASE-" + suffix, 0, 1);
+        assertEquals(1, firstPage.entries().size());
+        assertTrue(firstPage.hasNext());
+        assertFalse(risk.searchScenarioComparisons(VIEWER, 1, "CMP-BASE-" + suffix, 1, 1).hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.searchScenarioComparisons(VIEWER, 1, "x".repeat(101), 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.searchScenarioComparisons(VIEWER, 1, "", -1, 10));
+        risk.closeIncident(ADMIN, 1, secondIncident);
     }
 
     /** Entity isolation: risk item on entity 1 is not visible under a denied entity context. */
