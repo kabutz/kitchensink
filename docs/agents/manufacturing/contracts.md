@@ -104,9 +104,10 @@ These are illustrative deterministic sample rules, not a statistical/industry sa
 
 ## Persisted nonconformance, CAPA and supplier complaint history — issue #161
 
-Status: implemented as a standalone Quality service slice; Core application
-registration, canonical UI and the lower-version Flyway upgrade path remain
-pending. This is not a complete inspection, quarantine or recall workflow.
+Status: implemented as a standalone Quality case-history slice. Core
+application/UI registration and explicit Flyway discovery remain pending.
+Issue #362 adds a separate finding-only receipt-inspection API in `V15003`–`V15004`;
+neither slice is a stock-disposition or recall workflow.
 
 `QualityService` creates and reads entity-scoped `NONCONFORMANCE`, `CAPA` and
 `SUPPLIER_COMPLAINT` records. Exact entity/type/reference/payload retries
@@ -121,15 +122,31 @@ Allowed lifecycle paths are documented with rule IDs `QLT-HISTORY-01`–`08` in
 initial status event; permitted transitions append immutable history and share
 the Platform audit transaction. Entity-row locking serializes creation and
 state changes. Literal bounded search and typed detail/history reads are
-entity-scoped. `V15001`–`V15002` are module-local migrations; they are not added
-to canonical app discovery because the existing integrated revision already
-applied `V25001` and no deterministic upgrade path has been approved.
+entity-scoped. Case/inspection migrations `V15001`–`V15004` remain module-local; the app
+does not yet register Quality or add its explicit Flyway path.
 
-`QualityServiceTest` covers positive, invalid, retry, concurrency, entity,
-Viewer, audit rollback/recovery, database-constraint and file-restart cases.
-Supplier, Platform and Clock integration is isolated behind their public
-contracts. Source references are caller-owned snapshots; no receipt,
-inspection, stock, genealogy, financial or customer outcome is asserted.
+`QualityServiceTest` covers case creation/state, retries, concurrency,
+entity/role checks, audit rollback, schema constraints and file restart.
+Case source-reference strings remain caller-owned; the case service does not
+resolve receipts or change stock.
+
+## Receipt inspection plans and findings — issue #362
+
+Status: implemented as a standalone, finding-only Quality API through
+`QualityInspectionPlanService` and `V15003`–`V15004`. It reads posted receipt/line
+evidence through `InventoryService.receipt`; the source receipt remains
+Inventory-owned. It persists sample policy, immutable line snapshot, evidence
+references and cumulative results with exact plan/result retry keys, monotonic
+counts, same-entity authorization and transactional Platform audit.
+
+`QualityInspectionPlanServiceTest` covers posted/draft/foreign/fractional
+sources, partial/accepted/rejected results, evidence, retries, role/entity
+checks, audit rollback, concurrency, paging, stock invariance and file restart.
+The configured out-of-order migration policy is available, but Quality is not
+in the root module composition or explicit Flyway path; Core must register it
+and verify fresh and previous-`V25001` schema equivalence. There is no Quality
+HTTP route. Findings never release stock or create quarantine; authoritative
+genealogy, trace-to-customer and recall remain unclaimed.
 
 ## Evidence-backed production genealogy and delivered-lot recall — issue #336
 
@@ -163,7 +180,7 @@ genealogy and cost work if its agreed production scope exceeds 1,000
 production LOC, then attach the merged producer/evidence/migration leaves as
 prerequisites of #162 before readiness. Core/Integration must approve the
 fresh-database and previous-`V25001` migration path before proposed
-`V14005`/`V15003` work is ready. This contract remains PROPOSED until
+`V14005`/`V15005` work is ready. This contract remains PROPOSED until
 Manufacturing, Quality, Logistics and Integration record acceptance in GitHub
 and the implementation leaves are merged.
 
