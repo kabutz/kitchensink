@@ -33,9 +33,13 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement |
+| demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
 | app | foundation, platform, crm, catalog, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, catalog |
+
+Maven tests run `ModuleRegistrationConsistencyTest` in `erp-app` to verify every
+registered JPMS edge against this table and check the app POM, descriptor and
+configuration imports against the documented graph.
 
 These are direct dependencies declared in module descriptors, not transitive
 permission to access another module's internal packages or tables. The current
