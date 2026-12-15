@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink backlog publication progress
 
 AI-generated educational example. Not production software.
@@ -34,3 +35,23 @@ The first five ready issues per role are live in GitHub and can be selected with
 - 261 permanent ID mappings in `issue-mapping.json`.
 - Fixed Assets native dependencies and Subscriptions mappings remain preserved.
 - Next work is dispatcher-driven; the planning agent no longer assigns or implements issues.
+
+## Re-planning log
+
+### Registration ownership and Flyway ordering (master `2d01f01`)
+
+- **#305 [KS-00-005]** (new, Core, blocked by #304 plus an owner veto window) adopts `spring.flyway.out-of-order=true` with guardrails. Adding a lower-range migration to a database that already has V25001 fails validation by default; this was verified with Flyway 12.11.0 and H2 2.5.252.
+- **#151 [KS-14-001]** is re-owned from Manufacturing to Core: every registration file is Core-owned under shared contract §6. It is blocked by #305.
+- **#167 [KS-16-001]** (blocked by #305) and **#159 [KS-15-001]** are blocked pending a split into a Core registration leaf and a Manufacturing domain leaf.
+- **Reactivation:** #304 merges → Planning marks #305 ready under the dispatcher lock → #305 merges → Planning marks #151 ready. Native `blocked_by` links enforce the order.
+- **Manufacturing worktree:** its 148 staged paths equal `8dada80` and are a stale-worktree reversal of merged master work. None of them is Manufacturing work. The attribution and recovery steps are on #151.
+
+### Migration and transaction ownership clarification (master `0d5ceca`)
+
+- **#41 [KS-00-003]** is a Core documentation task limited to `docs/architecture.md` and `docs/data-ownership.md` (0 production, 0 test, about 55 documentation LOC). Acceptance is a source-backed migration ownership guide and a worked transaction/retry/rollback example, not new runtime behavior.
+- **#305** retains the separate Flyway ordering decision, configuration, upgrade tests and operator documentation. #41 neither depends on that decision nor authorizes it.
+
+### Packaged UI resources and notification contrast (master `0d5ceca`)
+
+- **[#255](https://github.com/kabutz/kitchensink/issues/255) [KS-30-005]** is limited to a named-module HTTP resource check for `/dashboard` and `/crm/accounts`, and a contrast fix for the unread-count badge (4.5:1 text, 3:1 edge). The previous 3.763:1 text measurement is baseline evidence, not a verified fix.
+- UI owns the badge CSS, focused UI tests and verification notes in `docs/ui-testing.md`; `docs/ui-design-system.md` records any token change. No domain regression, shared harness, restart scenario or global status edit is required. The launcher, routes and assets are already integrated; other UI leaves are not prerequisites.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # AI-generated educational example. Not production software.
 """Measure tracked source, Maven test reports, and JaCoCo reports for a baseline."""
 

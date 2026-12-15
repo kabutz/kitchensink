@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.payables.api;
 
@@ -60,10 +61,14 @@ public interface PayablesService {
     void reject(Actor actor, long entityId, long invoiceId, String reason);
 
     /**
-     * Posts an APPROVED invoice to the GL:
-     * Dr RECEIPT_ACCRUAL (qty × PO unit price), Dr INPUT_VAT, variance to EXPENSE, Cr AP gross.
-     * Educational note: paired receipt-accrual creation remains Workflow/Inventory's job; AP
-     * always posts its clearing side. Idempotent via Accounting source key.
+     * Posts an APPROVED invoice to the GL using {@code SUPPLIER-INVOICE} for PO invoices or
+     * {@code SUPPLIER-EXPENSE} for expenses, with the invoice reference as the Accounting source
+     * reference. PO invoices debit RECEIPT_ACCRUAL (quantity × PO unit price) and INPUT_VAT,
+     * post any variance to EXPENSE, and credit AP gross; expense invoices debit EXPENSE and
+     * INPUT_VAT and credit AP gross. The invoice retains the Accounting journal ID. Paired
+     * receipt-accrual creation remains Workflow/Inventory's job. A generic Accounting journal
+     * reversal is ledger-only and does not change this AP invoice or its open balance; use a
+     * posted supplier credit note for an AP subledger correction.
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -89,8 +94,9 @@ public interface PayablesService {
                                                       PayableCreditStatus status, int page, int size);
 
     /**
-     * Posts a draft credit note (Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT / variance), reduces
-     * invoice open balance and credited quantities.
+     * Posts a draft credit note through Accounting as {@code SUPPLIER-CREDIT}, using the credit
+     * reference as source reference (Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT / variance), and
+     * reduces the linked invoice's open balance and credited quantities.
      */
     void postCreditNote(Actor actor, long entityId, long creditId);
 

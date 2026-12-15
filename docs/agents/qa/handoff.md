@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # QA Handoff
 
 Updated: 2026-12-12

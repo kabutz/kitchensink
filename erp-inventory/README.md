@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Inventory
 
 AI-generated educational example. Not production software.
@@ -165,13 +166,24 @@ use the normal receive/new-transfer workflow rather than editing posted history.
 New source FIFO layers retain captured extended values, including residual cents;
 they are not reconstructed by multiplying rounded per-unit cost.
 
-| Rule | Reversal regression |
+| Rule | Transfer regression |
 |---|---|
 | INV-TRANSFER-01 | FIFO cent/lot/serial conservation, reservations, immutable dispatch, retry payload, invalid state/date/storage, actor and entity checks |
 | INV-TRANSFER-02 | a late DECIMAL source-balance overflow rolls back event, layers and status; freeing capacity permits retry |
 | INV-TRANSFER-03 | synchronized destination receipt versus reversal: one winner, unchanged total quantity and cost, no transit left |
 | INV-TRANSFER-04 | real form, viewer denial, date error, POST/redirect and hidden form after cancellation |
 | INV-TRANSFER-05 | unrelated existing movement reference prevents reversal without changing transit or FIFO layers |
+| INV-TRANSFER-06 | failed second line rolls back earlier dispatch allocations, movement, history and audit; replenishment permits one complete retry for 6 EA / USD 24.00 |
+| INV-TRANSFER-07 | destination DECIMAL capacity failure on a later receipt line preserves DISPATCHED state, transit, history and audit; freeing capacity allows an exact retry |
+| INV-TRANSFER-08 | synchronized 3-of-5 transfer dispatch versus a 3-unit issue has one winner and one audit event, leaving 2 EA / USD 8.00 on hand and USD 12.00 in the winning event |
+
+`InventoryServiceTest.failedMultiLineTransferDispatchRollsBackEarlierAllocationAndRecovers`,
+`failedMultiLineTransferReceiptRollsBackEarlierLineAndRecovers`, and
+`concurrentTransferDispatchAndIssueConsumeSourceOnce` cover the multi-line
+transaction and competing-command boundaries. The dispatch and receipt failures
+leave no partial movement or balance changes; recovery uses the same transfer
+document. Existing reversal tests continue to cover role/entity denial, retry
+payloads, and transfer-return history.
 
 INV-IDEM-03/04/05: terminal reservation and transfer retries reuse their original
 physical event IDs. Fulfillment of FULFILLED stock returns the original issue;

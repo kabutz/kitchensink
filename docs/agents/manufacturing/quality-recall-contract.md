@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Quality recall-impact trace preview contract proposal
 
 AI-generated educational example. Not production software.
@@ -20,7 +21,7 @@ The calculator includes the target and all transitively reachable derived lots, 
 
 The input rows are caller assertions, not APIs to Manufacturing, Fulfillment, CRM, Catalog, or Inventory. The result is neither a recall case nor a customer notice. It does not quarantine, release, reserve, block availability, create audit history, or change any other business state. `SAMPLE_ACCEPTABLE` from the existing sample calculator remains a finding only and is not a stock release.
 
-Before a persisted recall workflow, owners must provide public same-entity read contracts for released production genealogy and delivered shipment/serial lineage, and an Inventory-owned quarantine gate that atomically excludes held goods from usable availability. CRM/customer references must be resolved through CRM public APIs. Quality must not write foreign tables or bypass Inventory's availability boundary.
+Before a persisted recall workflow, owners must provide public same-entity read contracts for actual production genealogy and delivered shipment/serial lineage, and an Inventory-owned quarantine gate that atomically excludes held goods from usable availability. Quality's allowed direct dependency graph does not include Sales or CRM; Fulfillment must return a customer-account snapshot sourced through its existing Sales boundary, or Core must explicitly approve a DAG change. Quality must not write foreign tables or bypass Inventory's availability boundary.
 
 ## Rule and test trace
 
@@ -30,3 +31,248 @@ Before a persisted recall workflow, owners must provide public same-entity read 
 - `QLT-TRACE-CONTRACT-01`–`02`: references/entity claims, immutable snapshots, deduplicated and sorted output, and inconsistent public results — `rejectsInvalidTraceRequestsAndValues` and `defensivelyCopiesSnapshotsAndRejectsInconsistentResults`.
 
 Standalone Java 25 verification at this checkpoint: 11 tests passed, 0 failures/errors/skips; 100% line and 90.4% branch coverage. No module dependencies, migrations, UI, or production adapters were added. Core registration, real genealogy/fulfillment evidence, quarantine/release enforcement, and integrated trace-to-customer behavior remain unverified and incomplete.
+
+## Evidence-backed production genealogy and delivered-lot recall — issue #336
+
+Status: **PROPOSED**. This issue records public contracts and owner follow-ups;
+it adds no application code, module edge, migration, adapter, or authoritative
+recall behavior. The caller-snapshot calculator above remains an educational
+preview only. Quality PR #335 is integrated at `3f46f9e`; its record history
+does not supply production or delivery evidence.
+
+### Existing public evidence review
+
+| Owner and public API | Evidence available now | Boundary or missing evidence |
+| --- | --- | --- |
+| Manufacturing: `org.kitchensink.erp.manufacturing.api.WorkOrderService.createDraft(Actor, long, WorkOrderDraftRequest)`, `workOrder(Actor, long, long)`, `searchWorkOrders(Actor, long, String, String, int, int)`, `cancelDraft(Actor, long, long, String)` | Entity-scoped draft and immutable planned `WorkOrderMaterial` BOM path snapshots. | Persisted states are only `DRAFT`/`CANCELLED`; planned BOM materials are not actual component issues or finished receipts. There is no production run, output-lot or genealogy read API. |
+| Inventory: `org.kitchensink.erp.inventory.api.InventoryService.issue(Actor, long, String, long, LocalDate, String, List<StockItemRequest>)`, `createReceipt(Actor, long, String, long, LocalDate, String, List<StockItemRequest>)`, `postReceipt(Actor, long, long)`, `movement(Actor, long, long)`, `traceBatch(Actor, long, long, String, int, int)` | Inventory returns immutable movement/line IDs and SKU, base-unit, batch, serial, quantity and cost snapshots. `traceBatch` includes depleted history and recorded return disposition. The issue implementation retries an identical entity/reference/physical payload and rejects changed reuse; receipt posting returns the original movement on retry. | `traceBatch` returns bounded `entries/hasNext` pages, without a snapshot token, total, or as-of filter; offset pages can shift while movements arrive. `receiveReturn` compensates a specified issue line, but there is no generic reversal of a finished-goods receipt or producer-owned genealogy state. Its `issue` retry semantics should also be stated in the public Javadoc. |
+| Fulfillment: `org.kitchensink.erp.fulfillment.api.FulfillmentService.shipment(Actor, long, long)` and `shipmentStockEffects(Actor, long, long)` | `Shipment` exposes its current status, Sales-order ID/reference, tracking events and immutable delivery recipient/proof fields. `DELIVERED` is a recorded proof state; `recordTrackingEvent` requires recipient and local proof reference for that milestone. `FulfillmentStockEffect` links a known shipment to actual Inventory movement/line, Sales line, SKU, base unit, batch/serial and source issue. | `shipmentStockEffects` requires a known shipment ID and has no batch/serial index; `searchShipments` does not search by those identities. `Shipment` has no stable customer-account ID. Quality is not allowed a direct Sales edge, so recipient text or Sales-order reference alone cannot prove customer-account ownership. An issue/confirmed shipment without a delivered proof event is not delivery evidence. |
+
+### Proposed owner boundaries and API shapes
+
+Manufacturing owns the immutable links from actual Inventory component-issue
+lines to actual finished-receipt lines. A proposed
+`org.kitchensink.erp.manufacturing.api.WorkOrderProductionService` adds:
+
+```java
+package org.kitchensink.erp.manufacturing.api;
+
+import org.kitchensink.erp.foundation.api.Actor;
+
+public interface WorkOrderProductionService {
+    ProductionRun recordProductionRun(Actor actor, long entityId, long workOrderId,
+                                      ProductionRunRequest request);
+}
+```
+
+`ProductionRunRequest` carries an entity-local request key, stable run
+reference, actual component issue selections (work-order material line, bin,
+base-unit quantity and canonical lot/serial selections), finished-output
+receipt lines, and explicit scrap/rework dispositions. It does not accept a
+caller-asserted movement ID as proof. The command invokes Inventory's public
+issue/receipt APIs, then persists the returned movement IDs and line numbers in
+Manufacturing-owned run/genealogy rows. Each allocation records exact input
+quantity and unit plus the produced output quantity and unit; multiple input
+lots may converge on one output, and one issue line may be split only when
+allocated quantities do not exceed its physical issue quantity. All quantities
+are base-unit `BigDecimal` snapshots; no conversion, cost, or genealogy is
+inferred from the draft BOM.
+
+The additive `org.kitchensink.erp.manufacturing.api.ProductionGenealogyService`
+read contract is:
+
+```java
+package org.kitchensink.erp.manufacturing.api;
+
+import org.kitchensink.erp.foundation.api.Actor;
+
+public interface ProductionGenealogyService {
+    ProductionGenealogySnapshot beginForwardTrace(Actor actor, long entityId,
+                                                  ProductionLotIdentity source, Instant asOf);
+    ProductionGenealogyPage tracePage(Actor actor, long entityId,
+                                      String snapshotToken, int page, int size);
+}
+```
+
+`ProductionLotIdentity` is `(skuId, trackingPolicy, batchCode, serialCode)`
+within the method's `entityId` scope. LOT identities require Inventory's exact
+canonical `batchCode` and no serial; SERIAL identities require Inventory's
+exact canonical `serialCode` and preserve the returned `batchCode` as well.
+Do not case-fold or merge identities across SKUs. BULK / `@BULK` quantities
+have no authoritative lot/serial trace and return `UNTRACEABLE`, not an empty
+recall. `ProductionGenealogyLink` stores work-order/run IDs, input issue
+movement/line, output receipt movement/line, both identities, allocated
+input/output quantities and base units, plus immutable `recordedAt`.
+
+`beginForwardTrace` binds the root, entity, capture time and committed
+genealogy high-water mark into an opaque read-only snapshot token.
+`ProductionGenealogyPage` carries its token, entries, `total`, `hasNext` and
+evidence completeness; pages are stable, sorted by work-order/run/movement/line
+IDs, bounded to 100 rows and at most 1,000 pages. `COMPLETE` with no links
+means a verified empty trace; missing, unavailable, untraceable or truncated
+evidence is `INCOMPLETE`/`UNAVAILABLE`, never an authoritative empty result.
+
+Quality consumes that producer API and Inventory/Fulfillment public reads; it
+does not read their tables. A proposed
+`org.kitchensink.erp.quality.api.QualityRecallReportService` exposes:
+
+```java
+package org.kitchensink.erp.quality.api;
+
+import org.kitchensink.erp.foundation.api.Actor;
+
+public interface QualityRecallReportService {
+    QualityRecallReport createReport(Actor actor, long entityId, String requestKey,
+                                     QualityRecallRequest request);
+    QualityRecallReport report(Actor actor, long entityId, long reportId);
+    QualityRecallReportPage searchReports(Actor actor, long entityId, String text,
+                                          int page, int size);
+}
+```
+
+Creation requires an administrator; same-entity authorized Admin/Viewer reads
+are proposed. An exact entity/request-key retry returns the original immutable
+report, and conflicting reuse fails. `QualityRecallRequest` names one traced
+lot/serial identity and a factual reason. Quality queries the root identity
+and every distinct reachable output identity; no genealogy links still
+requires checking delivery evidence for the root itself. `QualityRecallReport` snapshots its
+entity/id/request key, source identity, `capturedAt`, producer/Inventory/
+Fulfillment snapshot tokens and as-of values, evidence completeness, affected
+output identities, source movement/line/work-order/run IDs, and delivered
+shipment/movement/line/event/customer-account/recipient/proof evidence.
+Report reads return that snapshot, not recomputed live source data. Later
+returns or reversals append new events and do not rewrite an earlier report; a
+new report captures the later state. `QualityRecallReportPage` carries bounded
+0–1000 page metadata, size 1–100, total and `hasNext`.
+
+Quality resolves every SKU through the public Catalog API and verifies the
+entity and `TrackingPolicy`; the request cannot assert a more specific tracking
+policy than Catalog. BULK / `@BULK`, inactive, missing or foreign SKUs fail with
+an explicit evidence error rather than being promoted to lot/serial trace.
+
+### Delivery, pagination and transaction requirements
+
+For every candidate shipment, Quality must verify both the same-entity
+`FulfillmentService.shipment(...)` snapshot (`ShipmentStatus.DELIVERED`) and a
+`TrackingEventType.DELIVERED` event with nonblank `recipientName` and
+`proofReference`; `shipmentStockEffects(...)` alone proves a physical issue,
+not delivery. Those two existing calls work only after a shipment ID is known.
+Logistics/Fulfillment must propose an entity-scoped page query by exact SKU and
+batch/serial identity returning the shipment line, Inventory movement/line,
+Sales-line reference, customer-account ID/reference, delivered status, event ID,
+recipient and proof reference. The account ID must be an immutable Fulfillment
+snapshot from its owning Sales boundary; Quality must not add a Sales/CRM
+reverse dependency or treat recipient text as an account identifier.
+
+Fulfillment also needs a snapshot-opening call at the same `capturedAt` used by
+the other modules, for example
+`openDeliveredEvidenceSnapshot(Actor, long entityId, Instant asOf)`. The returned
+token binds the committed shipment/tracking-event high-water mark. The proposed
+Inventory `openTraceSnapshot` and Manufacturing `beginForwardTrace` likewise
+accept that `asOf` and bind their own high-water marks; every page request uses
+the corresponding token. `recordedAt`/committed event IDs, not user-entered
+movement dates, determine whether corrections or returns existed at `asOf`.
+
+Logistics/Inventory must propose a stable trace snapshot/high-water token and
+completeness semantics for multi-page `traceBatch` reads, or a caller-owned
+repeatable-read snapshot. The Quality report runs all producer, Inventory and
+Fulfillment reads and its own snapshot write in one documented database
+transaction/snapshot; pages are fully exhausted before a report is labeled
+complete. Existing limits remain explicit: 10,000 genealogy links and 50,000
+shipment evidences; the report fails with an incomplete/limit error rather than
+returning a partial “complete” trace. Stable ordering and deduplication use
+entity/SKU/canonical lot-or-serial and physical movement/line IDs, preserving
+all distinct genealogy paths while listing each affected output and delivered
+shipment/serial once.
+
+Propagated `SecurityException` means actor/entity access was denied; it is not
+an empty trace. `IllegalArgumentException` means malformed bounds or a
+cross-entity/mismatched identity, and no report is written. Missing movement or
+genealogy evidence, an untraceable SKU, an unavailable owner API, a stale page
+token or a truncated traversal returns an explicit `INCOMPLETE`/
+`UNAVAILABLE` error and no “complete” report. A complete trace with no derived
+outputs may still have delivery evidence for the root identity. A complete
+shipment query with no matching `DELIVERED` proof means no verified customer
+delivery, not a confirmed shipment impact.
+
+`WorkOrderProductionService` owns the outer production transaction and entity
+lock. It joins Inventory issue and receipt commands, Manufacturing run/edge
+rows, work-order state/history and Platform audit; a failure rolls all of them
+back. Stable child references derive from the run key. The public Inventory
+implementation already rejects changed issue retries and returns an identical
+issue on replay, but that behavior needs an explicit API contract. `postReceipt`
+already returns the original movement on receipt retry. `InventoryService`
+has no generic finished-receipt reversal; `adjust` is not a substitute. Keep
+source events immutable and require owner-approved compensating movement IDs
+for production reversals. `receiveReturn` is valid only for a physical return
+against its original issue line and must not rewrite producer genealogy.
+
+Proposed additive read signatures for affected owners (not approved contracts):
+
+```java
+// org.kitchensink.erp.inventory.api.InventoryService
+InventoryTraceSnapshot openTraceSnapshot(Actor actor, long entityId, Instant asOf);
+InventoryTracePage traceBatch(Actor actor, long entityId, long skuId, String batchCode,
+                              String snapshotToken, int page, int size);
+
+// org.kitchensink.erp.fulfillment.api.FulfillmentService
+FulfillmentDeliveryEvidenceSnapshot openDeliveredEvidenceSnapshot(
+        Actor actor, long entityId, Instant asOf);
+DeliveredShipmentEvidencePage searchDeliveredEvidence(
+        Actor actor, long entityId, long skuId, String batchCode, String serialCode,
+        String snapshotToken, int page, int size);
+```
+
+`InventoryTracePage` and `DeliveredShipmentEvidencePage` include immutable
+`asOf`/snapshot-token fields, zero-based page, size, total, `hasNext`, ordered
+rows and an explicit completeness value. A delivered-evidence row includes the
+shipment/line, Sales-line reference, customer-account ID/reference snapshotted
+by Fulfillment through its Sales edge, source Inventory movement/line, delivered
+event ID/time, `recipientName` and `proofReference`. The Inventory trace keeps
+depleted movements and links return/reversal events to their source; rows expose
+the exact lot and serial values without deriving one from the other. Both
+searches reject cross-entity references, invalid bounds and stale/unknown
+snapshot tokens. Logistics owns review of both signatures and the semantics for
+unfinished shipments, returns, serials with batch metadata, and customer proof.
+
+### Partial production and worked trace
+
+Each production run is an immutable request-keyed event; a work order may have
+multiple partial runs. Every run links actual issue lines to actual output
+receipt lines; cumulative good plus scrap output may not exceed planned output,
+and the order stays `IN_PROGRESS` until its accepted completion rule is met.
+Unused issues must be explicitly held as WIP, returned through an accepted
+Inventory compensation, or assigned to a scrap/rework disposition. Finished
+receipt unit cost must come from an accepted Inventory/Finance costing contract;
+do not post zero-cost receipts or turn `ProductionCostCalculator` previews into
+authoritative stock costs.
+
+Worked case: work order `WO-SUB-01` plans four `SUB-1` EA. Two runs consume
+`RAW-LOT-A` (3.00 KG then 9.00 KG) and receive `SUB-LOT-B` (1 EA) and
+`SUB-LOT-C` (3 EA). A later run consumes one EA from each sublot and receives
+finished serial `FG-SERIAL-1`. The expected genealogy from `RAW-LOT-A` includes
+both sublots and two distinct paths to `FG-SERIAL-1`, while the affected output
+serial appears once. If a delivered shipment carries that serial, its report
+includes the exact shipment movement/line and delivered proof. If Fulfillment
+cannot resolve the customer account ID or the shipment is only `CONFIRMED`/
+`IN_TRANSIT`, the report is incomplete/not-delivered, not a claimed customer
+impact. Depleted `RAW-LOT-A` remains traceable from movement history; current
+on-hand quantity is not a trace prerequisite.
+
+### Follow-up ownership and migration gate
+
+| Owner | Required follow-up before implementation |
+| --- | --- |
+| Manufacturing | Bounded production-run execution and immutable partial-run genealogy writer/query, including line allocations, audit, idempotency, reversal and source completeness. `WorkOrderMaterial` remains planning data. |
+| Logistics / Inventory | Stable trace snapshot/pagination; explicit production issue retry contract; accepted compensation for finished-receipt corrections; functional-currency/WIP cost input contract. |
+| Logistics / Fulfillment | Complete shipment/serial evidence search, customer-account snapshot, delivery proof and stable pagination; return/reversal lookup for a known production serial. |
+| Quality | Persisted immutable report reader/writer, bounded evidence aggregation, role/entity checks, complete-vs-incomplete errors, retry and historical report retention. |
+| Core / Integration | Register module APIs only after review; agree deterministic fresh and populated previous-`V25001` upgrade/discovery, no out-of-order workaround. Recheck candidate Manufacturing `V14005` and Quality `V15003` at implementation time. |
+| Planning | Split #154 into independent producer execution, genealogy and cost leaves if its agreed production scope exceeds 1,000 production LOC; attach all merged producer/evidence/migration prerequisites to #162 before marking it Ready. |
+
+Rule IDs proposed for future leaves: `MFG-GENEALOGY-01` actual movement linkage;
+`MFG-GENEALOGY-02` partial-run quantity allocation; `MFG-GENEALOGY-03` retry,
+reversal and entity rules; `QLT-RECALL-EVIDENCE-01` verified customer delivery;
+`QLT-RECALL-EVIDENCE-02` complete/incomplete evidence and page bounds;
+`QLT-RECALL-EVIDENCE-03` immutable as-of reports after return/reversal. No new
+tests or application behavior are claimed by issue #336.

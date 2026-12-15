@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Catalog
 
 AI-generated educational example. Not production software.
@@ -70,7 +71,9 @@ CSV header is exactly
 Rows create draft products with zero dimensions. Quoted commas and doubled
 quotes are supported; attributes use `CODE=value;CODE=value`. A dry run never
 writes. Any invalid row prevents the entire import; successful imports and
-their audit events commit in one transaction.
+their audit events commit in one transaction. If a persistence constraint
+fails after row creation begins, the entire batch rolls back, including product,
+SKU, packaging, attribute, lifecycle-history and audit writes.
 
 ## Verification
 

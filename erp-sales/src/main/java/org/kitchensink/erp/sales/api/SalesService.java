@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.sales.api;
 
@@ -41,7 +42,10 @@ public interface SalesService {
     /** Releases a credit hold only after CRM reports APPROVED. */
     void releaseCreditHold(Actor actor, long entityId, long orderId, String reason);
 
-    /** Amends an unshipped line while preserving its prior commercial and quantity snapshot. */
+    /**
+     * Amends a line while preserving its prior commercial and quantity snapshot. The new quantity cannot be below
+     * reserved, shipped and cancelled units; unit price is immutable after shipment or invoicing.
+     */
     void amendLine(Actor actor, long entityId, long orderId, int lineNumber,
                    BigDecimal newOrderedQuantity, BigDecimal newUnitPrice, String reason);
 
@@ -52,7 +56,9 @@ public interface SalesService {
     /** Releases an active line reservation and restores the quantity to sales backlog. */
     void releaseReservation(Actor actor, long entityId, long reservationId, String reason);
 
-    /** Fulfills an active reservation through Inventory and atomically records shipped quantity. */
+    /** Fulfills an active reservation through Inventory and atomically records shipped quantity.
+     * An exact retry with the same fulfillment key returns the original Inventory movement.
+     */
     long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey);
 
     /** Cancels all remaining order quantity, releasing active reservations and never cancelling shipped units. */
@@ -87,7 +93,11 @@ public interface SalesService {
     /** Lists shipped quantities available for Receivables billing. */
     SalesPage<SalesBillingLine> billingCandidates(Actor actor, long entityId, String text, int page, int size);
 
-    /** Records an idempotent billing allocation against already-shipped quantity. */
+    /**
+     * Records a positive invoice allocation no greater than shipped, uninvoiced quantity. Repeating the same
+     * entity/source/order/line/quantity request is a no-op; changed quantity on that key is rejected. This records
+     * only an allocation reference and does not create an invoice.
+     */
     void recordInvoicedQuantity(Actor actor, long entityId, String sourceKey, long orderId,
                                 int lineNumber, BigDecimal quantity);
 }

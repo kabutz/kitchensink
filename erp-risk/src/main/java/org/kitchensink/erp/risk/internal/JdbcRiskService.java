@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.risk.internal;
 
@@ -49,10 +50,16 @@ import org.kitchensink.erp.risk.api.RiskItem;
 import org.kitchensink.erp.risk.api.RiskItemHistory;
 import org.kitchensink.erp.risk.api.RiskItemStatus;
 import org.kitchensink.erp.risk.api.RiskMitigation;
+import org.kitchensink.erp.risk.api.RiskMitigationApproval;
+import org.kitchensink.erp.risk.api.RiskMitigationApprovalHistory;
+import org.kitchensink.erp.risk.api.RiskMitigationApprovalStatus;
 import org.kitchensink.erp.risk.api.RiskPage;
+import org.kitchensink.erp.risk.api.RiskScenarioComparison;
+import org.kitchensink.erp.risk.api.RiskScenarioComparisonLine;
 import org.kitchensink.erp.risk.api.RiskScoreComponents;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.risk.api.RiskSettings;
+import org.kitchensink.erp.risk.api.StressScenarioInputs;
 import org.kitchensink.erp.risk.api.StressScenarioLine;
 import org.kitchensink.erp.risk.api.StressScenarioResult;
 import org.kitchensink.erp.risk.api.SupplierConcentration;
@@ -421,6 +428,11 @@ public final class JdbcRiskService implements RiskService {
         if (!"OPEN".equals(mitigation.status())) {
             throw new IllegalArgumentException("Only OPEN mitigations may be completed.");
         }
+        RiskMitigationApprovalStatus approvalStatus = loadMitigationApproval(entityId, mitigationId).status();
+        if (approvalStatus == RiskMitigationApprovalStatus.PENDING
+                || approvalStatus == RiskMitigationApprovalStatus.REJECTED) {
+            throw new IllegalArgumentException("Pending or rejected mitigations cannot be completed.");
+        }
         String evidence = text(evidenceNote, 2000, "evidence note");
         jdbc.update("UPDATE risk_mitigation SET status = 'COMPLETED', evidence_note = ?, "
                         + "completed_at = CURRENT_TIMESTAMP, completed_by = ? "
@@ -430,6 +442,61 @@ public final class JdbcRiskService implements RiskService {
         appendHistory(entityId, mitigation.riskItemId(), item.status(), item.status(),
                 "Mitigation " + mitigationId + " completed", actor.id());
         audit(actor, "Risk mitigation " + mitigationId + " completed");
+    }
+
+    @Override
+    @Transactional
+    public void requestMitigationApproval(Actor actor, long entityId, long mitigationId, String note) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        if (!"OPEN".equals(mitigation.status())) {
+            throw new IllegalArgumentException("Only OPEN mitigations may request approval.");
+        }
+        RiskMitigationApprovalStatus from = loadMitigationApproval(entityId, mitigationId).status();
+        if (from != RiskMitigationApprovalStatus.NOT_REQUESTED
+                && from != RiskMitigationApprovalStatus.REJECTED) {
+            throw new IllegalArgumentException("Only unrequested or rejected mitigations may be resubmitted.");
+        }
+        String requestNote = note == null || note.isBlank()
+                ? "Approval requested" : text(note, 400, "approval note");
+        updateMitigationApproval(entityId, mitigationId, from, RiskMitigationApprovalStatus.PENDING,
+                requestNote, actor);
+    }
+
+    @Override
+    @Transactional
+    public void approveMitigation(Actor actor, long entityId, long mitigationId, String note) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        if (!"OPEN".equals(mitigation.status())) {
+            throw new IllegalArgumentException("Only OPEN mitigations may be approved.");
+        }
+        RiskMitigationApprovalStatus from = loadMitigationApproval(entityId, mitigationId).status();
+        if (from != RiskMitigationApprovalStatus.PENDING) {
+            throw new IllegalArgumentException("Only PENDING mitigations may be approved.");
+        }
+        String approvalNote = note == null || note.isBlank() ? "Approved" : text(note, 400, "approval note");
+        updateMitigationApproval(entityId, mitigationId, from, RiskMitigationApprovalStatus.APPROVED,
+                approvalNote, actor);
+    }
+
+    @Override
+    @Transactional
+    public void rejectMitigation(Actor actor, long entityId, long mitigationId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        if (!"OPEN".equals(mitigation.status())) {
+            throw new IllegalArgumentException("Only OPEN mitigations may be rejected.");
+        }
+        RiskMitigationApprovalStatus from = loadMitigationApproval(entityId, mitigationId).status();
+        if (from != RiskMitigationApprovalStatus.PENDING) {
+            throw new IllegalArgumentException("Only PENDING mitigations may be rejected.");
+        }
+        updateMitigationApproval(entityId, mitigationId, from, RiskMitigationApprovalStatus.REJECTED,
+                text(reason, 400, "rejection reason"), actor);
     }
 
     @Override
@@ -447,6 +514,29 @@ public final class JdbcRiskService implements RiskService {
         return jdbc.query("SELECT * FROM risk_mitigation WHERE entity_id = ? AND risk_item_id = ? "
                         + "ORDER BY id",
                 (rs, row) -> mapMitigation(rs), entityId, riskItemId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RiskMitigationApproval> mitigationApprovals(Actor actor, long entityId, long riskItemId) {
+        authorizeRead(actor, entityId);
+        loadItem(entityId, riskItemId);
+        return jdbc.query("SELECT id, approval_status FROM risk_mitigation WHERE entity_id = ? "
+                        + "AND risk_item_id = ? ORDER BY id",
+                (rs, row) -> new RiskMitigationApproval(rs.getLong("id"),
+                        RiskMitigationApprovalStatus.valueOf(rs.getString("approval_status"))),
+                entityId, riskItemId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RiskMitigationApprovalHistory> mitigationApprovalHistory(Actor actor, long entityId,
+                                                                         long mitigationId) {
+        authorizeRead(actor, entityId);
+        loadMitigation(entityId, mitigationId);
+        return jdbc.query("SELECT * FROM risk_mitigation_approval_history WHERE entity_id = ? "
+                        + "AND mitigation_id = ? ORDER BY id",
+                (rs, row) -> mapMitigationApprovalHistory(rs), entityId, mitigationId);
     }
 
     @Override
@@ -513,7 +603,18 @@ public final class JdbcRiskService implements RiskService {
         FxAccumulator fx = new FxAccumulator();
         Map<Long, Agg> bySupplier = new LinkedHashMap<>();
 
-        for (PayableInvoice invoice : allPostedOpenAp(actor, entityId)) {
+        Map<PoLineKey, BigDecimal> billedQuantities = new HashMap<>();
+        for (PayableInvoice invoice : allPostedAp(actor, entityId)) {
+            // Settled/credited invoices still cover billed PO units: neither reopens the order.
+            if (invoice.purchaseOrderId() != null) {
+                for (var line : invoice.lines()) {
+                    billedQuantities.merge(new PoLineKey(invoice.purchaseOrderId(),
+                            line.purchaseOrderLineNumber()), line.quantity(), BigDecimal::add);
+                }
+            }
+            if (invoice.openBalance().signum() <= 0) {
+                continue;
+            }
             Converted c = toFunctional(actor, entityId, invoice.currency(), functional,
                     invoice.openBalance(), date, fx);
             Agg agg = bySupplier.computeIfAbsent(invoice.supplierId(),
@@ -525,7 +626,10 @@ public final class JdbcRiskService implements RiskService {
         for (PurchaseOrder order : allOpenPurchaseOrders(actor, entityId)) {
             BigDecimal openPo = ZERO;
             for (PurchaseOrderLine line : order.lines()) {
-                BigDecimal outstanding = line.outstandingQuantity();
+                BigDecimal billed = billedQuantities.getOrDefault(
+                        new PoLineKey(order.id(), line.lineNumber()), BigDecimal.ZERO);
+                BigDecimal outstanding = line.orderedQuantity().subtract(line.cancelledQuantity())
+                        .subtract(line.receivedQuantity().max(billed)).max(BigDecimal.ZERO);
                 if (outstanding.signum() <= 0) {
                     continue;
                 }
@@ -716,9 +820,11 @@ public final class JdbcRiskService implements RiskService {
                         stressed.incidentComponent(), "Unchanged by haircuts"));
         long id = insertId("INSERT INTO risk_scenario_snapshot (entity_id, name, as_of, fx_shock, "
                         + "overdue_haircut, obsolete_haircut, base_score, stressed_score, band, "
-                        + "created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "created_by, base_missing_input, base_missing_input_note, stressed_missing_input, "
+                        + "stressed_missing_input_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, scenarioName, date, fx, overdue, obsolete, base.weightedScore(),
-                stressed.weightedScore(), stressed.band().name(), actor.id());
+                stressed.weightedScore(), stressed.band().name(), actor.id(), base.missingInput(),
+                base.missingInputNote(), stressed.missingInput(), stressed.missingInputNote());
         for (StressScenarioLine line : lines) {
             jdbc.update("INSERT INTO risk_scenario_line (entity_id, scenario_id, component_code, "
                             + "base_value, stressed_value, note) VALUES (?, ?, ?, ?, ?, ?)",
@@ -760,144 +866,212 @@ public final class JdbcRiskService implements RiskService {
         return new RiskPage<>(rows, hasNext);
     }
 
+    @Override
+    @Transactional
+    public RiskScenarioComparison compareScenarios(Actor actor, long entityId, long baselineScenarioId,
+                                                    long comparedScenarioId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        if (baselineScenarioId == comparedScenarioId) {
+            throw new IllegalArgumentException("Choose two different scenarios to compare.");
+        }
+        loadScenario(entityId, baselineScenarioId);
+        loadScenario(entityId, comparedScenarioId);
+        List<Long> existing = jdbc.query("SELECT id FROM risk_scenario_comparison WHERE entity_id = ? "
+                        + "AND baseline_scenario_id = ? AND compared_scenario_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, baselineScenarioId, comparedScenarioId);
+        if (!existing.isEmpty()) {
+            return loadScenarioComparison(entityId, existing.getFirst());
+        }
+        long id = insertId("INSERT INTO risk_scenario_comparison (entity_id, baseline_scenario_id, "
+                        + "compared_scenario_id, created_by) VALUES (?, ?, ?, ?)",
+                entityId, baselineScenarioId, comparedScenarioId, actor.id());
+        audit(actor, "Risk scenario comparison " + id + " created");
+        return loadScenarioComparison(entityId, id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RiskScenarioComparison scenarioComparison(Actor actor, long entityId, long comparisonId) {
+        authorizeRead(actor, entityId);
+        return loadScenarioComparison(entityId, comparisonId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RiskPage<RiskScenarioComparison> searchScenarioComparisons(Actor actor, long entityId,
+                                                                      String text, int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = boundSize(size);
+        int offset = boundPage(page) * pageSize;
+        String needle = like(text);
+        List<Long> ids = jdbc.query("SELECT c.id FROM risk_scenario_comparison c "
+                        + "JOIN risk_scenario_snapshot baseline ON baseline.entity_id = c.entity_id "
+                        + "AND baseline.id = c.baseline_scenario_id "
+                        + "JOIN risk_scenario_snapshot compared ON compared.entity_id = c.entity_id "
+                        + "AND compared.id = c.compared_scenario_id "
+                        + "WHERE c.entity_id = ? AND (LOWER(baseline.name) LIKE ? "
+                        + "OR LOWER(compared.name) LIKE ? OR CAST(c.id AS VARCHAR) LIKE ?) "
+                        + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, needle, needle, needle, pageSize + 1, offset);
+        boolean hasNext = ids.size() > pageSize;
+        if (hasNext) {
+            ids = ids.subList(0, pageSize);
+        }
+        List<RiskScenarioComparison> rows = new ArrayList<>();
+        for (Long id : ids) {
+            rows.add(loadScenarioComparison(entityId, id));
+        }
+        return new RiskPage<>(rows, hasNext);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public StressScenarioInputs scenarioInputs(Actor actor, long entityId, long scenarioId) {
+        authorizeRead(actor, entityId);
+        List<StressScenarioInputs> rows = jdbc.query(
+                "SELECT id, base_missing_input, base_missing_input_note, stressed_missing_input, "
+                        + "stressed_missing_input_note FROM risk_scenario_snapshot "
+                        + "WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new StressScenarioInputs(rs.getLong("id"),
+                        rs.getObject("base_missing_input", Boolean.class),
+                        rs.getString("base_missing_input_note"),
+                        rs.getObject("stressed_missing_input", Boolean.class),
+                        rs.getString("stressed_missing_input_note")), entityId, scenarioId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Stress scenario not found.");
+        }
+        return rows.getFirst();
+    }
+
     private RiskScoreComponents computeScore(Actor actor, long entityId, LocalDate asOf,
                                              BigDecimal fxShock, BigDecimal overdueHaircut,
                                              BigDecimal obsoleteHaircut) {
         RiskSettings weights = loadSettings(entityId);
         LegalEntity entity = platform.legalEntity(actor, entityId);
         String functional = entity.currency();
-        List<String> missing = new ArrayList<>();
+        Set<String> missing = new TreeSet<>();
 
         // Credit: max exposure/limit ratio across accounts with limits; else open AR intensity.
         BigDecimal credit = ZERO_COMP;
-        try {
-            BigDecimal worst = ZERO_COMP;
-            boolean any = false;
-            var accounts = crm.searchAccounts(actor, entityId, "", 0, 100);
-            for (CrmAccount account : accounts.entries()) {
-                if (account.customerIdentifier() == null || account.customerIdentifier().isBlank()) {
-                    continue;
-                }
-                CustomerCreditExposure exp = exposure(actor, entityId, account.id(), asOf);
-                if (exp.missingFx()) {
+        BigDecimal worst = ZERO_COMP;
+        boolean any = false;
+        for (CrmAccount account : allCustomerAccounts(actor, entityId)) {
+            if (account.customerIdentifier() == null || account.customerIdentifier().isBlank()) {
+                continue;
+            }
+            CustomerCreditExposure exp = exposure(actor, entityId, account.id(), asOf);
+            if (exp.missingFx()) {
+                if (exp.missingFxCurrencies().isEmpty()) {
                     missing.add("creditFx:" + account.reference());
-                }
-                BigDecimal component;
-                if (exp.creditLimitFunctional() != null
-                        && exp.creditLimitFunctional().signum() > 0) {
-                    BigDecimal ratio = exp.exposureFunctional()
-                            .divide(exp.creditLimitFunctional(), MathContext.DECIMAL64)
-                            .multiply(HUNDRED);
-                    component = clip(ratio);
                 } else {
-                    component = clip(exp.exposureFunctional().divide(new BigDecimal("10000"),
-                            MathContext.DECIMAL64).multiply(HUNDRED));
+                    exp.missingFxCurrencies().forEach(pair ->
+                            missing.add("creditFx:" + account.reference() + ":" + pair));
                 }
-                if (fxShock.signum() != 0) {
-                    FxSensitivity sens = fxSensitivity(actor, entityId, asOf, fxShock);
-                    BigDecimal bump = sens.pnlSensitivity().abs()
-                            .divide(new BigDecimal("1000"), MathContext.DECIMAL64)
-                            .multiply(HUNDRED);
-                    component = clip(component.add(bump));
-                }
-                worst = worst.max(component);
-                any = true;
             }
-            credit = any ? worst : ZERO_COMP;
-            if (!any) {
-                missing.add("credit:noCustomerAccounts");
+            BigDecimal component;
+            if (exp.creditLimitFunctional() != null
+                    && exp.creditLimitFunctional().signum() > 0) {
+                BigDecimal ratio = exp.exposureFunctional()
+                        .divide(exp.creditLimitFunctional(), MathContext.DECIMAL64)
+                        .multiply(HUNDRED);
+                component = clip(ratio);
+            } else {
+                component = clip(exp.exposureFunctional().divide(new BigDecimal("10000"),
+                        MathContext.DECIMAL64).multiply(HUNDRED));
             }
-        } catch (RuntimeException ex) {
-            missing.add("credit:" + ex.getMessage());
-            credit = ZERO_COMP;
+            if (fxShock.signum() != 0) {
+                FxSensitivity sens = fxSensitivity(actor, entityId, asOf, fxShock);
+                BigDecimal bump = sens.pnlSensitivity().abs()
+                        .divide(new BigDecimal("1000"), MathContext.DECIMAL64)
+                        .multiply(HUNDRED);
+                component = clip(component.add(bump));
+            }
+            worst = worst.max(component);
+            any = true;
+        }
+        credit = any ? worst : ZERO_COMP;
+        if (!any) {
+            missing.add("credit:noCustomerAccounts");
         }
 
         BigDecimal supplier = ZERO_COMP;
-        try {
-            SupplierConcentration conc = concentration(actor, entityId, asOf);
-            if (conc.missingFx()) {
+        SupplierConcentration conc = concentration(actor, entityId, asOf);
+        if (conc.missingFx()) {
+            if (conc.missingFxCurrencies().isEmpty()) {
                 missing.add("supplierFx");
+            } else {
+                conc.missingFxCurrencies().forEach(pair -> missing.add("supplierFx:" + pair));
             }
-            // Top-1 share as concentration risk; HHI/100 as alternate floor.
-            BigDecimal top1 = conc.shares().isEmpty() ? ZERO : conc.shares().getFirst().sharePercent();
-            BigDecimal fromHhi = conc.herfindahlIndex().divide(new BigDecimal("100"),
-                    MathContext.DECIMAL64);
-            supplier = clip(top1.max(fromHhi));
-            if (conc.totalOpenFunctional().signum() == 0) {
-                missing.add("supplier:noOpenApOrPo");
-            }
-        } catch (RuntimeException ex) {
-            missing.add("supplier:" + ex.getMessage());
+        }
+        // Top-1 share as concentration risk; HHI/100 as alternate floor.
+        BigDecimal top1 = conc.shares().isEmpty() ? ZERO : conc.shares().getFirst().sharePercent();
+        BigDecimal fromHhi = conc.herfindahlIndex().divide(new BigDecimal("100"),
+                MathContext.DECIMAL64);
+        supplier = clip(top1.max(fromHhi));
+        if (conc.totalOpenFunctional().signum() == 0) {
+            missing.add("supplier:noOpenApOrPo");
         }
 
         BigDecimal overdueComp = ZERO_COMP;
-        try {
-            BigDecimal overdueAmt = ZERO;
-            for (OverdueBalance bal : overdue(actor, entityId, asOf)) {
-                if ("CURRENT".equals(bal.bucketCode())) {
-                    continue;
-                }
-                overdueAmt = money(overdueAmt.add(bal.amount()));
+        BigDecimal overdueAmt = ZERO;
+        for (OverdueBalance bal : overdue(actor, entityId, asOf)) {
+            if ("CURRENT".equals(bal.bucketCode())) {
+                continue;
             }
-            overdueComp = clip(overdueAmt.divide(new BigDecimal("5000"), MathContext.DECIMAL64)
-                    .multiply(HUNDRED));
-            if (overdueHaircut.signum() > 0) {
-                overdueComp = clip(overdueComp.multiply(BigDecimal.ONE.add(
-                        overdueHaircut.divide(HUNDRED, MathContext.DECIMAL64))));
-            }
-        } catch (RuntimeException ex) {
-            missing.add("overdue:" + ex.getMessage());
+            overdueAmt = money(overdueAmt.add(bal.amount()));
+        }
+        overdueComp = clip(overdueAmt.divide(new BigDecimal("5000"), MathContext.DECIMAL64)
+                .multiply(HUNDRED));
+        if (overdueHaircut.signum() > 0) {
+            overdueComp = clip(overdueComp.multiply(BigDecimal.ONE.add(
+                    overdueHaircut.divide(HUNDRED, MathContext.DECIMAL64))));
         }
 
         BigDecimal fxComp = ZERO_COMP;
-        try {
-            BigDecimal shock = fxShock.signum() == 0 ? new BigDecimal("10") : fxShock;
-            FxSensitivity sens = fxSensitivity(actor, entityId, asOf, shock);
-            if (sens.missingFx()) {
+        BigDecimal shock = fxShock.signum() == 0 ? new BigDecimal("10") : fxShock;
+        FxSensitivity sens = fxSensitivity(actor, entityId, asOf, shock);
+        if (sens.missingFx()) {
+            if (sens.missingFxCurrencies().isEmpty()) {
                 missing.add("fxRates");
+            } else {
+                sens.missingFxCurrencies().forEach(pair -> missing.add("fxRates:" + pair));
             }
-            fxComp = clip(sens.pnlSensitivity().abs()
-                    .divide(new BigDecimal("1000"), MathContext.DECIMAL64).multiply(HUNDRED));
-            if (sens.openForeignArFunctional().signum() == 0
-                    && sens.openForeignApFunctional().signum() == 0) {
-                missing.add("fx:noForeignBalances");
-            }
-        } catch (RuntimeException ex) {
-            missing.add("fx:" + ex.getMessage());
+        }
+        fxComp = clip(sens.pnlSensitivity().abs()
+                .divide(new BigDecimal("1000"), MathContext.DECIMAL64).multiply(HUNDRED));
+        if (!sens.missingFx() && sens.openForeignArFunctional().signum() == 0
+                && sens.openForeignApFunctional().signum() == 0) {
+            missing.add("fx:noForeignBalances");
         }
 
         BigDecimal inventoryComp = ZERO_COMP;
-        try {
-            ObsoleteInventoryAssessment obs = obsoleteInventory(actor, entityId, asOf, 180);
-            BigDecimal obsoleteValue = obs.obsoleteValue();
-            if (obsoleteHaircut.signum() > 0) {
-                obsoleteValue = money(obs.totalValuation().multiply(
-                        obsoleteHaircut.divide(HUNDRED, MathContext.DECIMAL64)));
-            }
-            if (obs.totalValuation().signum() > 0) {
-                inventoryComp = clip(obsoleteValue.divide(obs.totalValuation(), MathContext.DECIMAL64)
-                        .multiply(HUNDRED));
-            } else {
-                missing.add("inventory:empty");
-            }
-        } catch (RuntimeException ex) {
-            missing.add("inventory:" + ex.getMessage());
+        ObsoleteInventoryAssessment obs = obsoleteInventory(actor, entityId, asOf, 180);
+        BigDecimal obsoleteValue = obs.obsoleteValue();
+        if (obsoleteHaircut.signum() > 0) {
+            obsoleteValue = money(obs.totalValuation().multiply(
+                    obsoleteHaircut.divide(HUNDRED, MathContext.DECIMAL64)));
+        }
+        if (obs.totalValuation().signum() > 0) {
+            inventoryComp = clip(obsoleteValue.divide(obs.totalValuation(), MathContext.DECIMAL64)
+                    .multiply(HUNDRED));
+        } else {
+            missing.add("inventory:empty");
+        }
+        if (obs.lines().stream().anyMatch(line -> line.daysSinceMovement() == null)) {
+            missing.add("inventory:movementHistory");
         }
 
         BigDecimal incidentComp = ZERO_COMP;
-        try {
-            List<RiskIncident> open = jdbc.query(
-                    "SELECT * FROM risk_incident WHERE entity_id = ? AND status = 'OPEN'",
-                    (rs, row) -> mapIncident(rs), entityId);
-            if (open.isEmpty()) {
-                missing.add("incident:noneOpen");
-                incidentComp = ZERO_COMP;
-            } else {
-                int maxSev = open.stream().mapToInt(RiskIncident::severity).max().orElse(0);
-                incidentComp = clip(new BigDecimal(maxSev));
-            }
-        } catch (RuntimeException ex) {
-            missing.add("incident:" + ex.getMessage());
+        List<RiskIncident> open = jdbc.query(
+                "SELECT * FROM risk_incident WHERE entity_id = ? AND status = 'OPEN'",
+                (rs, row) -> mapIncident(rs), entityId);
+        if (open.isEmpty()) {
+            missing.add("incident:noneOpen");
+            incidentComp = ZERO_COMP;
+        } else {
+            int maxSev = open.stream().mapToInt(RiskIncident::severity).max().orElse(0);
+            incidentComp = clip(new BigDecimal(maxSev));
         }
 
         BigDecimal weighted = weights.wCredit().multiply(credit)
@@ -910,7 +1084,7 @@ public final class JdbcRiskService implements RiskService {
         RiskBand band = bandFor(weighted);
         boolean missingInput = !missing.isEmpty();
         String note = missingInput
-                ? "Missing/empty inputs treated as component 0: " + String.join("; ", missing)
+                ? "Missing inputs (zero or excluded as documented): " + String.join("; ", missing)
                 : "All components computed from live public APIs.";
         // Suppress unused warning for functional currency documentation path.
         if (functional == null) {
@@ -919,6 +1093,25 @@ public final class JdbcRiskService implements RiskService {
         return new RiskScoreComponents(scale4(credit), scale4(supplier), scale4(overdueComp),
                 scale4(fxComp), scale4(inventoryComp), scale4(incidentComp), weighted, band,
                 missingInput, note);
+    }
+
+    /** Reads every CRM page so later customer accounts participate in credit scoring.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @return all accounts, with customer identifiers filtered by the scoring rule
+     */
+    private List<CrmAccount> allCustomerAccounts(Actor actor, long entityId) {
+        List<CrmAccount> result = new ArrayList<>();
+        int page = 0;
+        while (true) {
+            var batch = crm.searchAccounts(actor, entityId, "", page, 100);
+            result.addAll(batch.entries());
+            if (!batch.hasNext()) {
+                break;
+            }
+            page++;
+        }
+        return result;
     }
 
     private static final BigDecimal ZERO_COMP = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
@@ -947,16 +1140,23 @@ public final class JdbcRiskService implements RiskService {
     }
 
     private List<PayableInvoice> allPostedOpenAp(Actor actor, long entityId) {
+        return allPostedAp(actor, entityId).stream()
+                .filter(invoice -> invoice.openBalance().signum() > 0).toList();
+    }
+
+    /**
+     * Reads posted AP including settled invoices so billed PO quantities remain covered.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @return posted invoice snapshots across every page
+     */
+    private List<PayableInvoice> allPostedAp(Actor actor, long entityId) {
         List<PayableInvoice> result = new ArrayList<>();
         int page = 0;
         while (true) {
             var batch = payables.searchInvoices(actor, entityId, "", PayableInvoiceStatus.POSTED,
                     page, 100);
-            for (PayableInvoice invoice : batch.entries()) {
-                if (invoice.openBalance().signum() > 0) {
-                    result.add(invoice);
-                }
-            }
+            result.addAll(batch.entries());
             if (!batch.hasNext()) {
                 break;
             }
@@ -1044,20 +1244,34 @@ public final class JdbcRiskService implements RiskService {
         if (source.equals(target)) {
             return BigDecimal.ONE;
         }
-        var page = pricing.searchFxRates(actor, entityId, source, target, 0, 100);
-        for (PricingFxRate rate : page.entries()) {
-            if (!rate.asOf().isAfter(asOf)) {
-                return rate.rate();
-            }
+        BigDecimal direct = latestFxRateAtOrBefore(actor, entityId, source, target, asOf);
+        if (direct != null) {
+            return direct;
         }
         // Try inverse
-        var inverse = pricing.searchFxRates(actor, entityId, target, source, 0, 100);
-        for (PricingFxRate rate : inverse.entries()) {
-            if (!rate.asOf().isAfter(asOf) && rate.rate().signum() > 0) {
-                return BigDecimal.ONE.divide(rate.rate(), MathContext.DECIMAL64);
-            }
+        BigDecimal inverse = latestFxRateAtOrBefore(actor, entityId, target, source, asOf);
+        if (inverse != null && inverse.signum() > 0) {
+            return BigDecimal.ONE.divide(inverse, MathContext.DECIMAL64);
         }
         return null;
+    }
+
+    /** Finds the newest eligible observation while respecting Pricing's bounded page size. */
+    private BigDecimal latestFxRateAtOrBefore(Actor actor, long entityId, String source, String target,
+                                               LocalDate asOf) {
+        int pageNumber = 0;
+        while (true) {
+            var page = pricing.searchFxRates(actor, entityId, source, target, pageNumber, MAX_SIZE);
+            for (PricingFxRate rate : page.entries()) {
+                if (!rate.asOf().isAfter(asOf)) {
+                    return rate.rate();
+                }
+            }
+            if (!page.hasNext()) {
+                return null;
+            }
+            pageNumber++;
+        }
     }
 
     private void transition(Actor actor, long entityId, long riskItemId,
@@ -1084,6 +1298,21 @@ public final class JdbcRiskService implements RiskService {
         jdbc.update("INSERT INTO risk_item_history (entity_id, risk_item_id, from_status, to_status, "
                         + "note, actor_id) VALUES (?, ?, ?, ?, ?, ?)",
                 entityId, riskItemId, from == null ? null : from.name(), to.name(), note, actorId);
+    }
+
+    private void updateMitigationApproval(long entityId, long mitigationId,
+                                          RiskMitigationApprovalStatus from,
+                                          RiskMitigationApprovalStatus to, String note, Actor actor) {
+        jdbc.update("UPDATE risk_mitigation SET approval_status = ? WHERE entity_id = ? AND id = ?",
+                to.name(), entityId, mitigationId);
+        jdbc.update("INSERT INTO risk_mitigation_approval_history (entity_id, mitigation_id, "
+                        + "from_status, to_status, note, actor_id) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, mitigationId, from.name(), to.name(), note, actor.id());
+        RiskMitigation mitigation = loadMitigation(entityId, mitigationId);
+        RiskItem item = loadItem(entityId, mitigation.riskItemId());
+        appendHistory(entityId, item.id(), item.status(), item.status(),
+                "Mitigation " + mitigationId + " approval " + to.name(), actor.id());
+        audit(actor, "Risk mitigation " + mitigationId + " approval " + to.name());
     }
 
     private RiskSettings loadSettings(long entityId) {
@@ -1129,6 +1358,18 @@ public final class JdbcRiskService implements RiskService {
         return rows.getFirst();
     }
 
+    private RiskMitigationApproval loadMitigationApproval(long entityId, long mitigationId) {
+        List<RiskMitigationApproval> rows = jdbc.query(
+                "SELECT id, approval_status FROM risk_mitigation WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new RiskMitigationApproval(rs.getLong("id"),
+                        RiskMitigationApprovalStatus.valueOf(rs.getString("approval_status"))),
+                entityId, mitigationId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Risk mitigation not found.");
+        }
+        return rows.getFirst();
+    }
+
     private StressScenarioResult loadScenario(long entityId, long scenarioId) {
         List<StressScenarioResult> headers = jdbc.query(
                 "SELECT * FROM risk_scenario_snapshot WHERE entity_id = ? AND id = ?",
@@ -1153,6 +1394,36 @@ public final class JdbcRiskService implements RiskService {
             throw new IllegalArgumentException("Stress scenario not found.");
         }
         return headers.getFirst();
+    }
+
+    private RiskScenarioComparison loadScenarioComparison(long entityId, long comparisonId) {
+        List<RiskScenarioComparison> rows = jdbc.query(
+                "SELECT * FROM risk_scenario_comparison WHERE entity_id = ? AND id = ?",
+                (rs, row) -> {
+                    StressScenarioResult baseline = loadScenario(entityId, rs.getLong("baseline_scenario_id"));
+                    StressScenarioResult compared = loadScenario(entityId, rs.getLong("compared_scenario_id"));
+                    List<RiskScenarioComparisonLine> lines = new ArrayList<>();
+                    for (StressScenarioLine baselineLine : baseline.lines()) {
+                        StressScenarioLine comparedLine = compared.lines().stream()
+                                .filter(line -> line.componentCode().equals(baselineLine.componentCode()))
+                                .findFirst().orElseThrow(() -> new IllegalStateException(
+                                        "Compared scenario is missing component "
+                                                + baselineLine.componentCode() + "."));
+                        lines.add(new RiskScenarioComparisonLine(baselineLine.componentCode(),
+                                baselineLine.baseValue(), comparedLine.baseValue(),
+                                scale4(comparedLine.baseValue().subtract(baselineLine.baseValue())),
+                                baselineLine.stressedValue(), comparedLine.stressedValue(),
+                                scale4(comparedLine.stressedValue().subtract(baselineLine.stressedValue()))));
+                    }
+                    return new RiskScenarioComparison(rs.getLong("id"), entityId, baseline, compared,
+                            scale4(compared.baseScore().subtract(baseline.baseScore())),
+                            scale4(compared.stressedScore().subtract(baseline.stressedScore())),
+                            rs.getString("created_by"), rs.getTimestamp("created_at").toInstant(), lines);
+                }, entityId, comparisonId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Risk scenario comparison not found.");
+        }
+        return rows.getFirst();
     }
 
     private RiskItem mapItem(ResultSet rs) throws SQLException {
@@ -1194,6 +1465,14 @@ public final class JdbcRiskService implements RiskService {
                 rs.getString("status"), rs.getString("evidence_note"), rs.getString("created_by"),
                 rs.getTimestamp("created_at").toInstant(),
                 completed == null ? null : completed.toInstant(), rs.getString("completed_by"));
+    }
+
+    private RiskMitigationApprovalHistory mapMitigationApprovalHistory(ResultSet rs) throws SQLException {
+        String from = rs.getString("from_status");
+        return new RiskMitigationApprovalHistory(rs.getLong("id"), rs.getLong("mitigation_id"),
+                from == null ? null : RiskMitigationApprovalStatus.valueOf(from),
+                RiskMitigationApprovalStatus.valueOf(rs.getString("to_status")), rs.getString("note"),
+                rs.getString("actor_id"), rs.getTimestamp("occurred_at").toInstant());
     }
 
     private RiskCreditLimit mapCreditLimit(ResultSet rs) throws SQLException {
@@ -1360,6 +1639,13 @@ public final class JdbcRiskService implements RiskService {
         }
         return date;
     }
+
+    /**
+     * Identifies a PO line within this query's selected legal entity.
+     * @param orderId public Procurement order identifier
+     * @param lineNumber line number within that order
+     */
+    private record PoLineKey(long orderId, int lineNumber) {}
 
     private record Converted(BigDecimal amount, boolean missing) {}
 

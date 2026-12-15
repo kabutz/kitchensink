@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.treasury.internal;
 
@@ -528,6 +529,143 @@ class TreasuryServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> treasury.statement(VIEWER, 1, Long.MAX_VALUE));
         assertEquals(statementId, treasury.statement(VIEWER, 1, statementId).id());
+    }
+
+    /** Reconciliation lists date-bounded open transfers and charges after partial statement matches. */
+    @Test
+    void reconciliationIncludesOpenTreasuryTargetsWithPartialMatchAndCutoff() {
+        long peerBankId = treasury.createBankAccount(ADMIN, 1, "TR-RECON-PEER-" + suffix,
+                "Treasury reconciliation peer " + suffix, "EUR", "SIM-RECON-PEER-" + suffix);
+        long transferOutId = treasury.createTransfer(ADMIN, 1, "TR-RECON-OUT-" + suffix,
+                "TR-RECON-OUT-KEY-" + suffix, bankId, peerBankId,
+                new BigDecimal("10.00"), new BigDecimal("10.00"),
+                new BigDecimal("10.00"), new BigDecimal("10.00"), DATE);
+        assertEquals(transferOutId, treasury.createTransfer(ADMIN, 1, "TR-RECON-OUT-" + suffix,
+                "TR-RECON-OUT-KEY-" + suffix, bankId, peerBankId,
+                new BigDecimal("10.00"), new BigDecimal("10.00"),
+                new BigDecimal("10.00"), new BigDecimal("10.00"), DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.createTransfer(ADMIN, 1,
+                "TR-RECON-OUT-" + suffix, "TR-RECON-OUT-KEY-" + suffix, bankId, peerBankId,
+                new BigDecimal("11.00"), new BigDecimal("11.00"),
+                new BigDecimal("11.00"), new BigDecimal("11.00"), DATE));
+        long transferInId = treasury.createTransfer(ADMIN, 1, "TR-RECON-IN-" + suffix,
+                "TR-RECON-IN-KEY-" + suffix, peerBankId, bankId,
+                new BigDecimal("20.00"), new BigDecimal("20.00"),
+                new BigDecimal("20.00"), new BigDecimal("20.00"), DATE);
+        treasury.createTransfer(ADMIN, 1, "TR-RECON-FUTURE-" + suffix,
+                "TR-RECON-FUTURE-KEY-" + suffix, bankId, peerBankId,
+                new BigDecimal("3.00"), new BigDecimal("3.00"),
+                new BigDecimal("3.00"), new BigDecimal("3.00"), DATE.plusDays(1));
+        long chargeId = treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-RECON-CHARGE-" + suffix, "TR-RECON-CHARGE-KEY-" + suffix,
+                new BigDecimal("5.00"), DATE);
+        assertEquals(chargeId, treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-RECON-CHARGE-" + suffix, "TR-RECON-CHARGE-KEY-" + suffix,
+                new BigDecimal("5.00"), DATE));
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordBankCharge(ADMIN, 1, bankId,
+                "TR-RECON-CHARGE-" + suffix, "TR-RECON-CHARGE-KEY-" + suffix,
+                new BigDecimal("6.00"), DATE));
+
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                2030-06-15,2030-06-15,4.00,EUR,Counterparty,Transfer-in,EXT-RECON-IN-%s
+                2030-06-15,2030-06-15,-3.00,EUR,Counterparty,Transfer-out,EXT-RECON-OUT-%s
+                2030-06-15,2030-06-15,-2.00,EUR,Counterparty,Bank-charge,EXT-RECON-CHARGE-%s
+                """.formatted(suffix, suffix, suffix);
+        long statementId = treasury.importStatement(ADMIN, 1, bankId, "TR-RECON-TREASURY-" + suffix,
+                DATE, new BigDecimal("1000.00"), new BigDecimal("999.00"), csv,
+                "TR-RECON-TREASURY-KEY-" + suffix);
+        var statement = treasury.statement(VIEWER, 1, statementId);
+        var lines = statement.lines();
+
+        assertThrows(SecurityException.class, () -> treasury.matchLines(VIEWER, 1, lines.getFirst().id(),
+                List.of(new MatchTarget(MatchTargetType.TRANSFER_IN, transferInId,
+                        new BigDecimal("4.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1,
+                lines.getFirst().id(), List.of(new MatchTarget(MatchTargetType.TRANSFER_IN, Long.MAX_VALUE,
+                        new BigDecimal("4.00")))));
+
+        var beforeMatch = treasury.reconcileReport(VIEWER, 1, bankId, DATE);
+        assertEquals(3, beforeMatch.unmatchedStatementLines().size());
+        assertEquals(3, beforeMatch.unmatchedBookItems().size());
+        assertEquals(new BigDecimal("10.00"), beforeMatch.unmatchedBookItems().stream()
+                .filter(item -> item.type() == MatchTargetType.TRANSFER_OUT && item.id() == transferOutId)
+                .findFirst().orElseThrow().amount());
+        assertEquals(new BigDecimal("20.00"), beforeMatch.unmatchedBookItems().stream()
+                .filter(item -> item.type() == MatchTargetType.TRANSFER_IN && item.id() == transferInId)
+                .findFirst().orElseThrow().amount());
+        assertEquals(new BigDecimal("5.00"), beforeMatch.unmatchedBookItems().stream()
+                .filter(item -> item.type() == MatchTargetType.BANK_CHARGE && item.id() == chargeId)
+                .findFirst().orElseThrow().amount());
+        var beforeDate = treasury.reconcileReport(VIEWER, 1, bankId, DATE.minusDays(1));
+        assertEquals(BigDecimal.ZERO.setScale(2), beforeDate.statementBalance());
+        assertEquals(BigDecimal.ZERO.setScale(2), beforeDate.bookBalance());
+        assertTrue(beforeDate.unmatchedBookItems().isEmpty());
+        assertTrue(beforeDate.unmatchedStatementLines().isEmpty());
+
+        treasury.matchLines(ADMIN, 1, lines.get(0).id(), List.of(new MatchTarget(
+                MatchTargetType.TRANSFER_IN, transferInId, new BigDecimal("4.00"))));
+        treasury.matchLines(ADMIN, 1, lines.get(1).id(), List.of(new MatchTarget(
+                MatchTargetType.TRANSFER_OUT, transferOutId, new BigDecimal("3.00"))));
+        treasury.matchLines(ADMIN, 1, lines.get(2).id(), List.of(new MatchTarget(
+                MatchTargetType.BANK_CHARGE, chargeId, new BigDecimal("2.00"))));
+
+        var report = treasury.reconcileReport(VIEWER, 1, bankId, DATE);
+        assertEquals(new BigDecimal("999.00"), report.statementBalance());
+        assertEquals(new BigDecimal("-5.00"), report.bookBalance());
+        assertEquals(new BigDecimal("1004.00"), report.difference());
+        assertTrue(report.unmatchedStatementLines().isEmpty());
+        assertEquals(3, report.unmatchedBookItems().size());
+        assertEquals(new BigDecimal("7.00"), report.unmatchedBookItems().stream()
+                .filter(item -> item.type() == MatchTargetType.TRANSFER_OUT && item.id() == transferOutId)
+                .findFirst().orElseThrow().amount());
+        assertEquals(new BigDecimal("16.00"), report.unmatchedBookItems().stream()
+                .filter(item -> item.type() == MatchTargetType.TRANSFER_IN && item.id() == transferInId)
+                .findFirst().orElseThrow().amount());
+        assertEquals(new BigDecimal("3.00"), report.unmatchedBookItems().stream()
+                .filter(item -> item.type() == MatchTargetType.BANK_CHARGE && item.id() == chargeId)
+                .findFirst().orElseThrow().amount());
+        assertTrue(treasury.statement(VIEWER, 1, statementId).lines().stream()
+                .allMatch(line -> line.status() == StatementLineStatus.MATCHED));
+    }
+
+    /** Open transfers from another legal entity never appear in this bank's report. */
+    @Test
+    void reconciliationTreasuryTargetsAreEntityScoped() {
+        String entityCode = "TR-RECON-ENTITY-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Treasury reconciliation entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, entityCode);
+        platform.createFiscalPeriod(ADMIN, otherEntityId, "FY30-RECON-" + suffix,
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long cashAccountId = accounting.createAccount(ADMIN, otherEntityId, "1000", "Cash",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        accounting.mapAccount(ADMIN, otherEntityId, AccountRole.CASH, cashAccountId);
+        long otherBankId = treasury.createBankAccount(ADMIN, otherEntityId, "TR-ENTITY-A-" + suffix,
+                "Treasury entity bank " + suffix, "EUR", "SIM-ENTITY-A-" + suffix);
+        long otherPeerId = treasury.createBankAccount(ADMIN, otherEntityId, "TR-ENTITY-B-" + suffix,
+                "Treasury entity peer " + suffix, "EUR", "SIM-ENTITY-B-" + suffix);
+        String reference = "TR-RECON-SHARED-" + suffix;
+        String sourceKey = "TR-RECON-SHARED-KEY-" + suffix;
+        long firstTransferId = treasury.createTransfer(ADMIN, 1, reference, sourceKey,
+                bankId, treasury.createBankAccount(ADMIN, 1, "TR-ENTITY-PEER-" + suffix,
+                        "Treasury primary peer " + suffix, "EUR", "SIM-ENTITY-PRIMARY-" + suffix),
+                new BigDecimal("8.00"), new BigDecimal("8.00"),
+                new BigDecimal("8.00"), new BigDecimal("8.00"), DATE);
+        long secondTransferId = treasury.createTransfer(ADMIN, otherEntityId, reference, sourceKey,
+                otherBankId, otherPeerId, new BigDecimal("12.00"), new BigDecimal("12.00"),
+                new BigDecimal("12.00"), new BigDecimal("12.00"), DATE);
+
+        var firstReport = treasury.reconcileReport(VIEWER, 1, bankId, DATE);
+        var secondReport = treasury.reconcileReport(VIEWER, otherEntityId, otherBankId, DATE);
+        assertEquals(1, firstReport.unmatchedBookItems().size());
+        assertEquals(firstTransferId, firstReport.unmatchedBookItems().getFirst().id());
+        assertEquals(new BigDecimal("8.00"), firstReport.unmatchedBookItems().getFirst().amount());
+        assertEquals(1, secondReport.unmatchedBookItems().size());
+        assertEquals(secondTransferId, secondReport.unmatchedBookItems().getFirst().id());
+        assertEquals(new BigDecimal("12.00"), secondReport.unmatchedBookItems().getFirst().amount());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.reconcileReport(VIEWER, 1, otherBankId, DATE));
     }
 
     /** Bank charges post once and reconcile from a signed statement outflow. */

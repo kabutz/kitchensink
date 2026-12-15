@@ -1,10 +1,6 @@
-git branch --list 'feature/*' \
-    --format='%(refname:short)' |
-while IFS= read -r branch; do
-    if git merge-base --is-ancestor "$branch" master; then
-        printf '\nUpdating %s\n' "$branch"
-        git fetch . "refs/heads/master:refs/heads/$branch"
-    else
-        printf '\nPreserving %s (contains unique commits)\n' "$branch"
-    fi
-done
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Compatibility entry point; all synchronization policy lives in sync-worktrees.sh.
+set -euo pipefail
+script_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+exec "$script_dir/sync-worktrees.sh" "$@"

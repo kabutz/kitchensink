@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.procurement.web;
 
@@ -406,6 +407,16 @@ public class ProcurementController {
         return update(() -> procurement.returnToSupplier(actor(session), entityId(session), id, lineNumber,
                 reference, quantity, returnedOn, reason),
                 "Vendor return recorded; inventory reversal awaits Workflow integration.", redirect);
+    }
+
+    /** Reverses a recorded vendor-return entry without writing Inventory or journal effects. */
+    @PostMapping("/procurement/returns/{id}/reverse")
+    public String reverseSupplierReturn(@PathVariable long id, @RequestParam String reference,
+                                        @RequestParam LocalDate reversedOn, @RequestParam String reason,
+                                        HttpSession session, RedirectAttributes redirect) {
+        return update(() -> procurement.reverseSupplierReturn(actor(session), entityId(session), id,
+                reference, reversedOn, reason),
+                "Vendor return record reversed; physical and journal effects remain with Workflow.", redirect);
     }
 
     /** Captures a landed-cost estimate for one order line. */

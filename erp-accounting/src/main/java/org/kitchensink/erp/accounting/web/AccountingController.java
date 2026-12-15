@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.accounting.web;
 
 import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,9 +20,15 @@ import org.kitchensink.erp.accounting.api.JournalPostingRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.PostingBatch;
 import org.kitchensink.erp.accounting.api.PostingBatchRequest;
+import org.kitchensink.erp.accounting.internal.AccountingCsv;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -260,6 +268,49 @@ public class AccountingController {
             model.addAttribute("balanceSheet", accounting.balanceSheet(actor, entityId, asOf));
             model.addAttribute("periodCloses", accounting.periodCloses(actor, entityId));
             return "accounting/reports";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Downloads the selected report using the same authorized entity and date filters as the page.
+     * @param report trial-balance, profit-and-loss or balance-sheet
+     * @param startsOn inclusive P&amp;L start, defaulting to the cutoff month's first day
+     * @param endsOn inclusive cutoff, defaulting to today as on the report page
+     * @param session local persona and selected entity
+     * @return UTF-8 CSV attachment over the existing live report results
+     */
+    @GetMapping("/accounting/reports.csv")
+    public ResponseEntity<String> exportReport(@RequestParam String report,
+                                               @RequestParam(required = false) LocalDate startsOn,
+                                               @RequestParam(required = false) LocalDate endsOn,
+                                               HttpSession session) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            LocalDate end = endsOn == null ? LocalDate.now() : endsOn;
+            LocalDate start = startsOn == null ? end.withDayOfMonth(1) : startsOn;
+            if (start.isAfter(end)) {
+                throw new IllegalArgumentException("Report start must not follow its end.");
+            }
+            String csv = switch (report) {
+                case "trial-balance" -> AccountingCsv.trialBalance(entityId,
+                        platform.legalEntity(actor, entityId).currency(), end,
+                        accounting.trialBalance(actor, entityId, end));
+                case "profit-and-loss" -> AccountingCsv.statement(
+                        accounting.profitAndLoss(actor, entityId, start, end), false);
+                case "balance-sheet" -> AccountingCsv.statement(
+                        accounting.balanceSheet(actor, entityId, end), true);
+                default -> throw new IllegalArgumentException("Unknown accounting report.");
+            };
+            return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename(report + "-" + entityId + "-" + end + ".csv").build().toString())
+                    .body(csv);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.catalog.api;
 
@@ -152,7 +153,16 @@ public interface CatalogService {
     /**
      * Validates CSV rows or imports all valid rows atomically. Required header:
      * sku,name,familyCode,categoryCode,unitCode,trackingPolicy,barcode,attributes.
-     * Invalid imports never create any products.
+     * Invalid imports never create any products. A failure during any row write rolls back the entire batch,
+     * including its audit effects.
+     *
+     * @param actor persona invoking the import
+     * @param entityId legal entity that owns the imported products
+     * @param csv CSV header and product rows to validate or import
+     * @param dryRun true to validate without persisting products
+     * @return row validation results and the number of created SKUs; the count is zero for dry runs or invalid rows
+     * @throws IllegalArgumentException if the CSV is malformed or a duplicate SKU or barcode prevents persistence
+     * @throws SecurityException if the actor is not authorized to write to the entity
      */
     CatalogImportResult importCsv(Actor actor, long entityId, String csv, boolean dryRun);
 }

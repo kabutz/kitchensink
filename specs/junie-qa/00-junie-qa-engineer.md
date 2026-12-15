@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP – Independent Quality Assurance Agent
 
 ## 1. Project context

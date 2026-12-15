@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.projects.api;
 
@@ -120,6 +121,9 @@ public interface ProjectsService {
     /**
      * Submits an immutable request to apply an exact budget delta in the project currency and extend (or retain)
      * the project end date. The request snapshots baseline and current values; only approval updates current values.
+     * Project-scoped locking permits one pending request. Exact submission retries return their original
+     * request with its current decision even after later approvals; conflicting payloads never change
+     * its captured budget and schedule values.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param projectId active project
@@ -139,7 +143,9 @@ public interface ProjectsService {
 
     /**
      * Approves or rejects a submitted request. Approval applies the captured adjustment atomically and
-     * verifies the project values have not changed since submission.
+     * verifies the project values have not changed since submission. The original baseline is never
+     * replaced, including when a reduction brings the current budget to zero. Concurrent exact decision
+     * retries apply the adjustment once. Request, project, history and audit commit or roll back together.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param projectId owning project
@@ -169,7 +175,10 @@ public interface ProjectsService {
 
     /**
      * Adds an idempotent predecessor-to-successor edge, rejecting self-links and cycles.
-     * The predecessor end date must be strictly before the successor start date.
+     * The predecessor end date must be strictly before the successor start date (inclusive task dates).
+     * New edges require both tasks to be planned. Exact duplicates return the stored edge even after
+     * work starts; concurrent duplicates create one edge, history event and audit record.
+     * A late audit failure rolls back the edge and history, permitting a clean retry.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param projectId active project

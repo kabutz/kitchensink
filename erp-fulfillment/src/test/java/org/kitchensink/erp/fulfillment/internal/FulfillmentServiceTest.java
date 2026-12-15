@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.fulfillment.internal;
 
@@ -238,6 +239,77 @@ class FulfillmentServiceTest {
         assertEquals(new BigDecimal("2.000000"), sales.order(VIEWER, 1, orderId)
                 .lines().getFirst().shippedQuantity());
         assertEquals(0, fulfillment.searchShipments(VIEWER, 1, "", ShipmentStatus.DELIVERED, 1, 1).entries().size());
+    }
+
+    /** FUL-FREIGHT-01/FUL-TRACK-02: split shipments retain selected freight and remain searchable off-page. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void splitShipmentRetainsFreightQuoteAndOffPageTracking() throws Exception {
+        long firstWave = pickedFirstWave("FF-OFFPAGE-W1-");
+        long firstShipment = openPackedShipment(firstWave, "FF-OFFPAGE-S1-" + suffix);
+        long secondWave = fulfillment.createPickWave(ADMIN, 1, "FF-OFFPAGE-W2-" + suffix, orderId,
+                List.of(secondReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, secondWave);
+        fulfillment.recordPick(ADMIN, 1, secondWave, 1, BigDecimal.ONE);
+        long secondShipment = openPackedShipment(secondWave, "FF-OFFPAGE-S2-" + suffix);
+
+        var packed = fulfillment.shipment(VIEWER, 1, firstShipment);
+        var selectedRate = packed.rates().stream()
+                .filter(rate -> rate.id() == packed.selectedRateId()).findFirst().orElseThrow();
+        assertEquals("LocalCourier", selectedRate.carrier());
+        assertEquals("Ground", selectedRate.service());
+        assertEquals(new BigDecimal("5.05"), selectedRate.amount());
+        assertEquals("EUR", selectedRate.currency());
+        assertTrue(fulfillment.shipmentStockEffects(VIEWER, 1, firstShipment).isEmpty());
+        var beforeFirstShipment = stockBalance();
+
+        fulfillment.confirmShipment(ADMIN, 1, firstShipment);
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+        assertEquals("ACTIVE", sales.reservations(VIEWER, 1, orderId).stream()
+                .filter(reservation -> reservation.id() == secondReservationId).findFirst().orElseThrow().status());
+        assertEquals(beforeFirstShipment.onHand().subtract(new BigDecimal("1.000000")), stockBalance().onHand());
+        fulfillment.dispatchShipment(ADMIN, 1, firstShipment);
+        var dispatched = fulfillment.shipment(VIEWER, 1, firstShipment);
+        assertTrue(dispatched.trackingNumber().startsWith("KS"));
+
+        Instant occurredAt = DATE.atStartOfDay().toInstant(ZoneOffset.UTC).plusSeconds(120);
+        String eventKey = "FF-OFFPAGE-EVENT-" + suffix;
+        int auditBeforeEvent = platform.audit(ADMIN).size();
+        assertThrows(SecurityException.class, () -> fulfillment.recordTrackingEvent(VIEWER, 1, firstShipment,
+                eventKey, TrackingEventType.IN_TRANSIT, occurredAt, "Freight left local depot", null, null));
+        long event = fulfillment.recordTrackingEvent(ADMIN, 1, firstShipment, eventKey,
+                TrackingEventType.IN_TRANSIT, occurredAt, "Freight left local depot", null, null);
+        assertEquals(event, fulfillment.recordTrackingEvent(ADMIN, 1, firstShipment, eventKey,
+                TrackingEventType.IN_TRANSIT, occurredAt, "Freight left local depot", null, null));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.recordTrackingEvent(ADMIN, 1, firstShipment,
+                eventKey, TrackingEventType.IN_TRANSIT, occurredAt, "Changed freight event", null, null));
+        assertEquals(auditBeforeEvent + 1, platform.audit(ADMIN).size());
+
+        fulfillment.confirmShipment(ADMIN, 1, secondShipment);
+        fulfillment.dispatchShipment(ADMIN, 1, secondShipment);
+        assertEquals(new BigDecimal("2.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+        var pageZero = fulfillment.searchShipments(VIEWER, 1, "", ShipmentStatus.IN_TRANSIT, 0, 1);
+        assertEquals(2, pageZero.total());
+        assertEquals(secondShipment, pageZero.entries().getFirst().id());
+        var pageOne = fulfillment.searchShipments(VIEWER, 1, "", ShipmentStatus.IN_TRANSIT, 1, 1);
+        assertEquals(firstShipment, pageOne.entries().getFirst().id());
+        var tracked = fulfillment.searchShipments(VIEWER, 1, dispatched.trackingNumber(),
+                ShipmentStatus.IN_TRANSIT, 0, 1);
+        assertEquals(1, tracked.total());
+        assertEquals(firstShipment, tracked.entries().getFirst().id());
+
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", "viewer");
+        session.setAttribute("entityId", 1L);
+        mvc.perform(get("/fulfillment/shipments/" + firstShipment).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(dispatched.trackingNumber())))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Freight left local depot")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("5.05 EUR")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(selectedRate.formula())));
     }
 
     /** FUL-IDEM-03: literal text separators cannot move data across shipment request fields. */

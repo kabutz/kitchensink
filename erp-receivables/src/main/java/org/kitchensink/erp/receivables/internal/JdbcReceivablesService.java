@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.receivables.internal;
 
@@ -956,15 +957,18 @@ public final class JdbcReceivablesService implements ReceivablesService {
         LocalDate date = requiredDate(paymentDate, "payment date");
         String currencyCode = currency(currency);
         BigDecimal paymentAmount = positiveMoney(amount, "payment amount");
-        String hash = payloadHash(crmAccountId + "|" + currencyCode + "|" + date + "|"
-                + decimal(paymentAmount));
+        String paymentPayload = crmAccountId + "|" + currencyCode + "|" + date + "|" + decimal(paymentAmount);
+        String hash = payloadHash(paymentPayload);
         Long existing = jdbc.query("SELECT id FROM receivables_payment WHERE entity_id = ? AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
         if (existing != null) {
             String existingHash = jdbc.queryForObject(
                     "SELECT payload_hash FROM receivables_payment WHERE entity_id = ? AND id = ?",
                     String.class, entityId, existing);
-            if (hash.equals(existingHash)) {
+            String existingReference = jdbc.queryForObject(
+                    "SELECT reference FROM receivables_payment WHERE entity_id = ? AND id = ?",
+                    String.class, entityId, existing);
+            if (ref.equals(existingReference) && hash.equals(existingHash)) {
                 return existing;
             }
             throw new IllegalArgumentException(

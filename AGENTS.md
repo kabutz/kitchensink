@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Mandatory Agent Development Policy
 
 ## 1. Scope and authority
@@ -24,10 +25,10 @@ Replace `<role>` with `core`, `ui`, `junie-qa`, `finance`, `logistics`, `manufac
 
 For each successful assignment:
 
-1. Read the issue, acceptance criteria, comments, referenced specifications and dependency relationships. Check the current master revision and open PRs, including your own outstanding PRs.
-2. Verify prerequisite functionality is integrated in master, ownership is clear, and the issue does not depend on or materially conflict with unmerged work. The Ready label is not sufficient proof.
-3. Create or resume the issue's branch, implement only the authorized scope, test and document it, and submit a PR or assigned review evidence as applicable.
-4. After the PR has been published, linked to the issue and the status changed to `status:review`, confirm a clean worktree and request another independent ready issue. Do not wait for the previous PR to merge. Never build the next issue on the unmerged PR branch.
+1. Read the issue, acceptance criteria, comments and cited specifications. Check prerequisites and pending PRs only as needed to verify integration, ownership and file conflicts; the Ready label alone is not proof.
+2. Verify prerequisite functionality is integrated in master and the issue does not depend on or materially conflict with unmerged work.
+3. Create or resume the issue's branch, implement only the authorized scope, add relevant tests/docs and submit a PR or assigned review evidence as applicable.
+4. After committing and pushing all implementation changes on the issue branch, publish the PR, link it and transition to `status:review`. Confirm a clean worktree, return to `feature/<agent>` (QA: `feature/junie-qa`), then run `./scripts/sync-worktrees.sh --current` to fetch `origin/master` and fast-forward the home branch where possible. Immediately request another independent ready issue; do not wait for outstanding PRs to merge. Never build the next issue on the unmerged PR branch. If no ready issue exists, remain on the home branch with a clean working tree.
 5. Continue through the dispatcher until no independent ready work remains, a safety or permissions problem occurs, or the owner requests a pause.
 
 If the dispatcher reports an existing in-progress issue, inspect and resume that issue rather than claiming another. If no ready issue exists, report that the role is idle and end the session; do not busy-poll or invent work. If an issue is blocked, record the reason, preserve all work, notify Planning and use `status:blocked` when safe to release the active slot. If assignment/status updates fail or are uncertain, stop and reconcile them before claiming another issue.
@@ -48,18 +49,18 @@ Production code includes Java, SQL, HTML, CSS, JavaScript and application config
 
 ## 4. Mandatory Git branch and worktree policy
 
-Each agent operates in its own dedicated Git worktree. Worktree directories are permanent; implementation branches are issue-specific. For each new independent issue, fetch and branch from the latest verified `origin/master` (or an owner-designated verified commit):
+Each implementation agent operates in its own permanent linked Git worktree (macOS) or independent checkout (Linux/Docker), with a permanent home branch `feature/<agent>`: `feature/core`, `feature/ui`, `feature/junie-qa`, `feature/finance`, `feature/logistics`, `feature/manufacturing`, `feature/operations` or `feature/integration`. Home branches are parking branches, not implementation branches. Worktree directories are permanent; implementation branches are issue-specific. For each new independent issue, fetch and branch from the latest verified `origin/master` (or an owner-designated verified commit):
 
 `issue/<number>-<short-description>`
 
-For example, `issue/134-stock-reservation-expiry`. Resume the existing branch when returning to an issue. Do not reuse the previous issue branch or base a new issue on an outstanding PR. Preserve legacy `feature/*` work until the owner reconciles it with the backlog. Planning uses its dedicated `feature/planning` branch for planning documents and tools; review-only checkouts need not create an implementation branch.
+For example, `issue/134-stock-reservation-expiry`. Resume the existing branch when returning to an issue. Do not reuse the previous issue branch or base a new issue on an outstanding PR. Preserve any existing unique home-branch commits until the owner reconciles them with the backlog; skip divergent/ahead homes without resetting or merging them. Planning uses its dedicated `feature/planning` branch for planning documents and tools; review-only checkouts need not create an implementation branch.
 
 Before switching branches, committing, merging or pushing, verify the repository, role, worktree, current branch and target. Before dispatching or switching, preserve all previous work, ensure its PR or checkpoint is published when applicable, stop builds or processes that edit the checkout, and ensure the worktree is clean. Do not discard work to satisfy this condition.
 
 - Commit regularly, stage only relevant paths, and explicitly push only the corresponding authorized remote branch. The dispatcher authorizes issue-only pushes and PR creation.
 - Never commit or push directly to master, merge your own PR, force-push, rewrite published history, switch to another agent's branch or modify another agent's worktree.
 - Never delete branches/worktrees or discard committed or uncommitted changes without explicit authorization. Do not commit credentials, databases, generated reports or local IDE settings.
-- Synchronize from verified master at safe checkpoints; merge into your own branch only according to the owner's policy. Never merge unrelated feature or issue branches to obtain missing functionality.
+- Synchronization uses `origin/master`, never local `master`, and fast-forwards only. It never creates merge commits. Automatic synchronization skips active issue branches; compatibility updates on existing issue branches need owner coordination when a fast-forward is impossible. Never merge unrelated feature or issue branches to obtain missing functionality.
 - Run applicable tests before publishing changes. Keep the previous PR branch intact and available for review corrections.
 
 Integration into master is exclusively the responsibility of the project owner.
@@ -115,7 +116,8 @@ Every implementation issue must include appropriate behavioral regression tests.
 - Test relevant boundary conditions and exceptional paths.
 - Use deterministic test data and controlled time sources.
 - Verify transaction consistency, concurrency and idempotency where relevant.
-- Run targeted Maven tests and verification during development.
+- Run the smallest focused tests or module verification that reasonably covers the change. Do not run `clean` or the full reactor routinely.
+- Full-reactor verification is owned by Integration and CI, not a prerequisite for every implementation PR. Run it when a change affects shared foundation types, Maven/JPMS configuration, application infrastructure, cross-module contracts, migrations, startup or distribution, or when Integration/CI requires it. Coordinate resource-intensive builds.
 - Preserve all existing coverage requirements and release gates.
 - Never disable, delete or weaken tests to obtain a successful build.
 - Never change expected results merely to accommodate an incorrect implementation.
@@ -126,14 +128,7 @@ Compilation alone does not establish that an issue has been completed.
 
 ## 8. Pull request, review and continuation policy
 
-Before submitting an implementation pull request:
-
-1. Verify all issue acceptance criteria; run appropriate unit and integration verification.
-2. Review the complete diff; remove unintended changes without losing prior work. Record production/test/documentation additions and deletions separately.
-3. Commit all relevant implementation, tests and documentation; push only the issue branch.
-4. Create or update a PR targeting master, link the issue, and use `Closes #<number>` only if the PR fully resolves the issue. Partial work or known-failing QA reproductions must use a non-closing reference.
-5. Report acceptance evidence, exact commands and results, limitations, affected contracts and the commit SHA. Link the PR in the issue and transition `status:in-progress` to `status:review` only after successful submission and applicable verification. Do not mark draft or incomplete work ready to evade the active slot.
-6. Confirm the branch is safely published and the worktree clean. Request the next independent ready issue through the dispatcher, even if prior PRs have not been merged.
+Before submitting an implementation pull request, verify the issue's acceptance criteria, review the diff, commit and push only the issue branch, and create or update a PR targeting master. Link the issue; use `Closes #<number>` only when the PR resolves it, otherwise use a non-closing reference. Keep the PR concise: summarize the change, acceptance evidence, tests actually run and results, plus outstanding checks or limitations. After committing and pushing all issue changes, publish and link the verified PR, set `status:review`, confirm the worktree is clean, return to the permanent `feature/<agent>` home branch and run `./scripts/sync-worktrees.sh --current`. Immediately request the next independent ready issue through the dispatcher; do not wait for full CI, review or merge. If none is ready, stay on the clean home branch. Do not mark unfinished work ready to evade the active slot.
 
 Never approve or merge your own PR. Do not manually close an implementation issue simply because a PR was submitted; closure normally follows verified merge into master. A completed review-only task may be resolved through the owner/reviewer process without an unnecessary PR.
 
@@ -184,7 +179,7 @@ GitHub Issues and pull requests are the primary communication and progress-track
 
 The planning agent has a permanent owner-authorized assignment to maintain the backlog in `kitchensink-planning` on `feature/planning`. It may analyze committed code and branches, publish approved planning work packages, classify issues, maintain dependency relationships, split oversized tasks and update readiness. It may edit planning documentation and tools and publish its own planning branch; it must not implement application code or merge master. The one-active-implementation-issue rule does not apply to this standing planning assignment.
 
-Planning keeps a buffer of independent ready issues where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. Coordinate updates to dispatch-sensitive labels and review reactivation with the dispatcher using the same local serialization mechanism or an owner-controlled pause; do not overwrite active claims.
+Planning keeps five to ten independent ready issues per implementation role where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. Coordinate updates to dispatch-sensitive labels and review reactivation with the dispatcher using the same local serialization mechanism or an owner-controlled pause; do not overwrite active claims.
 
 Implementation agents claim work only through `scripts/assign-issue.sh`; the planner does not need to manually distribute every issue. QA and Integration may receive bounded review assignments through owner-approved coordination. The owner alone merges into master.
 
@@ -198,26 +193,29 @@ Apply the same rules in `AGENTS.md`, `.github/copilot-instructions.md`, `.junie/
 
 13. ## Automatic synchronization with master
 
-Agents are responsible for keeping their own worktrees synchronized.
+Agents are responsible for their own checkout lifecycle. Use `scripts/sync-worktrees.sh` as the single synchronization implementation; `scripts/fast-forward.sh` delegates to it for compatibility.
 
-Before starting each newly assigned issue:
+After an issue is committed, pushed, submitted as a PR and changed to `status:review`:
 
-1. Finish and safely publish any previous work.
-2. Verify that the working directory is clean.
-3. Execute `git fetch --prune origin`.
-4. Create the new issue branch directly from the latest `origin/master`.
-5. Read the latest repository instructions and assigned role specification.
+1. Verify the repository, role, branch and clean working tree; stop processes that edit the checkout.
+2. Switch to the permanent `feature/<agent>` home branch. Preserve the issue branch for corrections. If a home branch is missing, create it from `origin/master` only after fetching; never recreate or overwrite an existing home branch.
+3. Run `./scripts/sync-worktrees.sh --current`: fetch `origin/master` and fast-forward the home branch where possible. Ahead/divergent homes are preserved and reported; never reset them to make synchronization succeed.
+4. Check pending review corrections, then immediately run the dispatcher for another independent issue. Do not wait for outstanding PRs to merge. If no ready issue exists, remain parked on the home branch with a clean working tree.
 
-Do not create a new issue branch from a previous issue branch or an outdated home branch.
+For each new issue, fetch origin and create `issue/<number>-<description>` directly from the latest verified `origin/master`, regardless of the home branch tip. When starting or resuming an incomplete active issue, recover its existing implementation branch, including a published remote branch if needed. Inspect assignment comments, local/remote refs and PR heads; do not generate a second branch because the title changed or a session restarted. An existing in-progress assignment takes precedence over a new claim. If ownership or recovery is uncertain, preserve everything and reconcile it.
 
-The planning agent must regularly merge `origin/master` into `feature/planning` at safe development checkpoints.
+Synchronization never merges agent work into master, creates merge commits, force-pushes, hard-resets or switches branches. It skips dirty worktrees, active issue branches, detached/unrecognized branches and divergent/ahead homes. `origin/master` is the authoritative integrated branch. Planning's independent `feature/planning` branch and unpublished work are always excluded; synchronize planning only by a safe fast-forward at a clean checkpoint, otherwise preserve it for owner coordination without a merge or history rewrite.
 
-For an existing issue branch, synchronize with master only when necessary to resolve compatibility problems, satisfy integration requirements or address review feedback.
+With no arguments, synchronization discovers registered linked worktrees rather than assuming sibling names. Independent Linux/Docker clones use `--current` or explicit checkout paths. Dispatch remains serialized through the shared Git-directory lock: independent clones must use one owner-controlled dispatcher or a shared dispatcher checkout; clone-local locks do not prevent competing claims across containers.
 
-Never rewrite published history or force-push.
+Do not automatically update submitted PRs because master advanced. Automatic synchronization leaves all issue branches untouched; if compatibility/review requires updating an existing issue, coordinate with the owner, preserve published history and rerun appropriate tests. No merge commit or forced rewrite is authorized by synchronization.
 
-Do not modify another agent's worktree.
+## Licensing and provenance
 
-Do not automatically update submitted pull requests merely because master has advanced.
-
-Run the appropriate tests after integrating changes from master.
+License new project-owned files under `AGPL-3.0-or-later` and add the
+appropriate SPDX identifier when creating them. Preserve existing licensing
+and AI provenance notices, third-party terms and attributions. Do not add
+incompatibly licensed material; report unresolved licensing questions. New
+SQL migrations require SPDX headers. Applied versioned migrations are immutable
+after the one-time licensing baseline established by issue #304. Run
+`scripts/check-licenses.sh` before submitting a pull request.

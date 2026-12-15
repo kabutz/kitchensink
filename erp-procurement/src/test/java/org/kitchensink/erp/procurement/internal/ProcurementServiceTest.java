@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.procurement.internal;
 
@@ -319,6 +320,119 @@ class ProcurementServiceTest {
         assertEquals(1, procurement.searchSupplierReturns(admin, 1, "VENDOR-RETRY", 0, 10).total());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
                 + "WHERE entity_id = 1 AND document_type = 'RETURN'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
+                Integer.class));
+    }
+
+    /** PROC-RETURN-REV-01: return reversals are immutable, netted once, and safe to replay. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierReturnReversalRestoresAllowanceAndPreservesOriginalRecord() {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-REVERSAL", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("4"), "EA",
+                        new BigDecimal("40.00"), "Return reversal fixture")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-REVERSAL", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-REVERSAL-DELIVERY",
+                "RCV-RETURN-REVERSAL", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", "", "")));
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-REVERSAL-ORIGINAL",
+                new BigDecimal("3"), TODAY, "Supplier return entered in error");
+        int auditCount = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, 1, returned,
+                "RETURN-REVERSAL-KEY", TODAY.minusDays(1), "Wrong reversal date"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, 1, returned,
+                "RETURN-REVERSAL-KEY", TODAY.plusDays(1), "R".repeat(241)));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_supplier_return_reversal",
+                Integer.class));
+
+        long reversal = procurement.reverseSupplierReturn(admin, 1, returned, "RETURN-REVERSAL-KEY",
+                TODAY.plusDays(1), "Original return was recorded in error");
+        assertEquals(reversal, procurement.reverseSupplierReturn(admin, 1, returned, "RETURN-REVERSAL-KEY",
+                TODAY.plusDays(1), "Original return was recorded in error"));
+        assertEquals(new BigDecimal("0.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+        assertEquals(new BigDecimal("40.0000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().unitPrice());
+        assertEquals("REVERSED", procurement.searchSupplierReturns(admin, 1, "RETURN-REVERSAL-ORIGINAL", 0, 10)
+                .entries().getFirst().status());
+        assertEquals(1, procurement.searchSupplierReturns(admin, 1, "RETURN-REVERSAL-KEY", 0, 10).total());
+        assertEquals(1, procurement.searchSupplierReturns(admin, 1, "Original return was recorded in error",
+                0, 10).total());
+        assertEquals(2, procurement.history(admin, 1, "RETURN", returned).size());
+        assertEquals("Original return was recorded in error",
+                procurement.history(admin, 1, "RETURN", returned).getLast().note());
+        assertEquals(auditCount + 1, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_supplier_return_reversal",
+                Integer.class));
+
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, 1, returned,
+                "RETURN-REVERSAL-KEY", TODAY.plusDays(1), "Changed retry payload"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, 1, returned,
+                "RETURN-REVERSAL-SECOND", TODAY.plusDays(1), "A second reversal is not allowed"));
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, 1, 999999,
+                "RETURN-REVERSAL-MISSING", TODAY.plusDays(1), "Missing return"));
+        assertThrows(SecurityException.class, () -> procurement.reverseSupplierReturn(platform.localActor("viewer"),
+                1, returned, "RETURN-REVERSAL-DENIED", TODAY.plusDays(1), "Viewer cannot reverse"));
+        platform.createLegalEntity(admin, "RETURN-REV-OTHER", "Other return reversal books", "EUR");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(row -> row.code().equals("RETURN-REV-OTHER")).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, otherEntity,
+                returned, "RETURN-REVERSAL-OTHER", TODAY.plusDays(1), "Wrong entity"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_supplier_return_reversal",
+                Integer.class));
+
+        long replacement = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-REVERSAL-REPLACEMENT",
+                new BigDecimal("4"), TODAY.plusDays(2), "Replacement return after reversal");
+        assertTrue(replacement > returned);
+        assertEquals(returned, procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-REVERSAL-ORIGINAL",
+                new BigDecimal("3"), TODAY, "Supplier return entered in error"));
+        assertEquals(new BigDecimal("4.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
+                Integer.class));
+    }
+
+    /** PROC-RETURN-REV-02: concurrent exact reversal retries create one event and one quantity adjustment. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void concurrentSupplierReturnReversalRetriesPreserveOneEventAndQuantity() throws Exception {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-REVERSAL-CONCURRENT", supplierOne, "EUR",
+                TODAY, List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("40.00"), "Concurrent reversal fixture")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-REVERSAL-CONCURRENT", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-REVERSAL-CONCURRENT-DELIVERY",
+                "RCV-RETURN-REVERSAL-CONCURRENT", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("2"), "EA", "", "")));
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-REVERSAL-CONCURRENT-ORIGINAL",
+                new BigDecimal("2"), TODAY, "Concurrent return reversal fixture");
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Long> reverse = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                return procurement.reverseSupplierReturn(admin, 1, returned, "RETURN-REVERSAL-CONCURRENT-KEY",
+                        TODAY.plusDays(1), "Concurrent exact retry");
+            };
+            var first = executor.submit(reverse);
+            var second = executor.submit(reverse);
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            long reversal = first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(reversal, second.get(10, java.util.concurrent.TimeUnit.SECONDS).longValue());
+        }
+        assertEquals(new BigDecimal("0.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_supplier_return_reversal "
+                + "WHERE entity_id = 1 AND reference = 'RETURN-REVERSAL-CONCURRENT-KEY'", Integer.class));
+        assertEquals(2, procurement.history(admin, 1, "RETURN", returned).size());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
                 Integer.class));
     }

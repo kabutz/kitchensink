@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Module dependencies
 
 AI-generated educational example. Not production software.
@@ -68,6 +69,14 @@ approved simulations remain pending and create neither Sales orders nor
 Inventory reservations until Workflow owns checkout orchestration.
 Third-party JPMS edges are omitted from this first-party graph.
 
+## Standalone module additions in this checkout
+
+`erp-quality` remains outside the root reactor and canonical application. Its
+standalone POM and JPMS descriptor declare first-party dependencies on
+Foundation, Platform and Procurement. The persisted history slice consumes
+Procurement's public supplier lookup and writes only Quality-owned tables; it
+does not add Quality to the app dependency graph or Flyway locations.
+
 Integration has proposed a shipment-posting Workflow contract in
 `docs/agents/integration/workflow-shipment-posting-contract.md`, but it is not
 accepted or registered. Spec 00 labels its module map as the direct allowed
@@ -128,6 +137,11 @@ The shared APIs available in this checkout include:
   String, LocalDate, String, String)` and
   `long fulfillReservation(Actor, long, long)`. Inventory remains the sole
   owner of reservation quantities and stock issues.
+* `ProcurementService.supplierBlocked(Actor, long, long)` validates an
+  entity-owned supplier through Procurement and reports its current block
+  state. Quality uses it to validate a new supplier complaint; a blocked
+  supplier can still have complaint history, and Quality performs no
+  Procurement writes.
 * `SalesService`: `long createOrderFromQuote(Actor, long, String, long,
   LocalDate, List<SalesQuoteLineRequest>)`,
   `long reserveLine(Actor, long, long, int, String, BigDecimal, LocalDate,
@@ -208,10 +222,19 @@ packaged database, through V25001. Fresh-database startup does not prove that an
 existing database whose history already includes V25001 will receive these
 later-arriving lower-version migrations; previous-revision upgrade behavior
 remains unverified.
-Manufacturing V14001–V14003 and Service V16001–V16003 are not registered and
+Manufacturing V14001–V14004 and Service V16001–V16005 are not registered and
 are lower still; their standalone module directories and migrations exist in
-this checkout.
+this checkout. Service V16005 adds only Service-owned RMA, estimate-line and
+event persistence; it does not add a Fulfillment return or stock/posting path.
 Quality currently has no migrations. Do not register additional lower-version
 migrations or change Flyway ordering until Core, Integration and the owning
 module agree on a deterministic upgrade path and verify it against both a
 fresh database and the previous integrated revision.
+Manufacturing V14001–V14004 and Service V16001–V16004 are not registered and
+are lower still; their standalone module directories and migrations exist in
+this checkout. Issue #161 adds Quality `V15001`–`V15002` under its namespaced
+resource path, but these module-local migrations are not in canonical app
+Flyway discovery. Do not register these additional lower-version migrations
+or change Flyway ordering until Core, Integration and the owning module agree
+on a deterministic upgrade path and verify it against both a fresh database
+and the previous integrated revision.

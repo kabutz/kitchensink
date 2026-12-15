@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Procurement dated FX history
 
 AI-generated educational example. Not production software.

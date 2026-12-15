@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Treasury
 
 AI-generated educational example. Not production software.
@@ -48,6 +49,11 @@ by reversing only the linked amounts with an audit trail.
 Sign policy: inflows match `RECEIVABLE_PAYMENT` / `TRANSFER_IN`; outflows match
 `PAYABLE_PAYMENT` / `TRANSFER_OUT` / `BANK_CHARGE`.
 
+Reconciliation suggestions include date-bounded open AR/AP payments and, for the
+selected bank account, open charges and transfer legs in its currency. Partial
+statement matches reduce a Treasury item's suggested amount; items after the
+report's `asOf` date are excluded.
+
 ## Transfers and FX
 
 Same-currency transfers require equal bank and functional amounts and update treasury
@@ -65,6 +71,13 @@ difference **5.00** loss journal; EUR book −100.00; USD book +110.00.
 `fxDifferenceTransfers` lists transfers where `fxDifference.signum() != 0`.
 Screen: `/treasury/fx-differences` (from/to amounts, functional amounts, difference,
 journal link).
+
+The signed difference is `functionalFrom - functionalTo`: positive means a loss,
+negative means a gain, and zero does not create an FX journal. For example,
+functional amounts 50.00 / 50.01 post a one-cent gain (Dr CASH 0.01 / Cr REVENUE
+0.01). An exact entity/source-key retry returns the saved transfer without
+changing balances or creating another journal; a retry with a changed payload
+rejects.
 
 ## Forecast
 

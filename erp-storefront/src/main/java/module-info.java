@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 /** Public-facing catalog, cart and simulated checkout workflows. */
 module org.kitchensink.erp.storefront {

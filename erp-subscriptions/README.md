@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Subscriptions
 
 AI-generated educational example. Not production software.
@@ -25,6 +26,7 @@ the focused module test suite; the packaged application route is
 | SUB-011 | Usage totals must fit `DECIMAL(19,6)` for the open period, and full or prorated renewal charges must fit `DECIMAL(19,4)`. New readings and preview calculations reject out-of-range values with contract/period context. Exact replay remains safe, but a pre-existing bad aggregate fails the whole renewal batch transaction and requires owner-reviewed data recovery. |
 | SUB-012 | A matching saved usage source key is replayed unchanged before cancellation or preview-state checks; changed payloads fail and create no audit or quantity change. New usage keys must belong to a period from contract start through the entry date, remain in the current unbilled period, and are not accepted after cancellation or preview. Historical late entry remains allowed for an open past period. |
 | SUB-013 | The workbench keeps contract, plan and preview paging independent; the contract pager is outside row actions and preserves filters. Contract timelines expose the actual current unbilled period, contextual usage entry and historical period selection. Plan entry defaults to the selected entity currency and viewer renders have no write form. |
+| SUB-014 | The due-contract queue is a read-only, entity-scoped estimate through an inclusive as-of date. It uses renewal eligibility rules, excludes persisted previews, supports literal search and stable paging, and is readable by viewers. Generating previews recalculates current eligibility. |
 
 Contract states: `ACTIVE` → `CANCELLATION_SCHEDULED` → `CANCELLED`, or
 `ACTIVE` → `CANCELLED` for an effective-today cancellation. Scheduled
@@ -57,8 +59,14 @@ validated through `CrmService`; no CRM tables are written.
 3. Enter usage with a stable source key. Exact retries are safe.
 4. Schedule plan changes at a future billing boundary or record a same-day or
    future cancellation.
-5. Run the renewal queue through today. It catches up missed dates, displays
-   exact charge previews and sends local-only notices to the operator persona.
+5. Search the read-only due-contract queue by inclusive as-of date and literal
+   contract reference. It shows the oldest unpreviewed period, its due or final
+   date, and the number of due periods; checking it creates no preview, history
+   event, notice, or contract-state change. For example, a January 31 anchor in
+   leap year 2024 has due cycles on February 29 and March 31 as of April 1.
+6. Run the renewal queue through the selected date. The operation rechecks
+   current eligibility, catches up missed dates, persists exact charge
+   previews, and sends local-only notices to the operator persona.
 
 The workbench does not contact a customer, charge a payment method, create a
 receivable, or post accounting. Those effects remain blocked for Workflow and
@@ -79,6 +87,7 @@ seeding business data into production migrations.
 | Effective-dated upgrade and cancellation/proration retry | SUB-005, SUB-006, SUB-007 | Same scenario checks a too-early rate change, accepted boundary change, exact cancellation retry and calculated partial amount. |
 | Timeline, entity-accessible reads and mutation permission | SUB-006, SUB-009 | Same scenario renders usage/rate/history detail and verifies Viewer mutation denial. |
 | Customer eligibility and merge replay | SUB-010 | `SubscriptionCustomerEligibilityTest` verifies customer-only and dual accounts, rejects supplier-only/merged/missing/foreign accounts without side effects, and preserves exact retry after merge. |
+| Read-only due-contract queue, cutoff and cancellation eligibility, literal search, paging, viewer access and rechecked generation | SUB-003, SUB-006, SUB-008, SUB-009, SUB-014 | `SubscriptionDueQueueTest` compares the queue to actual preview generation, verifies leap-year and one-day cancellation cycles, confirms reads have no persisted side effects, and checks the rendered workbench and Viewer POST denial. |
 
 The remaining multi-currency conversion, additional concurrent duplicate
 request and broader entity-isolation cases are not claimed as covered by this

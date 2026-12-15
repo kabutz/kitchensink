@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.fulfillment.web;
 
@@ -234,6 +235,8 @@ public class FulfillmentController {
             model.addAttribute("actor", actor);
             var shipment = fulfillment.shipment(actor, entityId, id);
             model.addAttribute("shipment", shipment);
+            model.addAttribute("selectedRate", shipment.selectedRateId() == null ? null : shipment.rates().stream()
+                    .filter(rate -> rate.id() == shipment.selectedRateId()).findFirst().orElse(null));
             model.addAttribute("stockEffects", fulfillment.shipmentStockEffects(actor, entityId, id));
             model.addAttribute("wave", fulfillment.pickWave(actor, entityId, shipment.waveId()));
             model.addAttribute("eventTypes", TrackingEventType.values());

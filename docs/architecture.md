@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Architecture
 
 AI-generated educational example. Not production software.
@@ -41,3 +42,22 @@ The role selector is a local simulation, not identity verification. All
 personas are deliberately selectable. Spring Security supplies CSRF
 protection; the platform service enforces its own role check. Avoid exposing
 the application to untrusted users.
+
+## Migration ownership and verification
+
+The owning feature module supplies its SQL migrations under its namespaced
+resource path and reserved version range. Core owns runtime registration: it
+adds the module to the reactor and app composition, and its migration path to
+`spring.flyway.locations` in the app. The
+[registration and migration protocol](module-dependencies.md#registration-and-migration-protocol)
+describes the exact ownership boundary; the canonical Flyway location list is
+in [application.properties](../erp-app/src/main/resources/application.properties#L9).
+For example, [Catalog migration V03001](../erp-catalog/src/main/resources/META-INF/kitchensink/catalog/db/migration/V03001__catalog_product_master.sql)
+is owned by Catalog and lives in Catalog's namespaced resources.
+
+Core and Integration verify both a fresh-database install and an upgrade from
+the previous integrated revision together with the module owner. A successful
+fresh install alone does not establish upgrade compatibility. Late-arriving
+lower-version migration policy is tracked separately in [#305](https://github.com/kabutz/kitchensink/issues/305);
+this ownership guide does not resolve that policy or approve an ordering
+workaround.

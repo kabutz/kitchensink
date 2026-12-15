@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Vendor return retry proposal
 
 AI-generated educational example. Not production software.

@@ -1,8 +1,9 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Manufacturing contracts for owner review
 
 AI-generated educational example. Not production software.
 
-Cross-module status: PROPOSED pending Core, Catalog, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and module-owned BOM/work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
+Cross-module status: PROPOSED pending Core, Catalog, Quality, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and module-owned BOM/work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
 
 ## Pure BOM calculation API
 
@@ -101,6 +102,71 @@ Module/package: `erp-quality` / `org.kitchensink.erp.quality.api`. The independe
 
 These are illustrative deterministic sample rules, not a statistical/industry sampling standard. `SAMPLE_ACCEPTABLE` is not a physical-stock release. The pure API neither proves the source reference exists nor writes history/quarantine. A future entity-scoped adapter must resolve actual Inventory receipts/lots and manufacturing lots through public APIs; Inventory currently has no quality quarantine/release effect, and manufacturing lineage is not persisted here. Therefore actual stock blocking, release atomicity, trace-to-customer and recall remain blocked.
 
+## Persisted nonconformance, CAPA and supplier complaint history — issue #161
+
+Status: implemented as a standalone Quality service slice; Core application
+registration, canonical UI and the lower-version Flyway upgrade path remain
+pending. This is not a complete inspection, quarantine or recall workflow.
+
+`QualityService` creates and reads entity-scoped `NONCONFORMANCE`, `CAPA` and
+`SUPPLIER_COMPLAINT` records. Exact entity/type/reference/payload retries
+return the existing record without duplicate history/audit; conflicting
+payloads fail. CAPAs require a same-entity nonconformance, operator-entered
+owner and due date. New supplier complaints validate the same-entity supplier
+through `ProcurementService.supplierBlocked`; the returned blocked state does
+not prevent complaint history and Quality performs no Procurement write.
+
+Allowed lifecycle paths are documented with rule IDs `QLT-HISTORY-01`–`08` in
+`erp-quality/README.md` and `docs/business-rules.md`. Every create appends an
+initial status event; permitted transitions append immutable history and share
+the Platform audit transaction. Entity-row locking serializes creation and
+state changes. Literal bounded search and typed detail/history reads are
+entity-scoped. `V15001`–`V15002` are module-local migrations; they are not added
+to canonical app discovery because the existing integrated revision already
+applied `V25001` and no deterministic upgrade path has been approved.
+
+`QualityServiceTest` covers positive, invalid, retry, concurrency, entity,
+Viewer, audit rollback/recovery, database-constraint and file-restart cases.
+Supplier, Platform and Clock integration is isolated behind their public
+contracts. Source references are caller-owned snapshots; no receipt,
+inspection, stock, genealogy, financial or customer outcome is asserted.
+
+## Evidence-backed production genealogy and delivered-lot recall — issue #336
+
+Status: PROPOSED. `docs/agents/manufacturing/quality-recall-contract.md`
+defines future public Manufacturing producer/read contracts and Quality's
+immutable report consumer; the existing `QualityRecallTraceCalculator` remains
+a caller-snapshot preview and is not authoritative. This documentation issue
+adds no API, migration, adapter, UI or stock behavior.
+
+Manufacturing owns links from actual Inventory component-issue movement lines
+to actual finished-receipt movement lines, keyed by entity/SKU/canonical
+batch-or-serial identity and carrying exact base-unit allocation quantities,
+work-order/run IDs and immutable source events. `WorkOrderMaterial` is only a
+planned BOM snapshot. `WorkOrderService` currently persists drafts/cancellation
+only; Inventory/Fulfillment evidence requirements and the missing Fulfillment
+customer-account lookup are recorded in the proposal. Quality may consume
+public Manufacturing, Inventory and Fulfillment APIs; no reverse edge or
+foreign-table read/write is proposed.
+
+Reports must prove a same-entity source-to-output trace and a delivered
+Fulfillment event with its local recipient/proof, capture source IDs and
+evidence time, and reject incomplete/unavailable pages rather than presenting
+partial evidence as a complete empty result. Exact report retries and immutable
+historical snapshots are proposed; later returns/reversals do not rewrite an
+earlier report. The worked example, partial-production/converging-path rules,
+owner-labelled Inventory/Fulfillment follow-ups and acceptance tests are
+listed in `quality-recall-contract.md`.
+
+Planning must re-audit and split #154 into bounded producer-execution,
+genealogy and cost work if its agreed production scope exceeds 1,000
+production LOC, then attach the merged producer/evidence/migration leaves as
+prerequisites of #162 before readiness. Core/Integration must approve the
+fresh-database and previous-`V25001` migration path before proposed
+`V14005`/`V15003` work is ready. This contract remains PROPOSED until
+Manufacturing, Quality, Logistics and Integration record acceptance in GitHub
+and the implementation leaves are merged.
+
 ## Service warranty, SLA and diagnostic-ticket integration status
 
 Status: PROPOSED for cross-module consumption and canonical-app registration. Pure warranty/SLA calculators, Service-owned installed-asset/diagnostic-ticket persistence, and a non-persisting estimate preview are implemented in `erp-service`; technician dispatch, parts, repair returns, persisted quotes and billing are not.
@@ -121,6 +187,42 @@ The pure SLA entry point is `ServiceSlaCalculator.evaluate(Instant openedAt, Ins
 Formula: `laborAmount = laborHourlyCharge × laborHours`; `partExtension = unitCharge × quantity`; `totalAmount = laborAmount + sum(partExtensions)`. `BigDecimal` calculations are exact with no rounding; tax, discounts, FX and price-source verification are excluded. The preview uses the ticket's immutable warranty-eligibility snapshot from opening. `COVERED` requires `WARRANTY_REVIEW_REQUIRED`; all other eligibility results require `CUSTOMER_CHARGE_REVIEW_REQUIRED`. Neither review state decides coverage, customer liability or billing.
 
 The preview is flash-only: it creates no estimate document/history, customer approval, work authorization, stock reservation/consumption, invoice or journal. A persisted quote and approval workflow, authoritative price/terms, and charge handoff remain follow-up contracts. The worked example `1.25 × EUR 80.00 + 2 EA × EUR 12.50 + 0.5 EA × EUR 5.25 = EUR 127.6250` is before tax. `SRV-ESTIMATE-01`–`03`, `SRV-ESTIMATE-CONTRACT-01` and `SRV-ESTIMATE-UI-01`–`02` map to calculator and route tests in `erp-service/README.md`.
+
+## Service RMA and covered-charge candidates — issue #169
+
+Status: implemented as a standalone Service API and module-local persistence
+slice. Cross-module Service contracts and canonical app registration remain
+PROPOSED; `V16005` is not in application Flyway discovery because the prior
+integrated migration head is `V25001` and no deterministic upgrade path is
+approved.
+
+`ServiceRmaService.openRma` accepts a same-entity non-cancelled Service ticket,
+including `COMPLETED_NO_PARTS`, and preserves that ticket as the source of
+customer, asset, serial, Sales/shipment and warranty snapshots. It validates
+the exact ticket warranty snapshot and same-entity active Catalog SKUs/base
+units; operator-provided prices cite a price-evidence reference and remain in
+functional currency. `ServiceRmaService.rma`, `searchRmas` and `transition`
+provide entity-scoped detail/search and administrator commands. No new module
+dependency or cross-module write was introduced.
+
+For `laborAmount = hourlyRate × hours`, `partExtension = unitCharge × quantity`
+and `total = laborAmount + Σ(partExtension)`, `COVERED` produces the full exact
+estimate as a provisional warranty candidate; every other eligibility status
+produces the full estimate as a provisional customer-charge candidate. The
+other candidate is zero, so allocation conserves the total exactly. These are
+review candidates, not a coverage decision, customer liability, invoice or
+journal.
+
+RMA transitions are `REQUESTED → AUTHORIZED | DECLINED`,
+`AUTHORIZED → RECEIVED`, and `RECEIVED → CLOSED`; decline and close are terminal.
+Receipt records Service custody only and does not change the ticket or create
+an Inventory return. `V16005` owns RMA/part-estimate/event tables, exact create
+and per-RMA command retries, entity-lock serialization and transactional
+Platform audit. `ServiceRmaServiceTest` covers inclusive warranty boundary,
+future/expired review, active SKU validation, full state paths, conflicts,
+entity/role checks, rollback/recovery, bounded search, concurrent retry and
+file-backed restart. Service has no RMA-specific HTTP page/route and claims no
+parts reservation/consumption, repair work order, carrier charge or billing.
 
 ## Persisted BOM revision API — implemented here; cross-module proposal pending review
 

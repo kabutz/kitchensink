@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # KitchenSink ERP: serialize local issue assignment and print an agent prompt.
 # Compatible with macOS Bash 3.2+. Requires git, gh (with api --slurp), jq.
 # All dispatchers must share this Git common directory and use this script.
@@ -19,6 +20,7 @@ Exit 3: no ready issue; exit 4: role already has work in progress.
 Submitted issues in status:review do not block new independent work.
 Run from any KitchenSink worktree. The owner and authorized role agents
 may use this dispatcher. Use one live implementation session per role.
+Independent clones need one owner-controlled/shared dispatcher; locks are local.
 HELP
 }
 
@@ -71,6 +73,7 @@ active=$(jq -r '.[] | select(.pull_request == null) |
 if [[ -n $active ]]; then
     info "Role $role already has open work in progress:"
     info "$active"
+    info "Recover the existing local/remote issue branch from assignment comments and PR heads; do not create a duplicate or claim another issue."
     exit 4
 fi
 # Existing reviews do not occupy the active implementation slot. List them so
@@ -92,7 +95,10 @@ if [[ $requested == --next ]]; then
         select((.assignees // []) | length == 0) |
         . + {rank: ([.labels[].name | select(test("^priority:p[0-3]$")) | .[-1:] | tonumber] | min // 4)}] |
         sort_by(.rank, .number) | .[0].number // empty' <<< "$role_issues")
-    if [[ -z $number ]]; then info "No ready issue for $role."; exit 3; fi
+    if [[ -z $number ]]; then
+        info "No ready issue for $role. Remain on clean home branch feature/$role after parking and running ./scripts/sync-worktrees.sh --current."
+        exit 3
+    fi
 else
     number=$requested
 fi
@@ -135,31 +141,52 @@ Fetch origin and verify all prerequisites are integrated into master. Check open
 PRs (including your own) for dependencies, overlapping files and review requests.
 If this issue relies on or materially conflicts with pending work, report it as
 blocked and coordinate a safe status change with Planning. Start from
-verified origin/master on branch $branch, or resume the existing branch for this
-issue after checking its history. Do not overwrite or reset existing work.
+verified origin/master on branch $branch ONLY if no implementation branch for
+this issue exists. For an incomplete active/resumed issue, inspect assignment
+comments, PR heads and local/remote issue/$number-* refs (fetch origin first).
+Recover that existing branch, even if its title/slug changed. Do not create a
+duplicate, overwrite or reset existing work. Home feature/$role is a parking
+branch, never an implementation base; new issues branch from origin/master.
 Implement ONLY this issue and its acceptance criteria, including tests and
 Javadoc/documentation where applicable. Respect module ownership and the
-1,000 production LOC planning ceiling; report blockers or scope changes.
-Run the relevant Maven verification and record actual results and LOC changes.
-Commit and push only your issue branch. Submit a PR against master with
-Closes #$number (only for a PR that resolves the issue), and test evidence.
+1,000 production LOC planning ceiling; report consequential blockers or scope
+changes. A full reactor run is appropriate for significant shared-infrastructure
+changes or when the assigned work requires it.
+Run the smallest focused tests or module verification that covers the change,
+and record the actual command, outcome and any unrun checks. Do not run clean
+or the full reactor routinely; Integration and CI own full-reactor verification.
+Commit and push only your issue branch. Submit a concise PR against master with
+the issue reference, summary, acceptance evidence, tests actually run/results,
+and outstanding checks or limitations. Use Closes #$number only for a PR that
+resolves the issue; otherwise use a non-closing reference.
 Keep known-failing QA reproductions separate until their associated fix is ready.
 For a review-only assignment, report independent review evidence instead of
 creating an unnecessary PR. For blocked or already satisfied work, notify Planning.
-After a verified PR submission, link it and transition status:in-progress to
-status:review. Preserve its branch and confirm your worktree is clean. Request
-another independent issue using ./scripts/assign-issue.sh $role --next immediately;
-prior PRs may remain under review. Never base a new issue on an unmerged PR.
+After appropriate targeted verification and a verified PR submission, link it
+and transition status:in-progress to status:review. Preserve its branch and
+confirm your worktree is clean. Return to permanent home feature/$role, then run
+./scripts/sync-worktrees.sh --current to fetch origin/master and fast-forward
+where possible. If the home is absent, fetch first and create it from
+origin/master; preserve any existing ahead/divergent home without resetting.
+Request another independent issue using
+./scripts/assign-issue.sh $role --next immediately; do not wait for full CI,
+owner approval, review or merge. Prior PRs may remain under review. Never base
+a new issue on an unmerged PR.
 One active implementation issue per role. Prioritize requested review fixes at
 safe checkpoints; coordinate reactivation of the original issue before editing.
 If blocked, checkpoint and report the blocker, then release the active slot
-safely with Planning. Stop if there is no ready work or status is uncertain.
+safely with Planning. If no ready work exists, remain on the home branch with a
+clean working tree and stop. Stop and reconcile uncertain status.
+Synchronization skips dirty worktrees, active issue branches, divergent/ahead
+homes and planning. Never create merge commits, force-push or hard-reset.
+Independent Docker clones must coordinate claims through one owner-controlled
+or shared dispatcher checkout; clone-local locks do not serialize containers.
 Never push, approve or merge your own work into master.
 PROMPT
 }
 
 info "Role: $role | Issue #$number: $title"
-info "Branch: $branch"
+info "New-issue branch suggestion (recover any existing branch first): $branch"
 if $dry_run; then
     info 'DRY RUN: no GitHub changes made; do not start implementation from this preview.'
     print_prompt
@@ -179,7 +206,7 @@ jq -e --arg owner "agent:$role" '
     ([.labels[].name | select(startswith("status:"))] == ["status:in-progress"])
 ' <<< "$result" >/dev/null || die "Unexpected state after assignment; inspect #$number manually."
 if ! gh issue comment "$number" --repo "$REPO" --body \
-    "Assigned to the $role agent by the KitchenSink dispatcher. Issue branch: \`$branch\`." >&2; then
+    "Assigned to the $role agent by the KitchenSink dispatcher. New-issue branch suggestion: \`$branch\`; recover any existing implementation branch first." >&2; then
     die "#$number is already marked in-progress. Assignment comment failed; add it manually and resume this issue rather than assigning another."
 fi
 info "Assigned #$number to $role. Follow the generated prompt (or pass it to the agent):"

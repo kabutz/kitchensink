@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.risk.api;
 
@@ -93,27 +94,58 @@ public interface RiskService {
     /** Completes a mitigation with a required evidence note (append-only history via item). */
     void completeMitigation(Actor actor, long entityId, long mitigationId, String evidenceNote);
 
+    /** Requests approval for an OPEN mitigation; a rejected request may be resubmitted. */
+    void requestMitigationApproval(Actor actor, long entityId, long mitigationId, String note);
+
+    /** Approves a mitigation with PENDING approval. */
+    void approveMitigation(Actor actor, long entityId, long mitigationId, String note);
+
+    /** Rejects a mitigation approval request with a required reason. */
+    void rejectMitigation(Actor actor, long entityId, long mitigationId, String reason);
+
     /** Reads one mitigation. */
     RiskMitigation mitigation(Actor actor, long entityId, long mitigationId);
 
     /** Lists mitigations for a risk item. */
     List<RiskMitigation> mitigations(Actor actor, long entityId, long riskItemId);
 
+    /** Lists current approval states for the mitigations on a risk item. */
+    List<RiskMitigationApproval> mitigationApprovals(Actor actor, long entityId, long riskItemId);
+
+    /** Reads append-only approval history for one mitigation. */
+    List<RiskMitigationApprovalHistory> mitigationApprovalHistory(Actor actor, long entityId,
+                                                                   long mitigationId);
+
     /**
      * Customer credit exposure: open AR + uninvoiced order net only (no double count).
-     * See {@link CustomerCreditExposure} policy note.
+     * See {@link CustomerCreditExposure} policy note. FX amounts use the newest Pricing
+     * observation on or before {@code asOf}; an eligible direct pair is preferred, with an
+     * inverse quote used only when no eligible direct quote exists.
      */
     CustomerCreditExposure exposure(Actor actor, long entityId, long crmAccountId, LocalDate asOf);
 
-    /** Supplier concentration from open AP + open PO by supplier. */
+    /**
+     * Computes supplier concentration from open posted AP and unreceived, unbilled PO net.
+     * A PO line contributes {@code max(0, ordered - cancelled - max(received, billed)) * price};
+     * billed is the lifetime posted invoice quantity, including settled or credited invoices.
+     * Credits/payments reduce AP without reopening PO quantities. See {@link SupplierConcentration}.
+     *
+     * @param actor persona with read access to the selected entity
+     * @param entityId owning legal entity
+     * @param asOf conversion-rate date; the query reads current source states
+     * @return functional-currency totals, supplier shares and concentration indices
+     * @throws IllegalArgumentException if the entity or date is invalid
+     * @throws SecurityException if the persona cannot read this entity
+     */
     SupplierConcentration concentration(Actor actor, long entityId, LocalDate asOf);
 
     /** Overdue AR and AP aging buckets from Receivables/Payables public APIs. */
     List<OverdueBalance> overdue(Actor actor, long entityId, LocalDate asOf);
 
     /**
-     * Shocks open foreign-currency AR/AP by ±{@Percent using Pricing rates.
-     * Reports illustrative P&amp;L sensitivity = shock% × (foreignAR − foreignAP) in functional.
+     * Applies a signed percentage shock to open foreign-currency AR/AP using Pricing rates.
+     * Uses the same as-of direct-then-inverse quote selection as {@link #exposure}; reports
+     * illustrative P&amp;L sensitivity = shock% × (foreignAR − foreignAP) in functional currency.
      */
     FxSensitivity fxSensitivity(Actor actor, long entityId, LocalDate asOf, BigDecimal shockPercent);
 
@@ -124,13 +156,45 @@ public interface RiskService {
                                                   int daysSinceReceipt);
 
     /**
-     * Reproducible entity score from live exposures and open incidents.
-     * Missing inputs are treated explicitly (component 0 with {@code missingInput} flag).
+     * Computes a reproducible entity score from all customer accounts, live financial exposures,
+     * inventory valuation and open incidents. Each component is clipped to 0–100, and the total
+     * is the sum of the six configured weights multiplied by their component scores, rounded to
+     * four decimal places using HALF_UP. Bands are LOW below 30, MEDIUM below 60, HIGH below 80,
+     * and CRITICAL from 80. The score is a live read-only result; unchanged source records and
+     * weights produce the same result, but individual calls are not persisted.
+     *
+     * <p>Known empty inputs contribute zero and are identified by stable reason codes in the
+     * returned note. Missing FX rates exclude only the unconvertible amounts and are reported by
+     * currency pair. Missing inventory movement history is reported rather than treating those
+     * lines as obsolete. FX selection scans Pricing's newest-first pages until an observation on
+     * or before {@code asOf} is found; direct rates multiply, inverse rates divide with
+     * {@code DECIMAL64}, and the functional-currency amount rounds HALF_UP to two decimals.
+     * Unexpected failures from a required source API propagate; they are not
+     * reported as a zero-risk score.
+     *
+     * @param actor persona with access to the selected entity
+     * @param entityId owning legal entity
+     * @param asOf date used for financial exposure and inventory assessment
+     * @return component scores, weighted total, band and explicit missing-input note
+     * @throws IllegalArgumentException when the actor, entity or date is invalid
      */
     RiskScoreComponents score(Actor actor, long entityId, LocalDate asOf);
 
     /**
-     * Applies haircuts to computed exposures, re-scores and persists a named scenario snapshot.
+     * Applies haircuts to computed exposures, re-scores and persists a named scenario snapshot
+     * with six component lines and both missing-input assessments. Scenario names are unique within an entity; retrying a name that
+     * already exists is rejected without creating another snapshot.
+     *
+     * @param actor administrator with write access to the selected entity
+     * @param entityId owning legal entity
+     * @param name entity-unique scenario name
+     * @param asOf date used for financial exposure and inventory assessment
+     * @param fxShock FX shock percentage
+     * @param overdueHaircut overdue component haircut percentage
+     * @param obsoleteHaircut obsolete inventory haircut percentage
+     * @return persisted base/stressed weighted scores, band and component lines
+     * @throws IllegalArgumentException when the date or scenario inputs are invalid
+     * @throws SecurityException when the actor cannot write to the entity
      */
     StressScenarioResult runStress(Actor actor, long entityId, String name, LocalDate asOf,
                                    BigDecimal fxShock, BigDecimal overdueHaircut,
@@ -139,7 +203,35 @@ public interface RiskService {
     /** Reads a persisted stress scenario. */
     StressScenarioResult scenario(Actor actor, long entityId, long scenarioId);
 
+    /**
+     * Reads immutable base/stressed missing-input assessments saved with a scenario.
+     * Pre-V22002 scenarios return null flags and notes (unknown historical inputs).
+     * No live input data is queried or used to reconstruct historical assessments.
+     *
+     * @param actor persona with read access to the selected entity
+     * @param entityId owning legal entity
+     * @param scenarioId persisted snapshot identifier
+     * @return saved flags and reasons, or null fields for legacy snapshots
+     * @throws IllegalArgumentException if the scenario does not belong to this entity
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    StressScenarioInputs scenarioInputs(Actor actor, long entityId, long scenarioId);
+
     /** Searches persisted scenarios by name. */
     RiskPage<StressScenarioResult> searchScenarios(Actor actor, long entityId, String text,
                                                    int page, int size);
+
+    /**
+     * Persists an ordered comparison of two saved scenarios. Differences are compared minus
+     * baseline. An exact retry of the same ordered pair returns its existing history record.
+     */
+    RiskScenarioComparison compareScenarios(Actor actor, long entityId, long baselineScenarioId,
+                                            long comparedScenarioId);
+
+    /** Reads one persisted scenario comparison and its immutable source snapshots. */
+    RiskScenarioComparison scenarioComparison(Actor actor, long entityId, long comparisonId);
+
+    /** Searches persisted scenario comparisons by either scenario name. */
+    RiskPage<RiskScenarioComparison> searchScenarioComparisons(Actor actor, long entityId,
+                                                               String text, int page, int size);
 }

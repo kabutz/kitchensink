@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 /** Customer order, reservation and returns workflows. */
 module org.kitchensink.erp.sales {

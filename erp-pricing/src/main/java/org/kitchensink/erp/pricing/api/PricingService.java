@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.pricing.api;
 
@@ -97,7 +98,21 @@ public interface PricingService {
     PricingPage<PricingTaxRule> searchTaxRules(Actor actor, long entityId, String categoryCode,
                                                int page, int size);
 
-    /** Adds a dated explicit source-to-target exchange-rate observation. */
+    /**
+     * Records a positive, explicit FX observation for a distinct supported source-to-target currency pair.
+     * Each entity/pair/date key is unique; a duplicate replay is rejected without replacing the stored rate.
+     * The entity functional currency need not be either currency in the pair.
+     *
+     * @param actor administrator recording the rate
+     * @param entityId owning entity
+     * @param sourceCurrency supported source ISO code (EUR, GBP or USD)
+     * @param targetCurrency supported target ISO code, distinct from the source
+     * @param asOf effective date of the observation
+     * @param rate positive multiplier with at most eight decimal places
+     * @return persisted FX observation identifier
+     * @throws IllegalArgumentException for an invalid entity, pair, date or rate, or a duplicate pair/date
+     * @throws SecurityException if the actor is not an administrator
+     */
     long setFxRate(Actor actor, long entityId, String sourceCurrency, String targetCurrency,
                    LocalDate asOf, BigDecimal rate);
 
@@ -115,6 +130,9 @@ public interface PricingService {
 
     /**
      * Simulates item prices, promotions, coupon allocation, tax, shipping and optional FX conversion.
+     * Promotion and coupon date ranges include both endpoints; a supplied coupon outside its active range is rejected.
+     * At most one matching automatic promotion applies per line, ordered by priority descending, then code and ID ascending.
+     * For non-stackable discounts, the larger line discount wins and ties favor the promotion.
      * Does not persist a quote, reserve inventory, or post a financial event.
      */
     PricingQuoteResult simulate(Actor actor, long entityId, PricingQuoteRequest request);

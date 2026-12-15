@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
 <head>
@@ -56,10 +57,12 @@
   <table class="table">
     <thead><tr><th>SKU</th><th>Price source</th><th>Ordered</th><th>Reserved</th><th>Shipped</th>
       <th>Backorder</th><th>Cancelled</th><th>Returned</th><th>Invoiced</th><th>Gross</th></tr></thead>
-    <tbody><tr th:each="line : ${order.lines()}">
+    <tbody><tr th:each="line : ${order.lines()}" th:attr="data-line-number=${line.lineNumber()}">
       <td th:text="${line.skuCode() + ' - ' + line.description()}"></td><td th:text="${line.priceSource()}"></td>
-      <td th:text="${line.orderedQuantity()}"></td><td th:text="${line.reservedQuantity()}"></td>
-      <td th:text="${line.shippedQuantity()}"></td><td th:text="${line.backorderQuantity()}"></td>
+      <td data-field="ordered" th:text="${line.orderedQuantity()}"></td>
+      <td data-field="reserved" th:text="${line.reservedQuantity()}"></td>
+      <td data-field="shipped" th:text="${line.shippedQuantity()}"></td>
+      <td data-field="backorder" th:text="${line.backorderQuantity()}"></td>
       <td th:text="${line.cancelledQuantity()}"></td><td th:text="${line.returnedQuantity()}"></td>
       <td th:text="${line.invoicedQuantity()}"></td>
       <td th:text="${order.currency() + ' ' + line.grossAmount()}"></td>

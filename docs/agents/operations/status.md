@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Agent 07 — Operations status
 
 AI-generated educational example. Not production software.

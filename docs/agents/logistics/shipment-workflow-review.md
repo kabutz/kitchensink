@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Logistics review of proposed shipment COGS workflow
 
 AI-generated educational example. Not production software.

@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.app;
 
 import jakarta.servlet.http.HttpSession;
+import java.net.URI;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -14,8 +16,14 @@ import org.kitchensink.erp.platform.api.LocalPersona;
 import org.kitchensink.erp.platform.api.Notification;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.stereotype.Controller;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ResponseBody;
 
 /** Serves the platform-owned dashboard and UI component examples. */
 @Controller
@@ -24,13 +32,24 @@ public class UiController {
             DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm z", Locale.ENGLISH);
 
     private final PlatformService platform;
+    private final String correspondingSourceUrl;
 
     /**
      * Creates the UI controller.
      * @param platform public platform services for the active local persona and entity
+     * @param correspondingSourceUrl URL to the source corresponding to this deployment, or blank
      */
-    public UiController(PlatformService platform) {
+    public UiController(PlatformService platform,
+            @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
         this.platform = platform;
+        if (!correspondingSourceUrl.isBlank()) {
+            URI source = URI.create(correspondingSourceUrl);
+            if (!("http".equalsIgnoreCase(source.getScheme()) || "https".equalsIgnoreCase(source.getScheme()))
+                    || source.getHost() == null || source.getUserInfo() != null) {
+                throw new IllegalArgumentException("Corresponding source URL must be an absolute HTTP(S) URL without credentials");
+            }
+        }
+        this.correspondingSourceUrl = correspondingSourceUrl;
     }
 
     /**
@@ -71,7 +90,19 @@ public class UiController {
     @GetMapping("/about")
     public String about(HttpSession session, Model model) {
         addShellModel(shellContext(session), model);
+        model.addAttribute("correspondingSourceUrl", correspondingSourceUrl);
         return "app/about";
+    }
+
+    /**
+     * Serves the complete license included in the application artifact.
+     * @return the AGPL license text
+     */
+    @GetMapping("/license")
+    @ResponseBody
+    public ResponseEntity<Resource> license() {
+        return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN)
+                .body(new ClassPathResource("META-INF/kitchensink/LICENSE"));
     }
 
     private void addShellModel(ShellContext context, Model model) {

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Sales
 
 AI-generated educational example. Not production software.
@@ -34,7 +35,11 @@ specific line quantity and delegates stock allocation to Inventory. Releasing
 an active reservation restores backlog quantity; fulfillment issues stock
 through Inventory and atomically transfers the quantity from reserved to
 shipped. Stable request hashes reject changed retries. Split reservations and
-partial shipments are supported.
+partial shipments are supported. An amendment requires a positive quantity at
+six-decimal precision no lower than reserved + shipped + cancelled units;
+equality is allowed. Quote-based orders cannot exceed their accepted quantity
+or change the quoted unit price. Each permitted amendment keeps its before/after
+commercial snapshot and history.
 
 Orders transition from DRAFT to ON_HOLD or OPEN, then through PARTIALLY_RESERVED,
 READY_TO_FULFILL, PARTIALLY_FULFILLED, FULFILLED, PARTIALLY_CANCELLED or
@@ -75,7 +80,16 @@ The local Sales pages provide multi-line direct and accepted-quote order entry,
 order search/detail and timeline, credit holds, backlog, return decisions,
 commission estimates and billing candidates. Billing candidates include
 shipped quantity less prior allocations. The public billing API records
-idempotent allocations; it does not create invoices. All routes are local,
+allocations only up to the shipped, uninvoiced remainder. Exact entity/source/
+order/line/quantity retries are no-ops; changed quantities on the same key are
+rejected without duplicate history or audit. Allocations do not create invoices.
+Concurrent exact fulfillment retries return the original Inventory movement;
+concurrent exact invoice-allocation retries do not duplicate quantities,
+history or audit events, even when the remaining billable quantity is smaller.
+A rejected over-allocation does not consume its source key: correcting the
+quantity and retrying with that key records one allocation, and an exact replay
+remains a no-op.
+All routes are local,
 entity-scoped and use the repository's persona model; personas are not
 production authentication.
 
@@ -85,3 +99,12 @@ distribution tests. Schema and ownership are listed in
 `docs/data-dictionary.md` and `docs/data-ownership.md`; the integration
 boundaries and operator steps are in `docs/financial-postings.md`,
 `docs/module-dependencies.md` and `docs/user-guide.md`.
+
+## Fulfillment handoff
+
+The packaged HTTP acceptance flow reserves a Sales order line, creates and packs
+a Fulfillment shipment, restarts the named-module application, then confirms
+the shipment. Replaying confirmation leaves the shipment confirmed and the
+Sales shipped quantity unchanged; the flow also verifies the order quantities
+after restart. Fulfillment owns shipment persistence and inventory issue
+effects, while Sales owns the resulting shipped-quantity snapshot.

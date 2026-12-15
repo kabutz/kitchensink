@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Financial statements | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
@@ -12,15 +13,16 @@
     <div class="col-md-4"><label class="form-label" for="startsOn">P&amp;L starts</label><input class="form-control" id="startsOn" name="startsOn" type="date" th:value="${startsOn}" required></div>
     <div class="col-md-4"><label class="form-label" for="endsOn">As of / ends</label><input class="form-control" id="endsOn" name="endsOn" type="date" th:value="${endsOn}" required></div>
     <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Run reports</button></div></form>
+  <p><a class="btn btn-outline-secondary" th:href="@{/accounting/reports.csv(report='trial-balance',startsOn=${startsOn},endsOn=${endsOn})}">Export trial balance CSV</a></p>
   <h2>Trial balance through <span th:text="${endsOn}"></span></h2>
   <table class="table table-sm table-striped"><thead><tr><th>Account</th><th>Type</th><th class="text-end">Debits</th><th class="text-end">Credits</th><th class="text-end">Debit balance</th><th class="text-end">Credit balance</th></tr></thead>
     <tbody><tr th:each="row : ${trialBalance}"><td th:text="${row.accountCode() + ' - ' + row.accountName()}"></td><td th:text="${row.type()}"></td>
       <td class="text-end" th:text="${row.debitTotal()}"></td><td class="text-end" th:text="${row.creditTotal()}"></td>
       <td class="text-end" th:text="${row.debitBalance()}"></td><td class="text-end" th:text="${row.creditBalance()}"></td></tr></tbody></table>
-  <div class="row"><section class="col-lg-6"><h2>Profit and loss</h2><p th:text="${'Net income: ' + profitAndLoss.total()}"></p>
+  <div class="row"><section class="col-lg-6"><h2>Profit and loss</h2><p><a class="btn btn-outline-secondary" th:href="@{/accounting/reports.csv(report='profit-and-loss',startsOn=${startsOn},endsOn=${endsOn})}">Export profit and loss CSV</a></p><p th:text="${'Net income: ' + profitAndLoss.total()}"></p>
     <table class="table table-sm"><thead><tr><th>Account</th><th class="text-end">Amount</th></tr></thead><tbody>
       <tr th:each="row : ${profitAndLoss.rows()}"><td th:text="${row.accountCode() + ' - ' + row.accountName()}"></td><td class="text-end" th:text="${row.amount()}"></td></tr></tbody></table></section>
-    <section class="col-lg-6"><h2>Balance sheet</h2><p th:text="${'Net assets: ' + balanceSheet.total()}"></p>
+    <section class="col-lg-6"><h2>Balance sheet</h2><p><a class="btn btn-outline-secondary" th:href="@{/accounting/reports.csv(report='balance-sheet',startsOn=${startsOn},endsOn=${endsOn})}">Export balance sheet CSV</a></p><p th:text="${'Balance check: ' + balanceSheet.total()}"></p>
       <table class="table table-sm"><thead><tr><th>Account</th><th class="text-end">Amount</th></tr></thead><tbody>
         <tr th:each="row : ${balanceSheet.rows()}"><td th:text="${row.accountCode() + ' - ' + row.accountName()}"></td><td class="text-end" th:text="${row.amount()}"></td></tr></tbody></table></section></div>
   <h2>Accounting close status</h2><table class="table table-sm"><thead><tr><th>Period</th><th>Closed</th><th>Reason</th><th>Changed by</th><th>Changed</th></tr></thead><tbody>

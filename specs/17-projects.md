@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Prompt 17 — Projects
 
 Read `specs/00-architecture.md` (or the supplied master prompt), repository Copilot instructions, implementation status, data ownership and dependency map. Implement or extend Maven/JPMS module `erp-projects`. This is a working slice of the AI-generated course baseline, not an architectural redesign. All master requirements apply. Direct allowed business dependencies: foundation, platform, crm, catalog, pricing. Do not introduce reverse dependencies. Update app wiring and navigation only for implemented screens. Use migration version block V17001 through V17999; for platform continue from the walking skeleton without editing applied migrations.

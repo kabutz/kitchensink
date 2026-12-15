@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "3f46f9ec6462789349a693dc4ebadfa4a9433b7c",
   "spec": "specs/15-*.md",
   "epic": {
     "id": "KS-15",
@@ -100,7 +100,9 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "Split into Core registration leaf and Manufacturing domain leaf (shared contract \u00a76)"
+      ]
     },
     {
       "id": "KS-15-002",
@@ -224,12 +226,13 @@
         "docs/implementation-status.md"
       ],
       "objective": "Add recall genealogy and delivered-lot trace reports",
-      "assessment": "Quality is outside the reactor and mainly provides inspection-sampling rules. The inspection, quarantine and recall work remains incomplete.",
+      "assessment": "At master 14cfef69da0c5abdbc6acaf1836eaa66539ebc21, the Quality recall calculator is a pure caller-asserted preview. No producer-owned Manufacturing genealogy read contract exists. PR #335 (#161), now merged at 3f46f9ec6462789349a693dc4ebadfa4a9433b7c, adds Quality JDBC/Flyway/JPMS configuration and V15001-V15002. Earlier ready publication omitted these prerequisites; the dispatcher assignment was safely blocked without application changes.",
       "requirements": [
-        "Complete add recall genealogy and delivered-lot trace reports without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Persist evidence-backed recall genealogy and delivered-lot reports through public same-entity Manufacturing, Inventory and Fulfillment contracts. Preserve source event identifiers, capture time, lifecycle/delivery state and immutable historical report evidence.",
+        "Validate referenced entity/SKU/lot/serial ownership through producer APIs; paginate complete evidence. Never treat caller-supplied snapshot assertions or physical shipment issue alone as authoritative genealogy or proof of delivery.",
+        "Traverse multilevel component-to-output genealogy, deduplicate converging paths and shipment/serial evidence, reject relevant cycles, and distinguish incomplete/unavailable evidence from a complete empty result.",
+        "Preserve public APIs, provide permission/entity checks and exact/conflicting retry behavior, and document report meaning, source consistency and limitations.",
+        "Add additive Quality-owned persistence only after the migration gate; verify fresh DB, populated previous-revision upgrade and file-backed reload/restart without touching foreign tables."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -239,36 +242,53 @@
       "exclude": [
         "Cross-module architectural redesign",
         "Invented production accounting or security guarantees",
-        "Unrelated refactoring or framework replacement"
+        "Unrelated refactoring or framework replacement",
+        "Non-authoritative snapshot-only substitute for this report",
+        "Manufacturing/Fulfillment API implementation, foreign-table adapters, stock/quarantine effects and customer notices"
       ],
       "role": "06",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Use integrated #161 / PR #335 infrastructure. Manufacturing owns genealogy under KS-14-005 and the resulting implementation leaves; Logistics owns physical/delivery evidence. Planning rechecks merged APIs and open PR overlap before readiness."
       ],
       "modules": [
         "module:quality"
       ],
       "files": [
-        "erp-quality/src/main/java"
+        "erp-quality/src/main/java",
+        "erp-quality/src/main/resources/META-INF/kitchensink/quality/db/migration",
+        "erp-quality/src/test/java",
+        "erp-quality/README.md"
       ],
       "acceptance": [
-        "Observable behavior for add recall genealogy and delivered-lot trace reports is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Given verified source lot A -> subassembly B -> finished lot C with customer delivery of C, one persisted report traces A through B/C to the delivered customer/serial evidence without duplicates, including depleted lots.",
+        "Missing, wrong-entity, denied or incomplete source evidence cannot produce a report claiming complete authoritative genealogy; confirmed shipment is distinguished from delivered evidence.",
+        "Reloading the report after restart preserves its recorded evidence and capture time; later returns/reversals do not silently rewrite history. Exact retry is stable, conflicting retry fails without partial report/audit.",
+        "Focused behavioral and database tests cover accepted producer contracts, permissions and failure recovery; the approved fresh/upgrade migration verification passes. No quarantine, stock or financial effects are implied."
       ],
       "regressions": [
-        "Add recall genealogy and delivered-lot trace reports: positive, negative, duplicate and boundary behavior",
-        "Entity isolation and persistence reload",
-        "Viewer/role denial and failure recovery"
+        "Multilevel and converging genealogy; direct-source delivery; duplicate edges/serials; reachable/disconnected cycles; depleted lots",
+        "Partial production and shipment/delivery distinction; missing references, entity isolation, denied access, evidence bounds/pagination and source changes per accepted consistency policy",
+        "File-H2 reload/restart, exact/conflicting retry, transaction rollback, immutable historical report and approved fresh/upgrade migration path"
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 650,
+        "tests": 500,
+        "docs": 60
       },
-      "depends_on": [],
-      "gates": []
+      "depends_on": [
+        "KS-15-003"
+      ],
+      "gates": [
+        "PR #335 is merged at 3f46f9ec6462789349a693dc4ebadfa4a9433b7c; verify its Quality infrastructure in the new issue baseline and branch from current origin/master. The missing genealogy contract remains blocking.",
+        "KS-14-005 must resolve the public evidence contracts. Replace/supplement the #154 dependency with all resulting producer implementation leaves; accepted documentation alone is not an available API.",
+        "Core must confirm canonical Quality registration and lower-version migration upgrade policy (KS-00-005 / #305 and the split of #159). Use the next unused V15 migration after integrated V15001-V15002 (candidate V15003 only after recheck), never rewrite applied migrations or enable outOfOrder here.",
+        "Re-audit delivered customer/serial evidence and report size after contract acceptance; publish missing owner-scoped prerequisites or split this issue before ready if it exceeds 1,000 production LOC."
+      ],
+      "external_depends_on": [
+        "KS-14-004",
+        "KS-14-005"
+      ]
     }
   ]
 }

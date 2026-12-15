@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Receivables
 
 AI-generated educational example. Not production software.
@@ -76,8 +77,15 @@ receipt; `refundedAmount` tracks cumulative refunds. The invariant is
 `allocatedAmount + remainingAmount + refundedAmount = amount`. Unallocated
 remaining can be refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH), including after
 partial allocation; the payment screen displays original, refunded and remaining
-amounts separately. Each refund has an entity-unique `refundReference`; an
-identical retry is a no-op, while reuse with a changed amount or reason rejects.
+amounts separately. An exact `recordPayment` retry is scoped by entity and
+`sourceKey` and must match its reference, customer, currency, date and amount;
+reusing the key with a changed reference or payload rejects. Reference matching
+is checked separately from the persisted payload hash, preserving existing hash
+formats. A successful retry returns the original payment and journal without
+adding another CASH posting. Allocation only changes the receivable subledger;
+it does not post a second journal. Each refund has an entity-unique
+`refundReference`; an identical retry is a no-op, while reuse with a changed
+amount or reason rejects.
 
 ## Aging and collections
 
@@ -149,8 +157,11 @@ Tax-inclusive:
 - tax = round(210.00 × 0.20, 2) = **42.00**
 - gross = **252.00**
 
-Payment 100.00 then 152.00 clears open balance to 0.00; trial balance AR (1100)
-returns to zero when no other open activity remains.
+Payment 100.00 then 152.00 posts EUR 252.00 total to mapped CASH and credits AR
+for the same amount; allocating both receipts clears the invoice and AR trial
+balance (1100) to 0.00. Exact retries do not duplicate the CASH debit. This
+verifies the Receivables-to-Accounting ledger handoff only; it is not a bank
+statement match or the still-pending Workflow-level cash reconciliation.
 
 Write-off 100.00 then 152.00 also clears open balance via Dr 6000 / Cr 1100.
 Debit note of 1 unit (84.00 gross) raises open balance from 252.00 to 336.00.

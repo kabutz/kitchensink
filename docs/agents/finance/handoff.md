@@ -1,6 +1,17 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Finance agent handoff
 
 AI-generated educational example. Not production software.
+
+## Issue #81 post-merge review correction — 2026-12-14
+
+- Assignment/status: PR #322 merged at head `31ed898395ef5f1ff7969d53d875e733a2a709e5` and issue #81 is closed; its GitHub labels still include `status:in-progress` and need owner/Planning reconciliation. Issue #129 is `status:blocked`, with no branch or implementation changes. No Finance issue is currently active.
+- Scope: `GET /accounting/reports.csv` exports the existing trial-balance, P&amp;L and balance-sheet queries with their date defaults/filters and selected session entity. CSV is UTF-8/CRLF, preserves row order and exact amounts, quotes and neutralizes text, and uses distinct `TOTAL`, `NET_RESULT` and `BALANCE_CHECK` records. The reports page labels the balance-sheet residual “Balance check”; no public API, posting path or migration changed.
+- Regressions: `AccountingCsvTest` and `AccountingWebTest` cover quoted/formula text, exact totals, reversal and source retry, draft exclusion, all report types, invalid report/date inputs, selected entity currency, Viewer membership denial and download headers. Each `AccountingWebTest` method now rolls back its database writes; `DistributionIT.accountingJournalPostsAndPersistsAcrossRestart` checks CSV download/totals across the file-backed restart.
+- Review finding: Running `postsAndDisplaysAccountingBatch` before the export test reproduced total 32.46 instead of 22.46. Class-level `@Transactional` fixed the contamination; all three tests passed in that forced order, and the temporary order annotations were removed.
+- Verification: Java 25 focused Accounting command passed five tests; `./mvnw -B -pl erp-accounting -am verify` passed 36 tests; the 24-module acceptance build passed all 18 packaged `DistributionIT` tests. All final runs had 0 failures/errors/skips.
+- Documentation: `erp-accounting/README.md`, `docs/business-rules.md` (ACCT-015), and `docs/implementation-status.md` record the format, reconciliation semantics, scope and results.
+- Publication: [PR #322](https://github.com/kabutz/kitchensink/pull/322) was merged before the test-isolation correction was published, and its remote issue branch is deleted. The correction and its documentation remain uncommitted on the preserved local issue branch; do not push, create a follow-up PR, or switch branches without an owner-authorized assignment. The issue #81 comment records the test evidence and requests a follow-up decision; issue #129 remains blocked pending reconciliation.
 
 ## Current issue #127 checkpoint
 
@@ -15,7 +26,7 @@ AI-generated educational example. Not production software.
 - Reviewer requested a Sales-sourced invoice posting regression covering rollback of billing allocations, invoiced quantities, and Sales history on final audit failure, followed by exactly-once retry. Issue #127 was reactivated after #128 was submitted for review and no Finance issue remained in progress.
 - Added the regression to `ReceivablesReplayBoundaryTest`; it verifies invoice/journal/history/audit rollback, unchanged Sales invoiced quantity and billing candidate on failure, and one Sales history/allocation effect after retry. The same Sales allocation key is replayed to verify no duplicate effect.
 - Verification after the correction: targeted `ReceivablesReplayBoundaryTest` passed 4/4; Java 25 `./mvnw clean verify -B` passed **479 Surefire + 14 Failsafe tests**, 0 failures/errors/skips. JaCoCo remains 84.2% line / 80.3% branch for Receivables and 95.5% / 85.9% for `internal`.
-- Review-correction commit: `b82066f`; status/handoff commits are pushed to PR #284's existing branch. Verification evidence was posted to the PR, and issue #127 has been returned to `status:review`.
+- Review-correction commit: `b82066f`; status/handoff commits were pushed to PR #284's existing branch. The requested Sales-sourced rollback/retry regression passed; PR #284 merged as `7bb64062e2ccfcadcf5ef9be05841c3111e7a2b3` on 2026-12-13 and issue #127 is closed.
 
 ## Previous issue #80 checkpoint
 
@@ -157,6 +168,35 @@ AI-generated educational example. Not production software.
 | Stress | Persists named snapshots of live components and applied haircuts; validates date/percent inputs and supports paged search. |
 | Screens | `/risk`, `/risk/fx`, `/risk/obsolete`, exposure, concentration, overdue, incidents, scenarios |
 
+### Fixed-asset posting ownership decision — issue #29
+
+- Finance proposal: `docs/agents/finance/fixed-asset-posting-decision.md` on
+  `issue/29-ks-19-007-agree-the-fixed-asset-posting-map-and-ownership-of-acq`,
+  based on audited `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`.
+- Published proposal commit `7d33fef`; draft
+  [PR #266](https://github.com/kabutz/kitchensink/pull/266). Keep it draft;
+  it references #29 without closing it.
+- The proposal covers eligible same-entity AP expense-line capitalization,
+  entity-mapped roles, source evidence, dimensions, periods, transaction
+  ownership, disposal proceeds vs settlement, reversals, and independently
+  balanced examples 008–014. It remains **PROPOSED**; no production API,
+  migration, Workflow registration or global posting-document change was made.
+- Finance accepts its own source/posting/accounting semantics; this is not
+  cross-owner approval or implementation availability.
+- Finance requested Operations, Integration and Core decisions in
+  [issue #29](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7676242420).
+  Until those owners accept or revise their portions, do not mark the contract
+  `AVAILABLE` or merge it into `docs/financial-postings.md`.
+- Issue #29 is `status:blocked` pending those decisions; see the
+  [checkpoint comment](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7676258146).
+- Proposed coordination only: Accounting `V05004`, Assets evidence/status
+  API and possible `V19002`, Workflow source-consumption/result API and
+  `V23001`, with Core responsible for registration and deterministic
+  migration ordering. No version or API is committed/approved.
+- Reversal example 014 exactly reverses example 009 before dependent asset
+  events. The arithmetic checks and `git diff --check` passed; application
+  tests were not run because this issue changes documentation only.
+
 ### Root / app wiring — AVAILABLE for Core review
 
 Registered finance modules in parent POM / `erp-app` (dependency, `module-info`, `KitchenSinkApplication` import/verify, Flyway, home nav):
@@ -221,9 +261,9 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 ## Receivables issue #128 handoff
 
 - **Branch/base:** `issue/128-ks-11-002-finish-aging-dunning-and-collection-state-edge-cases`, based on verified `origin/master` commit `2ad233f0454c94566705e9cd3e0dbb32c3842ccc`.
-- **Publication:** [PR #285](https://github.com/kabutz/kitchensink/pull/285), initial implementation commit `89b48c5`; review corrections are being verified on the same branch.
+- **Publication:** [PR #285](https://github.com/kabutz/kitchensink/pull/285), initial implementation commit `89b48c5`; review corrections were made on the same branch.
 - **Contract changes:** None. Public API signatures, module dependencies and Flyway history are unchanged. Javadocs and `erp-receivables/README.md` now define aging inclusivity, bucket boundaries, collection ordering/paging, and immutable dunning snapshot/retry behavior.
 - **Behavior:** Aging and dunning tests cover day thresholds, exact amounts/counts, partial/full settlement, open-queue filtering, large page-offset arithmetic, entity scoping, source-key date conflicts, permission denial, persistence reload and late-audit rollback/recovery. Review follow-up adds the exact 30-day L2 boundary, eligible entity-1 data for cross-entity isolation, and populated snapshot notice/balance rollback plus same-key recovery.
 - **Verification:** The targeted follow-up command passed 3 tests with no failures, errors or skips. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 478 Surefire tests and all 14 packaged `DistributionIT` tests, with no failures, errors or skips.
 - **Open limitation:** The `AgingBucket` API cannot distinguish or convert currencies. It currently sums raw invoice balances and is not a valid mixed-currency functional-currency report. No conversion or breaking API change was introduced; raise a separate currency-report contract issue.
-- **Current status:** Issue #128 is reactivated as `status:in-progress`; commit and publish the verified correction before transitioning it back to review.
+- **Current status:** PR #285 merged as `c7bfd2c5fa4ba87ee2235343541e90e5052baf88` on 2026-12-13; issue #128 is closed.

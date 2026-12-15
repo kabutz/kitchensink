@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* AI-generated educational example. Not production software. */
 .ks-skip-link {
   position: fixed;
@@ -339,7 +340,7 @@
   right: 0;
   min-width: 18px;
   padding: 0 0.25rem;
-  color: #fff;
+  color: var(--ks-on-notification);
   background: var(--ks-danger);
   border-radius: 999px;
   font-size: 0.68rem;

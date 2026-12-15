@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # AI-generated educational example. Not production software.
 set -eu
 if [ "${1:-}" != "--confirm" ] || [ "$#" -ne 1 ]; then

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Prompt 27 — Documentation, baseline release and course handover
 
 Read master specification and status. Complete any remaining genuine scope and functional regressions before marking release ready. No elegance-driven refactoring, no pattern teaching embedded in source. Produce a clean, runnable, entirely local student baseline.

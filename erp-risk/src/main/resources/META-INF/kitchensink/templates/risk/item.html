@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
 <head>
@@ -66,16 +67,47 @@
   <section class="card card-body mb-4">
     <h2>Mitigations</h2>
     <table class="table table-sm">
-      <thead><tr><th>ID</th><th>Title</th><th>Due</th><th>Status</th><th>Evidence</th><th></th></tr></thead>
+      <thead><tr><th>ID</th><th>Title</th><th>Due</th><th>Status</th><th>Approval</th>
+        <th>Approval history</th><th>Evidence</th><th></th></tr></thead>
       <tbody>
         <tr th:each="m : ${mitigations}">
           <td th:text="${m.id()}"></td>
           <td th:text="${m.title()}"></td>
           <td th:text="${m.dueOn()}"></td>
           <td th:text="${m.status()}"></td>
+          <td th:text="${mitigationApprovals.get(m.id())}"></td>
+          <td>
+            <ul class="list-unstyled mb-0">
+              <li th:each="event : ${mitigationApprovalHistory}"
+                  th:if="${event.mitigationId() == m.id()}"
+                  th:text="${event.occurredAt() + ' ' + event.actorId() + ': ' + event.fromStatus() + ' → ' + event.toStatus() + ' — ' + event.note()}"></li>
+            </ul>
+          </td>
           <td th:text="${m.evidenceNote()}"></td>
-          <td th:if="${actor.role().name() == 'ADMIN' and m.status() == 'OPEN'}">
-            <form method="post" th:action="@{/risk/mitigations/{id}/complete(id=${m.id()})}">
+          <td>
+            <form th:if="${actor.role().name() == 'ADMIN' and m.status() == 'OPEN' and (mitigationApprovals.get(m.id()).name() == 'NOT_REQUESTED' or mitigationApprovals.get(m.id()).name() == 'REJECTED')}"
+                  method="post" th:action="@{/risk/mitigations/{id}/request-approval(id=${m.id()})}">
+              <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+              <input type="hidden" name="riskItemId" th:value="${item.id()}">
+              <input name="note" placeholder="Approval note" maxlength="400">
+              <button class="btn btn-sm btn-primary" type="submit">Request approval</button>
+            </form>
+            <form th:if="${actor.role().name() == 'ADMIN' and m.status() == 'OPEN' and mitigationApprovals.get(m.id()).name() == 'PENDING'}"
+                  method="post" th:action="@{/risk/mitigations/{id}/approve(id=${m.id()})}" class="d-inline">
+              <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+              <input type="hidden" name="riskItemId" th:value="${item.id()}">
+              <input type="hidden" name="note" value="Approved">
+              <button class="btn btn-sm btn-success" type="submit">Approve</button>
+            </form>
+            <form th:if="${actor.role().name() == 'ADMIN' and m.status() == 'OPEN' and mitigationApprovals.get(m.id()).name() == 'PENDING'}"
+                  method="post" th:action="@{/risk/mitigations/{id}/reject(id=${m.id()})}" class="d-inline">
+              <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+              <input type="hidden" name="riskItemId" th:value="${item.id()}">
+              <input name="reason" placeholder="Reject reason" required maxlength="400">
+              <button class="btn btn-sm btn-warning" type="submit">Reject</button>
+            </form>
+            <form th:if="${actor.role().name() == 'ADMIN' and m.status() == 'OPEN' and (mitigationApprovals.get(m.id()).name() == 'NOT_REQUESTED' or mitigationApprovals.get(m.id()).name() == 'APPROVED')}"
+                  method="post" th:action="@{/risk/mitigations/{id}/complete(id=${m.id()})}" class="d-inline">
               <input type="hidden" name="_csrf" th:value="${_csrf.token}">
               <input type="hidden" name="riskItemId" th:value="${item.id()}">
               <input name="evidenceNote" placeholder="Evidence" required maxlength="2000">

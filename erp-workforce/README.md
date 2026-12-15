@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Workforce
 
 AI-generated educational example. Not production software.
@@ -51,3 +52,35 @@ Accounting is an allowed module dependency, but no payroll/expense journal is cr
 Migrations `V18001`–`V18006` are append-only in Workforce's reserved `V18001`–`V18999` range. The current integrated migration head is `V22001`, so upgrade ordering for a persistent database requires Core/Integration coordination; no out-of-order mode or reset is used. Fresh module tests run the core and Workforce migrations.
 
 Verification is recorded in `docs/agents/operations/status.md`; only commands actually run are listed there. Full root `clean verify` and named-module packaged launch remain pending.
+## KS-18-001 attendance safeguards
+
+`WorkforceAttendanceSafeguardsTest` extends WF-003/005/012 with independently
+committed commands and persisted reads:
+
+| Scenario | Expected result |
+| --- | --- |
+| Exactly 12 hours of work and 11 hours of rest, inserted before/after an existing shift | Accepted; one second beyond maximum work or below minimum rest is rejected. |
+| Concurrent identical intervals on an initially empty employee schedule | One request succeeds, one fails as overlap; one shift/history/audit is stored. The scheduling API has no idempotency key and rejects exact duplicates. |
+| Cancel a future shift, then schedule its original interval again | Cancellation history remains and the new interval is usable when rest boundaries fit. |
+| Concurrent exact-key submitted-time corrections | One before/after snapshot, one source update and one history/audit event. |
+| Retry the correction after approval | Returns the retained snapshot without editing the approved source; a new correction or changed replay payload fails. |
+| Foreign-entity/Viewer write or no-op correction | Rejected without partial state/history/audit changes. |
+| Final audit failure while scheduling/correcting | Shift or source/snapshot/history rolls back; retry recovers once. |
+
+The audit spy injects only the final external failure. Validation, employee locks,
+arithmetic and JDBC remain real. Existing service logic already enforces these
+cases; runtime algorithms, public signatures and immutable migrations are unchanged.
+
+After assembling the distribution, run:
+
+```bash
+JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3 erp-workforce/src/test/scripts/packaged-attendance.py
+```
+
+This stdlib-only HTTP test runs the JPMS application on port 8086 with a temporary
+file H2 database and fictional team/employee. It verifies overlap rejection,
+correction and history replay, then restarts the server and checks persisted
+source/history, exact retry, approval immutability and Viewer denial. Both child
+processes are stopped and the temporary database is removed. Dates are fixed;
+attendance is historical and planned shifts are in 2099. No payroll, reimbursement,
+journal, Projects source integration or older-baseline schema upgrade is exercised.

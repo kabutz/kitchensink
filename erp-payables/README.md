@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Payables
 
 AI-generated educational example. Not production software.
@@ -30,8 +31,10 @@ Expense invoices (`invoice_kind=EXPENSE`) are created already `MATCHED` with no
 PO; they follow submit / approve / post without three-way match.
 
 Submit / approve / reject / post / cancel follow the documented transitions.
-Posting is irreversible. Open disputes set `disputed=true` and block payment
-allocation until all disputes on the invoice are resolved.
+Payables invoice posting is irreversible in this subledger. Accounting's generic
+journal reversal records a ledger reversal but does not update the AP invoice,
+open balance or credited quantities. Open disputes set `disputed=true` and block
+payment allocation until all disputes on the invoice are resolved.
 
 An explicit exception override records its reason, changes the accepted header
 and lines to `MATCHED`, then submits for approval; the approval step is still
@@ -47,6 +50,14 @@ On PO post (`SUPPLIER-INVOICE`):
 6. Open balance starts at gross
 
 On expense post (`SUPPLIER-EXPENSE`): Dr EXPENSE (net) / Dr INPUT_VAT / Cr AP.
+
+Invoice and credit journals retain their source type and document reference
+(`SUPPLIER-INVOICE`, `SUPPLIER-EXPENSE`, `SUPPLIER-CREDIT`), and the Payables
+document stores the posted journal ID. Accounting's generic `reverseJournal`
+creates a linked `REVERSAL` journal (`JOURNAL-<journal-id>` source reference) but
+does not adjust the AP subledger. Use a posted supplier credit note for an AP
+correction; Workflow-level orchestration for arbitrary ledger reversals remains
+open.
 
 Payments `recordPayment` post atomically (`SUPPLIER-PAYMENT`: Dr AP / Cr CASH)
 then allocate to open non-disputed invoices. Payment proposals snapshot open

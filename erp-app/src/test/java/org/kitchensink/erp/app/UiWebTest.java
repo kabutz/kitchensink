@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.app;
 
@@ -90,6 +91,20 @@ class UiWebTest {
         assertTrue(response.body().contains("Example validation message"));
         assertTrue(response.body().contains("Pagination example"));
         assertTrue(response.body().contains("Showing example 11–15 of 50"));
+    }
+
+    @Test
+    void licenseAndSourceInformationAreAvailable() throws Exception {
+        Response about = get("/about");
+        Response license = get("/license");
+        assertEquals(200, about.statusCode());
+        assertTrue(about.body().contains("GNU AGPL v3 or later"));
+        assertTrue(about.body().contains("Corresponding source for this deployment has not been configured"));
+        assertTrue(about.body().contains("https://github.com/kabutz/kitchensink"));
+        assertEquals(200, license.statusCode());
+        assertTrue(license.contentType().contains("text/plain"));
+        assertTrue(license.body().contains("GNU AFFERO GENERAL PUBLIC LICENSE"));
+        assertTrue(license.body().contains("END OF TERMS AND CONDITIONS"));
     }
 
     @Test

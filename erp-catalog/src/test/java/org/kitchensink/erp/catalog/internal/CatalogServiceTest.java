@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.catalog.internal;
 
@@ -287,6 +288,81 @@ class CatalogServiceTest {
         assertThrows(SecurityException.class, () -> catalog.importCsv(VIEWER, 1, valid, true));
     }
 
+    /** CAT-012: A later barcode constraint failure rolls back every earlier and partial row write. */
+    @Test
+    void csvLateDuplicateBarcodeRollsBackEveryRow() {
+        Fixture fixture = fixture("CSV-ROLLBACK");
+        String header = "sku,name,familyCode,categoryCode,unitCode,trackingPolicy,barcode,attributes";
+        long existingSku = catalog.createProduct(ADMIN, 1, "CSV-ROLLBACK-EXISTING", "Existing barcode product",
+                fixture.familyCode(), fixture.categoryCode(), "EA", TrackingPolicy.BULK,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                "CSV-EXISTING-BARCODE", Map.of("COLOR", "RED"));
+        int productCount = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_product "
+                + "WHERE entity_id = ? AND family_id = ?", Integer.class, 1, fixture.familyId());
+        int skuCount = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId());
+        int packagingCount = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_packaging g "
+                + "JOIN catalog_sku s ON s.entity_id = g.entity_id AND s.id = g.sku_id "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId());
+        int lifecycleCount = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku_lifecycle_history h "
+                + "JOIN catalog_sku s ON s.entity_id = h.entity_id AND s.id = h.sku_id "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId());
+        int attributeCount = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku_attribute a "
+                + "JOIN catalog_sku s ON s.entity_id = a.entity_id AND s.id = a.sku_id "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId());
+        int auditCount = platform.audit(ADMIN).size();
+        String csv = header + "\n"
+                + "CSV-ROLLBACK-FIRST,First import," + fixture.familyCode() + "," + fixture.categoryCode()
+                + ",EA,BULK,CSV-FIRST-BARCODE,COLOR=RED\n"
+                + "CSV-ROLLBACK-SECOND,Second import," + fixture.familyCode() + "," + fixture.categoryCode()
+                + ",EA,BULK,CSV-EXISTING-BARCODE,COLOR=BLUE\n";
+
+        assertThrows(IllegalArgumentException.class, () -> catalog.importCsv(ADMIN, 1, csv, false));
+
+        assertEquals(productCount, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_product "
+                + "WHERE entity_id = ? AND family_id = ?", Integer.class, 1, fixture.familyId()));
+        assertEquals(skuCount, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId()));
+        assertEquals(packagingCount, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_packaging g "
+                + "JOIN catalog_sku s ON s.entity_id = g.entity_id AND s.id = g.sku_id "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId()));
+        assertEquals(lifecycleCount, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku_lifecycle_history h "
+                + "JOIN catalog_sku s ON s.entity_id = h.entity_id AND s.id = h.sku_id "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId()));
+        assertEquals(attributeCount, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku_attribute a "
+                + "JOIN catalog_sku s ON s.entity_id = a.entity_id AND s.id = a.sku_id "
+                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                + "WHERE p.entity_id = ? AND p.family_id = ?", Integer.class, 1, fixture.familyId()));
+        assertEquals(auditCount, platform.audit(ADMIN).size());
+        assertEquals("CSV-ROLLBACK-EXISTING", catalog.sku(VIEWER, 1, existingSku).sku());
+        assertEquals("CSV-EXISTING-BARCODE",
+                catalog.packaging(VIEWER, 1, existingSku).getFirst().barcode());
+        assertTrue(catalog.searchSkus(VIEWER, 1, "CSV-ROLLBACK-FIRST", null, null, null, null, 0, 10)
+                .entries().isEmpty());
+        assertTrue(catalog.searchSkus(VIEWER, 1, "CSV-ROLLBACK-SECOND", null, null, null, null, 0, 10)
+                .entries().isEmpty());
+
+        String retryCsv = header + "\n"
+                + "CSV-ROLLBACK-FIRST,First import," + fixture.familyCode() + "," + fixture.categoryCode()
+                + ",EA,BULK,CSV-FIRST-BARCODE,COLOR=RED\n"
+                + "CSV-ROLLBACK-SECOND,Second import," + fixture.familyCode() + "," + fixture.categoryCode()
+                + ",EA,BULK,CSV-RECOVERED-BARCODE,COLOR=BLUE\n";
+        var recovered = catalog.importCsv(ADMIN, 1, retryCsv, false);
+        assertEquals(2, recovered.createdCount());
+        assertEquals(auditCount + 3, platform.audit(ADMIN).size());
+        assertEquals("CSV-ROLLBACK-FIRST", catalog.searchSkus(VIEWER, 1, "CSV-ROLLBACK-FIRST",
+                null, null, null, null, 0, 10).entries().getFirst().sku());
+        assertEquals("CSV-ROLLBACK-SECOND", catalog.searchSkus(VIEWER, 1, "CSV-ROLLBACK-SECOND",
+                null, null, null, null, 0, 10).entries().getFirst().sku());
+    }
+
     /** Exercises optional filters, ordered comparisons and every SKU lifecycle transition family. */
     @Test
     void skuSearchComparisonAndLifecycleBoundaries() {
@@ -523,6 +599,19 @@ class CatalogServiceTest {
                 "WRONG-FAMILY", "Wrong entity", fixture.familyCode(), fixture.categoryCode(), "EA",
                 TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 "", Map.of("COLOR", "RED")));
+        String csvHeader = "sku,name,familyCode,categoryCode,unitCode,trackingPolicy,barcode,attributes";
+        String crossEntityCsv = csvHeader + "\nCSV-CROSS-ENTITY,Wrong entity," + fixture.familyCode() + ","
+                + fixture.categoryCode() + ",EA,BULK,,COLOR=RED\n";
+        catalog.createUnit(ADMIN, secondEntity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        var rejectedImport = catalog.importCsv(ADMIN, secondEntity, crossEntityCsv, false);
+        assertEquals(0, rejectedImport.createdCount());
+        assertFalse(rejectedImport.rows().getFirst().valid());
+        assertTrue(rejectedImport.rows().getFirst().issues()
+                .contains("Product family not found in this entity."));
+        assertTrue(rejectedImport.rows().getFirst().issues()
+                .contains("Unknown or invalid product category."));
+        assertTrue(catalog.searchSkus(ADMIN, secondEntity, "CSV-CROSS-ENTITY", null, null, null, null, 0, 10)
+                .entries().isEmpty());
         assertThrows(SecurityException.class, () -> catalog.createFamily(VIEWER, 1, "NO-WRITE", "Denied"));
         assertThrows(SecurityException.class, () -> catalog.searchUnits(VIEWER, secondEntity, "", 0, 10));
         assertThrows(IllegalArgumentException.class, () -> catalog.searchUnits(VIEWER, 999, "", 0, 10));

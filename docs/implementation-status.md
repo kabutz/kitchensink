@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Implementation status
 
 AI-generated educational example. Not production software.
@@ -21,32 +22,401 @@ is not a production security boundary or an ERP feature baseline.
 | --- | --- |
 | foundation | Actor, entity ID, exact money and quantity, bounded page, and audit contracts. Four focused contract tests pass. Existing module signatures retain their established primitive IDs and paging DTOs. |
 | platform | Prompt 01 remains PARTIAL. The local identity, entity, audit, hierarchy, notification, location, fiscal calendar, number series, configuration snapshot/readiness, monitored job-history and attachment workflows are implemented and covered by database/MVC and packaged restart checks. Remaining staff, stock and financial orchestration stays at owning-module boundaries; background scheduling and other job types are not implemented. |
-| crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
+| crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrent duplicate-merge, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
 | catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Eleven service/database and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
+| pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Twelve service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 695/712 lines (97.6%) and 281/324 branches (86.7%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
+| crm | Prompt 02 local workflow slice: entity-scoped accounts, contacts, addresses, duplicate review/merge, leads and idempotent conversion, opportunity pipeline/amendments, activities/follow-ups, territories, consent-gated campaign snapshots and append-only notes. Service/database, MVC, concurrency, packaged module-path and restart checks pass; CRM coverage gate met. Downstream sales/workflow conversion is safely deferred to prompt 23. |
+| catalog | Prompt 03 product master: entity-scoped families, categories, attributes, units/conversion, products/SKUs/variants, packaging/barcodes, lifecycle history, relationships, bounded local images, channel publications, eligibility search with family/category facets before pagination, comparison and atomic CSV dry-run/import. Twelve service/database tests, one cross-entity QA test and two MVC tests plus packaged module-path/restart coverage; `JdbcCatalogService` coverage is 698/727 lines (96.0%) and 304/356 branches (85.4%). Pricing, inventory and sales effects are deferred to their owning modules and prompt 23. |
 | pricing | Prompt 04 pricing workbench: entity-scoped price books and volume tiers, contract prices, promotion/coupon lifecycle, tax rules, FX observations, shipping estimates and transient quote simulation. Eight service/database and one MVC test plus packaged module-path/restart acceptance; `JdbcPricingService` coverage is 693/710 lines (97.6%) and 278/322 branches (86.3%), meeting the 90%/85% gate. Quotes do not persist or post; bundle SKUs require explicit standalone pricing. |
-| accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, atomic idempotent multi-journal posting batches, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Its single-module journal posting uses the Platform fiscal-period guard. Batch posting/search is implemented with V05003, but its additive consumer contract remains PROPOSED pending review. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
+| accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, atomic idempotent multi-journal posting batches, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Issue #81 adds read-only CSV exports over the existing reports, exact totals and spreadsheet-safe text, plus the explicit balance-check label. PR #324 merged the class-level `@Transactional` correction in `AccountingWebTest`; five focused Accounting tests, 36 full Accounting module tests and 18 packaged `DistributionIT` tests passed. No migration or alternate posting/query path was added. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
+| manufacturing | PARTIAL: the standalone module provides deterministic multilevel BOM explosion with inclusive effectivity, cycle validation and yield/scrap quantity calculations, plus entity-scoped persisted BOM revisions and MRP input/result snapshots with `PLANNED` suggestions through V14004. `BomExplosionCalculatorTest` and `BomRevisionServiceTest` cover BOM boundaries, cycles and rollback; `MrpPlanServiceTest` covers exact quantity netting, input reload, idempotent/concurrent retries, Catalog/entity/role checks, date paging and transaction rollback (5 focused tests pass). Java 25 standalone `./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc` passes all 76 tests and generates Javadoc. The module remains outside the root reactor and canonical app; live Inventory/Procurement integration, WIP and accounting effects remain deferred to their owning modules. |
 | app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP |
 | acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations, Sales and Subscriptions integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
 | procurement | PARTIAL: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit are implemented. Purchasing receipts/returns still do not create Inventory or Accounting effects; see Logistics handoff for current tests and coverage. |
-| quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
+| quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; seven service/database tests, two MVC tests and one revision/replay HTTP+service regression, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 454/491 lines (92.5%) and 157/224 branches (70.1%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
+| quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
+| sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Seven service/database tests, three concurrency tests, one MVC test and packaged module-path/restart acceptance; billing failure recovery verifies rejected allocations leave source keys reusable and exact retries create no duplicate history or audit. `JdbcSalesService` coverage is 746/803 lines (92.9%) and 258/384 branches (67.2%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
-| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and committed transaction rollback/recovery coverage without changing stored hash format or migrations. Focused verification passes 25 Receivables tests; current JaCoCo is 84.2% line / 80.3% branch for the module and 95.5% / 85.9% for `internal`. Shared Workflow acceptance remains open; see Finance handoff. |
-| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Receipt-accrual/stock coupling and complete Workflow acceptance remain open. See Finance handoff. |
+| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Receivables module verification passes 31 tests; JaCoCo is 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. Shared Workflow and Treasury statement reconciliation remain open; see Finance handoff. |
+| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
+| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
+| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. 24 Risk tests pass; module coverage is 83.16% line / 83.61% branch; internal is 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
-| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Full integration acceptance remains open. See Finance handoff. |
+| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. Issue #201 adds opt-in mitigation approval history and ordered, idempotent scenario comparison history through V22003; 27 focused Risk tests, file-backed restart, and all 19 packaged `DistributionIT` tests pass. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
+| risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices. Issue #202 pages through FX observations to select the newest eligible direct rate before inverse fallback; 28 focused Risk tests and 20 packaged `DistributionIT` tests pass, including file and process restart checks. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings and draft work orders, with V14001–V14003 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16003, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality currently provides pure inspection-sampling rules. Service includes delivered-shipment installed assets, diagnostic ticket/SLA snapshots and issue #169's persisted RMA/history with non-posting covered-charge candidates through module-local V16001–V16005. Service passes 69 focused tests; RMA receipt records Service custody only, not stock or financial effects. Its migrations remain outside app discovery because they are lower than V25001 and the upgrade path is pending. Registration awaits contract review and an owner-approved migration-upgrade path. |
+| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sampling/recall previews and adds issue #161's persisted nonconformance, CAPA and supplier complaint history through module-local V15001–V15002; 22 focused tests cover state, retry, entity, role, rollback and file reload. Quality validates new supplier complaints through Procurement and records no stock or monetary effects. Quality's migrations remain outside app Flyway discovery because they are lower than V25001 and the upgrade path is pending. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16004, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
-| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Five module tests and one packaged checkout/restart acceptance scenario pass. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
+| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Service RMA and covered-charge candidates — issue #169 — 2026-12-15
+
+`ServiceRmaService` adds entity-scoped RMA creation, detail/search and
+authorization/decline/receipt/close history linked to immutable Service ticket
+snapshots. Estimates use exact input amounts and preserve labor/part
+conservation; warranty/customer allocations remain provisional review
+candidates. Catalog parts are validated through the public Catalog API. No
+Fulfillment, Inventory, Sales, billing or Accounting tables are written.
+
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-service/pom.xml verify javadoc:javadoc` passed all 69 Service tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+validated/applied 30 Platform/Service migrations through `V16005`, including
+file-backed restart coverage. `scripts/check-licenses.sh` inspected 1,426
+files with 0 errors. Root app startup, HTTP/CSRF behavior and upgrade from the
+integrated `V25001` revision were not run because Service is unregistered and
+the required deterministic migration plan is not approved.
+### Quality nonconformance, CAPA and supplier complaint history — issue #161 — 2026-12-15
+
+Quality adds module-owned persisted records and append-only lifecycle history
+through `QualityService`, using `V15001`–`V15002` and the public Procurement
+supplier lookup. The history slice validates same-entity CAPA/supplier
+references, exact create/transition retries, entity and role access, and
+transactional Platform audit; it creates no stock, quarantine or monetary
+effects. The migration resources remain outside canonical app Flyway discovery
+pending the Core/Integration upgrade plan for databases already at `V25001`.
+
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-quality/pom.xml verify javadoc:javadoc` passed all 22 Quality tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+applied the Platform and Quality migrations in temporary file-backed H2
+contexts, including restart reload. Prerequisite install
+`./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-pl erp-procurement -am install` succeeded across 8 projects; Procurement's
+30 tests passed. `scripts/check-licenses.sh` inspected 1,425 files with 0
+errors. Root packaged-app startup and existing-`V25001` upgrade checks were not
+run because the modules are not registered and no deterministic migration path
+is approved.
+
+### Treasury reconciliation and packaged restart — issue #146 — 2026-12-14
+
+`JdbcTreasuryService.reconcileReport` now includes open bank charges and transfer
+legs in the selected entity, bank account and currency. It bounds candidates by
+charge/transfer date, subtracts active match amounts, and leaves statement and
+mapped-CASH balance calculations unchanged. No migration or public API signature
+changed.
+
+`TreasuryServiceTest` covers signed inflow/outflow matching, partial remainders,
+pre-date exclusion, exact and conflicting source-key retries, invalid-target
+recovery, entity isolation, and Viewer denial. Java 25
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 16 tests. The packaged
+`DistributionIT#treasuryPartialTransferReconciliationPersistsAcrossPackagedRestart`
+scenario imported and partially matched a transfer statement, then verified the
+remaining transfer target and match after an application restart; its test
+passed in the 24-module reactor. This is targeted restart evidence, not a full
+`DistributionIT` suite run. An initial packaged attempt exposed an incorrect
+assumption that a duplicate statement source key replays; the existing contract
+rejects duplicates, and the final scenario instead verifies invalid-match
+recovery without changing that contract.
+### Risk mitigation approvals and scenario comparison history — issue #201 — 2026-12-14
+
+V22003 adds an opt-in mitigation approval lifecycle with append-only request,
+decision and resubmission events. Existing mitigations upgrade to
+`NOT_REQUESTED`, preserving their direct-completion behavior. Approval changes,
+risk-item history and audit entries share the service transaction. Ordered
+scenario comparisons persist references to saved snapshots; repeated ordered
+pairs reuse the existing record and exact four-decimal differences are computed
+as compared minus baseline. No existing public API signature or scenario
+snapshot data was changed.
+
+Java 25 `./mvnw -B -pl erp-risk -am
+-Dtest=RiskServiceTest,RiskWebTest,RiskSnapshotPersistenceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 27 selected Risk tests
+with no failures, errors or skips. This includes migration of a pre-V22003
+mitigation, permission/entity/transition boundaries, rollback/retry, MVC routes,
+and file-backed restart. The first MVC run exposed an accidentally truncated
+`risk/item.html`; the full template was restored and the targeted and combined
+focused reruns passed. The packaged `./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT verify` run also passed all 19 tests across 24 modules;
+the packaged app applied all 67 migrations through V25001, including V22003.
+`DistributionIT` does not exercise this new Risk workflow across restart; the
+Risk-specific file-backed reload is covered by `RiskSnapshotPersistenceTest`.
+### Risk currency normalization — issue #202 — 2026-12-14
+
+`JdbcRiskService` now scans Pricing's newest-first pages until it finds the most
+recent quote on or before `asOf`. It prefers an eligible direct pair, tries the
+inverse pair only if none exists, uses `DECIMAL64` for inverse division and
+rounds converted amounts HALF_UP to two decimals. Exposure and FX sensitivity
+remain read-only; there are no schema or public signature changes.
+
+The focused command `./mvnw -B -pl erp-risk -am
+-Dtest=RiskServiceTest,RiskWebTest,RiskSnapshotPersistenceTest,RiskCurrencyNormalizationTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 28 selected tests with
+no failures, errors or skips. This covers more than 100 future quotes ahead of
+the eligible direct and inverse observations, direct-pair precedence, exact
+boundaries, missing-rate reporting, entity/permission/replay behavior, failed
+source recovery, and file-backed exposure/snapshot reload. The first
+reproduction showed an incorrect EUR 111.11 result from an older inverse quote;
+the corrected direct conversion for USD 120 at USD→EUR 0.8 is EUR 96.00.
+
+Packaged verification `./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT verify` passed all 20 packaged tests across the
+24-module reactor. The added `riskScenarioPersistsAcrossPackagedRestart` case
+reloaded the exact saved scores from the real app process after restart.
+
+### AGPL licensing migration — issue #304 — in progress
+
+The project license election and direct SPDX headers have been added, including
+the one-time comment-only change to all 72 tracked Flyway SQL migrations.
+Removing the new comment reproduced each original migration byte for byte.
+The instructor-only project specification is included under the owner's
+clarification; separately developed course materials are outside the repository.
+
+The license checker has eighteen passing isolated regression cases. The owner
+confirmed that the three UI reference PNGs are project-owned and authorized
+for AGPL-3.0-or-later; they have external licensing metadata, and the
+repository checker reports zero errors. The Maven
+dependency tree reported 100 distinct third-party artifacts in the reactor
+through `erp-acceptance-tests`; 15 of the 97 through `erp-app` lacked a direct
+declaration in their local POMs, with
+parent declarations found for 14. The upstream H2 2.5.252 license document
+also identifies dual MPL-2.0/EPL-1.0 terms. These are not compatibility
+determinations. The preliminary application inventory records all 100 observed
+artifacts, and a root effective-POM plugin resolution produced an inventory of
+34 plugins and 534 distinct plugin artifacts, including managed plugins not
+necessarily executed. Nineteen plugin artifacts lacked a locally resolved
+POM declaration. Neither inventory is a compatibility or attribution review.
+The third-party audit remains incomplete. External metadata identifies project
+licenses without asserting unknown copyright ownership; it has not been
+verified as complete REUSE compliance. The checker now verifies the complete
+Git index independently of the working tree when there are staged changes,
+including external metadata, exceptions and project-wide declarations.
+The distribution now includes additional verbatim third-party license texts
+and a Thymeleaf notice, checked by hash; a source-archive helper excludes
+tracked IDE files and Python bytecode. The outstanding binary publication
+blockers in `THIRD-PARTY-NOTICES.md` remain unresolved, including
+version-specific compatibility and attribution, so this is not a
+redistribution-compliance claim. The owner separated these from the
+project-owned source licensing baseline; no specific repository-source
+publication incompatibility has been established, and any identified issue
+must be escalated separately. Integration follow-ups #307–#311 cover the
+remaining work and final release verification.
+Java 25 `./mvnw -B clean verify` passed after the additional texts were
+packaged, including 18 packaged integration tests that initialize and restart
+against temporary file-based H2 databases. The built distribution's license
+and added third-party texts matched the source files byte for byte.
+Subsequent audit work fingerprinted all 100 reactor artifacts and inventoried
+their embedded notice filenames. The Bootstrap WebJar was found to include
+Popper 2.11.8 and vendored RFS and Normalize sources; upstream MIT notices
+are now supplied. H2's LZF source header also contains a separate BSD-style
+attribution and disclaimer, now preserved in the distribution. The H2 MPL option, Logback LGPL option, Jakarta conditional
+secondary licensing and separately licensed Tomcat schemas are documented
+with version-specific evidence and explicit remaining uncertainties. This
+does not complete the full transitive or build-tool legal review.
+An additional runtime-source header scan found the QOS.ch MIT notice in
+Micrometer's copied logging code, now preserved verbatim, and identified
+prefixed Jackson FastDoubleParser and Schubfach notices in the shipped JAR.
+Spring source-header review also identified separate BCrypt and cglib ASM
+notices; exact copies are included alongside the original Spring license.
+The 107 candidate dependencies for executed build plugins were also scanned
+in their source JARs; this exposed JavaParser's Apache/LGPL choice and
+MIT-licensed Plexus compiler sources not apparent from inherited metadata.
+The scan does not complete their upstream, compatibility or attribution review.
+Historical H2 upstream documents show a former modified MPL 1.1-based H2
+license and a 2014 transition to MPL 2.0/EPL 1.0; their effect on secondary
+licensing for the current artifact remains a question for legal review.
+
+The focused `UiWebTest` passed after fixing license-resource copying and
+content negotiation. The first attempt failed while another Maven build was
+running in the same worktree; a subsequent clean test found and exposed the
+resource issues. Java 25 `./mvnw -B clean verify` passed with 18 packaged
+integration tests and both new app test classes. The new named-module test
+checked the complete license and configured source link before and after a
+restart against a temporary file database. The distribution contains the
+GNU license, incomplete notice and preliminary inventories, matching their
+repository copies. The app JAR includes the exact license text. The packaged
+Unix launch and reset scripts retain executable permissions. Release readiness
+still depends on the outstanding third-party attribution and compatibility
+review and independent reviews.
+
+### Pricing promotion/coupon boundaries — issue #71 — 2026-12-13
+
+The test-first exact-tie case exposed an inaccurate quote trace: the non-stackable
+promotion correctly won, but the result claimed the coupon was smaller. The
+service now reports a tie separately; promotion and coupon amounts and winner
+selection are unchanged. New regressions verify that priority outranks a lower
+code and larger discount, inclusive date endpoints, ignored out-of-period
+automatic promotions, rejection of out-of-range coupons, fixed EUR 1.00
+allocation as EUR 0.33 / 0.33 / 0.34, and promotion retention for an exact
+EUR 2.00 non-stackable tie. Updated the `PricingService` Javadoc, Pricing README
+and PR-004/PR-005 evidence. No schema,
+migration or public method signature changed.
+
+Before the trace correction,
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+-Dtest=PricingServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` ran 11
+tests with the expected single tie-trace failure. After the correction, the
+same command passed all 11 tests. Full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+verify` passed; the Pricing module had 13 tests, 0 failures, errors or skips.
+The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#pricingQuotePersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module reactor
+and passed the selected restart test (1/1). Javadoc generation with
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+javadoc:javadoc` succeeded with 100 existing missing-parameter warnings across
+API records.
+
+At that revision, the repository-wide `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B
+clean verify` failed on the unrelated
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+failure at `DistributionIT.java:392` (16 acceptance tests, 1 failure, 0 errors
+or skips). All other 23 reactor modules, including Pricing, succeeded; that
+Pricing change did not modify Platform or acceptance-test code.
+
+After merging master at `e577a621` on 2026-12-14, the Java 25 targeted
+`PricingServiceTest,PricingFxObservationReplayTest` run passed 12 tests.
+Root `./mvnw -B clean verify` passed Pricing but failed in
+`SubscriptionServiceTest.plansContractsSearchAndOwnership` at line 127
+(24 Subscription tests, 1 failure); subsequent reactor modules and packaged
+acceptance were skipped. This PR does not change Subscription files.
+### CRM duplicate-merge concurrency — issue #56 — 2026-12-13
+
+`JdbcCrmService.mergeAccounts` already locks the legal entity and both selected
+accounts, making a same-target replay a no-op and rejecting a competing target
+after another merge commits. Two service regressions now exercise simultaneous
+same-target retries and competing targets, verifying one relationship transfer,
+one history entry and one audit event; no production logic or API signature
+changed. `CrmService` Javadoc and the CRM README document these observable rules.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-crm -am
+-Dtest=CrmServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` passed all
+8 selected service tests. `JAVA_HOME="$(/usr/libexec/java_home -v 25)"
+./mvnw -B -pl erp-crm -am verify` passed all 19 CRM tests and 4 Foundation
+tests, with no failures, errors or skips. The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#crmAccountsMergeAndPersistAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module reactor;
+the selected restart test passed 1/1 and `erp-app` passed 61 tests, with no
+failures, errors or skips.
+### Catalog CSV late-failure rollback — issue #64 — 2026-12-13
+
+`JdbcCatalogService.importCsv` already performs each import in one transaction.
+The new CAT-012 regression imports a valid first row, then triggers the
+entity-wide packaging-barcode constraint on a later row after product, SKU and
+attribute writes have begun. It verifies products, SKUs, packaging, attributes,
+lifecycle history and audit events all return to their pre-import state while
+the pre-existing barcode record remains intact. A corrected retry with the
+same SKU references succeeds, and the entity-scope service test rejects an
+import that references another entity's family/category without creating a
+SKU. No runtime logic, API signature or migration changed; the service
+Javadoc, Catalog README and business-rule evidence now document the verified
+rollback guarantee.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-catalog -am verify`
+passed all 15 Catalog tests (12 service, 1 cross-entity QA and 2 MVC), with no
+failures, errors or skips; the four-module reactor completed successfully.
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#catalogPublicationPersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module
+reactor; the packaged Catalog restart test passed 1/1 and `erp-app` passed 61
+tests. The new rollback regression also passed independently (1/1).
+
+The repository-required `JAVA_HOME="$(/usr/libexec/java_home -v 25)"
+./mvnw -B clean verify` completed 23 modules but failed in the unrelated
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+acceptance test (16 tests, 1 failure, 0 errors or skips). Its assertion at
+`DistributionIT.java:392` expects a viewer whose entity-two access was revoked
+to fall back to `KitchenSink Europe Ltd. (EUR)`, but the rendered workspace
+still selects `QA Entity Two`. The same failure reproduces when that single
+Failsafe test is selected. No Platform or acceptance-test files changed for
+issue #64; route this out-of-scope Platform defect separately.
+
+### DistributionIT entity-isolation regression — issue #302 — 2026-12-14
+
+The assigned branch starts from `dc844b8`, where master already restored the
+missing closing brace in `DistributionIT.assertReturnedQuantity`; no duplicate
+brace change was needed. Updated
+`platformEntityIsolationPersistsAcrossRetryAndRestart` to assert PL-022's
+viewer auto-grant, explicitly revoke access before denial checks, verify the
+entity-scoped location search before and after restoring access, and check the
+selected entity after restart without confusing the accessible-entity chooser
+with the active scope. No production code, platform rule, or database test
+changed.
+
+The focused `erp-acceptance-tests` verification passed the revised
+`DistributionIT` scenario and `DatabaseTest.viewerMembershipControlsEntityScope`
+(1 test each). `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean
+verify` passed all 504 tests (0 failures, errors, or skips); all 17
+`DistributionIT` scenarios passed.
+
+### Sales amendment and billing edge verification — issue #111 — 2026-12-13
+
+Added `SalesServiceTest.amendmentAndBillingBoundariesReconcile` for the
+reserved-plus-shipped amendment floor, equality, invalid lower quantities,
+quote acceptance limits, exact shipped/invoiced remainder, retry recovery,
+entity scope and Viewer denial. Expanded
+`SalesConcurrencyTest.concurrentFulfillmentAndInvoiceRetriesPreserveQuantityLimits`
+to race distinct invoice keys against one shipped quantity and verify concurrent
+exact fulfillment and invoice retries do not duplicate side effects. Javadocs, the Sales README,
+SA-001/004/010/011 evidence and the module status row now describe these
+boundaries. The first quote-bound test draft used initial partial-conversion
+quantity; it was corrected to assert the documented accepted-quote limit. No
+Sales runtime logic, public signature or migration changed.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-sales -am
+-Dtest=SalesServiceTest,SalesConcurrencyTest -Dsurefire.failIfNoSpecifiedTests=false test`
+passed 10 tests. Full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-sales -am verify`
+passed all nine reactor modules and all 11 Sales tests (7 service, 3
+concurrency, 1 MVC), with no failures, errors or skips. JaCoCo reports
+`JdbcSalesService` at 746/803 lines (92.9%) and 258/384 branches (67.2%). The
+packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT#salesOrderPersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed all 24 modules;
+the Sales restart test passed 1/1 and `erp-app` passed 61 tests. Scoped
+`javadoc:javadoc` also succeeded across the nine Sales reactor modules, with
+existing missing-documentation warnings.
+
+Root `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify`
+passed the first 23 modules but the packaged suite had 15/16 tests pass; the
+sole failure was `DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+at `DistributionIT.java:392`. This is tracked in issue #50: the test creates
+entity two, which initially grants Viewer access under PL-022, but expects
+fallback without revoking that access. It does not establish a Platform
+behavior defect; no Platform or acceptance-test files changed.
+
+### Receivables-to-cash payment handoff — issue #130 — 2026-12-14
+
+`recordPayment` now requires a replay to match the stored normalized payment
+reference as well as the existing entity/source-key and customer/currency/date/
+amount payload hash. Reference comparison is separate from the persisted hash,
+so stored hashes and migration history remain unchanged. Exact retry returns the
+original payment and journal; a changed reference rejects before another posting.
+Receipt posting remains one balanced Dr CASH / Cr AR journal; allocation changes
+the subledger only. No public signature or migration changed.
+
+`ReceivablesServiceTest` verifies exact/conflicting retries, Viewer write denial,
+EUR 252.00 receipt and invoice settlement totals, and same-key isolation between
+legal entities with separate CASH balances. `ReceivablesReplayBoundaryTest`
+injects a late audit failure and verifies rollback of payment, history, journal,
+journal lines and audit entries, then committed reload and exactly-once retry.
+Java 25 `./mvnw -B -pl erp-receivables -am verify` passed all 12 reactor modules
+and all **31 Receivables tests**, with no failures, errors or skips. JaCoCo
+reports 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for
+`internal`. `scripts/check-licenses.sh` inspected 1,396 files with zero errors.
+There is no Receivables-specific packaged restart scenario in `DistributionIT`;
+the committed database reload is covered at the service boundary. Workflow and
+Treasury bank-statement reconciliation remain outside this issue's scope.
 
 ### Receivables invoice/credit replay boundaries — issue #127 — 2026-12-13
 
@@ -633,6 +1003,36 @@ The earlier V05002 validation failure is resolved for the default demo
 database by the user-requested reset. No migrations were ignored or run out of
 order, and no migration history was repaired or rewritten.
 
+## Storefront failed-payment replay and recovery — issue #192
+
+`StorefrontCheckoutReplayTest.declinedCheckoutReplayIsStableAndRecoveryUsesNewRequestKey`
+confirms a committed decline is immutable: an exact same-key retry returns the
+same `DECLINED` snapshot, changing that key's outcome to approval is rejected
+without another checkout or audit, and a new key can create a separate
+`APPROVED_PENDING_WORKFLOW` snapshot. The test verifies independent committed
+reads, entity/persona scope, Viewer write denial, no stock movement and no
+declined-cart rebuild. Existing service behavior already satisfies these
+conditions; no runtime logic, API signature or migration changed. Javadoc,
+README and SF-005/SF-006 rule evidence now define the request-key semantics.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-storefront -am
+-Dtest=StorefrontCheckoutReplayTest -Dsurefire.failIfNoSpecifiedTests=false test`
+passed 1/1. Full
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-storefront -am verify`
+passed all eight reactor modules and all seven Storefront tests, with no
+failures, errors or skips. Packaged verification completed all 24 modules and
+passed `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving`
+(1/1). Scoped Javadocs succeeded across the eight Storefront reactor modules;
+14 existing missing-parameter warnings remain in API record docs.
+
+Root `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify`
+still has the single known issue #50 failure at
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+(`DistributionIT.java:392`): 15/16 acceptance tests passed, with 0 errors or
+skips. The test expects Viewer fallback immediately after creating entity two,
+although PL-022 grants Viewer access by default; no Platform or acceptance-test
+files changed for issue #192.
+
 ## Issue #80 fiscal-close and reversal controls
 
 Accounting now rejects a reversal date earlier than its original journal.
@@ -702,3 +1102,286 @@ failures, errors or skips. The full
 errors or skips. JaCoCo reports 84.1% line / 80.4% branch for Receivables and
 95.4% / 86.0% for `internal`. Issue #128 is reactivated while the verified
 correction is prepared for PR #285.
+
+## Storefront authoritative cart refresh — issue #191
+
+The new `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability`
+regression starts with a two-unit cart at EUR 25.00, changes the selected
+active price book to EUR 30.00, and issues stock after preview. It confirms the
+cart now reports one available unit, the current quote is repriced, and a
+two-unit checkout fails without a checkout snapshot or audit event. Reducing
+the cart to one unit recovers with an EUR 38.40 checkout snapshot under the new
+price book and no additional inventory movement. No runtime logic, public
+signature or migration changed; service Javadoc, the README and SF-003/SF-004
+rule evidence now define current-price and current-availability refresh.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-storefront -am
+verify` passed all eight reactor modules and all seven Storefront tests, with
+no failures, errors or skips. The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests
+-am -Dit.test=DistributionIT#storefrontCheckoutPersistsWithoutPostingOrReserving
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed all 24 modules and
+passed the selected restart test (1/1). Scoped Javadocs succeeded across the
+eight Storefront reactor modules; 14 missing-parameter warnings remain in
+unchanged API record documentation.
+
+Root `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify`
+failed only in the known
+`DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart` assertion
+at `DistributionIT.java:392` (15/16 acceptance tests passed; 0 errors/skips).
+The test creates entity two and expects Viewer fallback without revoking the
+default access granted to that entity under PL-022; this is tracked in issue
+#50 and is not evidence of a Platform defect. No Platform or acceptance-test
+files changed for issue #191.
+
+After merging master at `aadeab44`, Java 25 verification on the merged tree
+passed `./mvnw -B -pl erp-storefront -am verify` (9 Storefront tests). Both
+`./mvnw -B clean verify` and the selected packaged Storefront command above
+stopped earlier in `erp-subscriptions`:
+`SubscriptionServiceTest.plansContractsSearchAndOwnership` failed at line 127
+(expected `false`, got `true`). The packaged Storefront test was not reached.
+The Subscriptions module is unchanged by this PR.
+
+## Quotation revision comparison and acceptance replay — issue #103 — 2026-12-13
+
+`QuotationRevisionAcceptanceReplayTest` exercises immutable revision snapshots,
+the line-number-aligned previous/current detail view, valid-through equality,
+wrong-entity and invalid-selection rejection, viewer write denial, and
+cross-transaction acceptance. Rejected requests leave acceptance/history/audit
+unchanged; the valid acceptance snapshots required and selected optional lines
+for EUR 71.40. An exact committed retry adds no acceptance, history or audit
+rows, while a changed optional-line selection is rejected. The detail-page
+regression exposed a JPMS access gap for Thymeleaf's SpEL. The Quotation module
+now requires `spring.expression` and opens only the non-exported web package to
+it. Service behavior, public method signatures and migrations are unchanged;
+the QuotationService Javadoc, README and QT-006–008 evidence record the
+observable semantics.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-quotations -am
+verify` passed all eight reactor modules and all 10 Quotation tests: 7 service,
+2 controller and 1 revision/replay integration; no failures, errors or skips.
+The focused replay test passed 1/1. JaCoCo reports `JdbcQuotationService` at
+454/491 lines (92.5%) and 157/224 branches (70.1%). In the clean packaged
+report, `DistributionIT.quotationAcceptanceAndEligibilityPersistsAcrossRestart`
+passed; 15/16 acceptance tests passed overall, with the single failure the
+already tracked issue #50 (`platformEntityIsolationPersistsAcrossRetryAndRestart`,
+`DistributionIT.java:392`). That test creates entity two and immediately expects
+viewer fallback without revoking its default viewer access, contrary to
+`PL-022`; the assertion is a test setup/expectation mismatch rather than a
+confirmed Platform defect. This evidence was added to issue #50. All 23 earlier
+reactor modules succeeded.
+## Pricing entity-currency and FX replay — issue #72
+
+`PricingService.setFxRate` already validates supported distinct currencies and
+stores observations under a unique entity/source/target/date key in a local
+transaction. The new isolated-context `PricingFxObservationReplayTest` verifies
+a valid USD-to-EUR observation for a USD-functional entity, cross-entity read
+isolation, unchanged stored rate and audit count after exact and conflicting
+replays, recovery through a separate EUR-to-GBP observation that omits the
+entity's functional currency, invalid currency/self-pair rejection and viewer
+write denial. The isolated database
+allows each operation to commit independently without contaminating other
+Pricing tests. No runtime logic, migration or public method signature changed;
+`PricingService` Javadoc, the Pricing README and PR-007 evidence now document
+the observed contract.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+-Dtest=PricingFxObservationReplayTest -Dsurefire.failIfNoSpecifiedTests=false
+test` passed 1/1. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-pricing -am verify` passed all 12 Pricing tests, with no failures, errors
+or skips. The packaged command
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl
+erp-acceptance-tests -am
+-Dit.test=DistributionIT#pricingQuotePersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` completed the 24-module
+reactor; the selected restart test passed 1/1. Scoped Javadoc generation via
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-pricing -am
+javadoc:javadoc` succeeded for all six modules. JaCoCo reports
+`JdbcPricingService` at 693/710 lines (97.6%) and 278/322 branches (86.3%),
+above the 90%/85% gate.
+
+Root `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B clean verify`
+still fails in `DistributionIT.platformEntityIsolationPersistsAcrossRetryAndRestart`
+at `DistributionIT.java:392`: 15/16 acceptance tests pass, but a viewer without
+entity-two access still sees `QA Entity Two` instead of falling back to the
+default entity. This is already tracked in issue #50 and is reconfirmed here;
+no Platform or acceptance-test code changed. The combined root Javadoc goals
+also stop at the unrelated malformed inline tag in
+`erp-risk/.../RiskService.java:116`; scoped Pricing Javadocs pass. PR #293 is
+pending and owns the separate promotion/coupon edits; the Pricing summary row
+was left untouched to avoid overlapping its status update.
+
+### Treasury FX settlement regressions — issue #145 — 2026-12-14
+
+Added isolated verification for one-cent realized FX losses and gains, the
+zero-difference no-journal boundary, mapped EXPENSE/CASH and CASH/REVENUE journal
+lines, exact idempotent retries, conflicting payload rejection, entity-scoped
+source keys, Viewer denial and late-audit rollback/recovery. The records and
+balances are reloaded through the Treasury and Accounting services after
+persistence. Java 25
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest,TreasuryFxSettlementTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 18 Treasury tests with
+0 failures/errors/skips after successful compilation of the 15-module reactor.
+No migration or public API signature changed. There is no Treasury transfer
+restart scenario in the current packaged `DistributionIT`; its 19-test suite
+passed as part of the 24-module reactor, providing packaged distribution and
+restart regression coverage but not FX-transfer persistence across restart.
+
+## Agent execution policy alignment — 2026-12-14
+
+The high-throughput policy is reflected in the root, Copilot, shared-contract,
+role, planning, dispatcher-prompt and planning-guide instructions. Dispatcher
+assignment locking and dependency validation remain unchanged. Implementation
+work now calls for proportionate targeted verification and immediate
+independent reassignment after a verified PR; Integration and CI own
+full-reactor verification. No application source or runtime behavior changed.
+This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.
+
+## Sales-to-Fulfillment packaged restart regression — issue #114 — 2026-12-14
+
+Extended `DistributionIT.fulfillmentShipmentHttpPersistsAcrossRestart` to replay
+shipment confirmation after the packaged application restarts, verifying the
+shipment stays confirmed and the Sales line remains shipped exactly once. The
+scenario continues to exercise entity isolation, permission denial, exact
+shipping-rate persistence, tracking retries and Sales quantity reload through
+public HTTP workflows. Sales Javadoc and the module README now describe the
+fulfillment handoff and exact retry behavior; no production behavior or schema
+changed. Java 25 `./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT#fulfillmentShipmentHttpPersistsAcrossRestart verify`
+completed successfully, with the targeted `DistributionIT` scenario passing.
+
+## Project dependency and change-baseline safeguards — issue #175
+
+`ProjectsSafeguardsTest` adds four committed-transaction regressions for
+PRJ-005/012/014: concurrent exact edge/submission/approval replay; cycle,
+self-link, adjacent/same-day dates, entity/project and Viewer boundaries;
+successive budget approvals down to exactly EUR 0.00 with the original
+EUR 1250.00/date baseline retained; and late audit failures followed by clean
+retry recovery. Existing service logic already enforces these rules; public
+signatures, runtime algorithms and immutable migrations are unchanged.
+
+Java 25 `./mvnw -B -pl erp-projects -am verify` passed all seven reactor entries,
+including 26 Projects tests (0 failures/errors/skips). Projects coverage is
+953/1042 lines (91.5%) and 336/400 branches (84.0%); `JdbcProjectsService` is
+833/844 lines (98.7%) and 325/378 branches (86.0%). Scoped
+`./mvnw -B -pl erp-projects -am javadoc:javadoc` passed, with 42 existing Projects
+API documentation warnings. `scripts/check-licenses.sh` passed (1373 files,
+0 errors).
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3
+erp-projects/src/test/scripts/packaged-safeguards.py` passed its real HTTP
+scenario against the JPMS distribution on port 8086 with a disposable file
+H2 database. Creation, dependency cycle rejection/exact retry, budget approval,
+process restart, persisted budget/baseline/decision/edge reload, original-key
+retry, predecessor start gating and Viewer denial passed. Both child processes
+were stopped. This is current-schema restart evidence; older-baseline upgrade
+remains issue #178. No final financial posting is introduced.
+
+Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 503
+Surefire tests and 18 packaged `DistributionIT` tests, with 0 failures,
+errors or skips. The additional Projects packaged script above also passed.
+
+## Shift overlap and attendance correction safeguards — issue #183
+
+`WorkforceAttendanceSafeguardsTest` adds four committed-transaction regressions
+for WF-003/005/012. Exact 12-hour work and 11-hour rest boundaries work in either
+insertion order; one-second violations, overlaps, duplicate intervals and
+foreign-entity/Viewer writes fail. Concurrent overlapping requests leave one
+shift/history/audit. Concurrent exact-key corrections leave one source change
+and one immutable before/after record; exact correction retries after approval
+return history without editing the approved source. New approved-source edits,
+conflicting replays and no-op corrections fail. Injected final audit failures
+roll back shifts or source/correction/history together; retry recovers once.
+Existing runtime logic already enforces these cases. No public signature,
+runtime algorithm, immutable migration or downstream ownership changed.
+
+Java 25 focused `./mvnw -B -pl erp-workforce -am
+-Dtest=WorkforceAttendanceSafeguardsTest -Dsurefire.failIfNoSpecifiedTests=false
+test` passed 4/4. Targeted `./mvnw -B -pl erp-workforce -am verify` passed all
+five reactor entries and 27 Workforce tests, with 0 failures/errors/skips.
+Module JaCoCo coverage is 1106/1161 lines (95.3%) and 430/548 branches (78.5%);
+`JdbcWorkforceService` is 918/966 lines (95.0%) and 414/530 branches (78.1%).
+Workforce remains below the 85% business-logic branch target; this issue does
+not claim full-module coverage completion or broaden into unrelated workflows.
+
+`JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3
+erp-workforce/src/test/scripts/packaged-attendance.py` passed its real HTTP/JPMS
+scenario on port 8086 with a disposable file H2 DB: shift overlap rejection,
+submitted correction and history replay, restart/persisted reload, exact retry
+after approval, rejected new approved-source edits and Viewer redaction/write
+denial. Both processes stopped and the database was removed. The initial script
+incorrectly assumed ISO dates in localized correction-history text; its exact
+calendar/hour assertion now accepts that existing day/month/year rendering.
+The script's port probe also handles recently closed sockets while refusing an
+active listener. No application behavior was changed to accommodate these checks.
+Scoped `./mvnw -B -pl erp-workforce -am javadoc:javadoc` passed, with existing
+missing-documentation warnings (100 reported in Workforce).
+
+Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 510
+Surefire tests and 18 packaged DistributionIT tests, with 0 failures/errors/skips.
+`scripts/check-licenses.sh` passed (1382 inspected files, 0 errors), and
+`git diff --check` passed.
+
+### Quotation pricing snapshot drift — issue #105 — 2026-12-14
+
+On `issue/105-ks-08-003-add-public-quote-snapshot-and-pricing-drift-checks`,
+based on `995ea33135f74e8b3d891a70cfef36a4225397a6`,
+`QuotationRevisionAcceptanceReplayTest.pricingDriftIsCapturedOnlyByNewRevisionsAndNotAcceptance`
+checks the existing public quotation APIs across committed service calls. A
+revision at EUR 100.00 plus EUR 19.00 tax remains EUR 119.00 after a 10%
+promotion is activated; its next revision snapshots EUR 10.00 discount, EUR
+90.00 net, EUR 17.10 tax and EUR 107.10 gross. Acceptance persists EUR 90.0000
+unit price and EUR 107.10 gross. Closing the promotion restores a new quote to
+EUR 119.00 while both historical revisions and the accepted snapshot remain
+unchanged. No production code, public signatures or migrations changed.
+
+`./mvnw -B -pl erp-quotations -am verify` passed all 8 reactor entries and all
+11 Quotations tests, with 0 failures, errors or skips. The packaged
+`DistributionIT` suite passed all 18 tests in the root clean verification.
+Root Java 25 `./mvnw -B clean verify` passed all 24 reactor entries: 515
+Surefire tests and 18 packaged tests, with 0 failures, errors or skips.
+`JdbcQuotationService` coverage is 454/491 lines (92.5%) and 157/224 branches
+(70.1%). `scripts/check-licenses.sh` passed (1382 files, 0 errors).
+### Accounting CSV reports — issue #81 — 2026-12-14
+
+The statements page now links read-only CSV downloads for trial balance, profit
+and loss, and balance sheet. The endpoint delegates to the existing entity-scoped
+report queries, retains exact amount text and row order, escapes/neutralizes text
+cells, and labels the balance-sheet total as a reconciliation check rather than
+net assets. No public Accounting API, persistence schema, or posting behavior
+changed. `AccountingWebTest` covers exact posted/reversal totals, draft exclusion,
+all three report kinds, invalid report/date inputs, selected entity currency,
+Viewer membership denial and download headers; `AccountingCsvTest` covers stable
+records and spreadsheet-safe quoting. The statement page and ACCT-015 business
+rule document the distinction between `NET_RESULT` and `BALANCE_CHECK`.
+
+The PR #322 review request exposed method-order contamination: temporarily
+running `postsAndDisplaysAccountingBatch` before the CSV assertion made the
+export total 32.46 instead of the expected 22.46. Class-level `@Transactional`
+now rolls back each web-test method. The deliberately forced order passes all
+three `AccountingWebTest` methods after the fix; temporary ordering annotations
+were removed, leaving no order dependency.
+
+Java 25 `./mvnw -B -pl erp-accounting -am
+-Dtest=AccountingCsvTest,AccountingWebTest -Dsurefire.failIfNoSpecifiedTests=false
+test` passed five focused tests. Java 25 `./mvnw -B -pl erp-accounting -am verify`
+passed all 36 module tests, with 0 failures/errors/skips. Java 25
+`./mvnw -B -pl erp-acceptance-tests -am
+-Dtest=AccountingCsvTest,AccountingWebTest -Dsurefire.failIfNoSpecifiedTests=false
+verify` completed all 24 reactor entries and passed all 18 packaged
+`DistributionIT` tests, with 0 failures/errors/skips; the accounting CSV download
+and exact totals were verified after file-database restart.
+
+PR #322 merged at head `31ed898395ef5f1ff7969d53d875e733a2a709e5` before the
+test-isolation correction was published. The `@Transactional` change and related
+documentation updates are preserved locally and were not part of the merged PR;
+issue #81 is closed, and publication requires an owner-authorized follow-up.
+## Agent execution policy alignment — 2026-12-14
+
+The high-throughput policy is reflected in the root, Copilot, shared-contract,
+role, planning, dispatcher-prompt and planning-guide instructions. Dispatcher
+assignment locking and dependency validation remain unchanged. Implementation
+work now calls for proportionate targeted verification and immediate
+independent reassignment after a verified PR; Integration and CI own
+full-reactor verification. No application source or runtime behavior changed.
+This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.

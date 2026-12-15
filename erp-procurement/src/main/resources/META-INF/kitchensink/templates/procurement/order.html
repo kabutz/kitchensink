@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
 <head>
@@ -12,9 +13,9 @@
   <h1 th:text="${'Purchase order ' + order.reference()}"></h1>
   <p th:text="${order.supplierName() + ' — ' + order.status() + ' — ' + order.total() + ' ' + order.currency()}"></p>
   <table class="table"><thead><tr><th>Line</th><th>SKU</th><th>Ordered</th><th>Received</th><th>Returned</th><th>Cancelled</th><th>Outstanding</th><th>Unit price</th><th>Est. landed cost</th></tr></thead>
-    <tbody><tr th:each="line : ${order.lines()}"><td th:text="${line.lineNumber()}"></td>
+    <tbody><tr th:each="line : ${order.lines()}" th:attr="data-line-number=${line.lineNumber()}"><td th:text="${line.lineNumber()}"></td>
       <td th:text="${line.skuCode() + ' — ' + line.description()}"></td><td th:text="${line.orderedQuantity() + ' ' + line.unitCode()}"></td>
-      <td th:text="${line.receivedQuantity()}"></td><td th:text="${line.returnedQuantity()}"></td>
+      <td th:text="${line.receivedQuantity()}"></td><td data-field="returned" th:text="${line.returnedQuantity()}"></td>
       <td th:text="${line.cancelledQuantity()}"></td><td th:text="${line.outstandingQuantity()}"></td>
       <td th:text="${line.unitPrice()}"></td><td th:text="${line.landedCostEstimate()}"></td></tr></tbody></table>
   <form th:if="${actor.role().name() == 'ADMIN' and order.status() == 'APPROVED'}" method="post"

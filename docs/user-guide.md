@@ -1,6 +1,12 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Local demo guide
 
 AI-generated educational example. Not production software.
+
+For default application startup, persona selection, demo-data seeding and H2
+backup/reset, see the [operator guide](operator-guide.md). This guide documents
+business workflows; its first section below describes the optional UI-worktree
+profile on port 8081, not the default application port or database.
 
 ## UI shell and local preview
 

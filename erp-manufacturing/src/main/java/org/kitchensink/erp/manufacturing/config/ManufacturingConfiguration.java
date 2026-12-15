@@ -1,12 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.manufacturing.config;
 
 import java.time.Clock;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
+import org.kitchensink.erp.manufacturing.api.MrpPlanService;
 import org.kitchensink.erp.manufacturing.api.RoutingService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.internal.JdbcBomRevisionService;
+import org.kitchensink.erp.manufacturing.internal.JdbcMrpPlanService;
 import org.kitchensink.erp.manufacturing.internal.JdbcRoutingService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderService;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -15,7 +18,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for persisted BOM, routing and draft work-order use cases. */
+/** Explicit composition for persisted BOM, MRP planning, routing and draft work-order use cases. */
 @Configuration(proxyBeanMethods = false)
 public class ManufacturingConfiguration {
     /** Creates manufacturing configuration. */
@@ -69,5 +72,19 @@ public class ManufacturingConfiguration {
                                              BomRevisionService bomRevisions,
                                              @Qualifier("manufacturingClock") Clock clock) {
         return new JdbcWorkOrderService(jdbc, platform, catalog, bomRevisions, clock);
+    }
+
+    /**
+     * Creates the entity-scoped service for persisting caller-supplied MRP plans and draft suggestions.
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit operations
+     * @param catalog public SKU and unit contracts
+     * @param clock deterministic UTC timestamp source
+     * @return persisted MRP plan runs with non-posting suggestions
+     */
+    @Bean
+    public MrpPlanService mrpPlanService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
+                                         @Qualifier("manufacturingClock") Clock clock) {
+        return new JdbcMrpPlanService(jdbc, platform, catalog, clock);
     }
 }

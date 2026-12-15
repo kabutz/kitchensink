@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.crm.api;
 
@@ -87,7 +88,9 @@ public interface CrmService {
 
     /**
      * Merges a source account into a target while retaining the source as a searchable alias.
-     * Related contacts, addresses and child accounts are reassigned atomically.
+     * Related contacts, addresses and child accounts are reassigned atomically. Replaying the same
+     * source-target request, including concurrently, is a no-op; if a competing target has already
+     * received the source, the request is rejected without additional merge effects.
      */
     void mergeAccounts(Actor actor, long entityId, long sourceAccountId, long targetAccountId);
 }

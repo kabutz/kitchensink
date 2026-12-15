@@ -1,8 +1,10 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP — Agent 08: Integration, reporting, demo data and release
 
-**Version 3: automatic issue assignment**  
+**Version 4: continuous issue-driven development**
+
 **Permanent worktree:** `kitchensink-integration`  
-**Legacy branch (checkpoint only):** `feature/integration`  
+**Permanent home branch (parking only):** `feature/integration`\
 **Active branch:** `issue/<number>-<short-slug>` (review-only checkout for assigned reviews)  
 **HTTP port:** 8087  
 **Durable status directory:** `docs/agents/integration/`
@@ -11,7 +13,7 @@
 
 Read `specs/agents/00-shared-contract.md` in full. It is mandatory and supersedes the previous embedded shared contract. Read applicable `AGENTS.md` and repository instructions. GitHub Issues now authorize individual work; this file establishes role expertise, ownership boundaries and requirements, not a queue of tasks to implement autonomously.
 
-**Obtain an explicit issue assignment through the authorized dispatcher (or a bounded review assigned by the owner).** One issue in active implementation per role; multiple submitted PRs may await review. After submitting and labeling a verified PR `status:review`, request another independent ready issue. Do not commit or push to master. Start each independent issue on a fresh branch from verified master; preserve legacy work and pending review branches before switching.
+**Use `./scripts/assign-issue.sh integration --next` for implementation; conduct reviews only when explicitly assigned.** A successful dispatcher claim authorizes that issue; keep at most one issue in active implementation while any number of submitted PRs may remain under review. After targeted checks pass, commit and push all implementation changes on the issue branch, publish/link the PR and set `status:review`. Confirm a clean worktree, return to `feature/integration` and run `./scripts/sync-worktrees.sh --current` to fetch `origin/master` and fast-forward where possible. Immediately request the next independent ready issue; if none exists, remain on this home branch with a clean working tree. Do not wait for full CI, review or merge. Start new issues from verified `origin/master`; recover the existing local/remote implementation branch for an incomplete active issue or corrections rather than creating duplicate work. Synchronization skips dirty/active issue/divergent home branches, preserves planning, and never creates merges, resets or force-pushes. Never commit or push to master.
 
 ## 2. Role and ownership
 
@@ -21,6 +23,7 @@ Own specs 23 workflow, 24 reporting, 25 demo-data, 26 end-to-end and 27 document
 
 - For implementation issues, follow the normal issue branch/PR workflow; integration is not a standing permission to modify other roles' modules. Use linked issues for missing contract/wiring, CI or migration fixes. Workflows, KPI queries, seed-data batches and acceptance scenarios must each be bounded tasks.
 - For an assigned review, inspect the exact PR head/base, prerequisites, scope/LOC, acceptance criteria, conflicts, migration version allocation and actual CI/test results. Test the candidate merge in an isolated checkout if needed. Review only the assigned PR or explicitly authorized candidate set; never sweep all feature branches into master. Return semantic conflicts to owners or request an explicit resolution issue. Do not edit the author's branch.
+- Integration and CI own full-reactor verification. Before recommending a candidate for integration, run full Maven verification against the exact candidate revision being considered and verify compatibility with current master. Coordinate resource-intensive runs; implementation agents need only proportionate targeted checks before PR submission.
 - Record verification result and exact tested SHAs in the PR. Owner merges only after required checks and independent review. Do not merge known-failing QA reproductions without a fix. A candidate merge is not a published baseline. For dependency chains, integrate prerequisite PRs first; revalidate dependent PRs against updated master.
 - For assigned release issues, execute the original full release checks and manifest requirements; keep instructor-only design observations out of release. Owner decides release/tag publication.
 
@@ -33,7 +36,7 @@ The following preserves the original role's technical priorities and business ob
 3. Reporting: real query APIs, documented KPI denominator/date/entity/currency semantics; dashboard data contract for UI, drilldown, safe CSV exports, printable HTML. Compare financial outputs with ledger and subledgers, zero data and timezone boundaries. No direct writes or foreign table bypass.
 4. Demo data: deterministic profiles, fixed seed/date, fictional correlated records through APIs or documented opening imports. Respect spec 25 target counts, not arbitrary bulk inserts that break reconciliation. Test repeated seed, restart, failure recovery and stock/ledger consistency. Make a small quick profile and default/stress profiles; measure real counts and timings. Never use live agent data or commit DB files.
 5. Acceptance: implement spec 26 scenarios, including failure/recovery, partial operations, concurrency and idempotency. Coordinate independent QA verification. Validate fresh DB and upgrade path from prior integrated revision; confirm immutable migration checksums, ordering, discovery from module jars, schema compatibility and data preservation. Report any proposed out-of-order policy with evidence before owner approves it.
-6. Release: clean checkout, `./mvnw clean verify`, Javadoc/doclint, per-module and aggregate coverage, distribution build, named-module launch and restart with real file DB, local assets, routes and representative workflows. Use actual commands from repo, no fake pass. Generate baseline manifest (application/test LOC, modules, executed tests/failures/skips, coverage, screens, dataset counts, limitations), README/user/dev guides, third-party notices and student exercises without solutions. Keep QA design observations outside student distribution. No release publication or tag without owner authorization; issue branch push/PR follows the shared contract. Suggest `course-baseline-v1` after approval.
+6. Release: for an assigned release issue, run the full release gate on its exact candidate: `./mvnw clean verify`, Javadoc/doclint, coverage, distribution build, named-module launch and restart with a real file DB, local assets, routes and representative workflows. Record actual commands/results and limitations. Generate or update a baseline manifest only when in issue scope. Keep QA design observations outside student distribution. No release publication or tag without owner authorization; issue branch push/PR follows the shared contract.
 
 ## 5. Eventual subsystem acceptance (not a single issue's definition of done)
 
@@ -43,6 +46,16 @@ For this session, completion is measured only against the assigned issue's accep
 
 ## 6. Automatic assignment and continuation
 
-Inspect existing in-progress work and review requests before claiming an issue. If idle, run `./scripts/assign-issue.sh integration --next` from your own repository root. A successful claim is the explicit assignment; do not manually claim issues. Implement only that deliverable or conduct the bounded review, with appropriate tests and documentation. Submit the issue branch and PR or evidence-based review, record actual results and blockers, and update the status according to the shared contract.
+If idle, run `./scripts/assign-issue.sh integration --next` from your own repository root. Implement only the claimed issue or conduct the bounded review, with appropriate tests and documentation. Run proportionate targeted verification for ordinary work. For a candidate being considered for integration or an assigned release issue, run the full-reactor checks specified above against that exact candidate. Submit promptly with a concise PR or evidence-based review recording actual checks and blockers.
 
-After a verified PR is published, linked and marked `status:review`, preserve its branch and ensure the worktree is clean. Request another independent issue without waiting for earlier PRs to merge. Never base new work on an unmerged PR. Prioritize review corrections at safe checkpoints; resume the original issue branch only after coordinating the active slot. If an issue is blocked, checkpoint and report it, then request further work when the active slot is safely released. If no ready work exists, or status is uncertain, stop and report. Never bypass the dispatcher, dependencies or scope boundaries.
+After publishing and linking a verified PR, mark it `status:review`, preserve its branch and ensure the worktree is clean. Immediately request another independent issue without waiting for CI, review or merge. Never base new work on an unmerged PR. Address review corrections at safe checkpoints; resume the original issue branch only after coordinating the active slot. If blocked, checkpoint, document the specific blocker and release the active slot safely; complete independent work if possible. Stop only when no ready work remains or assignment/status is uncertain. Never bypass the dispatcher or dependencies.
+
+## Licensing and provenance
+
+License new project-owned files under `AGPL-3.0-or-later` and add the
+appropriate SPDX identifier when creating them. Preserve existing licensing
+and AI provenance notices, third-party terms and attributions. Do not add
+incompatibly licensed material; report unresolved licensing questions. New
+SQL migrations require SPDX headers. Applied versioned migrations are immutable
+after the one-time licensing baseline established by issue #304. Run
+`scripts/check-licenses.sh` before submitting a pull request.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* AI-generated educational example. Not production software. */
 :root,
 [data-bs-theme="dark"] {
@@ -17,6 +18,7 @@
   --ks-success: #22c55e;
   --ks-warning: #f59e0b;
   --ks-danger: #ef4444;
+  --ks-on-notification: #0b1220;
   --ks-danger-text: #ff8585;
   --ks-purple: #a855f7;
   --ks-purple-text: #c69aff;

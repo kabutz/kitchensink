@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # KitchenSink ERP UI design system
 
 AI-generated educational example. Not production software.
@@ -20,6 +21,12 @@ The supplied `kitchensink-mark.svg`, `kitchensink-icon.svg`,
 from `specs/ui-assets/` to the platform's local static image directory. Keep
 their provenance and SVG format when using them. The external SVG sprite at
 `/kitchensink/icons/sprite.svg` contains the small set of local outline icons.
+
+The notification count uses `--ks-on-notification: #0b1220` on the existing
+`--ks-danger: #ef4444` fill. This badge-specific foreground provides 4.975:1
+text contrast without changing shared danger styling. The fill itself defines
+the badge edge: 4.975:1 against the normal topbar (`#0b1220` composited over
+the page background), and 3.809:1 against the hovered button (`#1d2b3d`).
 
 ## Shared fragments
 

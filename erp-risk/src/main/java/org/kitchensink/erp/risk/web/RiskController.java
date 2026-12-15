@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.risk.web;
 
@@ -6,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.stream.Collectors;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.risk.api.RiskItemStatus;
@@ -86,7 +88,13 @@ public class RiskController {
             model.addAttribute("actor", actor);
             model.addAttribute("item", risk.riskItem(actor, entityId, id));
             model.addAttribute("history", risk.riskItemHistory(actor, entityId, id));
-            model.addAttribute("mitigations", risk.mitigations(actor, entityId, id));
+            var mitigations = risk.mitigations(actor, entityId, id);
+            model.addAttribute("mitigations", mitigations);
+            model.addAttribute("mitigationApprovals", risk.mitigationApprovals(actor, entityId, id).stream()
+                    .collect(Collectors.toMap(approval -> approval.mitigationId(), approval -> approval.status())));
+            model.addAttribute("mitigationApprovalHistory", mitigations.stream()
+                    .flatMap(mitigation -> risk.mitigationApprovalHistory(actor, entityId, mitigation.id()).stream())
+                    .toList());
             return "risk/item";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
@@ -182,6 +190,43 @@ public class RiskController {
         return mutate(session, redirect, actor -> {
             risk.completeMitigation(actor, entityId(session), id, evidenceNote);
             redirect.addFlashAttribute("message", "Mitigation completed.");
+            return "redirect:/risk/items/" + riskItemId;
+        });
+    }
+
+    /** Requests approval for an existing mitigation. */
+    @PostMapping("/risk/mitigations/{id}/request-approval")
+    public String requestMitigationApproval(@PathVariable long id,
+                                            @RequestParam(defaultValue = "") String note,
+                                            @RequestParam long riskItemId,
+                                            HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            risk.requestMitigationApproval(actor, entityId(session), id, note);
+            redirect.addFlashAttribute("message", "Mitigation approval requested.");
+            return "redirect:/risk/items/" + riskItemId;
+        });
+    }
+
+    /** Approves a pending mitigation. */
+    @PostMapping("/risk/mitigations/{id}/approve")
+    public String approveMitigation(@PathVariable long id, @RequestParam(defaultValue = "") String note,
+                                    @RequestParam long riskItemId,
+                                    HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            risk.approveMitigation(actor, entityId(session), id, note);
+            redirect.addFlashAttribute("message", "Mitigation approved.");
+            return "redirect:/risk/items/" + riskItemId;
+        });
+    }
+
+    /** Rejects a pending mitigation with a reason. */
+    @PostMapping("/risk/mitigations/{id}/reject")
+    public String rejectMitigation(@PathVariable long id, @RequestParam String reason,
+                                   @RequestParam long riskItemId,
+                                   HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            risk.rejectMitigation(actor, entityId(session), id, reason);
+            redirect.addFlashAttribute("message", "Mitigation rejected.");
             return "redirect:/risk/items/" + riskItemId;
         });
     }
@@ -362,6 +407,7 @@ public class RiskController {
             model.addAttribute("text", text);
             model.addAttribute("page", page);
             model.addAttribute("scenarios", risk.searchScenarios(actor, entityId, text, page, size));
+            model.addAttribute("allScenarios", risk.searchScenarios(actor, entityId, "", 0, 100));
             model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
             return "risk/scenarios";
         } catch (IllegalArgumentException ex) {
@@ -388,6 +434,19 @@ public class RiskController {
         });
     }
 
+    /** Persists an ordered comparison of existing scenario snapshots. */
+    @PostMapping("/risk/scenarios/compare")
+    public String compareScenarios(@RequestParam long baselineScenarioId,
+                                   @RequestParam long comparedScenarioId,
+                                   HttpSession session, RedirectAttributes redirect) {
+        return mutate(session, redirect, actor -> {
+            var comparison = risk.compareScenarios(actor, entityId(session), baselineScenarioId,
+                    comparedScenarioId);
+            redirect.addFlashAttribute("message", "Scenario comparison saved.");
+            return "redirect:/risk/scenario-comparisons/" + comparison.id();
+        });
+    }
+
     /** Scenario detail. */
     @GetMapping("/risk/scenarios/{id}")
     public String scenarioDetail(@PathVariable long id, HttpSession session, Model model) {
@@ -397,6 +456,44 @@ public class RiskController {
             model.addAttribute("actor", actor);
             model.addAttribute("scenario", risk.scenario(actor, entityId, id));
             return "risk/scenario";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Search persisted scenario comparison history. */
+    @GetMapping("/risk/scenario-comparisons")
+    public String scenarioComparisons(@RequestParam(defaultValue = "") String text,
+                                      @RequestParam(defaultValue = "0") int page,
+                                      HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            int size = platform.entityPageSize(actor, entityId);
+            model.addAttribute("actor", actor);
+            model.addAttribute("text", text);
+            model.addAttribute("page", page);
+            model.addAttribute("comparisons",
+                    risk.searchScenarioComparisons(actor, entityId, text, page, size));
+            return "risk/scenario-comparisons";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Persisted comparison detail. */
+    @GetMapping("/risk/scenario-comparisons/{id}")
+    public String scenarioComparisonDetail(@PathVariable long id, HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("actor", actor);
+            model.addAttribute("comparison", risk.scenarioComparison(actor, entityId, id));
+            return "risk/scenario-comparison";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {

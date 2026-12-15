@@ -1,9 +1,22 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Data ownership
 
 AI-generated educational example. Not production software.
 
 For current columns, types, keys and constraints, see the
 [platform data dictionary](data-dictionary.md).
+
+## Cross-module transaction boundary
+
+Inventory alone owns physical stock quantities and cost layers; Accounting
+alone owns journals. When one business operation must change both, the intended
+boundary is for Workflow to coordinate the modules through their public APIs
+within one transaction. Modules do not write each other's tables or create
+competing posting paths. This is the target architecture, not current runtime
+behavior: Workflow is not registered on master, so no coordinated
+stock-and-journal operation is claimed. See the
+[registered runtime graph](module-dependencies.md#registered-runtime-graph)
+and the [financial posting ownership map](financial-postings.md).
 
 Platform owns `organization` and `organization_audit`, created by immutable
 migration `V01001__create_organization.sql`. The former currently contains
@@ -48,12 +61,21 @@ with an optional active-state filter, without changing persona or audit data.
 The public teaching-persona selection search returns only active personas;
 the switch and notification commands still recheck status.
 Other future business tables must independently enforce their own entity scope.
-Platform owns `number_series` and `number_allocation`, created by V01004.
-Both use the entity and series code as part of their keys. The allocation
-ledger stores retry keys and immutable sequence values; a row lock serializes
-allocations per series. Rollback undoes the increment, ledger and audit together.
-Series search reads entity-owned codes, prefixes and next values without
-allocating a number or adding audit history.
+Platform owns `number_series` and `number_allocation`, created by
+[migration V01004](../erp-platform/src/main/resources/META-INF/kitchensink/db/migration/V01004__number_series.sql).
+Both use the entity and series code as part of their keys. An allocation is
+scoped by entity, series code and request key; the service locks the series
+row, and an exact retry returns its previously allocated reference without
+incrementing the series or adding another audit event. On first success, the
+allocation ledger row, incremented next value and audit event are written in
+the caller's transaction and persist together only if that transaction commits.
+If it rolls back, none of those writes persists, so the sequence remains
+available. See [`JdbcPlatformService.allocateNumber`](../erp-platform/src/main/java/org/kitchensink/erp/platform/internal/JdbcPlatformService.java#L1188),
+[`DatabaseTest.numberSeriesValidationAndRollback`](../erp-app/src/test/java/org/kitchensink/erp/app/DatabaseTest.java#L1751)
+and [`NumberSeriesConcurrencyTest.concurrentRequestsAreSerializedAndIdempotent`](../erp-app/src/test/java/org/kitchensink/erp/app/NumberSeriesConcurrencyTest.java#L40)
+for the implementation and executable evidence. Series search reads
+entity-owned codes, prefixes and next values without allocating a number or
+adding audit history.
 Platform owns `fiscal_period`, created by V01005, with an entity reference,
 name, inclusive date boundaries and open/closed state. Creation serializes on
 the legal-entity row to reject concurrent overlaps; creation and closure are
@@ -313,6 +335,19 @@ Inventory, Accounting or Platform-owned tables. Receiving and vendor returns
 do not post stock or financial effects; Workflow prompt 23 owns that future
 integration.
 
+Quality owns its `quality_record` and append-only `quality_record_history`
+tables introduced by `V15001`–`V15002`. Records and events are entity-scoped;
+CAPAs reference a same-entity nonconformance, and database constraints keep
+history type/status aligned with its parent. New supplier complaints validate
+the supplier through Procurement's public `supplierBlocked` query; a blocked
+supplier remains eligible for complaint history. Quality stores the supplier
+ID and caller-supplied source reference, not a supplier-name or receipt
+snapshot. Quality does not write Procurement, Inventory, Fulfillment,
+Manufacturing, Accounting or Platform tables; its history operations create no
+quarantine, stock, WIP or financial effects. Inspection, quarantine/release
+and real recall remain unimplemented pending accepted source-lineage and stock
+availability contracts.
+
 Quotations owns its `quotation_*` policy, quote/revision, line, alternative,
 acceptance, conversion-eligibility and history tables introduced by V08001.
 Quote records are entity-scoped; customer and SKU references are validated
@@ -347,6 +382,20 @@ Sales does not write Accounting journals, CRM credit state, Inventory stock,
 or Receivables documents. Order/return changes and Platform audit/history are
 committed in one local database transaction; Workflow prompt 23 is the future
 boundary for coordinated return receipts, receivables and financial postings.
+
+Service owns the `service_*` installed-asset, diagnostic-ticket, maintenance
+and RMA tables introduced by V16001–V16005. Installed assets and tickets
+retain immutable same-entity customer, Catalog, Sales, shipment and warranty
+references validated through public APIs. `service_rma` references its
+Service-owned ticket by `(entity_id, ticket_id)`; RMA part-estimate lines and
+append-only command events belong only to Service. Exact candidate amounts use
+the ticket's warranty snapshot and operator-provided evidence-backed prices;
+they do not authorize warranty coverage or customer liability. RMA receipt
+records Service custody only. Service audit/state writes are transactional and
+use the Service entity lock; no Service RMA operation writes Inventory stock,
+Fulfillment returns, Sales orders, Receivables invoices or Accounting journals.
+`V16005` is module-local and remains outside canonical Flyway discovery pending
+an approved upgrade path for databases whose history already contains V25001.
 
 Storefront owns its `storefront_*` carts, wish lists, checkout simulations and
 line snapshots, introduced by V21001 and extended by V21002. Rows are scoped

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Adjustment retry and lot grammar correction
 
 AI-generated educational example. Not production software.

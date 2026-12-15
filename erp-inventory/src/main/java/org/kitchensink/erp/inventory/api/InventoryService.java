@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.inventory.api;
 
@@ -82,14 +83,42 @@ public interface InventoryService {
     /** Searches transfer documents by reference, description or SKU, with an optional lifecycle filter. */
     InventoryPage<InventoryTransfer> searchTransfers(Actor actor, long entityId, String text, String status,
                                                       int page, int size);
-    /** Dispatches FIFO allocations atomically; DISPATCHED/RECEIVED retries return the original outward ID.
-     * CANCELLED transfers, including returned dispatches, cannot be dispatched again.
-     * New dispatch rechecks active source and destination storage. */
+    /**
+     * Dispatches every line using FIFO source allocations in one transaction. If any line fails, the
+     * transfer remains DRAFT with no outward movement, allocations, balance/layer changes, transit,
+     * history or audit effects. DISPATCHED/RECEIVED retries return the original outward movement ID;
+     * CANCELLED transfers, including returned dispatches, cannot be dispatched again. Movement costs
+     * preserve the consumed FIFO layer values and do not post accounting journals. New dispatch
+     * rechecks active source and destination storage.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity
+     * @param transferId immutable transfer identifier within that entity
+     * @return stable outward movement identifier, including on retries
+     * @throws IllegalArgumentException if the transfer is missing/foreign, not DRAFT, storage is inactive,
+     *         or any line lacks available stock
+     * @throws SecurityException if the actor cannot change inventory
+     * @throws IllegalStateException if a dispatched/received transfer has no outward movement
+     */
     long dispatchTransfer(Actor actor, long entityId, long transferId);
-    /** Receives all dispatched stock atomically; RECEIVED retries return the original inward movement ID.
-     * DRAFT/CANCELLED transfers cannot be received; retries create no additional layers.
-     * New receipt requires active destination storage but may relocate dispatched goods after
-     * source storage or SKU retirement. Historical retries do not recheck current eligibility. */
+    /**
+     * Receives all captured lines and creates destination FIFO layers in one transaction. If any line
+     * fails, the transfer remains DISPATCHED with its in-transit quantities and no inward movement,
+     * balance/layer changes, history or audit effects. The inward movement preserves the dispatched
+     * quantities and exact cost values. RECEIVED retries return the original inward movement ID and
+     * create no additional layers; DRAFT/CANCELLED transfers cannot be received. New receipt requires
+     * active destination storage but may relocate dispatched goods after source storage or SKU
+     * retirement. Historical retries do not recheck current eligibility.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity
+     * @param transferId immutable transfer identifier within that entity
+     * @return stable inward movement identifier, including on retries
+     * @throws IllegalArgumentException if the transfer is missing/foreign, is not DISPATCHED, or
+     *         destination storage is inactive
+     * @throws SecurityException if the actor cannot change inventory
+     * @throws IllegalStateException if a received transfer has no inward movement
+     */
     long receiveTransfer(Actor actor, long entityId, long transferId);
     /**
      * Confirms all dispatched goods have physically returned to the original source bin.

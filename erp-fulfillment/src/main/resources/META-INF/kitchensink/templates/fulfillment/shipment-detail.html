@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
 <head>
@@ -17,9 +18,17 @@
     post accounting journals. COGS and return accounting remain pending Workflow integration.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-  <p th:text="${shipment.status() + ' — ' + shipment.salesOrderReference() + ' — ' + shipment.recipient()
+  <p data-field="current-shipment-status" th:text="${shipment.status() + ' — ' + shipment.salesOrderReference() + ' — ' + shipment.recipient()
       + ', ' + shipment.address() + ', ' + shipment.city() + ' ' + shipment.postalCode() + ' ' + shipment.countryCode()}"></p>
   <p th:if="${shipment.trackingNumber() != null}" th:text="${'Local tracking number: ' + shipment.trackingNumber()}"></p>
+
+  <section th:if="${shipment.status() != 'PACKING' and selectedRate != null}" class="alert alert-info">
+    <h2 class="h5">Selected freight estimate</h2>
+    <p class="mb-1" th:text="${selectedRate.carrier() + ' / ' + selectedRate.service()
+        + ': ' + selectedRate.amount() + ' ' + selectedRate.currency()}"></p>
+    <p class="mb-1" th:text="${selectedRate.formula()}"></p>
+    <p class="mb-0">Indicative local simulation only; no freight charge is posted.</p>
+  </section>
 
   <section th:if="${shipment.status() == 'PACKING'}" class="card mb-4"><div class="card-body">
     <h2 class="h4">Add parcel</h2>

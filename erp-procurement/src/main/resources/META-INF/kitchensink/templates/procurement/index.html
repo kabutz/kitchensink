@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
 <head>
@@ -221,8 +222,20 @@
       <span th:text="${' — order ' + receipt.purchaseOrderId() + ', key ' + receipt.sourceKey() + ', ' + receipt.receivedOn()}"></span>
     </li></ul>
     <h2 class="mt-3">Vendor returns</h2>
-    <p>Returns are records only until Workflow posts the corresponding stock reversal.</p>
-    <ul><li th:each="supplierReturn : ${returns.entries()}" th:text="${supplierReturn.reference() + ' — receipt ' + supplierReturn.receiptId() + ', quantity ' + supplierReturn.quantity() + ', ' + supplierReturn.status()}"></li></ul>
+    <p>Return-record reversals restore Procurement quantities only; Workflow owns physical stock and journal effects.</p>
+    <ul><li th:each="supplierReturn : ${returns.entries()}">
+      <span th:text="${supplierReturn.reference() + ' — receipt ' + supplierReturn.receiptId() + ', quantity ' + supplierReturn.quantity() + ', ' + supplierReturn.status()}"></span>
+      <form th:if="${actor.role().name() == 'ADMIN' and supplierReturn.status() == 'RECORDED'}" method="post"
+            th:action="@{/procurement/returns/{id}/reverse(id=${supplierReturn.id()})}" class="row g-2 mt-1">
+        <div class="col"><label th:for="${'reversalRef' + supplierReturn.id()}">Reversal reference</label>
+          <input th:id="${'reversalRef' + supplierReturn.id()}" name="reference" required maxlength="40" class="form-control"></div>
+        <div class="col"><label th:for="${'reversedOn' + supplierReturn.id()}">Reversed on</label>
+          <input th:id="${'reversedOn' + supplierReturn.id()}" name="reversedOn" type="date" required class="form-control"></div>
+        <div class="col"><label th:for="${'reversalReason' + supplierReturn.id()}">Reason</label>
+          <input th:id="${'reversalReason' + supplierReturn.id()}" name="reason" required maxlength="240" class="form-control"></div>
+        <div class="col-auto align-self-end"><button class="btn btn-sm btn-outline-danger">Reverse return record</button></div>
+      </form>
+    </li></ul>
   </section>
 
   <nav class="mt-4" aria-label="Procurement search pages">

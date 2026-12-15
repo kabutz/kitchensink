@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Pricing
 
 AI-generated educational example. Not production software.
@@ -39,11 +40,18 @@ EUR 75 discounted merchandise net. These are teaching fixtures, not current
 or jurisdictionally valid rates. Administrators may create additional
 entity-scoped configuration.
 
+FX observations are scoped to one entity and a distinct supported EUR/GBP/USD
+source-target pair. Each pair and effective date may be recorded once per
+entity; an exact or conflicting replay is rejected without replacing the
+stored rate or adding an audit event. The entity functional currency does not
+need to appear as either side of a supported FX pair.
+
 ## Calculation policy
 
 See `docs/business-rules.md` for rule IDs, test evidence and the feature matrix.
 The simulation date selects active dated rules; both start and end dates are
-inclusive.
+inclusive. Automatic promotions outside their effective dates are ignored; a
+supplied coupon must be active on the quote date or simulation is rejected.
 
 - A matching account/SKU contract price has priority over the price book and
   its volume tiers and markup. Contract amounts are interpreted in the selected
@@ -61,7 +69,8 @@ inclusive.
   remaining line bases; non-final shares round to cents HALF_UP and the final
   eligible line receives the remainder. If the selected promotion is
   stackable, both discounts apply. Otherwise the line receives only the
-  larger discount; ties favor the promotion.
+  larger discount; ties favor the promotion and the trace identifies the tie
+  separately from a smaller coupon discount.
 - Inclusive tax treats the discounted amount as gross and extracts tax using
   `gross × rate / (100 + rate)`, rounded to cents HALF_UP. Exclusive tax treats
   the amount as net and adds `net × rate / 100`, rounded to cents HALF_UP.

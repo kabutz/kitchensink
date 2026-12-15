@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.service.config;
 
@@ -10,9 +11,11 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.MaintenancePlanService;
+import org.kitchensink.erp.service.api.ServiceRmaService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
 import org.kitchensink.erp.service.internal.JdbcMaintenancePlanService;
+import org.kitchensink.erp.service.internal.JdbcServiceRmaService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
 import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -20,7 +23,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for installed assets, maintenance plans, diagnostic tickets, warranty and SLA queries. */
+/** Explicit composition for installed assets, maintenance, diagnostic tickets, RMAs, warranty and SLA queries. */
 @Configuration(proxyBeanMethods = false)
 public class ServiceConfiguration {
     /** Creates Service configuration. */
@@ -102,5 +105,23 @@ public class ServiceConfiguration {
                                                      ServiceEntityWriteLock entityWriteLock,
                                                      @Qualifier("serviceClock") Clock clock) {
         return new JdbcServiceTicketService(jdbc, platform, installedAssets, entityWriteLock, clock);
+    }
+
+    /**
+     * Creates persisted RMA records and provisional covered-charge calculations.
+     * @param jdbc transaction-aware local persistence
+     * @param entityWriteLock shared same-entity Service write lock
+     * @param platform entity access and shared audit
+     * @param catalog public active SKU and base-unit validation
+     * @param tickets public source ticket snapshots
+     * @param clock deterministic UTC timestamp source
+     * @return RMA commands, search and immutable event history
+     */
+    @Bean
+    public ServiceRmaService serviceRmaService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
+                                               PlatformService platform, CatalogService catalog,
+                                               ServiceTicketService tickets,
+                                               @Qualifier("serviceClock") Clock clock) {
+        return new JdbcServiceRmaService(jdbc, entityWriteLock, platform, catalog, tickets, clock);
     }
 }

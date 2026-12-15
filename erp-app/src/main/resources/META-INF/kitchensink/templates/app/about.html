@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
       th:replace="~{platform/layout :: page('About KitchenSink ERP', 'about', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
@@ -18,6 +19,14 @@
     <p class="mt-4"><strong>AI-generated educational example for design patterns exercises. Not production software.</strong></p>
     <p>This application is an educational design-patterns exercise for a fictional organization. Local personas are teaching identities, not authentication. Business functions are simulations and do not connect to external payment, email or analytics services unless an individual feature explicitly documents otherwise.</p>
     <p>No endorsement by Apache OFBiz or any other software vendor is implied.</p>
+    <p>Licensed under <a th:href="@{/license}">GNU AGPL v3 or later</a>.
+      <a href="https://github.com/kabutz/kitchensink">Upstream project</a>.</p>
+    <p th:if="${!#strings.isEmpty(correspondingSourceUrl)}">
+      <a th:href="${correspondingSourceUrl}">Corresponding source for this deployment</a>.
+    </p>
+    <p th:if="${#strings.isEmpty(correspondingSourceUrl)}">
+      Corresponding source for this deployment has not been configured.
+    </p>
     <p><a th:href="@{/ui-gallery}">Open the UI component gallery</a></p>
   </section>
 </div>

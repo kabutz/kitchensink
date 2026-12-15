@@ -1,8 +1,9 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Quality
 
 AI-generated educational example. Not production software.
 
-This module currently implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules. It has no production adapters, migrations, UI, inspection history, quarantine/release, nonconformance or recall workflow. Lot references are opaque; calculations do not prove that lots, genealogy or shipments exist or belong to the entity.
+This module implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules, plus entity-scoped persisted nonconformance, CAPA and supplier complaint history. Quality remains outside the root reactor and canonical application; the history service has no module-owned screen or integrated HTTP route. Inspection decisions, quarantine/release, authoritative lot genealogy and recalls remain unimplemented.
 
 ## Inspection sample rule (`QLT-SAMPLE-01`–`QLT-SAMPLE-03`)
 
@@ -18,6 +19,59 @@ Example: with sample size 5, acceptance 1 and rejection 3, two inspected units w
 | QLT-SAMPLE-01 sample size and full census | `performsFullCensusAndTightensAcceptanceForSmallLots` |
 | QLT-SAMPLE-02 partial inspection and acceptance | `keepsPartialSampleInProgress`, `acceptsCompletedSampleAtAcceptanceBoundary` |
 | QLT-SAMPLE-03 reject thresholds and input validation | `rejectsAsSoonAsRejectionNumberIsReached`, `rejectsCompletedSampleBetweenAcceptanceAndRejectionNumbers`, `rejectsInvalidPolicyLotAndObservationCounts` |
+
+## Persisted quality record history (`QLT-HISTORY-01`–`QLT-HISTORY-08`)
+
+`QualityService` owns nonconformance, CAPA and supplier complaint records in
+`quality_record`, with append-only lifecycle events in
+`quality_record_history`. The namespaced migrations are `V15001` and `V15002`.
+References are unique per entity and record type; new writes require the
+administrator, while reads delegate selected-entity access to Platform.
+
+- Nonconformances open in `OPEN`; permitted transitions are
+  `OPEN → UNDER_REVIEW → ACTION_REQUIRED → UNDER_REVIEW`, then
+  `UNDER_REVIEW → RESOLVED → CLOSED`. Investigation may instead move directly
+  from `UNDER_REVIEW` to `RESOLVED`. Other transitions are rejected.
+- CAPAs require a same-entity nonconformance, an operator-entered owner and a
+  due date. Their path is `OPEN → IN_PROGRESS → COMPLETED → VERIFIED → CLOSED`.
+  The owner string is not a Workforce assignment.
+- Supplier complaints require a same-entity Procurement supplier, validated
+  through `ProcurementService.supplierBlocked`. A blocked supplier can still
+  have complaint history; Quality makes no Procurement write. The persisted
+  supplier ID is not a supplier-name snapshot.
+- Supplier complaints follow `OPEN → AWAITING_SUPPLIER → SUPPLIER_RESPONDED`;
+  a response may return to `AWAITING_SUPPLIER` or resolve the complaint, and
+  `RESOLVED → CLOSED` is permitted.
+- Each record opens with one history event. Lifecycle changes append the prior
+  and new status, required note, local actor ID and injected-clock instant.
+  Record/state changes, history and Platform audit share one transaction.
+- Exact create retries with the same type/reference and normalized payload
+  return the original ID without another history or audit event; changed
+  payloads fail. Repeating the latest target with the same note is a no-op.
+- Search is entity/type scoped, literal and case-insensitive across reference,
+  description and source reference. Pages are zero-based (0–1000), sized 1–100;
+  history is ordered by its increasing ID. Source references are caller-owned
+  strings and are not resolved to receipts or inspection documents.
+- Database constraints enforce type-specific statuses, supplier presence,
+  entity/type history linkage and same-entity CAPA parent linkage. No monetary,
+  inventory, quarantine, WIP or ledger effect is created by these records.
+
+The focused H2/Flyway suite uses a fixed UTC clock and a file-backed database;
+it covers creation, transition and audit rollback/recovery, concurrent exact
+retries, entity/role checks, constraints, paging and context restart. The
+standalone module test does not prove canonical application startup or an
+upgrade from a database already at `V25001`.
+
+| Rule | Test evidence |
+| --- | --- |
+| QLT-HISTORY-01 create validation, normalized references and exact retry | `persistsNonconformanceAndDoesNotDuplicateExactCreateRetries` |
+| QLT-HISTORY-02 nonconformance transitions and retry | `enforcesNonconformanceTransitionPathAndExactTransitionRetry` |
+| QLT-HISTORY-03 CAPA parent, owner, due date and lifecycle | `linksCapaToNonconformanceAndRejectsInvalidOrDuplicateTransitions` |
+| QLT-HISTORY-04 supplier identity, blocked status, history and search paging | `recordsSupplierComplaintLifecycleAndPagedSearch` |
+| QLT-HISTORY-05 entity/role access and audit rollback | `enforcesEntityIsolationAndViewerWriteDenial`, `rollsBackCreationWhenSharedAuditFailsAndAllowsRetry` |
+| QLT-HISTORY-06 concurrent exact create serialization | `serializesConcurrentExactCreateRetries` |
+| QLT-HISTORY-07 database constraints and input boundaries | `rejectsTypeMismatchedStatusesSupplierIdsAndHistoryLinksInDatabase`, `rejectsInvalidDraftShapesAndHistoryNotes` |
+| QLT-HISTORY-08 file-backed persistence reload | `reloadsSupplierComplaintAndHistoryAfterContextRestart` |
 
 ## Recall-impact trace preview (`QLT-TRACE-01`–`QLT-TRACE-03`)
 

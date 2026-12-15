@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Proposed Workflow contract: shipment stock-cost posting
 
 AI-generated educational example. Not production software.

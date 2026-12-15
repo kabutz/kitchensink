@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.assets.internal;
 
@@ -14,9 +15,11 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.CostCenter;
 import org.kitchensink.erp.assets.api.Asset;
+import org.kitchensink.erp.assets.api.AssetActionReview;
 import org.kitchensink.erp.assets.api.AssetCostCenterSummary;
 import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetEstimateRevision;
@@ -44,6 +47,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** JDBC asset register with deterministic, explicitly non-posting financial previews. */
 public class JdbcAssetService implements AssetService {
@@ -121,6 +126,8 @@ public class JdbcAssetService implements AssetService {
     private final CatalogService catalog;
     private final AccountingService accounting;
     private final Clock clock;
+    /** Serializes acquisition-key lookup and creation until the transaction completes within this JVM. */
+    private final ReentrantLock acquisitionRegistrationLock = new ReentrantLock();
 
     /** Creates the entity-scoped asset service. */
     public JdbcAssetService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
@@ -141,16 +148,9 @@ public class JdbcAssetService implements AssetService {
                                    Long costCenterId, String idempotencyKey) {
         requireAdministrator(actor);
         LegalEntity entity = platform.legalEntity(actor, entityId);
-        CatalogSku sku = catalog.sku(actor, entityId, catalogSkuId);
-        if (sku.lifecycle() != CatalogLifecycle.ACTIVE) {
-            throw new IllegalArgumentException("Select an active Catalog SKU for the asset register.");
-        }
         String assetReference = reference(reference);
         String serial = serialReference == null || serialReference.isBlank()
                 ? null : text(serialReference, 80, "Serial reference");
-        if (sku.trackingPolicy() == TrackingPolicy.SERIAL && serial == null) {
-            throw new IllegalArgumentException("Serialized Catalog SKUs require an asset serial reference.");
-        }
         String sourceReference = reference(acquisitionReference);
         if (acquiredOn == null || acquiredOn.isAfter(LocalDate.now(clock))) {
             throw new IllegalArgumentException("Acquisition date is required and cannot be in the future.");
@@ -165,8 +165,8 @@ public class JdbcAssetService implements AssetService {
         }
         DepreciationMethod selectedMethod = requireMethod(method);
         BigDecimal rate = rateFor(selectedMethod, decliningAnnualRate);
-        validateCostCenter(actor, entityId, costCenterId);
         String key = idempotencyKey(idempotencyKey);
+        lockAcquisitionRegistrationUntilTransactionCompletes();
         List<Asset> byKey = jdbc.query(ASSET_SELECT + " WHERE a.entity_id = ? AND a.idempotency_key = ?",
                 ASSET_ROW, entityId, key);
         if (!byKey.isEmpty()) {
@@ -178,11 +178,19 @@ public class JdbcAssetService implements AssetService {
                     && existing.residualValue().compareTo(residual) == 0
                     && existing.usefulLifeMonths() == usefulLifeMonths && existing.method() == selectedMethod
                     && Objects.equals(existing.decliningAnnualRate(), rate)
-                    && Objects.equals(existing.costCenterId(), costCenterId)) {
+                    && Objects.equals(originalAcquisitionCostCenter(entityId, existing), costCenterId)) {
                 return existing.id();
             }
             throw new IllegalArgumentException("Asset acquisition key was reused with a different payload.");
         }
+        CatalogSku sku = catalog.sku(actor, entityId, catalogSkuId);
+        if (sku.lifecycle() != CatalogLifecycle.ACTIVE) {
+            throw new IllegalArgumentException("Select an active Catalog SKU for the asset register.");
+        }
+        if (sku.trackingPolicy() == TrackingPolicy.SERIAL && serial == null) {
+            throw new IllegalArgumentException("Serialized Catalog SKUs require an asset serial reference.");
+        }
+        validateCostCenter(actor, entityId, costCenterId);
         if (exists("SELECT id FROM assets_asset WHERE entity_id = ? AND asset_reference = ?",
                 entityId, assetReference)) {
             throw new IllegalArgumentException("Asset reference already exists in this legal entity.");
@@ -523,18 +531,7 @@ public class JdbcAssetService implements AssetService {
             }
             throw new IllegalArgumentException("Asset transfer key was reused with a different payload.");
         }
-        if (asset.status() != AssetStatus.IN_SERVICE) {
-            throw new IllegalStateException("Only IN_SERVICE assets can transfer cost centers.");
-        }
-        if (transferredOn == null || transferredOn.isAfter(LocalDate.now(clock))
-                || transferredOn.isBefore(asset.inServiceOn())) {
-            throw new IllegalArgumentException("Transfer date must be on or after service and not in the future.");
-        }
-        ensureOpenAssetPeriod(entityId, transferredOn.withDayOfMonth(1));
-        validateCostCenter(actor, entityId, targetCostCenterId);
-        if (Objects.equals(asset.costCenterId(), targetCostCenterId)) {
-            throw new IllegalArgumentException("Asset already belongs to that cost center.");
-        }
+        validateTransfer(actor, entityId, asset, targetCostCenterId, transferredOn);
         Instant now = clock.instant();
         long transferId = insert("""
                 INSERT INTO assets_transfer (entity_id, asset_id, from_cost_center_id, to_cost_center_id,
@@ -662,6 +659,7 @@ public class JdbcAssetService implements AssetService {
                                                     String sourceReference, String idempotencyKey) {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
         Asset asset = requireAsset(entityId, assetId);
         if (asset.status() == AssetStatus.DRAFT) {
             throw new IllegalStateException("Maintenance can only be recorded for an in-service or disposed asset.");
@@ -723,24 +721,7 @@ public class JdbcAssetService implements AssetService {
             }
             throw new IllegalArgumentException("Disposal key was reused with a different payload.");
         }
-        if (asset.status() != AssetStatus.IN_SERVICE) {
-            throw new IllegalStateException("Only IN_SERVICE assets can be disposed.");
-        }
-        if (disposedOn == null || disposedOn.isAfter(LocalDate.now(clock))
-                || disposedOn.isBefore(asset.inServiceOn())
-                || !disposedOn.equals(disposedOn.with(TemporalAdjusters.lastDayOfMonth()))) {
-            throw new IllegalArgumentException("Disposal is recorded at a non-future month-end on/after service.");
-        }
-        ensureOpenAssetPeriod(entityId, disposedOn.withDayOfMonth(1));
-        LocalDate monthStart = disposedOn.withDayOfMonth(1);
-        List<DepreciationPreview> depreciation = jdbc.query("""
-                SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
-                    AND period_starts_on = ?
-                """, DEPRECIATION_ROW, entityId, assetId, monthStart);
-        if (depreciation.isEmpty() || depreciation.getFirst().status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
-            throw new IllegalStateException("Approve the disposal-month depreciation preview before disposal.");
-        }
-        BigDecimal carryingValue = depreciation.getFirst().closingCarryingValue();
+        BigDecimal carryingValue = disposalCarryingValue(entityId, asset, disposedOn);
         BigDecimal gainLoss = exactProceeds.subtract(carryingValue);
         Instant now = clock.instant();
         long disposalId = insert("""
@@ -754,6 +735,134 @@ public class JdbcAssetService implements AssetService {
         event(actor, entityId, assetId, "DISPOSAL", disposalId, "DISPOSAL_PREVIEW_CREATED",
                 "Asset removed from the operational register; estimated gain/loss is not posted.", now);
         return requireDisposal(entityId, assetId);
+    }
+
+
+    @Override
+    @Transactional
+    public AssetActionReview reviewTransfer(Actor actor, long entityId, long assetId,
+                                            Long targetCostCenterId, LocalDate transferredOn) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        validateTransfer(actor, entityId, asset, targetCostCenterId, transferredOn);
+        return new AssetActionReview(asset, assetRevision(entityId, assetId), null);
+    }
+
+    @Override
+    @Transactional
+    public AssetActionReview reviewDisposal(Actor actor, long entityId, long assetId,
+                                            LocalDate disposedOn, BigDecimal proceeds) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        Asset asset = requireAsset(entityId, assetId);
+        exact(proceeds, 2, 19, "Disposal proceeds", true);
+        return new AssetActionReview(asset, assetRevision(entityId, assetId),
+                disposalCarryingValue(entityId, asset, disposedOn));
+    }
+
+    @Override
+    @Transactional
+    public AssetTransfer confirmTransfer(Actor actor, long entityId, long assetId, Long targetCostCenterId,
+                                          LocalDate transferredOn, String reason, String idempotencyKey,
+                                          long reviewedRevision) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        if (!exists("SELECT id FROM assets_transfer WHERE entity_id = ? AND idempotency_key = ?",
+                entityId, idempotencyKey)) {
+            requireReviewedRevision(entityId, assetId, reviewedRevision);
+        }
+        return transferAsset(actor, entityId, assetId, targetCostCenterId, transferredOn, reason, idempotencyKey);
+    }
+
+    @Override
+    @Transactional
+    public AssetDisposalPreview confirmDisposal(Actor actor, long entityId, long assetId, LocalDate disposedOn,
+                                                BigDecimal proceeds, String reference, String reason,
+                                                String idempotencyKey, long reviewedRevision) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        lockAsset(entityId, assetId);
+        if (!exists("SELECT id FROM assets_disposal_preview WHERE entity_id = ? AND idempotency_key = ?",
+                entityId, idempotencyKey)) {
+            requireReviewedRevision(entityId, assetId, reviewedRevision);
+        }
+        return disposeAsset(actor, entityId, assetId, disposedOn, proceeds, reference, reason, idempotencyKey);
+    }
+
+    /** Reads the opaque revision from immutable owned history while holding the asset lock. */
+    private long assetRevision(long entityId, long assetId) {
+        return jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM assets_history WHERE entity_id = ? AND asset_id = ?",
+                Long.class, entityId, assetId);
+    }
+
+    /** Rejects stale register facts in the same transaction that will execute the command. */
+    private void requireReviewedRevision(long entityId, long assetId, long reviewedRevision) {
+        if (reviewedRevision != assetRevision(entityId, assetId)) {
+            throw new IllegalStateException("Asset changed after review. Review the current facts again before confirming.");
+        }
+    }
+
+    /** Validates transfer eligibility without creating any event or changing the register. */
+    private void validateTransfer(Actor actor, long entityId, Asset asset, Long targetCostCenterId,
+                                  LocalDate transferredOn) {
+        long assetId = asset.id();
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can transfer cost centers.");
+        }
+        if (transferredOn == null || transferredOn.isAfter(LocalDate.now(clock))
+                || transferredOn.isBefore(asset.inServiceOn())) {
+            throw new IllegalArgumentException("Transfer date must be on or after service and not in the future.");
+        }
+        ensureOpenAssetPeriod(entityId, transferredOn.withDayOfMonth(1));
+        LocalDate latestTransferOn = latestTransferDate(entityId, assetId);
+        if (latestTransferOn != null && transferredOn.isBefore(latestTransferOn)) {
+            throw new IllegalStateException("Transfer date cannot precede a later recorded asset transfer.");
+        }
+        validateCostCenter(actor, entityId, targetCostCenterId);
+        if (Objects.equals(asset.costCenterId(), targetCostCenterId)) {
+            throw new IllegalArgumentException("Asset already belongs to that cost center.");
+        }
+    }
+
+    /** Resolves the disposal estimate using the same eligibility rules as the register command. */
+    private BigDecimal disposalCarryingValue(long entityId, Asset asset, LocalDate disposedOn) {
+        long assetId = asset.id();
+        if (asset.status() != AssetStatus.IN_SERVICE) {
+            throw new IllegalStateException("Only IN_SERVICE assets can be disposed.");
+        }
+        if (disposedOn == null || disposedOn.isAfter(LocalDate.now(clock))
+                || disposedOn.isBefore(asset.inServiceOn())
+                || !disposedOn.equals(disposedOn.with(TemporalAdjusters.lastDayOfMonth()))) {
+            throw new IllegalArgumentException("Disposal is recorded at a non-future month-end on/after service.");
+        }
+        ensureOpenAssetPeriod(entityId, disposedOn.withDayOfMonth(1));
+        LocalDate monthStart = disposedOn.withDayOfMonth(1);
+        if (exists("""
+                SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on > ?
+                """, entityId, assetId, monthStart)) {
+            throw new IllegalStateException("Asset cannot be disposed before a later recorded depreciation preview.");
+        }
+        List<DepreciationPreview> depreciation = jdbc.query("""
+                SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                    AND period_starts_on = ?
+                """, DEPRECIATION_ROW, entityId, assetId, monthStart);
+        BigDecimal carryingValue;
+        if (depreciation.isEmpty()) {
+            if (requiresDepreciationPreview(entityId, asset, monthStart)) {
+                throw new IllegalStateException("Approve the disposal-month depreciation preview before disposal.");
+            }
+            carryingValue = carryingBefore(entityId, asset, monthStart);
+        } else if (depreciation.getFirst().status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
+            throw new IllegalStateException("Approve the disposal-month depreciation preview before disposal.");
+        } else {
+            carryingValue = depreciation.getFirst().closingCarryingValue();
+        }
+        return carryingValue;
     }
 
     @Override
@@ -789,10 +898,18 @@ public class JdbcAssetService implements AssetService {
                 ORDER BY id
                 """, (rs, row) -> rs.getLong("id"), entityId, periodEndsOn, periodStartsOn);
         for (Long assetId : assets) {
-            if (!exists("""
-                    SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
-                        AND period_starts_on = ? AND status = 'APPROVED_PREVIEW'
-                    """, entityId, assetId, periodStartsOn)) {
+            List<DepreciationPreview> depreciation = jdbc.query("""
+                    SELECT * FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?
+                        AND period_starts_on = ?
+                    """, DEPRECIATION_ROW, entityId, assetId, periodStartsOn);
+            if (!depreciation.isEmpty()) {
+                if (depreciation.getFirst().status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
+                    throw new IllegalStateException("Approve every eligible asset depreciation preview before close.");
+                }
+                continue;
+            }
+            Asset asset = requireAsset(entityId, assetId);
+            if (requiresDepreciationPreview(entityId, asset, periodStartsOn)) {
                 throw new IllegalStateException("Approve every eligible asset depreciation preview before close.");
             }
         }
@@ -977,6 +1094,23 @@ public class JdbcAssetService implements AssetService {
                 revision.method(), revision.decliningAnnualRate());
     }
 
+    private boolean requiresDepreciationPreview(long entityId, Asset asset, LocalDate periodStart) {
+        LocalDate firstServiceMonth = asset.inServiceOn().withDayOfMonth(1);
+        LocalDate nextExpected = nextExpectedPeriod(entityId, asset.id(), firstServiceMonth);
+        if (nextExpected.isBefore(periodStart) && hasDepreciationMonth(entityId, asset, nextExpected)) {
+            throw new IllegalStateException("Approve the missing eligible depreciation preview for "
+                    + nextExpected + " before continuing.");
+        }
+        return hasDepreciationMonth(entityId, asset, periodStart);
+    }
+
+    private boolean hasDepreciationMonth(long entityId, Asset asset, LocalDate periodStart) {
+        LocalDate firstServiceMonth = asset.inServiceOn().withDayOfMonth(1);
+        Estimates estimates = estimatesFor(entityId, asset, periodStart);
+        LocalDate lifeEndsOn = firstServiceMonth.plusMonths(estimates.usefulLifeMonths());
+        return periodStart.isBefore(lifeEndsOn);
+    }
+
     private BigDecimal carryingBefore(long entityId, Asset asset, LocalDate periodStart) {
         BigDecimal depreciation = sum("""
                 SELECT COALESCE(SUM(depreciation_amount), CAST(0 AS DECIMAL(19, 2)))
@@ -1076,6 +1210,46 @@ public class JdbcAssetService implements AssetService {
 
     private boolean exists(String sql, Object... parameters) {
         return !jdbc.queryForList(sql, Long.class, parameters).isEmpty();
+    }
+
+    /** Holds the acquisition mutex until commit or rollback so retries observe the committed business key. */
+    private void lockAcquisitionRegistrationUntilTransactionCompletes() {
+        acquisitionRegistrationLock.lock();
+        try {
+            if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+                throw new IllegalStateException("Asset acquisition registration requires an active transaction.");
+            }
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    acquisitionRegistrationLock.unlock();
+                }
+            });
+        } catch (RuntimeException ex) {
+            acquisitionRegistrationLock.unlock();
+            throw ex;
+        }
+    }
+
+    /** Returns the initial assignment preserved by the first immutable transfer, or the acquisition assignment. */
+    private Long originalAcquisitionCostCenter(long entityId, Asset asset) {
+        List<Long> origins = jdbc.query("""
+                SELECT from_cost_center_id FROM assets_transfer WHERE entity_id = ? AND asset_id = ?
+                ORDER BY id LIMIT 1
+                """, (rs, row) -> rs.getObject("from_cost_center_id", Long.class), entityId, asset.id());
+        return origins.isEmpty() ? asset.costCenterId() : origins.getFirst();
+    }
+
+    /** Returns the latest effective date in an asset's transfer history. */
+    private LocalDate latestTransferDate(long entityId, long assetId) {
+        List<LocalDate> latest = jdbc.query("""
+                SELECT MAX(transferred_on) AS latest_transfer_on FROM assets_transfer
+                WHERE entity_id = ? AND asset_id = ?
+                """, (rs, row) -> {
+            java.sql.Date date = rs.getDate("latest_transfer_on");
+            return date == null ? null : date.toLocalDate();
+        }, entityId, assetId);
+        return latest.getFirst();
     }
 
     private BigDecimal sum(String sql, Object... parameters) {

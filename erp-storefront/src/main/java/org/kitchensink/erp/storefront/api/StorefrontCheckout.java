@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.storefront.api;
 
@@ -7,7 +8,9 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Historical, non-posting checkout and payment-outcome simulation.
+ * Immutable historical, non-posting checkout snapshot. Exact retries return the same record; changing terms or
+ * payment outcome with the same entity/persona request key is rejected. A later payment attempt after a decline
+ * requires a new request key and creates a separate snapshot.
  * @param id persistent entity-scoped identifier
  * @param requestKey caller-supplied retry key scoped to entity and persona
  * @param accountId optional CRM customer identifier
