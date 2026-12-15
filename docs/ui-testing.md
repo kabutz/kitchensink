@@ -171,6 +171,37 @@ The shared responsive-table fallback handles other unwrapped module tables
 without changing feature-owned templates. No Accounting-specific template
 change is pending.
 
+## Issue #251: sidebar navigation state
+
+The shared navigation toggle now declares its controlled sidebar and a default
+`aria-expanded` state. The local shell script synchronizes that state with the
+desktop collapsed preference, mobile offcanvas events and viewport resizing.
+On Java 25.0.5.1, the focused command
+`./mvnw -B -pl erp-app -am -Dtest=UiWebTest -Dsurefire.failIfNoSpecifiedTests=false test`
+passed all 9 tests with 0 failures, errors or skips. The packaged named-module
+application started on port 8081 with an isolated H2 database; it bound to
+`0.0.0.0` inside the UI container for browser access, and no ports were
+published externally. Flyway applied all 67 migrations.
+
+Python Playwright connected to Chromium 160.0.8195.19 and checked the packaged
+dashboard at 360, 768, 1024, 1440 and 1920 CSS-pixel widths, plus 720 CSS pixels
+at DPR 2 (a 200%-zoom-equivalent viewport). All six viewports had no horizontal
+document or body overflow and showed the expected default sidebar state. The
+mobile navigation became available in the accessibility tree when opened. At
+390x844, keyboard-only checks confirmed visible 3px skip-link focus, Tab order
+to the navigation toggle, Enter and Space opening the mobile sidebar, Escape
+closing it and restoring focus, and Space toggling a navigation disclosure.
+At 1440x900, Space collapsed and Enter expanded the desktop sidebar with
+`aria-expanded` synchronized. No browser page errors occurred.
+
+Actual screenshots from packaged revision `e7d65b5`:
+`docs/screenshots/ui-sidebar-251-e7d65b5-360.png`,
+`docs/screenshots/ui-sidebar-251-e7d65b5-mobile-open.png`,
+`docs/screenshots/ui-sidebar-251-e7d65b5-1024.png` and
+`docs/screenshots/ui-sidebar-251-e7d65b5-1440.png`. The standalone Node syntax
+check was not available because Node is not installed in this environment;
+the shell script executed in Chromium during the checks above.
+
 ## KS-30-005 packaged resources and notification contrast
 
 Use Java 25 and Python 3 (standard library only). From the repository root:

@@ -119,6 +119,15 @@ class UiWebTest {
     }
 
     @Test
+    void sharedNavigationToggleDeclaresItsControlledSidebarAndInitialState() throws Exception {
+        Response response = get("/dashboard");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("aria-controls=\"ks-sidebar\""));
+        assertTrue(response.body().contains("aria-expanded=\"true\""));
+    }
+
+    @Test
     void localThemeAndBrandAssetsAreServed() throws Exception {
         Response css = get("/kitchensink/css/ks-theme.css");
         Response moduleCss = get("/kitchensink/css/ks-module-pages.css");
