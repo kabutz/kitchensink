@@ -14,6 +14,9 @@ Declarations below are quoted from the artifact POM or a locally resolved
 parent POM and may be inaccurate or incomplete. Upstream license files,
 attributions, transitive notices and obligations require separate review.
 Build plugins and standalone module resolution are not covered by this table.
+The five priority shipped components assessed for exact-version evidence are
+covered by the [compatibility report](third-party-compatibility.md); this does
+not complete the review of the remaining artifacts.
 
 | Artifact | Observed scopes | POM-declared license (source) | Runtime JAR |
 | --- | --- | --- | --- |
