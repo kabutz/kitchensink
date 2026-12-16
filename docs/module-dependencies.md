@@ -37,7 +37,7 @@ Its direct first-party JPMS edges are:
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
 | demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
 | app | foundation, platform, crm, catalog, manufacturing, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
-| acceptance-tests | app, accounting, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, receivables, sales |
+| acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury |
 
 Maven tests run `ModuleRegistrationConsistencyTest` in `erp-app` to verify every
 registered JPMS edge against this table, check app Maven/JPMS/configuration
