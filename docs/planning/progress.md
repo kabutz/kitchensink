@@ -3,6 +3,36 @@
 
 AI-generated educational example. Not production software.
 
+## Current refresh — 2026-12-16
+
+The current queues and review gates supersede the historical publication tables
+below. See [the integrated dependency/draft refresh](reconciliation-refresh-2026-12-16.md)
+and its saved native-graph snapshot. Source cutoff:
+`3a77b5b2c754cdfad08219c9b207a9f0065ed41f`.
+
+- Reconciled integrated Manufacturing/graph work and promoted the genuinely
+  unblocked Service registration, CRM packaged evidence and release-candidate
+  verification; agents have already completed/submitted these bounded tasks.
+- Completed user-approved forward-only repairs on existing PRs #289/#291/#488.
+  Projected integration verification passed: 39 Payables tests, 24 Treasury tests
+  and both corrected packaged acceptance cases. Issues #135/#143/#11 are review.
+- Distinguished authored proposals from remaining author work across the six
+  original draft PRs. Exact affected-owner acceptance remains required; removing
+  a draft flag never publishes an API.
+- Published #490/#491/#492 for actual WIP/payroll corrections and the missing
+  executable Treasury lifecycle; #498/#500 already submit the first two.
+- Published #501–#515 for actual appointment/approval-source reviews, concrete
+  Service/Quality/subscription author corrections and exact corrected-revision
+  asset/WIP/payroll reviews. These preserve all original implementation gates.
+- Core's explicit #477 acceptance releases only the bounded QA graph handoff
+  #479. Completed checkout REVISE reviews release the existing author correction
+  #483, while paid/refund producers and scenarios stay blocked.
+- Planning dependency reconciliation and draft triage are continuous standing
+  responsibilities. No master changes, PR merges, force pushes or application
+  business implementation were performed by Planning.
+
+## Historical publication baseline
+
 Live GitHub verification: master `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`; 261 permanent issue mappings through issue #265.
 
 ## Published modules
