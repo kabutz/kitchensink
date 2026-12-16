@@ -835,7 +835,8 @@
     "head": "83ac13aaacf2e51f21faa8e39323d0318fa9afa8",
     "status": "",
     "upstream": "origin/feature/qa",
-    "owner_completed_path_migration_observed": true
+    "owner_completed_path_migration_observed": true,
+    "git_administrative_directory": ".git/worktrees/kitchensink-junie-qa"
   },
   "other_agent_local_refs_unchanged": true,
   "legacy_refs": [
@@ -1025,6 +1026,7 @@
   "notes": [
     "On resumption after owner confirmation, Mac path/home had already been renamed, were clean and at merged master; Planning verified them and advanced only their existing remote home by normal fast-forward push.",
     "Legacy home refs were already retired before this resumption; verified three existing remote archives retain all recorded legacy commits; no branch deletion/reset/worktree move was performed by Planning in this cutover.",
-    "Unpublished Planning inputs and unrelated IDE edits preserved in a retained local Git stash; only IDE changes restored afterward. No master or other agent ref was updated by Planning."
+    "Unpublished Planning inputs and unrelated IDE edits preserved in a retained local Git stash; only IDE changes restored afterward. No master or other agent ref was updated by Planning.",
+    "Retained internal Git worktree administrative ID kitchensink-junie-qa is intentional; registered directory, home branch and upstream are qa. No active IDE launch/run configuration contains the old home/path."
   ]
 }

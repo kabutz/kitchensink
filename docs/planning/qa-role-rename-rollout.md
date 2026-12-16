@@ -277,3 +277,11 @@ its physical workspace/Maven compatibility keys, saved login and seven other
 services. The remaining audit gap is any Projects v2 role option/filter:
 owner verification or `read:project` access is required. No new approval of
 the completed repository/GitHub/Mac migration is needed.
+
+The moved Mac checkout's internal `.git` pointer still uses administrative ID
+`kitchensink-junie-qa` under the common Git directory. This is Git's retained
+worktree identity after a move, not an old path/role/branch; the registered
+working directory and upstream are canonical. It is intentionally retained to
+preserve worktree metadata/reflogs. No IDE launch/run configuration with the old
+QA home/path was found in the migrated checkout, and no manual Git metadata
+rename is needed.
