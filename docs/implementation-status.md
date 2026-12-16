@@ -50,7 +50,8 @@ is not a production security boundary or an ERP feature baseline.
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sample/recall previews, issue #335's persisted nonconformance/CAPA/supplier history through V15001–V15002, and issue #362's receipt-linked finding-only inspection plans/results through V15003–V15004; all 31 Quality tests pass, and findings do not release or quarantine stock. Service includes delivered-shipment installed assets, tickets/SLA, maintenance, RMA/candidate history and issue #170's Inventory-backed ticket parts links through V16001–V16007; all 77 Service tests pass, with Inventory as the sole physical/FIFO-cost owner. Root/app registration and fresh/previous-`V25001` schema verification remain Core/Integration gates under the configured out-of-order policy. |
+| manufacturing, quality | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sample/recall previews, issue #335's persisted nonconformance/CAPA/supplier history through V15001–V15002, and issue #362's receipt-linked finding-only inspection plans/results through V15003–V15004; all 31 Quality tests pass, and findings do not release or quarantine stock. |
+| service | PARTIAL: registered in the root reactor and canonical app through V16001–V16007. Includes delivered-shipment installed assets, tickets/SLA, maintenance, RMA/candidate history, Inventory-backed ticket-part links, and issue #544's entity-scoped RMA workbench. All 82 Service tests pass; canonical app RMA route and CSRF behavior pass focused web tests. Inventory remains the sole physical/FIFO-cost owner; previous-`V25001` upgrade verification remains a Core/Integration gate under the configured out-of-order policy. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
@@ -127,6 +128,25 @@ Integration have not approved the required migration plan.
 pre-existing missing SPDX header in unchanged `scripts/look-for-issues.sh`
 (reported once for the working tree and once for the staged index); see issue
 #337. All new Service files carry the required license/provenance headers.
+### Service RMA workbench — issue #544 — 2026-12-16
+
+`ServiceRmaController` and the `service/rmas` templates now provide
+entity-scoped literal/status search and paging, source-ticket detail, immutable
+warranty/estimate/candidate displays, and append-only RMA history. Administrators
+can open an RMA from a non-cancelled same-entity ticket and submit only the
+transition allowed by its current state; viewers remain read-only. The existing
+Service, Catalog and Platform contracts own validation, lifecycle, evidence and
+audit. RMA actions do not create stock, repair scheduling, billing or accounting
+effects.
+
+Java 25 `./mvnw -pl erp-service -am test` passed all 82 Service tests (0
+failures, errors or skips). `./mvnw -pl erp-app -am
+-Dtest=UiWebTest,PlatformAdministrationReachabilityWebTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 12 tests across 26
+reactor projects, including canonical app RMA rendering and CSRF rejection of a
+tokenless POST. Previous-`V25001` upgrade verification remains a Core/Integration
+gate; this issue adds no migration.
+
 ### Service billable-work source contract — issue #399 — 2026-12-15
 
 Service inspection confirms that tickets, part-consumption movements and

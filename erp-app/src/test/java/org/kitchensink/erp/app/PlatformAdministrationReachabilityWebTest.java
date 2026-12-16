@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Verifies rendered persona and organization-unit administration actions reach their HTTP handlers. */
+/** Verifies rendered persona, organization-unit and Service RMA actions reach their HTTP handlers. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:platform_administration_reachability_test;DB_CLOSE_DELAY=-1"
 })
@@ -81,6 +81,37 @@ class PlatformAdministrationReachabilityWebTest {
         assertEquals(200, viewerUnitSearch.statusCode(), viewerUnitSearch.body());
         assertTrue(viewerUnitSearch.body().contains("WEB-REACH-UNIT - Reachable unit"));
         assertFalse(viewerUnitSearch.body().contains("action=\"/units\""));
+    }
+
+    /** Service RMA forms render the global CSRF token and reject missing or invalid tokens. */
+    @Test
+    void serviceRmaFormRetainsCanonicalApplicationCsrfProtection() throws Exception {
+        Response dashboard = get("/", null);
+        assertEquals(200, dashboard.statusCode(), dashboard.body());
+        Response selectedAdmin = post("/persona", dashboard.cookie(),
+                form(csrfToken(dashboard.body()), "persona", "admin"));
+        assertEquals(302, selectedAdmin.statusCode(), selectedAdmin.body());
+
+        Response rmaPage = get("/service/rmas", selectedAdmin.cookie());
+        assertEquals(200, rmaPage.statusCode(), rmaPage.body());
+        assertTrue(rmaPage.body().contains("Open a return request"));
+        String csrfToken = csrfToken(rmaPage.body());
+        Response denied = post("/service/rmas", selectedAdmin.cookie(),
+                "requestKey=csrf-check&reference=RMA-CSRF-CHECK&ticketId=999999"
+                        + "&reason=CSRF+check&priceEvidenceReference=PRICE-CSRF"
+                        + "&laborHours=1&laborHourlyCharge=1");
+        assertEquals(403, denied.statusCode(), denied.body());
+        Response invalid = post("/service/rmas", selectedAdmin.cookie(), form("invalid-token",
+                "requestKey", "csrf-invalid-check", "reference", "RMA-CSRF-INVALID", "ticketId", "999999",
+                "reason", "Invalid CSRF check", "priceEvidenceReference", "PRICE-CSRF",
+                "laborHours", "1", "laborHourlyCharge", "1"));
+        assertEquals(403, invalid.statusCode(), invalid.body());
+
+        Response accepted = post("/service/rmas", selectedAdmin.cookie(), form(csrfToken,
+                "requestKey", "csrf-check", "reference", "RMA-CSRF-CHECK", "ticketId", "999999",
+                "reason", "CSRF check", "priceEvidenceReference", "PRICE-CSRF",
+                "laborHours", "1", "laborHourlyCharge", "1"));
+        assertEquals(302, accepted.statusCode(), accepted.body());
     }
 
     /** Performs a GET using the test server's local address. */
