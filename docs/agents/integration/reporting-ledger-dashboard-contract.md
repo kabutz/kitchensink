@@ -1,15 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Proposed Reporting contract: ledger dashboard
+# Reporting contract: ledger dashboard
 
 AI-generated educational example. Not production software.
 
-**Status: PROPOSED — not accepted or registered.** This is a read-only first
-slice for review, not a claim that the Reporting module, dashboard, or KPI suite
-exists. Core #346 accepted the phase-one graph and repeatable-read feasibility
-but requested the cumulative-result clarification; Finance #347 conditionally
-accepted the remaining Accounting semantics and requested the same clarification.
-This revision remains proposed until both explicitly accept its exact wording;
-#216 must remain blocked until then.
+**Current contract status: ACCEPTED.** Core #455 and Finance #456 accepted the
+exact proposal revision `41295f2cb09c20303da4888ba097763d12b31af0`, merged in
+PR #418 and integrated at `origin/master` `79da33b94326902f81ed86ed0e7817e370f85fd3`.
+The behavioral contract below remains normative; proposal-era review details
+are historical. Issue #216 adds the standalone query module; root reactor and
+application registration remain Core issue #360's follow-up.
 
 ## Existing public behavior
 
@@ -74,14 +73,10 @@ public record FinancialDashboard(LegalEntity entity, LocalDate startsOn,
 The API is a query only: it does not persist snapshots, write audit records,
 post journals, or modify source modules. It calls the two public Accounting
 queries and the Platform entity query; it never queries foreign tables. A
-successful response must preserve the exact entity and dates supplied, and
-both statements must match the requested entity and the entity's functional
-currency. The response is assembled in one read-only transaction; a
-repeatable-read snapshot is proposed so concurrent postings cannot make its
-components observe different committed states. Core #346 confirms the design
-is technically feasible with the current wiring, subject to the transaction
-boundary below; no Reporting snapshot behavior exists until implementation
-and its concurrent-posting test are integrated.
+successful response preserves the exact entity and dates supplied, and both
+statements match the requested entity and functional currency. The service
+executes all component reads in one read-only repeatable-read transaction of
+its own, so it does not join a weaker ambient transaction.
 
 ### Transaction boundary evidence
 
@@ -96,15 +91,15 @@ bean or application-defined transaction-manager bean was found;
 `JdbcTemplate` into `JdbcPlatformService`. `AccountingConfiguration` injects
 that same auto-configured `JdbcTemplate` and `PlatformService` into
 `JdbcAccountingService`; both the entity lookup and statement queries use it.
-A future `ReportingService.financialDashboard` must be a public proxied
+`ReportingService.financialDashboard` is a public proxied
 `@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)` entry
-point, with all component reads joining the same transaction. Do not use
-`REQUIRES_NEW` between reads or join a weaker ambient transaction. The future
-implementation must test a posting committed between component reads and
-prove one repeatable-read snapshot; this proposal does not claim that behavior
-is implemented or tested. `spring.aop.proxy-target-class=false` selects
-interface-based proxies, so the public `ReportingService` interface is the
-transaction boundary callers must enter through.
+point with `Propagation.REQUIRES_NEW` for the whole dashboard operation. All
+component reads join that one transaction; no new transaction is opened
+between reads. Its H2 regression commits a posting between the P&L and balance
+sheet reads while the caller has a `READ_COMMITTED` transaction, then verifies
+the dashboard still reports the original repeatable-read snapshot.
+`spring.aop.proxy-target-class=false` selects interface-based proxies, so the
+public `ReportingService` interface is the transaction boundary callers enter.
 
 ## Semantics and validation
 
@@ -138,9 +133,10 @@ transaction boundary callers must enter through.
   copies its rows. No broader pageable report or export API is proposed until
   its sort, filter, pagination, and consistency behavior is specified.
 
-## Initial acceptance expectations
+## Behavioral acceptance and deferred packaging
 
-Add focused service and named-module distribution tests after registration:
+The standalone module covers the service behaviors below. Application
+registration and packaged distribution acceptance remain with Core issue #360:
 
 1. For an entity with no journals, request a valid date range and assert the
    exact entity/currency/date fields, zero P&L totals, zero balance check, and
@@ -170,44 +166,26 @@ requires additional owned public read contracts and separately documented
 denominators, date cutoffs, entity/currency semantics, and tests. Do not query
 their module tables to fill gaps.
 
-## Proposed registration and owner decisions
+## Registration status and owner decisions
 
-- Proposed Maven artifact `org.kitchensink.erp:erp-reporting` and JPMS module
-  `org.kitchensink.erp.reporting`. The first query slice proposes only the
-  direct first-party dependencies Foundation, Platform, and Accounting. They
-  are permitted by spec 24; that specification lists allowed edges, not
-  mandatory dependencies, so this slice does not require unused modules.
+- The standalone Maven artifact is `org.kitchensink.erp:erp-reporting`, with
+  JPMS module `org.kitchensink.erp.reporting`. Its direct first-party
+  dependencies are Foundation, Platform, and Accounting, all permitted by
+  spec 24.
 - The exported API exposes `Actor` (Foundation), `LegalEntity` (Platform), and
-  `FinancialStatement` (Accounting). The proposed JPMS descriptor therefore
-  uses `requires transitive` for those three modules so consumers can read all
-  public API types. Current `erp-accounting/module-info.java` has a transitive
-  Foundation edge and a direct Platform edge; `erp-app/module-info.java`
-  directly requires Foundation, Platform, and Accounting. These existing
-  edges do not register Reporting: the root POM and app descriptor currently
-  contain no Reporting module or requirement. Core must accept this exact
-  consumer-readability choice before a later registration change.
-- Export only `org.kitchensink.erp.reporting.api`; keep composition and web
-  implementation packages internal. The initial query requires no schema or
-  migration; reserve `V24001`–`V24999` for a later persisted report/export job
-  only if an accepted requirement needs persistence.
-- No dashboard route is proposed until app registration and UI ownership agree
-  on navigation and the intended no-data presentation. Future exports must
-  serialize the same authorized DTO/query results, not run parallel SQL.
-- **Core:** review at source `36e157b8279631426c3d2291664a0cc70de3d82f`
-  accepted the phase-one dependency subset and repeatable-read design as
-  technically feasible, while requiring the cumulative-result clarification.
-  This exact revision still needs explicit acceptance; registration and app
-  composition remain later work.
-- **Finance:** review at source `a2e13184e51acdba656fe682c559585e868d0d1e`
-  conditionally accepted the remaining statement semantics and required the
-  same cumulative-result correction. This exact revision still needs explicit
-  acceptance. Any display omission or relabel remains a separate UI decision.
-- **UI:** review eventual screen, printable HTML, and CSV work after the query
-  contract is accepted; no UI behavior is claimed by this proposal.
+  `FinancialStatement` (Accounting); its descriptor uses `requires transitive`
+  for those three modules. Only `org.kitchensink.erp.reporting.api` is
+  exported; Spring composition remains internal.
+- Spring Boot auto-configuration metadata is included in the standalone
+  module. Root reactor and application registration remain owned by Core issue
+  #360 and are deliberately outside Integration issue #216.
+- The first query requires no schema or migration. No dashboard route, export,
+  or broader KPI is included; future UI/export work must use the authorized
+  DTO/query results and receive separate ownership and acceptance.
+- Core #455 and Finance #456 accepted the exact contract revision recorded
+  above; the cumulative `CURRENT-RESULT` clarification is part of that
+  accepted contract. UI review remains separate from this query module.
 
-The revised contract remains unaccepted and unregistered; no Reporting source
-or migration, module registration, UI route, or KPI implementation is included.
-The Core and Finance reviews were source/test inspections only; their comments
-report no application test execution. The revised contract SHA and explicit
-accept/revise outcomes must be recorded on #346, #347, and #216 before #216
-implementation proceeds.
+Issue #216 implements the standalone `ReportingService.financialDashboard`
+slice and its behavioral regression coverage. App registration and packaged
+distribution acceptance remain follow-up work for Core issue #360.

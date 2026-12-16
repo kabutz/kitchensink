@@ -105,10 +105,12 @@ Platform, Fulfillment and Accounting edges are all in that graph. Registration
 still waits for Finance/Logistics contract acceptance, the Fulfillment UI route
 handoff, available module source and a verified migration plan. Workflow's
 reserved migration range is V23001–V23999; no Workflow migration exists.
-Integration has also proposed a read-only ledger dashboard in
-`docs/agents/integration/reporting-ledger-dashboard-contract.md`, with direct
-edges Foundation, Platform and Accounting and no migration requirement. It
-remains unaccepted and unregistered.
+Integration's read-only ledger dashboard contract in
+`docs/agents/integration/reporting-ledger-dashboard-contract.md` is accepted,
+and the standalone `erp-reporting` module now implements its first service
+slice with direct Foundation, Platform and Accounting edges and no migration.
+It remains outside the root reactor and application composition until Core
+issue #360 registers the verified module.
 
 ## Shared public contracts
 
