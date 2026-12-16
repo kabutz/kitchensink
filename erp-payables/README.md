@@ -72,6 +72,23 @@ as-of date and the canonical invoice-ID set; exact retries return the existing
 proposal, while changed payloads reject. Existing proposals without a stored
 hash are checked against their saved header and lines on retry.
 
+## Functional-currency posting boundary
+
+Expense and purchase-order invoices may be drafted, matched and approved in
+their transaction currency, but `postInvoice` rejects a currency different
+from the legal entity's functional currency before creating a journal or
+changing the AP invoice. New `recordPayment` postings enforce the same rule;
+exact retries of an existing payment source key are resolved first and remain
+idempotent. Payment proposal execution uses `recordPayment`, so a foreign-
+currency proposal stays DRAFT and creates no payment, allocation, journal or
+success audit event. Payables does not convert or re-denominate amounts.
+
+This boundary does not rewrite historical invoices, payments or journals.
+Supplier credits remain the existing correction path for posted invoices, and
+there is no separate supplier-refund API. Posting a credit against a legacy
+foreign-currency invoice is not converted or newly blocked by this change; an
+accepted FX/correction policy for those records remains separate work.
+
 ## Calculations
 
 Money uses two decimal places and HALF_UP. Quantities use six decimals.

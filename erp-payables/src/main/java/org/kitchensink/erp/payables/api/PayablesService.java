@@ -69,7 +69,9 @@ public interface PayablesService {
      * INPUT_VAT and credit AP gross. The invoice retains the Accounting journal ID. Paired
      * receipt-accrual creation remains Workflow/Inventory's job. A generic Accounting journal
      * reversal is ledger-only and does not change this AP invoice or its open balance; use a
-     * posted supplier credit note for an AP subledger correction.
+     * posted supplier credit note for an AP subledger correction. Posting rejects an invoice
+     * whose currency differs from the entity's functional currency; no implicit FX conversion is
+     * applied, and the approved invoice remains unchanged.
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -110,7 +112,9 @@ public interface PayablesService {
 
     /**
      * Creates and posts a supplier payment atomically (Dr AP / Cr CASH).
-     * Status starts UNALLOCATED with remaining equal to amount. Idempotent on sourceKey.
+     * Status starts UNALLOCATED with remaining equal to amount. Idempotent on sourceKey. A new
+     * payment must use the entity's functional currency; exact retries of existing source keys are
+     * returned before this new-posting check. No implicit FX conversion is applied.
      */
     long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
                        long supplierAccountId, BigDecimal amount, String currency,
@@ -174,7 +178,8 @@ public interface PayablesService {
      * Creates a non-PO expense invoice (DRAFT, match MATCHED). Lines are exclusive net amounts
      * with Pricing tax. Post path: Dr EXPENSE / Dr INPUT_VAT / Cr AP (no receipt accrual).
      * Idempotent on entity + sourceKey for an identical payload, including the document reference;
-     * changed payloads are rejected.
+     * changed payloads are rejected. A foreign-currency draft may be retained, but posting requires
+     * the entity's functional currency.
      */
     long createExpenseInvoice(Actor actor, long entityId, String reference, String sourceKey,
                               long supplierId, LocalDate invoiceDate, String supplierInvoiceNumber,
@@ -193,7 +198,9 @@ public interface PayablesService {
 
     /**
      * Executes a DRAFT proposal: recordPayment(s) for line totals and allocatePayment each line.
-     * Blocked when any invoice is disputed or open balance changed since proposal creation.
+     * Blocked when any invoice is disputed or open balance changed since proposal creation. A
+     * proposal in a currency different from the entity's functional currency is rejected without
+     * changing the proposal or creating payment, allocation, or journal effects.
      */
     long executePaymentProposal(Actor actor, long entityId, long proposalId,
                                 String paymentReference, String paymentSourceKey,
