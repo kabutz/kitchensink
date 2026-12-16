@@ -912,6 +912,7 @@ class DistributionIT {
                     usageBody.substring(0, usageBody.lastIndexOf("_csrf="))
                             + "_csrf=" + csrf(workbench.body())).statusCode());
             workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            assertNoInvoicesInCurrentEntity(client, base);
             assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
                     "throughDate=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
             workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
@@ -920,6 +921,7 @@ class DistributionIT {
             assertTrue(teachingPreviews.contains("36.00 EUR"), teachingPreviews);
             assertTrue(teachingPreviews.contains("PREVIEW"), teachingPreviews);
             assertTrue(workbench.body().contains("No invoice was posted."), workbench.body());
+            assertNoInvoicesInCurrentEntity(client, base);
             assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
                     "throughDate=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
             workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
@@ -957,7 +959,7 @@ class DistributionIT {
             String persistedPreviews = persistedPreviewSection(persisted.body());
             assertTrue(persistedPreviews.contains("36.00 EUR"), persistedPreviews);
             assertTrue(persistedPreviews.contains("PREVIEW"), persistedPreviews);
-            assertTrue(persisted.body().contains("No invoice was posted."), persisted.body());
+            assertNoInvoicesInCurrentEntity(client, base);
             assertEquals(302, post(client, base.resolve("/subscriptions/usage"),
                     "contractId=" + teachingContractId + "&periodStart=" + startsOn
                             + "&sourceKey=SUB-TEACH-METER-001&quantity=12&recordedOn=" + today
@@ -968,6 +970,7 @@ class DistributionIT {
             persisted = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
             assertTrue(persisted.body().contains("0 new renewal preview(s) created."), persisted.body());
             assertTrue(persistedPreviewSection(persisted.body()).contains("36.00 EUR"), persisted.body());
+            assertNoInvoicesInCurrentEntity(client, base);
 
             dashboard = get(client, base);
             assertEquals(302, post(client, base.resolve("/entity/select"),
@@ -983,6 +986,15 @@ class DistributionIT {
         } finally {
             stop(server);
         }
+    }
+
+    /** Verifies durable non-posting behavior through the current entity's public invoice search. */
+    private static void assertNoInvoicesInCurrentEntity(HttpClient client, URI base) throws Exception {
+        HttpResponse<String> invoices = get(client, base.resolve("/receivables"));
+        assertEquals(200, invoices.statusCode(), invoices.body());
+        assertFalse(invoices.body().contains("class=\"alert alert-danger\""), invoices.body());
+        assertFalse(Pattern.compile("href=\"/receivables/invoices/\\d+\"")
+                .matcher(invoices.body()).find(), invoices.body());
     }
 
     /**
