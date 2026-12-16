@@ -6,6 +6,7 @@ AI-generated educational example. Not production software.
 **Work package:** KS-19-007 / issue #29
 **Status:** Finance proposal; not approved or available to consumers.
 **Baseline audited:** `772bd1a4362bd20c0939d1e8b13c287d708f0564`
+**Reversal correction checked against:** `79da33b94326902f81ed86ed0e7817e370f85fd3`
 
 This record defines Finance's proposed posting semantics for a future
 Assets/Workflow integration. It does not add a posting API, change the existing
@@ -227,6 +228,10 @@ public interface FixedAssetPostingWorkflowService {
 }
 ```
 
+In this proposal, `reversePosting` is defined only for a capitalization
+posting. It does not reverse the AP source journal; reversal semantics for
+depreciation, impairment and disposal require separate owner decisions.
+
 `FixedAssetPostingResult` should expose the stable result ID, entity/asset,
 event kind, source type/reference, posting date, functional currency, exact
 amount, source journal ID(s), and resulting Accounting journal ID(s). Lists
@@ -234,7 +239,9 @@ must be immutable. All commands validate entity ownership and administrator
 access. Stable source identities are derived from public document/event IDs,
 not caller-invented free text. The line-level key protects the aggregate
 capacity; the per-asset key provides one idempotent allocation within that
-capacity:
+capacity. For a reversal result, source type/reference report the linked
+Accounting journal's source pair; Workflow's reversal idempotency identity is
+separate and must not replace those values:
 
 | Scope | Stable identity | Purpose |
 | --- | --- | --- |
@@ -248,10 +255,20 @@ capacity:
 | Depreciation | `FA-DEPRECIATION` | `ASSET:<assetId>:PERIOD:<YYYY-MM>` |
 | Impairment | `FA-IMPAIRMENT` | `ASSET:<assetId>:IMPAIRMENT:<previewId>` |
 | Disposal | `FA-DISPOSAL` | `ASSET:<assetId>:DISPOSAL:<confirmedDisposalId>` |
-| Full posting reversal | `FA-POSTING-REVERSAL` | `POSTING:<postingId>` |
 
-Accounting validates `sourceType` against `[A-Z0-9][A-Z0-9_-]{0,19}`; each
-proposed value above conforms to that grammar and its 20-character limit.
+The table defines Accounting source identities for forward asset journals
+only. Reversal has two distinct identities: Workflow's durable idempotency
+identity is `FA-POSTING-REVERSAL` with `POSTING:<postingId>`, scoped to the
+legal entity; this pair is not an Accounting source type/reference. Workflow
+must reverse only the stored asset reclassification journal by calling
+`AccountingService.reverseJournal(actor, entityId, originalJournalId,
+reference, reversalDate, reason)`. Accounting creates the linked journal with
+the fixed source pair `REVERSAL` / `JOURNAL-<originalJournalId>`; `reference`
+is a separate unique journal reference supplied to the method. Workflow must
+persist and reuse the same reference, date and reason for an identical retry.
+Accounting validates forward `sourceType` values against
+`[A-Z0-9][A-Z0-9_-]{0,19}`; each proposed forward value above conforms to that
+grammar and its 20-character limit.
 
 Workflow owns durable line-capacity, per-asset allocation, and
 source-to-journal evidence, including the AP source journal where applicable.
@@ -301,7 +318,7 @@ expense classification only.
 | 011 — Impairment | An accepted impairment amount is `60.00`. Post Dr `IMPAIRMENT_LOSS 60.00`, Cr `ACCUMULATED_IMPAIRMENT 60.00`. Both sides equal `60.00`; future depreciation uses the Assets-approved carrying-value calculation. |
 | 012 — Disposal gain | Cost `1,200.00`, accumulated depreciation `900.00`, accumulated impairment `0.00`, net book value `300.00`. The confirmed disposal preview records estimated proceeds `350.00`; separate accepted proceeds-due evidence establishes the receivable for `350.00`. Post Dr accumulated depreciation `900.00`, Dr `ASSET_DISPOSAL_CLEARING 350.00`, Cr `FIXED_ASSET_COST 1,200.00`, Cr `ASSET_DISPOSAL_GAIN 50.00`. Debit and credit each equal `1,250.00`. A later separately evidenced settlement posts Dr `CASH 350.00`, Cr `ASSET_DISPOSAL_CLEARING 350.00`. |
 | 013 — Disposal loss | Cost `1,200.00`, accumulated depreciation `900.00`, accumulated impairment `0.00`, net book value `300.00`. The confirmed disposal preview records estimated proceeds `250.00`; separate accepted proceeds-due evidence establishes the receivable for `250.00`. Post Dr accumulated depreciation `900.00`, Dr `ASSET_DISPOSAL_CLEARING 250.00`, Dr `ASSET_DISPOSAL_LOSS 50.00`, Cr `FIXED_ASSET_COST 1,200.00`. Debit and credit each equal `1,200.00`. Cash settlement, if/when it occurs, remains a separate `250.00` cash/clearing event. |
-| 014 — Reverse reclassification | Before any depreciation, impairment or disposal, reverse example 009 in a current open period by linking the exact reversal to its original reclass journal. Post Dr `EXPENSE 1,200.00`, Cr `FIXED_ASSET_COST 1,200.00`; both sides equal `1,200.00`. AP, input tax, payment and cash remain unchanged. Preserve both journals and the original posting date; do not reopen a closed period. |
+| 014 — Reverse reclassification | Before any depreciation, impairment or disposal, call `AccountingService.reverseJournal` once for example 009's stored reclass journal (never its AP source journal) in a current open period. The linked reversal uses Accounting source pair `REVERSAL` / `JOURNAL-<originalReclassJournalId>` and a separate unique journal `reference`; Workflow's `FA-POSTING-REVERSAL` / `POSTING:<postingId>` identity is only its idempotency key. Post Dr `EXPENSE 1,200.00`, Cr `FIXED_ASSET_COST 1,200.00`; both sides equal `1,200.00`. An identical retry returns the saved result and linked journal; changed reversal data rejects. Do not create a compensating journal. AP, input tax, payment and cash remain unchanged. Preserve both journals and the original posting date; do not reopen a closed period. |
 | 015 — Split AP-line allocation | An already-posted line has net `1,200.00`, input tax `240.00`, and gross AP `1,440.00`. Allocate `750.00` to Asset A and `450.00` to Asset B. The persisted line aggregate is exactly `1,200.00`; reclass journals debit `FIXED_ASSET_COST` and credit `EXPENSE` by `750.00` and `450.00` respectively. No second AP or tax posting occurs, and remaining line capacity is `0.00`. |
 | 016 — Over-allocation | On a posted `1,200.00` net line with `750.00` already allocated, Asset B requests `450.01` while only `450.00` remains. Reject before creating a new allocation, asset evidence, journal or success audit. The committed `750.00` remains unchanged; AP and tax remain unchanged. A `450.00` request would reach, but not exceed, the line limit. |
 | 017 — Concurrent allocations and retry | On a posted `1,200.00` line with `700.00` allocated to Asset A, concurrent requests allocate `300.00` to B and `201.00` to C. If B commits first, the aggregate is `1,000.00`, `200.00` remains and C rejects; if C commits first, the aggregate is `901.00`, `299.00` remains and B rejects. Both cannot commit (`1,201.00`); the rejected request writes no allocation, asset evidence, journal or success audit. An exact concurrent retry of A's same `700.00` allocation returns the saved result and journal without increasing the aggregate; changing that payload to `701.00` rejects. If a separate Payables post wins before Workflow, its allocation attempt rolls back; an exact retry after AP commits reclassifies only. |
@@ -312,8 +329,9 @@ reconciles after both journals; 009 leaves AP/tax/payment balances unchanged
 and replays the same reclassification; 010/011 post the accepted snapshot
 amount once; 012/013 reconcile cost and contra balances, compute the exact
 gain/loss only with separate accepted proceeds-due evidence, and never debit
-`CASH` before a separate settlement source; 014 is
-the exact linked opposite of 009 and cannot reverse twice; 015 reconciles
+`CASH` before a separate settlement source; 014 reverses only 009's exact
+reclass journal through one linked Accounting reversal, leaves AP/tax/payment
+unchanged, and cannot create a second financial effect on retry; 015 reconciles
 multiple assets against one line without a second AP/tax effect; 016 rejects
 the one-cent overage without partial effects; and 017 preserves the aggregate
 limit and exact-retry identity under either serialized order; 018 records
@@ -343,20 +361,27 @@ clearing line. Settlement alone cannot derecognize the asset.
   unsupported until the AP credit and any affected allocations can be
   adjusted atomically; current AP credit posting has no fixed-asset-aware
   reversal contract, so fail closed rather than create a partial journal.
-- Reverse only through an explicit linked Accounting reversal or a balanced
-  compensating journal, with the original source/journal retained. Never
-  delete or edit a posted journal. Reverse capitalization only when dependent
-  depreciation, impairment and disposal events have first been reversed or
-  otherwise reconciled; do not leave an asset with an unsupported carrying
-  value. A closed original period is not reopened implicitly: use an authorized
-  reversal date in an open period, preserving the original posting date and
-  reason. Allow at most one full reversal per posting; the entity-scoped
-  reversal identity is `FA-POSTING-REVERSAL` plus
-  `POSTING:<postingId>`. Exact retries return its saved result, while a changed
-  reversal date or reason rejects. Account deactivation does not authorize
-  remapping a historical journal; exact reversals use Accounting's linked
-  reversal behavior, while new correction postings require currently active
-  mappings.
+- For a capitalization reversal, call `AccountingService.reverseJournal` only
+  for that posting's stored asset reclassification journal. Never reverse its
+  Payables/AP source journal, and never add a compensating journal: the linked
+  reversal is the sole financial effect. Keep the original source and journal;
+  never delete or edit a posted journal. Reverse capitalization only when
+  dependent depreciation, impairment and disposal events have first been
+  reversed under their separately accepted contracts or otherwise reconciled;
+  do not leave an asset with an unsupported carrying value. A closed original
+  period is not reopened implicitly: use an authorized reversal date in an
+  open period, preserving the original posting date and reason.
+- Workflow serializes one durable reversal per entity/posting using
+  `FA-POSTING-REVERSAL` / `POSTING:<postingId>` as an idempotency identity only;
+  it must not pass those values as Accounting source fields. Accounting's
+  linked reversal records source type `REVERSAL` and source reference
+  `JOURNAL-<originalJournalId>`; the unique journal `reference` is a separate
+  argument to `reverseJournal`. An identical retry returns the saved Workflow
+  result and same linked journal; changed reversal date, reason or reference
+  rejects without another financial effect. Account deactivation does not
+  authorize remapping a historical journal; exact reversals use Accounting's
+  linked reversal behavior, while new correction postings require currently
+  active mappings.
 - Cross-entity source, asset, preview, cost center, or journal references
   reject before writes. A role mapping from another entity is never used.
 - Unsupported legacy assets with free-text acquisition references remain
@@ -372,10 +397,10 @@ clearing line. Settlement alone cannot derecognize the asset.
 
 | Owner | State |
 | --- | --- |
-| Finance | **PENDING re-acceptance** of this corrected revision; the prior acceptance applied to SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6`. This does not make unimplemented APIs, mappings or posting flows available. |
-| Operations / Assets | **PENDING re-review** of the corrected disposal-source evidence boundary; prior feedback on SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6` is not acceptance of this revision. |
-| Integration / Workflow | **PENDING re-review** of the corrected Accounting source types and disposal evidence boundary; prior feedback on SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6` is not acceptance of this revision. |
-| Core | **PENDING re-acceptance** of this exact revision; prior feedback on SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6` is not acceptance of this revision. |
+| Finance | **PENDING decision** on this reversal correction; its REVISE decision on PR #409 SHA `c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec` is not acceptance of this revision. |
+| Operations / Assets | **PENDING decision** on this exact revision; prior disposal-source review activity does not accept the reversal correction. |
+| Integration / Workflow | **PENDING decision** on this reversal correction; its REVISE decision on PR #409 SHA `c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec` is not acceptance of this revision. |
+| Core | **PENDING decision** on this reversal correction; its REVISE decision on PR #409 SHA `c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec` is not acceptance of this revision. |
 
 Until Finance, Operations, Integration and Core explicitly accept this exact
 revision on #29 and the decision is merged, all APIs, role additions,
