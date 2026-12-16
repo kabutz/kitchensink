@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 ## Registered runtime graph
 
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
-Manufacturing, Pricing, Projects, Accounting, Workforce, Assets, Inventory,
+Manufacturing, Quality, Pricing, Projects, Accounting, Workforce, Assets, Inventory,
 Procurement, Quotations, Sales, Fulfillment, Service, Subscriptions, Storefront,
 Receivables, Payables, Treasury, Risk, Demo Data, app and acceptance-tests.
 Its direct first-party JPMS edges are:
@@ -18,6 +18,7 @@ Its direct first-party JPMS edges are:
 | crm | foundation, platform |
 | catalog | foundation, platform |
 | manufacturing | foundation, platform, catalog |
+| quality | foundation, platform, inventory, procurement, catalog |
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
@@ -36,7 +37,7 @@ Its direct first-party JPMS edges are:
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
 | demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
-| app | foundation, platform, crm, catalog, manufacturing, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
+| app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury |
 
 Maven tests run `ModuleRegistrationConsistencyTest` in `erp-app` to verify every
@@ -83,15 +84,16 @@ delegates physical stock issues to Inventory and does not write Inventory
 tables directly.
 Third-party JPMS edges are omitted from this first-party graph.
 
-## Standalone module additions in this checkout
+## Registered Quality module
 
-`erp-quality` remains outside the root reactor and canonical application. Its
-standalone POM and JPMS descriptor declare first-party dependencies on
-Foundation, Platform, Inventory and Procurement; Catalog is a static JPMS read
-used by the module's test configuration. Receipt inspection reads posted
-receipts through `InventoryService.receipt`; Procurement remains the public
-supplier identity owner. Quality writes only its own plan/results and stays
-outside the app dependency graph and Flyway locations.
+Quality is registered in the root reactor and canonical application.
+`QualityConfiguration` is explicitly imported by the app; Quality's `V15001`–
+`V15004` migrations are discovered through its unique Flyway resource path.
+Receipt inspection reads posted receipts through `InventoryService.receipt`;
+Procurement remains the public supplier identity owner. Quality writes only its
+own plan/results.
+
+## Proposed modules not yet registered
 
 Integration has proposed a shipment-posting Workflow contract in
 `docs/agents/integration/workflow-shipment-posting-contract.md`, but it is not

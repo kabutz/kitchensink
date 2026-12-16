@@ -34,6 +34,7 @@
     <module>erp-crm</module>
     <module>erp-catalog</module>
     <module>erp-manufacturing</module>
+    <module>erp-quality</module>
     <module>erp-pricing</module>
     <module>erp-projects</module>
     <module>erp-accounting</module>
