@@ -34,6 +34,8 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
+import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.config.ServiceConfiguration;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -61,7 +63,7 @@ import org.springframework.core.env.Environment;
         ProjectsConfiguration.class, AccountingConfiguration.class,
         WorkforceConfiguration.class, AssetsConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
-        FulfillmentConfiguration.class, SubscriptionConfiguration.class,
+        FulfillmentConfiguration.class, ServiceConfiguration.class, SubscriptionConfiguration.class,
         ReceivablesConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
         RiskConfiguration.class, StorefrontConfiguration.class})
 public class KitchenSinkApplication {
@@ -116,7 +118,7 @@ public class KitchenSinkApplication {
                     AssetService.class,
                     InventoryService.class, ProcurementService.class,
                     QuotationService.class, SalesService.class, FulfillmentService.class,
-                    SubscriptionService.class, ReceivablesService.class, PayablesService.class,
+                    InstalledAssetService.class, SubscriptionService.class, ReceivablesService.class, PayablesService.class,
                     TreasuryService.class, RiskService.class, StorefrontService.class}) {
                 if (!type.getModule().isNamed()) {
                     throw new IllegalStateException("Expected a named module for " + type.getName());
@@ -135,6 +137,7 @@ public class KitchenSinkApplication {
                 Module quotations = QuotationService.class.getModule();
                 Module sales = SalesService.class.getModule();
                 Module fulfillment = FulfillmentService.class.getModule();
+                Module service = InstalledAssetService.class.getModule();
                 Module subscriptions = SubscriptionService.class.getModule();
                 Module receivables = ReceivablesService.class.getModule();
                 Module payables = PayablesService.class.getModule();
@@ -226,6 +229,16 @@ public class KitchenSinkApplication {
                         || fulfillment.canRead(AccountingService.class.getModule())
                         || fulfillment.canRead(QuotationService.class.getModule())
                         || fulfillment.canRead(KitchenSinkApplication.class.getModule())
+                        || !service.canRead(PlatformService.class.getModule())
+                        || !service.canRead(CrmService.class.getModule())
+                        || !service.canRead(CatalogService.class.getModule())
+                        || !service.canRead(InventoryService.class.getModule())
+                        || !service.canRead(SalesService.class.getModule())
+                        || !service.canRead(FulfillmentService.class.getModule())
+                        || !service.canRead(Actor.class.getModule())
+                        || service.canRead(PricingService.class.getModule())
+                        || service.canRead(AccountingService.class.getModule())
+                        || service.canRead(KitchenSinkApplication.class.getModule())
                         || !subscriptions.canRead(PlatformService.class.getModule())
                         || !subscriptions.canRead(CrmService.class.getModule())
                         || !subscriptions.canRead(Actor.class.getModule())

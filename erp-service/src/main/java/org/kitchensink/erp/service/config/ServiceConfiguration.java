@@ -20,13 +20,18 @@ import org.kitchensink.erp.service.internal.JdbcServicePartConsumptionService;
 import org.kitchensink.erp.service.internal.JdbcServiceRmaService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
 import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
+import org.kitchensink.erp.service.web.MaintenancePlanController;
+import org.kitchensink.erp.service.web.ServiceController;
+import org.kitchensink.erp.service.web.ServiceTicketController;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for installed assets, maintenance, tickets, part consumption, RMAs, warranty and SLA queries. */
+/** Explicit composition for Service workflows and server-rendered pages. */
 @Configuration(proxyBeanMethods = false)
+@Import({ServiceController.class, ServiceTicketController.class, MaintenancePlanController.class})
 public class ServiceConfiguration {
     /** Creates Service configuration. */
     public ServiceConfiguration() {}
