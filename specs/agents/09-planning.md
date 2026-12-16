@@ -119,6 +119,10 @@ For every affected issue:
 
 Aim for five to ten independent ready issues per implementation role where remaining scope permits; readiness is evidence, not a quota. Prioritize prerequisites by transitive downstream reach and cross-agent impact. Publish bounded affected-owner contract reviews rather than leaving a proposed contract waiting indefinitely for unnamed sign-off. Escalate only actual unresolved owner business/financial/architectural decisions, with worked examples and explicit alternatives. Routine evidence-backed readiness corrections need no further owner approval.
 
+A completed REVISE review permits the author to correct the known findings on the existing branch/PR without waiting for every other reviewer. Keep the parent implementation blocked until the corrected contract is accepted and integrated. Preserve earlier review issues and their decisions; when a genuinely new revision needs dispatcher assignment, publish a bounded review pinned to that exact SHA after checking that nobody is already actively reviewing it. Do not duplicate implementation or count acceptance of older text as acceptance of its revision. Split separately owned producer changes explicitly. A compound review's unresolved shipment decision must not block a separately accepted production/genealogy boundary.
+
+Inspect pending PR diffs before creating a repair issue: a missing graph row or harness capability may already be included in an unmerged registration PR. Route its dependents to that actual integration step and arrange independent verification. Distinguish application blockers from stale checkout tools, browser capability and narrowly repairable PR documentation conflicts; authorize a concrete, history-preserving repair where ownership allows it.
+
 The full 2026-12-15 audit is in `docs/planning/reconciliation/2026-12-15.json`; `docs/planning/reconcile.py` validates completeness and the combined graph offline, and applies an explicitly reviewed plan with `--apply`. The publisher remains the idempotent creator of new work packages. Neither tool is an unattended readiness oracle or distributed lock.
 
 ## GitHub integration
@@ -168,3 +172,5 @@ incompatibly licensed material; report unresolved licensing questions. New
 SQL migrations require SPDX headers. Applied versioned migrations are immutable
 after the one-time licensing baseline established by issue #304. Run
 `scripts/check-licenses.sh` before submitting a pull request.
+
+**Legacy-home safety:** before synchronization, fetch `origin/master` and verify the local script matches its integrated blob. If it differs, execute the integrated script from an external temporary file using AGENTS.md §13. Never execute an obsolete script from a preserved home branch; read current instructions from `origin/master` when the home cannot fast-forward.

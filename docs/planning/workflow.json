@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/23-*.md",
   "epic": {
     "id": "KS-23",
@@ -56,10 +56,9 @@
         "docs/implementation-status.md"
       ],
       "objective": "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
-      "assessment": "There is no erp-workflow module; registration cannot precede real accepted implementation and is Core-owned, not an Integration root edit. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
       "requirements": [
-        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -100,14 +99,14 @@
       },
       "depends_on": [],
       "gates": [
-        "There is no erp-workflow module; registration cannot precede real accepted implementation and is Core-owned, not an Integration root edit."
+        "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required."
       ],
       "kind": "implementation",
       "external_depends_on": [
-        "KS-REC-016",
-        "KS-00-005"
+        "KS-REC-016"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-23-002",
@@ -172,7 +171,8 @@
       "external_depends_on": [
         "KS-07-004"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-23-003",
@@ -183,11 +183,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
-      "assessment": "Physical shipment/return evidence and Accounting journal APIs exist, but no atomic source-consumption ledger implementation is present. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "objective": "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows. Full return/receipt/WIP/cost-batch requirements are not completed by the first shipment slice. Planning must publish bounded residual cost-family implementations after accepted #361 cost/source semantics; do not release or close this whole package solely because #372 and registration land.",
+      "assessment": "The first shipment COGS slice is separate; complete stock-cost/WIP needs actual production source #377 and accepted cost semantics #361 as well as Workflow registration. No pure preview supplies authoritative WIP cost.",
       "requirements": [
-        "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows. Full return/receipt/WIP/cost-batch requirements are not completed by the first shipment slice. Planning must publish bounded residual cost-family implementations after accepted #361 cost/source semantics; do not release or close this whole package solely because #372 and registration land."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -229,13 +228,16 @@
         "KS-23-001"
       ],
       "gates": [
-        "Physical shipment/return evidence and Accounting journal APIs exist, but no atomic source-consumption ledger implementation is present."
+        "The first shipment COGS slice is separate; complete stock-cost/WIP needs actual production source #377 and accepted cost semantics #361 as well as Workflow registration. No pure preview supplies authoritative WIP cost."
       ],
       "kind": "implementation",
       "external_depends_on": [
-        "KS-REC-016"
+        "KS-REC-016",
+        "KS-REC-018",
+        "KS-REC-017"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-23-004",
@@ -247,7 +249,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Retain full recurring jobs, failure/retry/source linkage and asset/subscription journal acceptance; wait for the real producer read, agreed consumer handoff, capitalization and registered Workflow.",
-      "assessment": "Stable subscription preview consumption/tax linkage and asset capitalization are absent. Their producers are distinct and may progress independently. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Integrated #411 / 6ebc169 supplies actual entity-scoped SubscriptionService.resolveBillingSource. Tax/consumer/period invoice acceptance and asset/Workflow execution remain absent.",
       "requirements": [
         "Retain full recurring jobs, failure/retry/source linkage and asset/subscription journal acceptance; wait for the real producer read, agreed consumer handoff, capitalization and registered Workflow.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -291,16 +293,14 @@
       "depends_on": [
         "KS-23-001"
       ],
-      "gates": [
-        "Stable subscription preview consumption/tax linkage and asset capitalization are absent. Their producers are distinct and may progress independently."
-      ],
+      "gates": [],
       "kind": "implementation",
       "external_depends_on": [
-        "KS-20-008",
-        "KS-REC-030",
-        "KS-19-010"
+        "KS-19-010",
+        "KS-REC-030"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-23-005",
@@ -361,7 +361,8 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

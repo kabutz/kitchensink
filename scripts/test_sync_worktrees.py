@@ -116,6 +116,28 @@ class SyncWorktreesTest(unittest.TestCase):
         self.assert_head(repo, integrated)
         self.assert_head(other, self.initial)
 
+    def test_integrated_script_bootstraps_a_home_with_legacy_script(self):
+        scripts = self.seed / "scripts"
+        scripts.mkdir()
+        self.commit(self.seed, "scripts/sync-worktrees.sh", "echo unsafe > unsafe-marker\n")
+        self.git(self.seed, "push", "origin", "master")
+        repo = self.clone(branch="feature/ui")
+        local_master = self.git(repo, "rev-parse", "master")
+        integrated = self.commit(self.seed, "scripts/sync-worktrees.sh",
+                                 (SCRIPTS / "sync-worktrees.sh").read_text())
+        self.git(self.seed, "push", "origin", "master")
+        self.git(repo, "fetch", "origin", "refs/heads/master:refs/remotes/origin/master")
+        exported = self.root / "verified-sync.sh"
+        exported.write_text(self.git(repo, "show", "origin/master:scripts/sync-worktrees.sh"))
+        result = subprocess.run(["bash", str(exported), "--current"], cwd=repo,
+                                env=self.env, text=True, capture_output=True)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assert_head(repo, integrated)
+        self.assertEqual(local_master, self.git(repo, "rev-parse", "master"))
+        self.assertFalse((repo / "unsafe-marker").exists())
+        self.assertEqual("", self.git(repo, "status", "--porcelain"))
+        self.assertEqual("", self.git(repo, "rev-list", "--min-parents=2", "--all"))
+
     def test_dirty_tracked_staged_and_untracked_are_preserved(self):
         repos = [self.clone(kind, f"feature/{role}") for kind, role in
                  [("unstaged", "core"), ("staged", "ui"), ("untracked", "junie-qa")]]
