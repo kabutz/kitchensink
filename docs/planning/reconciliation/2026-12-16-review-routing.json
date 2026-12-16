@@ -1,0 +1,173 @@
+[
+  {
+    "number": 364,
+    "role": "operations",
+    "status": "blocked",
+    "dependencies": [
+      503,
+      504
+    ],
+    "removed": [],
+    "added": [
+      503,
+      504
+    ],
+    "reason": "Operations has published an actual ownership/approval-source proposal. Concrete Core and Integration reviews are now dispatcher-ready; no need to wait for unnamed owners. Approval-event identity, original-amount reversal correlation and absent expense-correction producer remain real gates; #378 is not ready.",
+    "result": "reconciled"
+  },
+  {
+    "number": 396,
+    "role": "operations",
+    "status": "blocked",
+    "dependencies": [
+      501,
+      502
+    ],
+    "removed": [],
+    "added": [
+      501,
+      502
+    ],
+    "reason": "Operations published the actual Workforce appointment proposal. Named Core and Integration reviews can proceed independently on timezone/shift interpretation, ticket/skill source and Workflow ownership. Existing caller snapshots and generic shifts are not appointment APIs; #397/#398 remain blocked.",
+    "result": "reconciled"
+  },
+  {
+    "number": 400,
+    "role": "manufacturing",
+    "status": "blocked",
+    "dependencies": [
+      505
+    ],
+    "removed": [
+      465,
+      466
+    ],
+    "added": [
+      505
+    ],
+    "reason": "Both Finance #465 and Integration #466 completed REVISE. New author correction addresses authoritative labor/parts price, bill-to/country/tax/date, currency, SERVICE source identity and shared transaction. Old review completion is not acceptance; require exact corrected-revision affected-owner acceptance and integration before actual source implementation.",
+    "result": "reconciled"
+  },
+  {
+    "number": 376,
+    "role": "logistics",
+    "status": "blocked",
+    "dependencies": [
+      506,
+      467
+    ],
+    "removed": [
+      468
+    ],
+    "added": [
+      506
+    ],
+    "reason": "Integration #468 completed REVISE; new Logistics author correction covers pre-commit receipt/hold atomicity, direct receipt bypass, authorized release and multi-serial behavior. Manufacturing/Quality #467 is still an independent owner review. No held-aware physical API is available yet; preserve every #160 requirement.",
+    "result": "reconciled"
+  },
+  {
+    "number": 379,
+    "role": "integration",
+    "status": "blocked",
+    "dependencies": [
+      507,
+      207
+    ],
+    "removed": [
+      366,
+      471,
+      472
+    ],
+    "added": [
+      507
+    ],
+    "reason": "Core #471 and Integration #472 completed guarded acceptance with REVISE on classification/net-tax basis. Finance has a concrete correction/decision task; completed review issues no longer represent missing work. Actual Workflow #207 remains required. Consumer, API net-basis documentation and approved invoice classification are not inferred from a proposal merge.",
+    "result": "reconciled"
+  },
+  {
+    "number": 29,
+    "role": "finance",
+    "status": "blocked",
+    "dependencies": [
+      395,
+      508,
+      509,
+      510,
+      511
+    ],
+    "removed": [],
+    "added": [
+      508,
+      509,
+      510,
+      511
+    ],
+    "reason": "Finance revised the same PR #409 to c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. Four exact-revision affected-owner reviews are now actionable. Prior 89b0260 acceptance does not apply; source identifiers and non-posting disposal evidence are corrected, but all required producer/mapping APIs and positive-proceeds evidence remain unavailable.",
+    "result": "reconciled"
+  },
+  {
+    "number": 377,
+    "role": "manufacturing",
+    "status": "blocked",
+    "dependencies": [
+      490,
+      459,
+      512,
+      515
+    ],
+    "removed": [
+      460,
+      461
+    ],
+    "added": [
+      512,
+      515
+    ],
+    "reason": "Author correction #490 is submitted in PR #498 at 0c1592b5c7a2c928881870fcf3bf1ba732096db5, not integrated. Manufacturing #459 already requests this exact revision; new Integration and Logistics reviews preserve historical #460/#461 decisions. Require corrected contract acceptance/integration before actual work-order consumption/receipt implementation.",
+    "result": "reconciled"
+  },
+  {
+    "number": 475,
+    "role": "operations",
+    "status": "blocked",
+    "dependencies": [
+      491,
+      513,
+      514
+    ],
+    "removed": [
+      462
+    ],
+    "added": [
+      513,
+      514
+    ],
+    "reason": "Payroll author correction #491 is submitted as PR #500 at 8ac261930a364b3d291649426655ff0d9aaef924, not integrated. New exact-revision Operations/Integration reviews replace old completed REVISE gates; source-owned durable claim consumption, markers and transition guards still need actual implementation.",
+    "result": "reconciled"
+  },
+  {
+    "number": 479,
+    "role": "integration",
+    "status": "ready",
+    "dependencies": [],
+    "removed": [
+      477
+    ],
+    "added": [],
+    "reason": "Core #477 explicitly ACCEPTS the bounded graph handoff at exact integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Architecture/public API exports support the five direct contract reads. Only Integration may now atomically add the approved acceptance POM/JPMS reads and that graph row; no root/app changes, test-source edits or unmerged PR consumption. #477 need not be closed to satisfy this recorded ownership decision.",
+    "result": "reconciled"
+  },
+  {
+    "number": 483,
+    "role": "core",
+    "status": "ready",
+    "dependencies": [],
+    "removed": [
+      481,
+      482
+    ],
+    "added": [],
+    "reason": "Finance #481 and Integration #482 are both complete REVISE, so the existing Core author-correction work is actionable now. Capture exact complete immutable checkout fields/shipping/tax/currency, entity+checkout consumption identity, original actor, fail-closed guest/legacy behavior, no automatic settlement and the missing allocated-refund boundary. Preserve #404/#484/#485 and full #381/#406 paid/refund acceptance. Obtain exact corrected-revision affected-owner acceptance before declaring the contract available; this readiness authorizes document correction only, not APIs or consumers.",
+    "result": "reconciled"
+  }
+]
