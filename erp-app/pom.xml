@@ -41,6 +41,9 @@
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-accounting</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-reporting</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-workforce</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>

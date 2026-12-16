@@ -38,6 +38,7 @@
     <module>erp-pricing</module>
     <module>erp-projects</module>
     <module>erp-accounting</module>
+    <module>erp-reporting</module>
     <module>erp-workforce</module>
     <module>erp-assets</module>
     <module>erp-inventory</module>

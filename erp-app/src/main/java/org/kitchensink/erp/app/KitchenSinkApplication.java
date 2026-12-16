@@ -26,6 +26,7 @@ import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.assets.config.AssetsConfiguration;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.config.InventoryConfiguration;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -118,7 +119,8 @@ public class KitchenSinkApplication {
             for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, DemoDataService.class, Actor.class,
                     PlatformService.class, CrmService.class, CatalogService.class, BomRevisionService.class,
                     QualityService.class,
-                    PricingService.class, ProjectsService.class, AccountingService.class, WorkforceService.class,
+                    PricingService.class, ProjectsService.class, AccountingService.class, ReportingService.class,
+                    WorkforceService.class,
                     AssetService.class,
                     InventoryService.class, ProcurementService.class,
                     QuotationService.class, SalesService.class, FulfillmentService.class,
@@ -134,6 +136,7 @@ public class KitchenSinkApplication {
                 Module quality = QualityService.class.getModule();
                 Module pricing = PricingService.class.getModule();
                 Module projects = ProjectsService.class.getModule();
+                Module reporting = ReportingService.class.getModule();
                 Module workforce = WorkforceService.class.getModule();
                 Module assets = AssetService.class.getModule();
                 Module accounting = AccountingService.class.getModule();
@@ -198,6 +201,11 @@ public class KitchenSinkApplication {
                         || accounting.canRead(CatalogService.class.getModule())
                         || accounting.canRead(PricingService.class.getModule())
                         || accounting.canRead(KitchenSinkApplication.class.getModule())
+                        || !reporting.canRead(PlatformService.class.getModule())
+                        || !reporting.canRead(AccountingService.class.getModule())
+                        || !reporting.canRead(Actor.class.getModule())
+                        || reporting.canRead(CrmService.class.getModule())
+                        || reporting.canRead(KitchenSinkApplication.class.getModule())
                         || !inventory.canRead(PlatformService.class.getModule())
                         || !inventory.canRead(CatalogService.class.getModule())
                         || !inventory.canRead(Actor.class.getModule())

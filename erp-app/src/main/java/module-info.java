@@ -24,6 +24,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.pricing;
     requires org.kitchensink.erp.projects;
     requires org.kitchensink.erp.accounting;
+    requires org.kitchensink.erp.reporting;
     requires org.kitchensink.erp.workforce;
     requires org.kitchensink.erp.assets;
     requires org.kitchensink.erp.inventory;
