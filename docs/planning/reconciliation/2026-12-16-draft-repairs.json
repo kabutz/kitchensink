@@ -1,0 +1,48 @@
+[
+  {
+    "number": 289,
+    "issue": 135,
+    "old_head": "f586360ef35c9e8767976a642b967cda7f186ccf",
+    "new_head": "2e07e5c4249058740709179b9b74209c1a9b22d5",
+    "master": "3a77b5b2c754cdfad08219c9b207a9f0065ed41f",
+    "projected_tree": "86ed5d6f0b4981cedf53a3ab1a6c34545bcf176b",
+    "changed_paths": [
+      "docs/agents/finance/handoff.md",
+      "docs/agents/finance/status.md",
+      "docs/implementation-status.md"
+    ],
+    "license": "License check: 1529 files inspected; 0 error(s).",
+    "action": "ready for review",
+    "tests": "10-project Payables verify passed; Payables 39 tests, 0 failures/errors/skips."
+  },
+  {
+    "number": 291,
+    "issue": 143,
+    "old_head": "c5c68992dbcf4a27d80ef063864bc56e09718d46",
+    "new_head": "7f071d2f14494cbd8eec3578f7ba8623fce869d9",
+    "master": "3a77b5b2c754cdfad08219c9b207a9f0065ed41f",
+    "projected_tree": "301e0c77c50de4746b5dfc6fc694c89d3a91e2d8",
+    "changed_paths": [
+      "docs/agents/finance/handoff.md",
+      "docs/agents/finance/status.md",
+      "docs/implementation-status.md"
+    ],
+    "license": "License check: 1529 files inspected; 0 error(s).",
+    "action": "ready for review",
+    "tests": "15-project Treasury verify passed; Treasury 24 tests, 0 failures/errors/skips."
+  },
+  {
+    "number": 488,
+    "issue": 11,
+    "old_head": "25fcd886fda008468b07f3dea596905bc7c9f600",
+    "new_head": "581537dfb3e947b31bfc2c2751d0014d2f052109",
+    "master": "3a77b5b2c754cdfad08219c9b207a9f0065ed41f",
+    "projected_tree": "b104795908990840fe1c40664f8f6d9d12e54197",
+    "changed_paths": [
+      "erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java"
+    ],
+    "license": "License check: 1529 files inspected; 0 error(s).",
+    "action": "ready for review",
+    "tests": "All prerequisite module unit suites passed. Initial packaged run found the invalid restart flash-message expectation; after replacing it with durable public invoice-list checks, both the subscription scenario and packaged Platform entity-isolation case passed (2/2). No tests were disabled and no business logic changed."
+  }
+]
