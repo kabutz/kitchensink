@@ -268,3 +268,33 @@ No owner has accepted this exact revision, no producer API issue is linked to
 #372 yet, and no Workflow source, migration, registration, or UI route change is
 included here. Record the revised commit SHA and each explicit accept/revise
 decision on #351, #352, #353, #372, and #394 before unblocking the consumer.
+
+## Author correction: current proposal status and producer tracking — 2026-12-16
+
+This append-only correction supersedes only the proposal-status and producer-
+tracking statements above. It does not change the accepted COGS semantics,
+date policy, state boundary, identifiers, amounts, retries, or transaction
+requirements.
+
+The reviewed proposal was revision `3cae236f11de955304cd46f3400fb12fab949438`
+in PR #422, merged as `70c1e2d6c3bb8e4765c6cd6ea4cb6c46cd8b4570` before the
+current-master baseline `4ae0f91f480ca9c62412d8ce610c9fed229f8d7d`. The recorded
+owner decisions on that proposal revision are:
+
+- Logistics #353 accepted the scoped proposal boundary; this is not approval
+  that any producer API is implemented or available.
+- Finance #458 accepted the Finance-owned terms.
+- Core #457 accepted the substantive COGS terms and requested revision of the
+  stale proposal-status wording only.
+
+Those decisions apply to the reviewed proposal revision, not this corrected
+document revision. The proposal remains `PROPOSED` pending affected-owner
+acceptance of the exact corrected revision; Core, Finance, and Logistics should
+record ACCEPT or REVISE on #394 against the published addendum commit.
+
+The date-aware producer chain is now tracked by published work packages #463
+(Inventory), #473 (Sales), and #474 (Fulfillment). All three remain
+`status:blocked`; no corresponding producer API is integrated or available.
+Consumer #372 also remains blocked pending acceptance of the corrected
+contract and integration of the actual producer chain. This correction does
+not claim a Workflow module, migration, application registration, or UI route.
