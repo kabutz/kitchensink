@@ -38,8 +38,12 @@ Its direct first-party JPMS edges are:
 | acceptance-tests | app, catalog |
 
 Maven tests run `ModuleRegistrationConsistencyTest` in `erp-app` to verify every
-registered JPMS edge against this table and check the app POM, descriptor and
-configuration imports against the documented graph.
+registered JPMS edge against this table, check app Maven/JPMS/configuration
+wiring, and fail on cycles in either declared dependency graph. App Failsafe
+runs `ModuleResourceCollisionIT` after packaging to check first-party JARs in
+`target/distribution/lib` for duplicate namespaced `META-INF/kitchensink`
+resources; the shared root `META-INF/kitchensink/LICENSE` is intentionally
+excluded.
 
 These are direct dependencies declared in module descriptors, not transitive
 permission to access another module's internal packages or tables. The current

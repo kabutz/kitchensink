@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies reactor and application registration against the documented JPMS graph during Maven tests.
+ * Verifies reactor, application registration, acyclic module graphs and the documented JPMS graph during Maven tests.
  */
 class ModuleRegistrationConsistencyTest {
     /** Checks the live reactor, application wiring, and dependency document. */
@@ -43,9 +43,11 @@ class ModuleRegistrationConsistencyTest {
     @Test
     void reportsMissingApplicationMavenDependency() {
         RegistrationFiles fixture = validFixture();
-        RegistrationFiles missingFoundation = new RegistrationFiles(fixture.reactorPom(),
-                appPom("erp-platform"), fixture.moduleDescriptors(), fixture.applicationSource(),
-                fixture.dependencyDocumentation());
+        String appPom = appPom("erp-platform");
+        Map<String, String> modulePoms = new LinkedHashMap<>(fixture.modulePoms());
+        modulePoms.put("erp-app", appPom);
+        RegistrationFiles missingFoundation = new RegistrationFiles(fixture.reactorPom(), appPom, modulePoms,
+                fixture.moduleDescriptors(), fixture.applicationSource(), fixture.dependencyDocumentation());
 
         List<String> diagnostics = RegistrationVerifier.verify(missingFoundation);
         assertTrue(diagnostics.stream().anyMatch(message -> message.contains("erp-foundation")
@@ -60,7 +62,7 @@ class ModuleRegistrationConsistencyTest {
         String incorrectDocumentation = fixture.dependencyDocumentation()
                 .replace("| platform | foundation |", "| platform | none |");
         RegistrationFiles mismatched = new RegistrationFiles(fixture.reactorPom(), fixture.appPom(),
-                fixture.moduleDescriptors(), fixture.applicationSource(), incorrectDocumentation);
+                fixture.modulePoms(), fixture.moduleDescriptors(), fixture.applicationSource(), incorrectDocumentation);
 
         List<String> diagnostics = RegistrationVerifier.verify(mismatched);
         assertTrue(diagnostics.stream().anyMatch(message -> message.contains("platform")
@@ -75,7 +77,8 @@ class ModuleRegistrationConsistencyTest {
         String sourceWithoutImport = fixture.applicationSource()
                 .replace("@Import({PlatformConfiguration.class})", "@Import({})");
         RegistrationFiles missingConfiguration = new RegistrationFiles(fixture.reactorPom(), fixture.appPom(),
-                fixture.moduleDescriptors(), sourceWithoutImport, fixture.dependencyDocumentation());
+                fixture.modulePoms(), fixture.moduleDescriptors(), sourceWithoutImport,
+                fixture.dependencyDocumentation());
 
         List<String> diagnostics = RegistrationVerifier.verify(missingConfiguration);
         assertTrue(diagnostics.stream().anyMatch(message -> message.contains("PlatformConfiguration")
@@ -83,14 +86,69 @@ class ModuleRegistrationConsistencyTest {
                 () -> String.join(System.lineSeparator(), diagnostics));
     }
 
+    /** Checks both live declared dependency graphs independently of documentation consistency. */
+    @Test
+    void currentMavenAndJpmsGraphsAreAcyclic() throws IOException {
+        List<String> diagnostics = RegistrationVerifier.cycleDiagnostics(readRepositoryFiles(repositoryRoot()));
+        assertTrue(diagnostics.isEmpty(), () -> String.join(System.lineSeparator(), diagnostics));
+    }
+
+    /** Checks that deterministic acyclic Maven and JPMS graph fixtures are accepted. */
+    @Test
+    void acceptsAcyclicMavenAndJpmsFixtures() {
+        assertTrue(RegistrationVerifier.cycleDiagnostics(validFixture()).isEmpty());
+    }
+
+    /** Checks that a Maven POM dependency cycle reports the involved artifacts. */
+    @Test
+    void reportsMavenDependencyCycleFixture() {
+        RegistrationFiles fixture = validFixture();
+        Map<String, String> modulePoms = new LinkedHashMap<>(fixture.modulePoms());
+        modulePoms.put("erp-platform", appPom("erp-foundation", "erp-app"));
+        RegistrationFiles cyclic = new RegistrationFiles(fixture.reactorPom(), fixture.appPom(), modulePoms,
+                fixture.moduleDescriptors(), fixture.applicationSource(), fixture.dependencyDocumentation());
+
+        List<String> diagnostics = RegistrationVerifier.cycleDiagnostics(cyclic);
+        assertTrue(diagnostics.stream().anyMatch(message -> message.contains("Maven dependency cycle")
+                        && message.contains("erp-app") && message.contains("erp-platform")),
+                () -> String.join(System.lineSeparator(), diagnostics));
+    }
+
+    /** Checks that a JPMS requires cycle reports the involved named modules. */
+    @Test
+    void reportsJpmsRequiresCycleFixture() {
+        RegistrationFiles fixture = validFixture();
+        Map<String, String> descriptors = new LinkedHashMap<>(fixture.moduleDescriptors());
+        descriptors.put("erp-platform", """
+                module org.kitchensink.erp.platform {
+                    requires org.kitchensink.erp.foundation;
+                    requires org.kitchensink.erp.app;
+                    exports org.kitchensink.erp.platform.api;
+                    exports org.kitchensink.erp.platform.config;
+                }
+                """);
+        String documentation = fixture.dependencyDocumentation()
+                .replace("| platform | foundation |", "| platform | app, foundation |");
+        RegistrationFiles cyclic = new RegistrationFiles(fixture.reactorPom(), fixture.appPom(),
+                fixture.modulePoms(), descriptors, fixture.applicationSource(), documentation);
+
+        List<String> diagnostics = RegistrationVerifier.cycleDiagnostics(cyclic);
+        assertTrue(diagnostics.stream().anyMatch(message -> message.contains("JPMS requires cycle")
+                        && message.contains("erp-app") && message.contains("erp-platform")),
+                () -> String.join(System.lineSeparator(), diagnostics));
+    }
+
     private static RegistrationFiles readRepositoryFiles(Path root) throws IOException {
         String reactorPom = read(root.resolve("pom.xml"));
+        Map<String, String> poms = new LinkedHashMap<>();
         Map<String, String> descriptors = new LinkedHashMap<>();
         for (String module : RegistrationVerifier.reactorModules(reactorPom)) {
+            Path pom = root.resolve(module).resolve("pom.xml");
+            poms.put(module, Files.isRegularFile(pom) ? read(pom) : "");
             Path descriptor = root.resolve(module).resolve("src/main/java/module-info.java");
             descriptors.put(module, Files.isRegularFile(descriptor) ? read(descriptor) : "");
         }
-        return new RegistrationFiles(reactorPom, read(root.resolve("erp-app/pom.xml")), descriptors,
+        return new RegistrationFiles(reactorPom, read(root.resolve("erp-app/pom.xml")), poms, descriptors,
                 read(root.resolve("erp-app/src/main/java/org/kitchensink/erp/app/KitchenSinkApplication.java")),
                 read(root.resolve("docs/module-dependencies.md")));
     }
@@ -161,7 +219,12 @@ class ModuleRegistrationConsistencyTest {
                 | acceptance-tests | app |
                 ## Standalone modules
                 """;
-        return new RegistrationFiles(reactorPom, appPom("erp-foundation", "erp-platform"), descriptors,
+        Map<String, String> poms = Map.of(
+                "erp-foundation", appPom(),
+                "erp-platform", appPom("erp-foundation"),
+                "erp-app", appPom("erp-foundation", "erp-platform"),
+                "erp-acceptance-tests", appPom("erp-app"));
+        return new RegistrationFiles(reactorPom, appPom("erp-foundation", "erp-platform"), poms, descriptors,
                 applicationSource, dependencyDocumentation);
     }
 
@@ -175,8 +238,9 @@ class ModuleRegistrationConsistencyTest {
         return pom.append("</dependencies></project>").toString();
     }
 
-    private record RegistrationFiles(String reactorPom, String appPom, Map<String, String> moduleDescriptors,
-                                     String applicationSource, String dependencyDocumentation) {
+    private record RegistrationFiles(String reactorPom, String appPom, Map<String, String> modulePoms,
+                                     Map<String, String> moduleDescriptors, String applicationSource,
+                                     String dependencyDocumentation) {
     }
 
     private static final class RegistrationVerifier {
@@ -289,6 +353,8 @@ class ModuleRegistrationConsistencyTest {
                 }
                 configPackagesByProject.put(project, configPackages);
             }
+
+            diagnostics.addAll(cycleDiagnostics(files));
 
             if (!"org.kitchensink.erp.app".equals(moduleNamesByProject.get("app"))) {
                 diagnostics.add("Root project `erp-app` must declare JPMS module `org.kitchensink.erp.app`.");
@@ -425,6 +491,123 @@ class ModuleRegistrationConsistencyTest {
                 }
             }
             return dependencies;
+        }
+
+        private static List<String> cycleDiagnostics(RegistrationFiles files) {
+            List<String> diagnostics = new ArrayList<>();
+            List<String> modulePaths = reactorModules(files.reactorPom());
+            Set<String> projects = new TreeSet<>();
+            Map<String, String> projectsByModuleName = new TreeMap<>();
+            Map<String, String> descriptorsByProject = new TreeMap<>();
+            Map<String, Set<String>> mavenGraph = new TreeMap<>();
+
+            for (String modulePath : modulePaths) {
+                String project = modulePath.startsWith("erp-")
+                        ? modulePath.substring("erp-".length()) : "";
+                if (project.isEmpty()) {
+                    continue;
+                }
+                projects.add(project);
+                String descriptor = files.moduleDescriptors().get(modulePath);
+                if (descriptor != null && !descriptor.isBlank()) {
+                    Matcher declaration = MODULE_DECLARATION.matcher(descriptor);
+                    if (declaration.find()) {
+                        String moduleName = declaration.group(1);
+                        projectsByModuleName.put(moduleName, project);
+                        descriptorsByProject.put(project, descriptor);
+                    }
+                }
+                String pom = files.modulePoms().get(modulePath);
+                mavenGraph.put(project, projectDependencies(pom));
+            }
+
+            Map<String, Set<String>> jpmsGraph = new TreeMap<>();
+            for (String project : projects) {
+                Set<String> dependencies = new TreeSet<>();
+                String descriptor = descriptorsByProject.get(project);
+                if (descriptor != null) {
+                    Matcher requirement = MODULE_REQUIRE.matcher(descriptor);
+                    while (requirement.find()) {
+                        String moduleName = requirement.group(1);
+                        if (!moduleName.startsWith(FIRST_PARTY_MODULE_PREFIX)) {
+                            continue;
+                        }
+                        String dependency = projectsByModuleName.get(moduleName);
+                        if (dependency != null) {
+                            dependencies.add(dependency);
+                        }
+                    }
+                }
+                jpmsGraph.put(project, dependencies);
+            }
+
+            List<String> mavenCycle = dependencyCycle(mavenGraph);
+            if (!mavenCycle.isEmpty()) {
+                diagnostics.add("Maven dependency cycle: " + artifactCycle(mavenCycle));
+            }
+            List<String> jpmsCycle = dependencyCycle(jpmsGraph);
+            if (!jpmsCycle.isEmpty()) {
+                diagnostics.add("JPMS requires cycle: " + artifactCycle(jpmsCycle));
+            }
+            return List.copyOf(diagnostics);
+        }
+
+        private static Set<String> projectDependencies(String pom) {
+            Set<String> dependencies = new TreeSet<>();
+            if (pom == null || pom.isBlank()) {
+                return dependencies;
+            }
+            Matcher dependencyBlock = DEPENDENCY_BLOCK.matcher(pom);
+            while (dependencyBlock.find()) {
+                String block = dependencyBlock.group(1);
+                String groupId = element("groupId", block);
+                String artifactId = element("artifactId", block);
+                if (("org.kitchensink.erp".equals(groupId) || groupId.isBlank())
+                        && artifactId.startsWith("erp-") && artifactId.length() > "erp-".length()) {
+                    dependencies.add(artifactId.substring("erp-".length()));
+                }
+            }
+            return dependencies;
+        }
+
+        private static List<String> dependencyCycle(Map<String, Set<String>> graph) {
+            Map<String, Integer> state = new TreeMap<>();
+            List<String> stack = new ArrayList<>();
+            for (String project : new TreeSet<>(graph.keySet())) {
+                List<String> cycle = new ArrayList<>();
+                if (visit(project, graph, state, stack, cycle)) {
+                    return cycle;
+                }
+            }
+            return List.of();
+        }
+
+        private static boolean visit(String project, Map<String, Set<String>> graph,
+                                     Map<String, Integer> state, List<String> stack, List<String> cycle) {
+            state.put(project, 1);
+            stack.add(project);
+            for (String dependency : new TreeSet<>(graph.getOrDefault(project, Set.of()))) {
+                if (!graph.containsKey(dependency)) {
+                    continue;
+                }
+                Integer dependencyState = state.get(dependency);
+                if (dependencyState != null && dependencyState == 1) {
+                    int cycleStart = stack.indexOf(dependency);
+                    cycle.addAll(stack.subList(cycleStart, stack.size()));
+                    cycle.add(dependency);
+                    return true;
+                }
+                if (dependencyState == null && visit(dependency, graph, state, stack, cycle)) {
+                    return true;
+                }
+            }
+            stack.remove(stack.size() - 1);
+            state.put(project, 2);
+            return false;
+        }
+
+        private static String artifactCycle(List<String> cycle) {
+            return String.join(" -> ", cycle.stream().map(project -> "erp-" + project).toList());
         }
 
         private static String element(String name, String xml) {
