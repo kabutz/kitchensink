@@ -68,7 +68,7 @@
       "role": "07 Operations",
       "coordination": "Small isolated correction; serialize with 002/003 in JdbcAssetService. No dependency on Finance.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-002",
@@ -106,7 +106,7 @@
       "role": "07 Operations",
       "coordination": "Competes with 001/003 for the asset calculation service and tests; not a separate parallel Operations assignment.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-003",
@@ -144,7 +144,7 @@
       "role": "07 Operations",
       "coordination": "Shares service with 001/002/004; independently verifiable against master.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-004",
@@ -182,7 +182,7 @@
       "role": "07 Operations",
       "coordination": "Service and README overlap other Operations leaves. Coordinate additive migration only if required.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-005",
@@ -228,8 +228,8 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_status": "in-progress",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-006",
@@ -271,7 +271,7 @@
       ],
       "coordination": "Serialize with 005 template/handler changes; no concurrent edits to the shared shell.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-007",
@@ -322,7 +322,7 @@
         "KS-REC-041"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-008",
@@ -369,7 +369,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-009",
@@ -419,7 +419,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-010",
@@ -477,7 +477,7 @@
         "KS-23-001"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-011",
@@ -530,7 +530,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-012",
@@ -584,7 +584,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-013",
@@ -639,7 +639,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-19-014",
@@ -692,7 +692,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

@@ -50,3 +50,5 @@ incompatibly licensed material; report unresolved licensing questions. New
 SQL migrations require SPDX headers. Applied versioned migrations are immutable
 after the one-time licensing baseline established by issue #304. Run
 `scripts/check-licenses.sh` before submitting a pull request.
+
+**Legacy-home safety:** before synchronization, fetch `origin/master` and verify the local script matches its integrated blob. If it differs, execute the integrated script from an external temporary file using AGENTS.md §13. Never execute an obsolete script from a preserved home branch; read current instructions from `origin/master` when the home cannot fast-forward.

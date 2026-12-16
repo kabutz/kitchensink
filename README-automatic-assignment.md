@@ -21,6 +21,13 @@ For incomplete active issues, inspect assignment comments, PR heads and local/re
 
 `scripts/sync-worktrees.sh` is the single synchronization implementation. `scripts/fast-forward.sh` forwards to it for compatibility. It fetches `origin/master` and fast-forwards only clean, recognized implementation homes. It never switches branches, creates commits, merges into master, pushes or hard-resets. It reports and skips dirty checkouts, all issue branches, detached/unrecognized branches and divergent/ahead homes. Planning's independent `feature/planning` branch and unpublished work are always preserved.
 
+A preserved home can contain an obsolete script. Fetch first and compare the
+local script's blob with `origin/master:scripts/sync-worktrees.sh` before using
+these commands. If they differ, use the external temporary-file procedure in
+[AGENTS.md section 13](AGENTS.md#automatic-synchronization-with-master) to execute
+the integrated implementation from your own checkout. Never execute the legacy
+script to obtain its replacement; preserve unique home commits.
+
 ```sh
 # Discover registered linked worktrees (macOS or Linux):
 ./scripts/sync-worktrees.sh

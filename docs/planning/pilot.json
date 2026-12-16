@@ -65,7 +65,7 @@
       "role": "01 Core/commercial",
       "coordination": "Core service/API and module README overlap other Core leaves; serialize edits.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-002",
@@ -115,7 +115,7 @@
         "KS-REC-010"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-003",
@@ -153,7 +153,7 @@
       "role": "01 Core/commercial",
       "coordination": "Shares renewal logic with 006/007; do not interleave service edits even if graph roots are independent.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-004",
@@ -191,7 +191,7 @@
       "role": "01 Core/commercial",
       "coordination": "Same command as 007; sequence their edits even though no functional dependency is required.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-005",
@@ -232,7 +232,7 @@
       "role": "01 Core/commercial (02 UI review)",
       "coordination": "Reserve both module templates/controller; do not assign 002/006 UI work concurrently.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-006",
@@ -274,7 +274,7 @@
       "role": "01 Core/commercial",
       "coordination": "Service/API/UI overlap 005 and 008; use separately named tests and a Core/UI handoff.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-007",
@@ -312,7 +312,7 @@
       "role": "01 Core/commercial",
       "coordination": "Exclusive access to meter/charge calculation changes in 003/004.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-008",
@@ -355,8 +355,8 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "in-progress",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-009",
@@ -394,7 +394,7 @@
       "role": "03 independent QA",
       "coordination": "New QA test files only; safe alongside one Core issue, using separate worktree/database. Core owns shared README edits.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-20-010",
@@ -438,8 +438,8 @@
       ],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_status": "in-progress",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }
