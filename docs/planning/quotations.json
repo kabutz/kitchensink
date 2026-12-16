@@ -102,7 +102,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-08-002",
@@ -164,7 +164,7 @@
         "KS-REC-036"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-08-003",
@@ -222,7 +222,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-08-004",
@@ -279,8 +279,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

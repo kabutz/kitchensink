@@ -1,0 +1,327 @@
+[
+  {
+    "number": 159,
+    "result": "reconciled",
+    "dependencies": [
+      359
+    ],
+    "removed": [
+      362
+    ],
+    "added": [],
+    "reason": "Receipt inspection #362 is integrated by #415, including plans/results persistence and immutable migrations V15003/V15004; Core Quality registration remains missing.",
+    "status": "blocked"
+  },
+  {
+    "number": 160,
+    "result": "reconciled",
+    "dependencies": [
+      376
+    ],
+    "removed": [
+      362
+    ],
+    "added": [],
+    "reason": "Receipt-linked plans/results #362 are integrated. Inventory hold/release enforcement and accepted atomic integration remain missing; findings alone do not release stock.",
+    "status": "blocked"
+  },
+  {
+    "number": 162,
+    "result": "reconciled",
+    "dependencies": [
+      359,
+      380
+    ],
+    "removed": [
+      373,
+      374
+    ],
+    "added": [],
+    "reason": "Stable Inventory snapshots #373/#419 and delivered customer/lot/serial proof #374/#427 are actually integrated. Manufacturing executed-run genealogy #380 and Core Quality registration #359 are still missing; caller snapshots cannot substitute.",
+    "status": "blocked"
+  },
+  {
+    "number": 210,
+    "result": "reconciled",
+    "dependencies": [
+      32,
+      207,
+      379
+    ],
+    "removed": [
+      13
+    ],
+    "added": [],
+    "reason": "Integrated #411 / 6ebc169 supplies actual entity-scoped SubscriptionService.resolveBillingSource. Tax/consumer/period invoice acceptance and asset/Workflow execution remain absent.",
+    "status": "blocked"
+  },
+  {
+    "number": 310,
+    "result": "reconciled",
+    "dependencies": [
+      309
+    ],
+    "removed": [
+      307,
+      308
+    ],
+    "added": [],
+    "reason": "Exact-version compatibility evidence #307/#408 and mandatory license texts #308/#426 are integrated. Corresponding-source verification #309 and its actual release findings remain required; no release upload authorized.",
+    "status": "blocked"
+  },
+  {
+    "number": 379,
+    "result": "reconciled",
+    "dependencies": [
+      207,
+      366,
+      471,
+      472
+    ],
+    "removed": [
+      13
+    ],
+    "added": [
+      471,
+      472
+    ],
+    "reason": "Integrated #411 / 6ebc169 supplies entity-scoped persisted preview/customer/source identity. It remains a non-posting PREVIEW; tax/consumption/period-to-invoice and Workflow are missing.",
+    "status": "blocked"
+  },
+  {
+    "number": 358,
+    "result": "reconciled",
+    "dependencies": [
+      151
+    ],
+    "removed": [],
+    "added": [
+      151
+    ],
+    "reason": "PR #443 for #151 modifies the same Core root/app/JPMS/migration registration files and is unmerged. This is a material file conflict, not a Flyway configuration blocker. Resume the existing #358 branch after integration.",
+    "status": "blocked"
+  },
+  {
+    "number": 359,
+    "result": "reconciled",
+    "dependencies": [
+      358
+    ],
+    "removed": [],
+    "added": [
+      358
+    ],
+    "reason": "Sequence shared Core registration edits after #151/#443 and #358. Both registrations modify root/app/JPMS files; #358 is the immediately preceding registration. Existing Quality domain plans/results are integrated; do not modify their ownership or recreate work.",
+    "status": "blocked"
+  },
+  {
+    "number": 393,
+    "result": "reconciled",
+    "dependencies": [
+      455,
+      456
+    ],
+    "removed": [],
+    "added": [
+      455,
+      456
+    ],
+    "reason": "Exact revised PR #418 SHA 41295f2 requires new Core/Finance accept/revise decisions. Older #346/#347 reviews requested revision. Published distinct revision review tasks without resetting old reviews.",
+    "status": "blocked"
+  },
+  {
+    "number": 394,
+    "result": "reconciled",
+    "dependencies": [
+      457,
+      458
+    ],
+    "removed": [],
+    "added": [
+      457,
+      458
+    ],
+    "reason": "Logistics #353 accepts PR #422 SHA 3cae236 as a proposal. Core/Finance must decide on this exact revision. The missing Inventory\u2192Sales\u2192Fulfillment dated/conditional producer is now separately tracked; document acceptance does not imply producer availability.",
+    "status": "blocked"
+  },
+  {
+    "number": 372,
+    "result": "reconciled",
+    "dependencies": [
+      394,
+      474
+    ],
+    "removed": [
+      351
+    ],
+    "added": [
+      474
+    ],
+    "reason": "Real atomic COGS needs the accepted/merged corrected contract #394 and the actual dated conditional Fulfillment producer, whose Inventory/Sales prerequisites are separately owned. No replacement adapter or use of reservation date as shipment date.",
+    "status": "blocked"
+  },
+  {
+    "number": 376,
+    "result": "reconciled",
+    "dependencies": [
+      467,
+      468
+    ],
+    "removed": [
+      356
+    ],
+    "added": [
+      467,
+      468
+    ],
+    "reason": "Hold proposal #356/#412 is merged but explicitly PROPOSED. Manufacturing/Quality and Integration must accept the invariant, public DTO/command, atomicity and source boundaries before Inventory enforcement. #305 configuration and #391 proof are integrated.",
+    "status": "blocked"
+  },
+  {
+    "number": 400,
+    "result": "reconciled",
+    "dependencies": [
+      465,
+      466
+    ],
+    "removed": [
+      399
+    ],
+    "added": [
+      465,
+      466
+    ],
+    "reason": "Service billable-source document #399/#421 is merged but PROPOSED. Finance and Integration acceptance of price/tax/source type and transaction/correction boundaries is still required; no Service invoice API is available.",
+    "status": "blocked"
+  },
+  {
+    "number": 377,
+    "result": "reconciled",
+    "dependencies": [
+      361,
+      459,
+      460,
+      461
+    ],
+    "removed": [
+      336,
+      351,
+      353
+    ],
+    "added": [
+      459,
+      460,
+      461
+    ],
+    "reason": "Core #351 accepts Manufacturing/genealogy ownership as a proposal and Logistics #353 accepts those evidence boundaries; their separate COGS REVISE finding is not a production dependency. #336 contract is merged and actual Inventory/Fulfillment evidence readers are integrated. Remaining actual run/receipt implementation requires the accepted and merged Finance cost/WIP proposal #361 and its specific Manufacturing/Logistics/Integration decisions. It does not require the unrelated shipment-date producer.",
+    "status": "blocked"
+  },
+  {
+    "number": 375,
+    "result": "reconciled",
+    "dependencies": [
+      207,
+      475
+    ],
+    "removed": [
+      354
+    ],
+    "added": [
+      475
+    ],
+    "reason": "Payroll source proposal #354/#420 is merged but is not a Workforce posted/reversed source API. The actual Operations-owned source guards are now tracked separately after Operations/Integration contract acceptance; #375 then consumes them through registered Workflow. Approved simulation runs alone cannot satisfy financial consumption/cancellation protection.",
+    "status": "blocked"
+  },
+  {
+    "number": 58,
+    "result": "reconciled",
+    "dependencies": [
+      151
+    ],
+    "removed": [],
+    "added": [
+      151
+    ],
+    "reason": "The actual blocker is the stale acceptance-tests graph row, not missing CRM behavior or PL-022. Current descriptor contains the integrated commercial reads from #389; Core PR #443 already contains the exact required graph-row correction; do not duplicate it. Preserve existing evidence and re-run the packaged journey after it integrates.",
+    "status": "blocked"
+  },
+  {
+    "number": 246,
+    "result": "reconciled",
+    "dependencies": [
+      151
+    ],
+    "removed": [],
+    "added": [
+      151
+    ],
+    "reason": "Full release verification currently fails the real ModuleRegistrationConsistencyTest graph mismatch before packaging/Failsafe. Core PR #443 already includes the exact row correction. Keep all release/license gates; resume local archive/freeze verification only after the actual build graph is corrected, never skip the checker.",
+    "status": "blocked"
+  },
+  {
+    "number": 236,
+    "result": "reconciled",
+    "dependencies": [
+      479
+    ],
+    "removed": [],
+    "added": [
+      479
+    ],
+    "reason": "Commercial/Spring acceptance reads from #389 are now integrated, but Projects/Assets/Storefront/Subscriptions public reads required by this bounded non-posting QA scope still need an explicitly owned harness change. Integration owns that precise POM/JPMS edit and coordinated graph row; future financial workflows are not prerequisites.",
+    "status": "blocked"
+  },
+  {
+    "number": 237,
+    "result": "reconciled",
+    "dependencies": [
+      479
+    ],
+    "removed": [],
+    "added": [
+      479
+    ],
+    "reason": "The integrated harness from #389 contains Accounting and Spring reads; Treasury remains a missing direct read. Integration owns the bounded harness extension. Statement CSV PR #291 is not a transfer/consolidation API dependency; no duplicate implementation or unauthorized module edit is required.",
+    "status": "blocked"
+  },
+  {
+    "number": 129,
+    "result": "reconciled",
+    "dependencies": [],
+    "removed": [],
+    "added": [],
+    "reason": "Split the contradictory criterion with its original acceptance retained: this issue independently verifies current intentionally additive allocation amounts/bounds and reference-keyed refund retry, without claiming allocation exact retry. New KS-REC-074 decides an additive explicit allocation-reference contract and KS-REC-075 retains its implementation/regressions. Existing API cannot infer retry identity from an equal amount; preserve tested EUR100 then EUR152 allocations. No business implementation beyond the scoped verification is authorized here.",
+    "status": "ready"
+  },
+  {
+    "number": 135,
+    "result": "reconciled",
+    "dependencies": [],
+    "removed": [],
+    "added": [],
+    "reason": "Resume the SAME published issue branch and draft PR (#289 for #135; #291 for #143). Planning authorizes a bounded append-only documentation compatibility commit for the three reported conflicts: docs/agents/finance/handoff.md, docs/agents/finance/status.md and docs/implementation-status.md. Preserve current origin/master text in those paths; retain relevant issue test/history evidence in the same PR and preserved commits. Do not merge master, rebase, force-push, copy its whole tree or create a replacement branch/PR. The source merge-tree auto-composes the scoped business files; if that changes, report the exact new conflict. Re-run relevant tests and validate the projected integration tree without creating a merge commit; license check the candidate at current master integration. This is branch maintenance for already authorized work, not new business scope.",
+    "status": "ready"
+  },
+  {
+    "number": 143,
+    "result": "reconciled",
+    "dependencies": [],
+    "removed": [],
+    "added": [],
+    "reason": "Resume the SAME published issue branch and draft PR (#289 for #135; #291 for #143). Planning authorizes a bounded append-only documentation compatibility commit for the three reported conflicts: docs/agents/finance/handoff.md, docs/agents/finance/status.md and docs/implementation-status.md. Preserve current origin/master text in those paths; retain relevant issue test/history evidence in the same PR and preserved commits. Do not merge master, rebase, force-push, copy its whole tree or create a replacement branch/PR. The source merge-tree auto-composes the scoped business files; if that changes, report the exact new conflict. Re-run relevant tests and validate the projected integration tree without creating a merge commit; license check the candidate at current master integration. This is branch maintenance for already authorized work, not new business scope.",
+    "status": "ready"
+  },
+  {
+    "number": 395,
+    "result": "reconciled",
+    "dependencies": [],
+    "removed": [
+      348,
+      349,
+      350
+    ],
+    "added": [],
+    "reason": "Integration and Operations have reviewed exact draft #409 SHA 89b0260 and both require concrete revisions: four Accounting sourceType values exceed the 20-character validator; disposal semantics must acknowledge actual non-posting AssetService.confirmDisposal evidence. Resume the SAME issue branch/draft PR to correct those known findings and request all affected-owner acceptance of the new SHA. Readiness is for this author revision only; parent #29 remains blocked until accepted semantics, and no implementation API is declared available.",
+    "status": "ready"
+  }
+]

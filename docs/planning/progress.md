@@ -81,3 +81,13 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Recent owner merges released #151/#358/#359/#373/#374. Completed REVISE reviews now gate real corrected contracts, and actual booking/Service billing/Storefront financial residuals are explicit. #395 exact-SHA review follow-ups are coordinated without resetting claims.
 - [Final per-role counts, all promotions/removals, retained acceptance, top ten bottlenecks and PR priorities](reconciliation-audit.md); [machine-readable snapshot](reconciliation/2026-12-15-final.json). Historical sections above are superseded where marked.
 - Planning changes only; 22 tests pass; 31 manifests / 194 leaves and 140 reconciled nodes validate. License check: 1,455 files, zero errors; diff check passes. Final work is published on independent feature/planning without merge/reset/force-push.
+
+### Resumed reconciliation and workflow-safety follow-up — 2026-12-16
+
+- Integrated source 8139ca830872ba5d970bae2b1d1bd727b0f8cf10; snapshot 2026-12-16T05:05:53Z. All 82 original blockers audited; 52 original issues promoted across the audit; 57 native edges removed/replaced. Published 82 bounded owner-review/producer/residual leaves (32 in the resumed pass).
+- Final live queues: 35 ready / 2 active / 67 blocked / 47 review. Every role has ready work; every actionable leaf has exactly one valid owner/status. No native cycles. #417 was the sole new unowned leaf and is now bounded Core verification of the already integrated canonical sync implementation.
+- #443 already contains the build-graph correction; no duplicate fix was authorized. Actual shipment-date, WIP, payroll source-state, Service, holds, checkout/Sales/AR and test-harness capabilities retain explicit ownership/gates. Finance resumes original draft #289/#291 through append-only documentation repair.
+- Legacy preserved-home tooling is now verified/exported from origin/master before execution; all agents/prompts/docs inherit the guard, with 16 real-Git sync tests. Planning has 22 passing safety/publisher tests; combined 31-manifest / 226-leaf and 172-node overlay graphs are acyclic.
+- [Complete latest results and bottlenecks](reconciliation-audit.md); [current machine snapshot](reconciliation/2026-12-16-final.json). Earlier count snapshots remain historical. No application implementation or master merge by Planning.
+
+- Final delivery validation: 38 tests (22 planning + 16 synchronization), Bash syntax, graph and diff checks pass. License check: 1,470 files, zero errors.

@@ -102,7 +102,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-11-002",
@@ -160,7 +160,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-11-003",
@@ -172,7 +172,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Verify existing Receivables allocation/refund exact/conflicting retries, bounds, concurrent duplicates, role/entity checks and transactional accounting effects. Do not edit Accounting CSV or global status.",
-      "assessment": "The old temporary Finance correction hold concerns Accounting, not a missing Receivables contract. No pending PR changes Receivables. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Split the contradictory criterion with its original acceptance retained: this issue independently verifies current intentionally additive allocation amounts/bounds and reference-keyed refund retry, without claiming allocation exact retry. New KS-REC-074 decides an additive explicit allocation-reference contract and KS-REC-075 retains its implementation/regressions. Existing API cannot infer retry identity from an equal amount; preserve tested EUR100 then EUR152 allocations. No business implementation beyond the scoped verification is authorized here.",
       "requirements": [
         "Verify existing Receivables allocation/refund exact/conflicting retries, bounds, concurrent duplicates, role/entity checks and transactional accounting effects. Do not edit Accounting CSV or global status.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -218,7 +218,7 @@
       "kind": "test",
       "external_depends_on": [],
       "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-11-004",
@@ -276,7 +276,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

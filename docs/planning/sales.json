@@ -102,7 +102,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-09-002",
@@ -159,8 +159,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-09-003",
@@ -218,7 +218,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-09-004",
@@ -276,7 +276,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

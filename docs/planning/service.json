@@ -107,7 +107,7 @@
       ],
       "kind": "implementation",
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-16-002",
@@ -168,7 +168,7 @@
         "KS-REC-044"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-16-003",
@@ -226,7 +226,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-16-004",
@@ -284,7 +284,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

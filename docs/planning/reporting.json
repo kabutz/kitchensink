@@ -105,7 +105,7 @@
         "KS-REC-039"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-24-002",
@@ -168,7 +168,7 @@
         "KS-REC-015"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-24-003",
@@ -230,7 +230,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-24-004",
@@ -293,7 +293,7 @@
         "KS-REC-015"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-24-005",
@@ -355,7 +355,7 @@
       "kind": "test",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-15T19:58:59Z"
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }
