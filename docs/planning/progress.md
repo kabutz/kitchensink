@@ -7,6 +7,103 @@ Current role 03 is **QA (`qa`)**, with ownership `agent:qa`; the dated tables
 below retain their original role spelling. Follow the [QA rename rollout](qa-role-rename-rollout.md)
 before applying GitHub or host changes. Exactly eight implementation roles remain.
 
+## Further utilization work — 2026-12-16
+
+Procurement #98 and Treasury #492 had explicit requests for named owner
+decisions but no dispatchable review assignments. Core #570 and Integration
+#571 now review exact Treasury #517; Finance #572 and Integration #573 review
+exact Procurement #440. These reviews do not themselves provide producer or
+Workflow APIs or release #144/#208.
+
+At integrated `6c3187aa3b839611603511f87685bee7043e9a69`, Payables
+expense invoices and payments accept foreign currencies while posting their
+nominal amounts to Accounting's functional-currency journal API. Finance can
+dispatch independent implementation #569 to fail closed without inventing FX
+or changing historical entries. It is disjoint from Receivables #557/#549;
+no open PR touched `erp-payables/` at publication.
+
+At integrated `6c3187aa3b839611603511f87685bee7043e9a69`, Finance and
+Integration's original checkout reviews #481/#482 were closed after their
+recorded REVISE decisions. Separate #558/#559 review the corrected #520
+revision; #483 remains in review and the proposed APIs are not available.
+Core can dispatch #560 to document the existing Subscriptions preview's
+pre-tax and rounding semantics, a real prerequisite of #379. Finance defect
+#557 records unconverted foreign-currency invoice/payment amounts entering
+Accounting's functional-currency journal API; it waits for overlapping #549.
+The erroneous brief #379→#282 edge was removed and corrected to #560.
+PR #548 explicitly requires exact-head Core, Finance and Logistics decisions;
+#561–#563 route those independent reviews. The COGS producer chain and Workflow
+remain blocked until acceptance and actual producer integration.
+Operations can dispatch #564 for the distinct, later asset correction #540.
+Its gate replaces superseded #510 without reviving that review's retracted
+finding; #29 and #395 remain gated on acceptance and real producers.
+At the subsequent live snapshot there were **19 ready, 0 active, 57 blocked
+and 21 review** across 97 owned issues. Of 223 open issues, all 126 unowned
+issues were roll-up parents; no owned leaf had multiple agents or an invalid
+status count. Core, Finance, Logistics, Manufacturing, Operations and
+Integration had dispatchable work. QA and UI did not. Most newly ready work is
+necessary owner review, not application implementation; this is not full
+restoration of implementation throughput.
+
+At integrated `4ae0f91f480ca9c62412d8ce610c9fed229f8d7d`, Planning
+published and verified **#544** for the missing Service RMA workbench and
+**#545** for independent real-app Procurement CSRF regression coverage.
+Manufacturing claimed #544; QA can dispatch #545. The original #169 and #97
+remain blocked on those respective residual acceptance gates.
+
+At the subsequent queue snapshot there were **0 ready, 2 active, 57 blocked
+and 24 review** issues across 83 owned issues; 209 issues were open overall.
+PR #546 merged the standalone Reporting query at `6c3187a`, releasing Core
+registration #360 (PR #551) and nonduplicate verification #220 (PR #550).
+PR #547 merged a proposed Projects/Workforce contract correction, but does not
+release #378, which also needs acceptance, producers and Workflow registration.
+Open PRs #548–#551 require owner review; #548 explicitly requires exact-head
+decisions and must not auto-close its acceptance gate prematurely.
+
+The owner merged WIP proposal #543. Its `Closes #490` auto-closed an issue
+whose affected-owner decisions remain outstanding, so Planning reopened #490
+in review to preserve #377's native acceptance gate. The original proposal is
+not an available implementation. See the [utilization record](reconciliation/2026-12-16-utilization.json).
+
+## Urgent utilization reconciliation — 2026-12-16
+
+The [utilization record](reconciliation/2026-12-16-utilization.json) documents
+47 completed issue closures and eight released work packages. At the latest
+snapshot the live queue was **2 ready, 3 active, 54 blocked and 31 review**
+across 90 owned issues, down from 137; 216 issues remained open overall. Counts
+can change with concurrent dispatch.
+
+The owner merged proposals #540, #541 and #542 at integrated
+`54eca330270b934c7e0bd2637216352b33f908fc`; each still requires affected-owner
+decisions and does not by itself release dependent producers. PR #542
+auto-closed #396 despite those outstanding decisions; Planning reopened it in
+review to preserve #397's acceptance gate. No PR was open at the snapshot.
+This is a partial reconciliation: the remaining review and blocked issues still
+require individual evidence-backed reassessment. No merge or implementation
+work was performed by Planning.
+
+## Post-merge dependency reconciliation — 2026-12-16
+
+Audited integrated `origin/master` at `79da33b94326902f81ed86ed0e7817e370f85fd3`
+and applied the reviewed [six-issue reconciliation](reconciliation/2026-12-16-postmerge.json).
+Completed packages #159 (Quality registration/receipt inspection) and #167
+(Service registration/installed assets) were closed after verifying their
+integrated implementations. #162 now waits only for Manufacturing genealogy
+#380 (itself blocked by #377); #375 waits only for Workflow registration #207;
+#398 waits for #207/#397; and #401 waits for #207/#400. Removed obsolete edges
+#162→#359, #375→#475, #398→#358, and #401→#358. Live GitHub dependencies and
+issue states were read back after mutation.
+
+The post-application `scripts/look-for-issues.sh` snapshot reports **0 ready,
+0 active, 59 blocked and 78 review** across 137 open owned leaves. No role has
+ready work at this observation; the dispatcher remains the only claim path.
+Planning tests: 28 passed; combined graph: 32 manifests / 245 leaves, acyclic;
+the six-issue overlay: 103 nodes, acyclic. The license check reports only two
+errors in pre-existing `.idea/compiler.xml` and `.idea/encodings.xml` edits
+that removed their SPDX headers; those unrelated user changes were preserved.
+See the [post-merge audit](reconciliation-audit.md)
+and [application journal](reconciliation/2026-12-16-postmerge-applied.json).
+
 ## Canonical QA cutover — 2026-12-16
 
 PR #524 is merged; Planning applied the in-place `agent:qa` label rename after
@@ -45,6 +142,35 @@ and its saved native-graph snapshot. Source cutoff:
 - Planning dependency reconciliation and draft triage are continuous standing
   responsibilities. No master changes, PR merges, force pushes or application
   business implementation were performed by Planning.
+
+## Home-branch reconciliation — 2026-12-16
+
+- Audited all eight fetched `origin/feature/<role>` refs at master
+  `83ac13aaacf2e51f21faa8e39323d0318fa9afa8`. Core and QA are aligned; Finance
+  is behind only (78/0); Integration, Logistics, Manufacturing, Operations and
+  UI share the four-commit planning-only tip (82/4). Local agent worktrees are
+  not present in this Planning checkout, so their clean/dirty state remains
+  unverified. No live branch was changed.
+- The Core four-commit history is preserved in `archive/core-*` and
+  `feature/planning`; its only content changes are superseded planning manifests
+  and the canonical issue-search helper. The archived QA AP change is already
+  integrated; the QA role-renaming rollout remains the source for its historical
+  archive reconciliation.
+- Published the P0, ready Integration work package #531 under feature #530.
+  Core had no ready leaf, but the only prerequisite of #359 was completed by
+  merged PR #499; the former #443 root-file conflict is also merged. Under the
+  dispatcher lock, Planning removed #358's obsolete dependency and restored
+  #359 to `status:ready`, preserving its existing issue-branch recovery
+  instruction. Core can resume independently without waiting for #531.
+- Manufacturing #505 remains active on its recorded issue branch. Do not
+  rewrite its home until the role is idle/stopped and its local dependency is
+  verified. Other local agent status is unavailable here; remote home realignment
+  remains an explicitly owner-authorized operation after archive verification.
+- Full evidence, exact refs, open-PR/assignment checks and owner actions are in
+  [the branch audit](home-branch-reconciliation-2026-12-16.md); permanent IDs
+  #530/#531/#532 are recorded in [issue-mapping.json](issue-mapping.json).
+- Independent QA package #532 is blocked until #531 submits a reviewable PR;
+  Planning will pin the exact candidate SHA and release QA before merge.
 
 ## Historical publication baseline
 

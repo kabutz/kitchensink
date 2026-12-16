@@ -56,6 +56,16 @@ def resolve(value, mapping):
     return value if isinstance(value, int) else mapping[value]
 
 
+def selected_new_rows(plan, manifest, mapping):
+    """Apply new-package dependencies only when the reviewed plan names them."""
+    selected = set(plan.get("apply_new_packages", []))
+    leaves = {x["id"]: x for x in manifest["leaves"]}
+    if not selected <= leaves.keys():
+        raise ValueError("Unknown package in apply_new_packages")
+    return [dict(number=mapping[key], dependencies=leaves[key]["reconciliation_dependencies"], new=True)
+            for key in sorted(selected)]
+
+
 def validate(plan, new_manifest, mapping):
     """Check completeness, evidence and the combined graph before any writes."""
     rows = plan["records"]
@@ -141,10 +151,7 @@ def apply(plan, manifest, mapping, journal):
     common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()
     lock = Path(common).resolve() / "kitchensink-issue-dispatch.lock"
     outcomes = []
-    new_rows = []
-    for x in manifest["leaves"]:
-        n = mapping[x["id"]]
-        new_rows.append(dict(number=n, dependencies=x["reconciliation_dependencies"], new=True))
+    new_rows = selected_new_rows(plan, manifest, mapping)
     for row in [*new_rows, *plan["records"]]:
         with dispatch_lock(lock):
             n = row["number"]
@@ -153,9 +160,9 @@ def apply(plan, manifest, mapping, journal):
                 outcomes.append(dict(number=n, result="preserved active/review/closed", labels=[x["name"] for x in current["labels"]]))
                 journal.write_text(json.dumps(outcomes, indent=2) + "\n")
                 continue
-            if not row.get("new") and "<!-- reconciliation-original -->" not in (current.get("body") or ""):
+            if not row.get("new") and row.get("body_sha256"):
                 actual_hash = hashlib.sha256((current.get("body") or "").encode()).hexdigest()
-                if row.get("body_sha256") and actual_hash != row["body_sha256"]:
+                if actual_hash != row["body_sha256"]:
                     outcomes.append(dict(number=n, result="preserved concurrently revised scope"))
                     journal.write_text(json.dumps(outcomes, indent=2) + "\n")
                     continue

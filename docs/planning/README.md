@@ -116,6 +116,13 @@ Follow the [planning agent reconciliation contract](../../specs/agents/09-planni
 
 The [2026-12-15 full audit](reconciliation/2026-12-15.json) records every initially blocked issue, its specific evidence, bounded scope and minimal native prerequisites. The [follow-up queue](reconciliation-queue.json) retains split acceptance and missing owner reviews/producer implementations. The reviewed overlay supersedes historical generic manifest assessments; it is not permission for automatic promotion from a closed dependency alone.
 
+The [2026-12-16 home-branch audit](home-branch-reconciliation-2026-12-16.md)
+records the eight remote parking refs, exact archive/history evidence, inaccessible
+local worktrees, active conflicts, Core's restored ready issue, and remaining
+owner-only recovery actions. Implementation is tracked by KS-INFRA-F2 (#530)
+and KS-INFRA-002 (#531); independent QA is KS-INFRA-003 (#532), held until
+the implementation PR provides a verifiable SHA.
+
 ```sh
 python3 docs/planning/publish.py --check-all
 python3 docs/planning/reconcile.py            # offline completeness and combined graph
@@ -131,6 +138,6 @@ journal beside that plan. The [full audit and merge/review follow-up](reconcilia
 and [final queue snapshot](reconciliation/2026-12-15-final.json) preserve the
 2026-12-15 reconciliation; later dispatched work can change these observed counts.
 
-Application re-reads each issue under the dispatcher lock, preserves active/review/closed issues and concurrently revised bodies, applies native edges before readiness, retains original publication text as historical context, and writes a read-back journal. It does not merge code, claim work or infer readiness. Each issue mutation releases the lock before the next, allowing implementation dispatch between changes. If a lock or API update fails, reconcile the recorded outcome before resuming; never delete another session's lock.
+Application re-reads each issue under the dispatcher lock, preserves active/review/closed issues and concurrently revised bodies, applies native edges before readiness, retains original publication text as historical context, and writes a read-back journal. New-manifest packages are graph context only unless the reviewed plan explicitly lists their permanent IDs in `apply_new_packages`. It does not merge code, claim work or infer readiness. Each issue mutation releases the lock before the next, allowing implementation dispatch between changes. If a lock or API update fails, reconcile the recorded outcome before resuming; never delete another session's lock.
 
 Publisher regression tests use the frozen historical Subscriptions/Assets inputs in `fixtures/` so updating live queues does not change the publisher safety tests or their expected outcomes. The combined-graph test still validates all current manifests.

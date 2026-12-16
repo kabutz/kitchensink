@@ -47,6 +47,68 @@
   },
   "leaves": [
     {
+      "id": "KS-07-005",
+      "feature": "KS-07-F2",
+      "title": "Independently verify CSRF on Procurement detail actions",
+      "spec_refs": [
+        "specs/07-procurement.md",
+        "specs/00-architecture.md",
+        "specs/agents/03-qa.md"
+      ],
+      "objective": "Verify that the existing off-page requisition and purchase-order submit/decision controls enforce CSRF through the real application HTTP stack without mutating state on rejected requests.",
+      "assessment": "At origin/master 4ae0f91f480ca9c62412d8ce610c9fed229f8d7d, #437 implements the #97 detail controls and module MVC coverage, but its test runs in the Procurement test application rather than exercising the app-owned Spring Security configuration. No Procurement-specific missing/invalid-CSRF regression was found. Generic app CSRF coverage does not demonstrate these new forms and routes.",
+      "requirements": [
+        "Add independently named QA tests through the real app security filter chain, using isolated deterministic data and existing public Procurement APIs or visible forms to establish requisition and order states.",
+        "For both requisition and purchase-order detail submit and decision actions, verify missing and invalid CSRF requests are rejected and do not change document state or history; verify a valid session token permits the existing authorized flow.",
+        "Verify an entity-authorized viewer cannot perform these writes even with a valid token. Preserve the existing amount limit, status transitions and entity boundaries.",
+        "If a genuine product defect is reproduced, report exact SHA, expected/actual and reproduction; keep failing reproductions isolated from passing tests and do not silently repair business logic."
+      ],
+      "preserve": [
+        "Existing administrator and viewer authorization, Procurement status/history behavior and amount-limit rules",
+        "Independent QA ownership, existing tests and security configuration",
+        "No known-failing test on master without its corresponding fix"
+      ],
+      "exclude": [
+        "No production, controller, security, migration or shared API changes",
+        "No speculative cross-module posting or change to Procurement approval policy",
+        "No duplicate generic Spring Security test that omits the named Procurement routes"
+      ],
+      "role": "03",
+      "coordination": [
+        "QA owns a separately named app regression class; do not edit the existing ProcurementServiceTest or shared DistributionIT. Notify Logistics of any confirmed defect; only the dispatcher assigns this issue."
+      ],
+      "modules": [
+        "erp-procurement"
+      ],
+      "files": [
+        "erp-app/src/test/java/org/kitchensink/erp/app",
+        "docs/agents/qa"
+      ],
+      "acceptance": [
+        "For requisition and purchase-order detail submit and decision routes, missing/invalid CSRF is rejected without changing persisted status/history; a valid-token administrator flow works and a viewer cannot mutate.",
+        "Tests run against the actual application security configuration with isolated data, verify observable HTTP and service outcomes, and record the exact tested SHA and commands.",
+        "Any real defect and failing reproduction remain reported and isolated until fixed; do not mark #97 fully verified from a generic token test alone."
+      ],
+      "regressions": [
+        "Token missing, malformed and valid on each submit/decision route; verify no side effects on denial.",
+        "Viewer with valid token, changed entity or foreign document where supported, and permitted administrator behavior.",
+        "Execute the focused independently named app test with no weakening of existing tests or coverage gates."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 260,
+        "docs": 20
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "kind": "test",
+      "reconciliation_status": "ready",
+      "reconciliation_native_dependencies": [],
+      "reconciliation_observed_at": "2026-12-16T22:10:39.407677+00:00"
+    },
+    {
       "id": "KS-07-001",
       "feature": "KS-07-F1",
       "title": "Verify Procurement-owned receipt evidence for invoice matching",
@@ -173,7 +235,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Make existing submit/decision operations reachable from paged document detail for requisitions/orders using unchanged current administrator/amount-limit authorization. Test actions beyond first page and denial/CSRF. Deliberate self-approval/role changes remain KS-REC-034.",
-      "assessment": "Procurement #96/#290 is integrated; off-page action reachability is independent of adopting a new segregation policy. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Merged #437 supplies off-page Procurement detail actions and module MVC behavior. Independent real-app route-specific missing/invalid CSRF verification #545 remains outstanding; the separate approval-policy decision is #369.",
       "requirements": [
         "Make existing submit/decision operations reachable from paged document detail for requisitions/orders using unchanged current administrator/amount-limit authorization. Test actions beyond first page and denial/CSRF. Deliberate self-approval/role changes remain KS-REC-034.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -214,13 +276,17 @@
         "tests": 400,
         "docs": 55
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-07-005"
+      ],
       "gates": [],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": []
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T22:10:39.407677+00:00",
+      "reconciliation_native_dependencies": [
+        545
+      ]
     },
     {
       "id": "KS-07-004",
@@ -276,10 +342,10 @@
       "depends_on": [],
       "gates": [],
       "kind": "decision",
-      "external_depends_on": [],
+      "external_depends_on": ["KS-REC-116", "KS-REC-117"],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": []
+      "reconciliation_observed_at": "2026-12-16T23:04:11Z",
+      "reconciliation_native_dependencies": [572, 573]
     }
   ]
 }

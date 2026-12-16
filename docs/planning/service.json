@@ -47,6 +47,71 @@
   },
   "leaves": [
     {
+      "id": "KS-16-005",
+      "feature": "KS-16-F2",
+      "title": "Provide the Service RMA workbench for existing return workflows",
+      "spec_refs": [
+        "specs/16-service.md",
+        "specs/30-ui-design.md",
+        "specs/00-architecture.md"
+      ],
+      "objective": "Let authorized users find, open and manage existing Service RMAs through an accessible, entity-scoped workbench without claiming inventory or financial posting.",
+      "assessment": "At origin/master 4ae0f91f480ca9c62412d8ce610c9fed229f8d7d, PR #338 supplies ServiceRmaService and persisted warranty/estimate/history snapshots; #405 supplies file-backed RMA restart coverage and #499 registers Service. No RMA controller or template exists. The existing ticket estimate is provisional and is not an approved invoice source; #399/#400/#401 retain the separate billing contract and implementation.",
+      "requirements": [
+        "Use the existing public ServiceRmaService to search by text and status with bounded pagination, show an RMA and its ticket, warranty, provisional estimate and ordered history, and provide authorized lifecycle actions.",
+        "Allow an administrator to open an RMA against an existing same-entity non-cancelled ticket using an explicit reference, reason, request key and evidence-backed estimate inputs. Use the ticket's immutable warranty snapshot and current entity currency; follow existing catalog, decimal and service validation rather than inventing charge evidence.",
+        "Present provisional covered/customer charge amounts as estimates, not invoices or posted outcomes. Explicitly identify RECORD_RECEIPT as Service custody only, not stock receipt.",
+        "Use existing Service and Platform navigation, Thymeleaf/Bootstrap conventions, local CSRF protection, escaped output, visible validation errors and accessible labels. Viewer access is read-only and direct unauthorized writes must fail."
+      ],
+      "preserve": [
+        "Existing RMA idempotency, state transitions, entity isolation, audit, warranty snapshots and migrations",
+        "Existing Service ticket and estimate behavior and ownership boundaries",
+        "Java 25, JPMS, H2 and shared platform shell ownership"
+      ],
+      "exclude": [
+        "No Service-to-Workforce or Service-to-Receivables edge",
+        "No inventory receipt, repair fulfillment, accounting posting, invoice, speculative authoritative price source or new workflow orchestration",
+        "No editing shared shell assets or unrelated Service functionality"
+      ],
+      "role": "06",
+      "coordination": [
+        "Manufacturing owns Service controllers, templates and separately named tests. Coordinate UI review without editing platform-owned shared fragments. Only the dispatcher assigns this issue.",
+        "Do not touch docs/agents/manufacturing/service-ticket-contract.md while the separately owned #399 review remains open."
+      ],
+      "modules": [
+        "erp-service"
+      ],
+      "files": [
+        "erp-service/src/main/java/org/kitchensink/erp/service/web",
+        "erp-service/src/main/resources/META-INF/kitchensink/templates/service",
+        "erp-service/src/test/java/org/kitchensink/erp/service",
+        "erp-service/README.md"
+      ],
+      "acceptance": [
+        "An administrator can search and page RMAs, open one from an eligible ticket, inspect persisted snapshots/history, and execute each existing permitted transition with a stable request key; invalid transitions and conflicting retries show errors without creating duplicate effects.",
+        "Viewers can search and inspect only their entity and cannot submit mutations; cross-entity or forged ticket/RMA identifiers cannot expose or alter another entity's data.",
+        "Screens label estimates and Service custody accurately, retain escaped output and CSRF protection, and expose usable navigation without implying stock, financial or scheduling integration."
+      ],
+      "regressions": [
+        "MVC tests cover list/search/status/page boundaries, non-first-page records, accessible controls and rendered provisional/custody disclosures.",
+        "Exercise open/authorize/decline/receive/close paths, invalid transitions, exact and conflicting request-key retries, validation failures and preserved audit/history.",
+        "Exercise viewer and cross-entity access, missing and invalid CSRF, invalid or foreign ticket/part input, escaped text, and a file-backed reload of observable RMA data."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 500,
+        "tests": 420,
+        "docs": 45
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "kind": "implementation",
+      "reconciliation_status": "in-progress",
+      "reconciliation_native_dependencies": [],
+      "reconciliation_observed_at": "2026-12-16T22:10:39.407677+00:00"
+    },
+    {
       "id": "KS-16-001",
       "feature": "KS-16-F1",
       "title": "Register service module and complete installed-asset relationships",
@@ -56,7 +121,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Track original installed-asset/registration acceptance through current source evidence and Core registration KS-REC-013. No duplicate InstalledAssetService or Manufacturing root edits.",
-      "assessment": "InstalledAssetService and V16001-V16005 already implement domain relationships/RMA; remaining canonical Service registration belongs to Core and waits for ordering. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Completed by existing InstalledAssetService and V16001-V16005 domain behavior plus canonical Core registration #358/#499 (merge a0cfd94d73dd71e2528311cb6c82bfc89f120404), verified on origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3. No remaining work in this package.",
       "requirements": [
         "Track original installed-asset/registration acceptance through current source evidence and Core registration KS-REC-013. No duplicate InstalledAssetService or Manufacturing root edits.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -99,18 +164,12 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": [
-        "InstalledAssetService and V16001-V16005 already implement domain relationships/RMA; remaining canonical Service registration belongs to Core and waits for ordering."
-      ],
-      "external_depends_on": [
-        "KS-REC-013"
-      ],
+      "gates": [],
+      "external_depends_on": [],
       "kind": "implementation",
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": [
-        358
-      ]
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T21:20:05Z",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-16-002",
@@ -186,7 +245,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Finish warranty, RMA and covered-charge calculation",
-      "assessment": "Service is outside the reactor. It has migrations and diagnostic snapshots but incomplete ticket, warranty, scheduling and parts workflows.",
+      "assessment": "Merged #338 implements persisted RMA and covered-charge APIs; #405 verifies file-backed lifecycle/restart and #499 registers Service. The original spec16 RMA workbench remains missing and is tracked by #544.",
       "requirements": [
         "Complete finish warranty, rma and covered-charge calculation without bypassing module ownership",
         "Preserve existing public APIs and observable behavior",
@@ -229,12 +288,16 @@
         "tests": 400,
         "docs": 55
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-16-005"
+      ],
       "gates": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T22:10:39.407677+00:00",
       "external_depends_on": [],
-      "reconciliation_native_dependencies": []
+      "reconciliation_native_dependencies": [
+        544
+      ]
     },
     {
       "id": "KS-16-004",

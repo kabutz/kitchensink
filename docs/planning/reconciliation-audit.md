@@ -1,7 +1,220 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+**Treasury and Procurement handoffs:** #492 explicitly requests Core and
+Integration decisions on #517 head `05e0bd3` (unchanged blob `aa28976`);
+#570/#571 are now its native review prerequisites. #98 explicitly requests
+Finance and Integration decisions on #440 head `1f0e679` (unchanged blob
+`4cc6522`); #572/#573 are now its native review prerequisites. The author
+claims and existing review status were preserved. These are decisions on
+specific existing proposals, not available APIs or replacements for missing
+producer/Workflow implementations; #144 and #208 remain blocked.
+
+**2026-12-16 Payables safety finding:** At master
+`6c3187aa3b839611603511f87685bee7043e9a69`, `createExpenseInvoice` and
+`recordPayment` accept three-letter foreign currencies, while `postInvoice` and
+`recordPayment` send document amounts directly to functional-currency
+`JournalLineRequest`. Purchase-order invoices inherit their order currency, and
+proposal execution calls `recordPayment`. Finance implementation #569 is ready
+and independent of the Receivables correction #557/#549. Its bounded safety
+guard must preserve replay and existing posted data; it does not purport to
+provide FX support or repair historical postings. No Payables PR was open at
+publication. The live queue was 15 ready, 0 active, 57 blocked and 21 review
+across 93 owned issues; the urgent review/blocked audit remains incomplete.
 # Full KitchenSink dependency reconciliation — 2026-12-15
 
 AI-generated educational planning record. Not production software.
+
+## Additional utilization work — 2026-12-16
+
+At integrated `6c3187aa3b839611603511f87685bee7043e9a69`, source inspection
+found Receivables accepts invoice/payment currency without checking entity
+currency while passing those nominal amounts to Accounting's explicitly
+functional-currency journal API. Published Finance defect #557, blocked on
+overlapping #480 / PR #549; no FX rate, historical correction or policy was
+invented. Core producer task #560 documents and verifies the existing
+Subscriptions pre-tax preview and rounding; #379 retains all consumer gates.
+An unrelated #282 edge was briefly added to #379 due to a pre-existing work
+package identifier, then removed and replaced with #560; both corrections are
+recorded on GitHub.
+
+Original checkout reviews #481/#482 and source investigation #403 were closed
+with their evidence. Revised #520 acceptance is explicitly routed to #558/#559
+and gates #483; none of those closures accepts the proposal. COGS correction
+PR #548 requires exact-head Core/Finance/Logistics decisions #561–#563 and
+remains unmerged. The distinct Operations review of asset correction #540 is
+#564. It replaces the obsolete #510 gate without reviving that review's
+retracted finding; Finance, Core and Integration asset decisions and real
+producer APIs remain outstanding. #510 was closed as superseded, not accepted.
+Subscription reviews #471/#472 are likewise complete for the original #429
+revision. Finance's distinct corrected decision is routed to #565/#566; #507
+retains those native gates and #379 still requires real producer and Workflow
+work.
+Manufacturing can dispatch #567 (WIP mixed-disposition correction #543) and
+#568 (Service-owned appointment source correction #542). Both are distinct
+exact-revision decisions; their parent contracts still require the other
+affected owners and real producers before implementation.
+
+### Current owner merge queue (no merges by Planning)
+
+At master `6c3187aa3b839611603511f87685bee7043e9a69`, six PRs were open,
+without recorded PR approvals or CI status checks. Test results below are
+author-reported, not independently rerun by Planning.
+
+1. **#551 — Reporting registration:** author reports 11 registration and five
+   Reporting tests passing. Review composition, module graph and registration
+   before merge. This removes #360's native gate from #252, #217 and #219;
+   reassess each actual scope and overlapping files, rather than automatically
+   declaring three issues ready.
+2. **#549 — reference-keyed payment allocations:** author reports 34 focused
+   tests passing. Review replay/concurrency, immutable migration V11006 and
+   additive compatibility. When #480 merges, reassess and release Finance
+   defect #557 if no new Receivables conflict exists.
+3. **#555 — Service RMA workbench:** author reports 82 Service and 12 app tests
+   passing. Review authorization, request-key behavior and custody-only
+   boundary. Merge satisfies #544, after which #169 must be reassessed against
+   its remaining acceptance, not automatically closed.
+4. **#553 — Procurement CSRF:** author reports focused test and package checks
+   passed at `487d1b8`; PR head `4cd4da5` adds only `docs/qa-progress.md`.
+   Review real-filter-chain coverage and shared documentation overlap. Merge
+   satisfies #545; #97 still requires reassessment of its approval-policy
+   requirements.
+5. **#550 — Reporting cross-entity verification:** author reports six
+   standalone tests passing. Review independently populated entity evidence;
+   the standalone POM test does not establish app registration, which is #551.
+6. **#548 — COGS proposal correction:** author reports license and whitespace
+   checks, no application tests. Do not merge before exact-head owner decisions
+   #561–#563. Its `Closes #394` text can prematurely close the acceptance gate;
+   a non-closing reference was requested. Even an accepted merge does not
+   integrate #463/#473/#474, #372 or Workflow registration #207.
+
+The current urgent review remains partial; the dated offline reconciler's
+historical coverage is not a substitute for rechecking every live issue.
+
+On `4ae0f91f480ca9c62412d8ce610c9fed229f8d7d`, the integrated Service RMA
+API and its file-backed test exist but have no RMA controller or template.
+Published #544 for the Manufacturing-owned workbench, preserving non-posting
+and custody boundaries, and attached it as the remaining #169 gate. The
+Procurement detail actions from #437 lack route-specific CSRF evidence through
+the application filter chain, so published independent QA test issue #545
+and attached it as the remaining #97 gate. Both were published individually
+through the idempotent publisher with dispatcher-lock coordination, not by
+replaying historical manifest dependencies.
+
+Merged #543 explicitly leaves WIP owner decisions outstanding despite
+auto-closing #490. Planning reopened #490 in review so #377 retains an open
+native acceptance gate. This is not acceptance of a proposed restriction or
+availability of its producer APIs.
+
+At master `6c3187aa3b839611603511f87685bee7043e9a69`, merged PR #546 supplies
+the standalone Reporting query; its author reports five passing module tests.
+The existing tests cover totals, dates, currency, denial and concurrent reads;
+#220 remains for nonduplicate, independently populated cross-entity isolation.
+#360 was released and submitted as Core registration PR #551. Dashboard UI #252 and #217/#219 still
+need #360; #218 needs a named departmental metric and #229 needs stock-ledger
+work. PR #547 merged the Projects/Workforce proposal correction; it does not
+by itself release #378 or constitute owner acceptance. Completed original Core
+review #350 was closed after its superseded revision had been reviewed in #508;
+the later #540 correction still requires exact-revision decisions. Original
+shipment/genealogy reviews #351, #352 and #353 were also closed after their
+recorded decisions; #457/#458 cover the requested subsequent revision and #474
+tracks the Logistics producer. None of those closures accepts a later revision.
+QA reproduction #392 is complete; #411 isolated the contaminated H2 test
+database and reported 28 passing Subscription tests. Local release-evidence #246
+is complete at candidate `3a77b5b`; its reported full-reactor, packaged and
+reproducible-archive results do not certify later master or clear #310/#311.
+Projects reopen issue #178 is complete for its bounded unchanged-schema fixture
+via merged #495; it does not prove a forward migration or packaged testing of
+that fixture.
+Treasury compatibility decision #370 is complete in merged #432; the actual
+executable lifecycle and #144 remain gated on separate proposal #492.
+Decision issues #355, #369 and #371 are now blocked rather than awaiting agent
+review: each has recorded worked alternatives but requires an explicit owner
+decision on proration, approval segregation or quotation cancellation.
+
+At the later checkpoint, #220 was submitted as PR #550 with author-reported
+six passing Reporting tests. PR #549 adds reference-keyed payment allocations
+with 34 author-reported passing tests. PR #548 is a shipment proposal correction
+that explicitly requires Core/Finance/Logistics decisions on its exact head;
+its `Closes #394` would prematurely close the producer gate if merged first,
+so Planning requested a non-closing reference. None had recorded reviews or
+checks at observation, and no open PR is treated as integrated.
+PR #551 is the immediate registration priority: its author reports 11
+registration tests and five standalone Reporting tests passed. Once integrated,
+reassess #252, #217 and #219 for their exact scope and overlapping dashboard
+files before promoting them. The PR had no recorded review or CI checks at
+observation.
+
+The 209-open-issue label inventory at this checkpoint contained 126 unowned
+`size:rollup` tracking parents and 83 owned leaves. No unowned non-rollup or
+owned leaf with multiple/missing `agent:*` or `status:*` labels was found.
+
+The corrected Service proposal #525 has exact-head Finance and Integration
+review tasks #552 and #554, respectively, and both are native blockers of #399.
+Earlier #465/#466 decisions were REVISE on the older text. The new reviews
+are independent of each other and application implementation; a closed REVISE
+review does not accept the proposal or release #400/#401.
+Logistics review #556 is a native blocker of #490 for the revised mixed WIP
+disposition restriction at #543 head `ae12372`. Finance, Manufacturing and
+Integration exact-head decisions also remain necessary; the review alone does
+not release #377 or establish an enforceable producer.
+
+## Urgent utilization reconciliation — 2026-12-16
+
+The [machine-readable record](reconciliation/2026-12-16-utilization.json)
+lists the 47 issues closed during this pass and the eight reactivated work
+packages. All corrections were serialized with the dispatcher lock. Most
+were based on integrated `79da33b94326902f81ed86ed0e7817e370f85fd3`; #39
+and #177 were closed after checking the later integrated baseline. Open proposals
+were not treated as available APIs. Completed exact-revision decisions remain in
+their original issues. The open Service producer #400 now depends on #399's
+actual acceptance, not the completed duplicate correction #505.
+
+Finance, Logistics, Operations and Integration claimed work during this pass;
+two more issues were ready at the last observation. The queue was 2 ready /
+3 active / 54 blocked / 31 review, compared with 0 / 0 / 59 / 78 before this
+pass. The owner merged #540, #541 and #542 at
+`54eca330270b934c7e0bd2637216352b33f908fc`; all remain proposals awaiting
+affected-owner decisions. Planning reopened #396, auto-closed by #542, because
+its acceptance remains incomplete and #397 depends on it. None of these merges
+immediately releases dependent implementation. No application tests or
+contract acceptance are claimed.
+
+The inventory and evidence collection covered all initially open issues, but
+individual current-master/API reassessment of the remaining review and blocked
+issues is incomplete. In particular, status labels and a closed prerequisite
+alone are not proof that a dependent capability is integrated or ready.
+
+## Post-merge reconciliation — 2026-12-16
+
+This delta audits integrated `origin/master` SHA
+`79da33b94326902f81ed86ed0e7817e370f85fd3`, with issue evidence and expected
+edges pinned in [the plan](reconciliation/2026-12-16-postmerge.json). The
+[application journal](reconciliation/2026-12-16-postmerge-applied.json) records
+the six re-read issue mutations; the live GitHub states and dependency edges
+were verified after application.
+
+- Closed completed #159 and #167. #159's Quality receipt-inspection work
+  (#362/#415) and canonical registration (#359/#534) are integrated; #167's
+  installed-asset domain behavior and Service registration (#358/#499) are
+  integrated.
+- Removed obsolete registration gates #162→#359 and #398/#401→#358. Stable
+  Inventory trace evidence (#373/#374) is integrated, leaving #162 dependent
+  only on executed Manufacturing genealogy #380, which is still blocked by
+  #377. Payroll/reimbursement source guards are integrated by #475/#536, so
+  #375 now waits only for Workflow registration #207. #398 waits for #207/#397;
+  #401 waits for #207/#400. These four issues remain blocked, not ready.
+- The post-application live queue is 0 ready / 0 active / 59 blocked / 78 review
+  across 137 owned open leaves. There is no independent ready assignment for any
+  of the eight roles at this observation. The combined validation covers 32
+  manifests / 245 leaves and is acyclic; the six-issue overlay has 103 nodes and
+  is acyclic. Planning regression tests: 28 passed.
+- `scripts/check-licenses.sh` reports two errors only in pre-existing local
+  `.idea/compiler.xml` and `.idea/encodings.xml` edits that removed SPDX headers.
+  Planning preserved those unrelated changes; no other license errors were
+  reported.
+
+The earlier audit sections below remain historical; their counts and blocker
+states are superseded by this post-merge observation where they differ.
 
 ## Resumed audit — final 2026-12-16 snapshot
 
