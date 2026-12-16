@@ -77,8 +77,17 @@ receipt; `refundedAmount` tracks cumulative refunds. The invariant is
 `allocatedAmount + remainingAmount + refundedAmount = amount`. Unallocated
 remaining can be refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH), including after
 partial allocation; the payment screen displays original, refunded and remaining
-amounts separately. An exact `recordPayment` retry is scoped by entity and
-`sourceKey` and must match its reference, customer, currency, date and amount;
+amounts separately. The existing `allocatePayment` overload without an
+allocation reference remains intentionally additive: every valid call applies
+its amount again. The separate overload with an `allocationReference` trims
+and uppercases the key, stores an immutable entity-scoped allocation event,
+and treats only an exact payment/invoice/amount/currency retry as a no-op.
+Reusing that key for a changed payload rejects; different keys remain additive
+even when their amounts are equal. A replay remains a no-op after later
+allocations change the current balances. Historical aggregate allocation rows
+are not backfilled with invented references. An exact `recordPayment` retry is
+scoped by entity and `sourceKey` and must match its reference, customer,
+currency, date and amount;
 reusing the key with a changed reference or payload rejects. Reference matching
 is checked separately from the persisted payload hash, preserving existing hash
 formats. A successful retry returns the original payment and journal without
@@ -189,3 +198,4 @@ local teaching identities, not production authentication.
 - `V11003__receivables_pro_forma.sql` — pro forma invoice drafts
 - `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints
 - `V11005__receivables_refund_idempotency.sql` — entity-unique refund references and retry payloads
+- `V11006__receivables_payment_allocation_references.sql` — entity-unique payment allocation events
