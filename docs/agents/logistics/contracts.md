@@ -370,3 +370,105 @@ Procurement and Fulfillment measured service/module coverage floors are met in t
 combined 347bfde pin. Coverage does not establish financial integration or external
 contract acceptance. Coupled receipt/COGS/return journal E2E remains Integration's
 pending workflow, with Core reservation and Finance receipt-value contracts needed.
+
+## Append-only correction: Inventory quality-hold receipt boundary (#506)
+
+**Status: CORRECTED PROPOSAL, pending affected-owner acceptance.** This addendum
+preserves the original #412 proposal unchanged. It corrects the exact reviewed
+proposal blob `8a1d61cf56ea990e6276af23cfe82dbe995c6f5c` at audit baseline
+`3a77b5b2c754cdfad08219c9b207a9f0065ed41f`, following Integration's #468
+**REVISE**. Source/spec review of the current integrated baseline was performed at
+`cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2`; this is not evidence that the proposed
+commands exist or are accepted.
+
+### Current module and behavior boundary
+
+The direct Quality-to-Inventory edge is allowed by `specs/00-architecture.md` and
+exists in both `erp-quality/pom.xml` and Quality's JPMS descriptor at the reviewed
+baseline. Inventory has no reverse Quality dependency. Quality is still outside
+the root Maven reactor and canonical application composition, and has no integrated
+HTTP route. The existing Quality receipt-plan service accepts only posted receipt
+lines and records findings; it neither holds nor releases stock. Inventory's
+`postReceipt` and `/inventory/receipts/{id}/post` path post physical stock without
+an inspection gate or hold. No public hold, release, or disposition API is
+currently available. Earlier statements in this proposal that Quality lacks the
+Inventory module edge describe the older `772bd1a` baseline only and are superseded
+by this correction.
+
+### Inspection-required receipt entrypoint and atomicity
+
+For a future implementation, the public orchestration owner is Quality, which
+already depends on Inventory. Add a `QualityReceiptInspectionService` operation
+such as `postReceiptForInspection(Actor actor, long entityId, long receiptId,
+List<QualityInspectionPlanRequest> plans)`. It is the only application entrypoint
+for an inspection-required receipt. The receipt must carry an immutable
+inspection-required marker while still a draft; the requirement cannot be inferred
+after posting or supplied only by the HTTP form. Under one outer Spring
+`REQUIRED` transaction, the operation validates entity, receipt, bin and complete
+line coverage, then calls a new Inventory-owned
+`postReceiptWithQualityHolds(...)` command. That command posts the receipt and
+places holds for every required line before returning. Quality then opens the
+finding-only plan(s) against the uncommitted `POSTED` receipt through
+`QualityInspectionPlanService.openPlan`; the plan records the same receipt and
+line identities. The hold's opaque `sourceReference` identifies the immutable
+Inventory receipt ID and line number, not a plan line that does not exist when the
+first hold is created. Resolve the bin from the Inventory receipt header and use
+the receipt line's stored SKU, lot/serial identity and base quantity; do not accept
+caller-substituted physical identity.
+
+The ordinary `InventoryService.postReceipt` service and
+`POST /inventory/receipts/{id}/post` route must reject a draft marked
+inspection-required, including when called without the Quality orchestration;
+the guard belongs in the Inventory service as well as the route. The specialized
+Inventory command is not exposed as a direct HTTP posting route. Exact retries
+must return the original movement, plan and hold results only when the complete
+original payload and all holds match. Any posting, hold, plan, audit or validation
+failure rolls the receipt status, movement, on-hand quantity, holds, plan history
+and audit back together. No `REQUIRES_NEW`, after-commit hold, direct SQL or
+committed-then-quarantined interval is permitted. This remains a proposed contract;
+the existing direct post behavior is unchanged until a separately assigned,
+accepted implementation and application wiring land.
+
+When implemented, Inventory alone owns held quantity and computes
+`available = onHand - reserved - held`, preserving
+`0 <= reserved + held <= onHand`; all receipt, hold and availability checks are
+entity-scoped and serialize with reservations and stock consumption. A hold does
+not alter physical on-hand or FIFO cost.
+
+### Disposition, serial fan-out and other inspected inflows
+
+`SAMPLE_ACCEPTABLE` remains a finding only. A separate persisted, entity-scoped
+Quality disposition command/event must identify its authorized actor, evidence,
+plan/receipt line and exact positive base quantity. Only an explicit authorized
+`RELEASE` disposition may invoke Inventory's release command; it does so in the
+same `REQUIRED` transaction and under Inventory's entity/balance serialization.
+An exact disposition retry returns its original immutable event and result even
+after later partial releases; changed payload under the same reference rejects.
+Unaccepted, rejected or damaged quantity stays held. A `SCRAP` disposition uses a
+separate Inventory-owned physical disposal command that removes the held quantity
+without making it available first; release-then-issue/adjust is not an allowed
+substitute.
+
+For a receipt line containing multiple SERIAL items, expand the stored serials in
+Inventory's canonical serial order and create one one-base-unit hold per serial.
+Use a stable composite idempotency identity `(entityId, receiptId, lineNumber,
+canonicalSerial)` for each hold, not a display reference that can be truncated or
+reordered. Create every hold for the receipt in the same posting transaction; a
+duplicate, invalid or failed serial aborts the whole receipt, all holds and all
+plans. A disposition covering multiple serials uses the same canonical ordering,
+with a stable per-serial release identity derived from the disposition event. Its
+exact retry returns each original release result, not a later aggregate hold
+snapshot; changed serial set, quantity, evidence or disposition rejects. The
+composite identities and immutable per-event results must be persisted so replay
+remains deterministic after subsequent releases.
+
+This receipt contract does not silently cover customer returns. Today
+`InventoryService.receiveReturn(restockable=true)` adds returned stock to
+availability. If a restockable return requires inspection, it needs a separate
+return-specific pre-commit hold path and a guard against direct available posting
+before it can be described as quarantined. No Quality finding alone changes that
+behavior. Inventory remains the sole owner of held quantity, availability,
+physical stock and cost; holds do not alter on-hand or FIFO value or create a
+journal. Issues #376 and #160 remain blocked pending affected-owner acceptance and
+actual implementation/integration; this corrected proposal grants no API or
+application behavior.
