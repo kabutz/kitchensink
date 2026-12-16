@@ -8,7 +8,7 @@ AI-generated educational example. Not production software.
 - **Related work:** Manufacturing #336 / #154; cost depends on bounded production-source work in KS-REC-017 / KS-REC-019
 - **Status:** PROPOSED — no production cost/WIP posting contract is available.
 - **Original integrated baseline:** `2bd7c5abe7b98c11091b98fe0edf8bdd6cea27fa` (work-package audit: `a2e13184e51acdba656fe682c559585e868d0d1e`)
-- **Current integrated source checked for this correction:** `3a77b5b2c754cdfad08219c9b207a9f0065ed41f`
+- **Current integrated source checked for this correction:** `79da33b94326902f81ed86ed0e7817e370f85fd3`
 
 ## Decision scope and current evidence
 
@@ -69,25 +69,38 @@ minutes, current valuation or a `ProductionCostReport` preview.
    accepted labor/overhead money values in the entity functional currency.
    Movement quantities and unit costs support six decimal places; extended
    line values are rounded to cents. Persist each split amount in cents and
-   conserve the original source amount exactly. For a partially consumed
-   movement line, propose cumulative allocation:
+   conserve the original source amount exactly. Within one exclusive source
+   line disposition mode, use cumulative allocation:
    `A(q) = HALF_UP(extendedCost × q ÷ sourceLineQuantity, 2)` and
    `allocationCost = A(cumulativeQuantityAfter) - A(cumulativeQuantityBefore)`.
-   This matches the integrated Inventory return calculation. For production
-   allocations from one source movement line, serialize concurrent
-   allocations by `(entityId, movementId, lineNumber)` through the
-   Manufacturing-owned source-allocation operation inside the Workflow
-   transaction. Manufacturing serializes by locking the source-line
-   allocation key, assigns its next persisted sequence, and acquires multiple
-   source-line locks in ascending identity order. Each allocation uses the
-   cumulative quantity of earlier committed entries in that sequence as its
-   `cumulativeQuantityBefore`; persist sequence, before/after quantities and
-   exact allocated cents with the immutable production-run snapshot. An exact
-   retry returns that saved allocation; a changed payload rejects; later
-   allocations never reorder or recalculate an earlier committed split.
-   Manufacturing and Logistics must accept this ordering before
-   implementation. Do not re-round a posted source or let Workflow invent
-   the split.
+   This is the proposed Manufacturing allocation formula and matches
+   Inventory's existing return-only cumulative formula when returns are the
+   only disposition. The two existing counters are independent: production
+   allocation does not reduce Inventory's `returnedBefore`, and an Inventory
+   return does not reduce Manufacturing's cumulative allocation. They must
+   not both consume the same source line.
+5. **Scoped mixed-lifecycle restriction:** this revision proposes a
+   fail-closed alternative to a shared cross-type cent stream: a WIP-linked
+   source line is exclusively `PRODUCTION` or `RETURN`, subject to explicit
+   owner acceptance. Workflow owns a persisted first-disposition mode guard
+   keyed by `(entityId, movementId, lineNumber)`. The first committed
+   production allocation or WIP-linked return claims that mode in the same
+   transaction as its child writes. Both operations acquire the same source-
+   line lock before mutation; acquire multiple line locks in ascending
+   identity order. After a mode is set, allow additional partial events of
+   that mode under its existing cumulative formula, but reject the opposite
+   mode before stock, WIP, journal or audit effects, even if quantity remains.
+   `RETURN` includes both restockable and non-restockable returns. Every
+   WIP-linked return must pass through Workflow to enforce this guard;
+   standalone Inventory returns against lines with no WIP link retain the
+   existing Inventory behavior. Manufacturing still owns production-run and
+   allocation snapshots, Inventory owns physical returns and cost layers,
+   Workflow owns the cross-module guard/transaction, and Accounting alone
+   writes journals. The guard and child effects commit or roll back together.
+   No owner has accepted this restriction or made its guard an available API.
+   Relaxing the restriction requires a separately reviewed shared cent stream;
+   do not combine independent counters, re-round a posted source or let
+   Workflow invent a split.
 
 At every run checkpoint, require the exact balance
 `WIP closing = opening WIP + eligible material issues + accepted labor + accepted overhead - finished-good cost - accepted scrap cost - accepted restockable material returns`.
@@ -98,16 +111,28 @@ an unexplained difference rejects posting. Do not capitalize unreported costs
 into good output; keep them in WIP. A rejected or incomplete cost/evidence set
 is a failed posting, not a zero-value receipt.
 
-For an unused, restockable component, the future producer may call
+For each issued source line, reconcile its original `extendedCost` exactly to
+production-allocated cents, restockable-return value, accepted scrap
+disposition cost and any residual source/WIP cents. The mode guard makes the
+production and return terms mutually exclusive; the selected mode's
+cumulative formula and the accepted production-run output/scrap split must
+account for every cent.
+
+For an unused, restockable component, the future Workflow command may call
 `InventoryService.receiveReturn` against the exact issue `movementId` and
-`lineNumber`; reconcile its returned movement and original-issue link, then
-credit WIP for the exact returned source cost. A non-restockable return is a
-physical scrap disposition whose Inventory return movement has zero returned
-stock value; that zero does **not** make the material's production cost zero.
-An accepted scrap allocation must instead release the original source cost
-from WIP to the approved scrap-expense role. The current return API still
-needs the Manufacturing-owned work-order link and same-transaction Accounting
-orchestration before either path can post.
+`lineNumber` only after claiming `RETURN` mode; reconcile its returned movement
+and original-issue link, then credit WIP for the exact returned source cost.
+A non-restockable return is also in `RETURN` mode and remains a physical scrap
+disposition whose Inventory return movement has zero returned stock value;
+that zero does **not** make the material's production cost zero. Inventory's
+return-only cumulative quantity includes earlier returns whether restockable
+or not. The source-cost increment for a non-restockable return is released
+from WIP to the approved scrap-expense role, not added to returned Inventory
+value. A line already claimed by `PRODUCTION` mode cannot be returned, and a
+line claimed by `RETURN` mode cannot be allocated to a production run. The
+current return API still needs the Manufacturing-owned work-order link and
+same-transaction Workflow/Accounting orchestration before either WIP-linked
+path can post.
 
 ## Worked partial-production and scrap example
 
@@ -146,6 +171,20 @@ does not write another journal. The final WIP EUR 10.00 is exactly the
 unreported material unit. If any source ID, accepted amount, output quantity
 or split is missing, the example cannot be posted.
 
+## Mixed source-line boundary example 019
+
+An issued WIP-linked movement line contains `2 EA` with `extendedCost=EUR
+0.01`. `A(1)=EUR 0.01` under HALF_UP rounding. If a one-unit production
+allocation commits first, it claims `PRODUCTION`, receives EUR 0.01 and leaves
+`1 EA / EUR 0.00` unallocated in WIP; a restockable return of the remaining
+unit rejects before creating an Inventory movement. If a one-unit restockable
+return commits first, it claims `RETURN` and receives EUR 0.01 under
+Inventory's return-only formula; the remaining `1 EA / EUR 0.00` stays in WIP,
+and a production allocation rejects. Thus either serialized order assigns
+exactly the original EUR 0.01, never EUR 0.02. This proposed restriction
+forbids mixed use; relaxing it would require a separately reviewed shared
+cross-type cent stream and integrated producer contracts.
+
 ## Proposed producer contract supplement
 
 As a Finance requirement on the **proposed, unavailable**
@@ -162,6 +201,9 @@ and entity-scoped read must preserve:
 
 - the request key, work-order ID, production-run ID, accepted output event
   date, planned/good/scrap/unreported quantities and their Catalog base units;
+- each WIP-linked issue line's Workflow-owned first-disposition mode and
+  source-line key; the Workflow guard, not a second Manufacturing counter,
+  serializes that mode against WIP-linked Inventory returns;
 - each returned Inventory issue/return movement ID and line number, SKU,
   batch, exact quantity and `extendedCost`, plus the exact source cost
   allocated to good output, scrap, and remaining WIP; partial production
@@ -266,6 +308,11 @@ Accounting's public DTO as part of this proposal. Workflow can read the
 persisted `JournalEntry` through `AccountingService.journal(...)` in the same
 transaction and link its actual `JournalLine.lineNumber` values.
 
+For every WIP-linked source line, that Workflow transaction also owns the
+`PRODUCTION`/`RETURN` mode guard described above. All production allocations
+and WIP-linked returns must pass through the same guard before invoking their
+owner's public command; a direct Inventory return cannot bypass it.
+
 Posted effects are immutable. Inventory has no generic finished-receipt
 reversal; do not substitute `adjust` or rewrite cost layers. Corrections
 require owner-approved compensating physical movements and linked Accounting
@@ -277,15 +324,16 @@ Operations/Logistics decision.
 
 | Owner | Decision |
 | --- | --- |
-| Finance | The exact-revision decision is recorded on #361; the prior proposal review does not accept this correction. |
-| Manufacturing | **REVIEW REQUESTED on the corrected exact revision (#459).** Confirm production-run ownership, actual labor/overhead evidence, output/scrap acceptance, ordered source allocation and remaining-WIP semantics. |
-| Logistics / Inventory | **REVIEW REQUESTED on the corrected exact revision (#460).** Confirm FIFO movement/line identity, cumulative-cent allocation order, functional-currency snapshot and physical receipt-cost agreement. |
-| Integration / Workflow | **REVIEW REQUESTED on the corrected exact revision (#461).** Confirm bounded source and journal references, Workflow-owned movement-line links, transaction ownership, retries, rollback and period guard. |
+| Finance | **REVIEW REQUESTED on this exact revision.** The previous Finance decision on PR #498 head `0c1592b5c7a2c928881870fcf3bf1ba732096db5` does not accept the new mixed-lifecycle restriction. |
+| Manufacturing | **REVIEW REQUESTED on this exact revision (#459).** Confirm production-run ownership, actual labor/overhead evidence, output/scrap acceptance, and the proposed `PRODUCTION`-only mode and remaining-WIP semantics. |
+| Logistics / Inventory | **REVIEW REQUESTED on this exact revision (#460, #515).** Confirm the `RETURN`-only mode, preservation of return-only cumulative cents, and rejection of WIP-linked returns after production mode is claimed. |
+| Integration / Workflow | **REVIEW REQUESTED on this exact revision (#461, #512).** Confirm the shared first-disposition guard, routing of WIP-linked returns through Workflow, transaction ownership, retries, rollback and lock ordering. |
 
 The prior owner reviews on PR #425 head
-`9c17e99214adcf9abd51002dc65b639fc09d45bf` apply only to that revision; this
-correction requires explicit accept/revise decisions against its exact PR
-head. Until those owners accept the corrected revision and the
+`9c17e99214adcf9abd51002dc65b639fc09d45bf` and PR #498 head
+`0c1592b5c7a2c928881870fcf3bf1ba732096db5` apply only to those revisions;
+this correction requires explicit accept/revise decisions against its exact
+PR head. Until those owners accept the corrected revision and the
 producer/Accounting APIs are separately implemented and integrated, all
 proposed roles, identities, examples and posting behavior remain
 **PROPOSED**. #154 and #377 remain blocked on the actual issue/receipt, cost
@@ -299,10 +347,23 @@ The eventual producer/Workflow tests should prove that:
 
 - Multiple partial allocations from one Inventory movement line use the
   accepted cumulative-cent rule and never exceed its quantity or value;
-  same-line concurrent allocations serialize, persist their committed order,
-  and exact retries return the saved allocation/journal while changed payloads
-  reject. Maximum positive IDs produce bounded journal and reversal
-  references, and event `sourceReference` values remain within 80 characters.
+  same-mode concurrent events serialize and persist their committed order.
+  Maximum positive IDs produce bounded journal and reversal references, and
+  event `sourceReference` values remain within 80 characters.
+- For a `2 EA / EUR 0.01` WIP-linked source line, verify both first-use orders:
+  a production allocation claims `PRODUCTION` and a later restockable return
+  rejects, or a return claims `RETURN` and a later production allocation
+  rejects. Concurrent opposite-mode attempts yield exactly one committed mode;
+  the source never assigns more than EUR 0.01. Exact same-mode retries return
+  the saved result without advancing quantity/cents or duplicating stock,
+  WIP, journal or audit effects; changed payloads reject. An injected failure
+  after claiming a mode rolls back that claim and every child effect, allowing
+  a later valid first use to select a mode.
+- In `RETURN` mode, verify that non-restockable return quantities advance the
+  existing return-only cumulative sequence while their Inventory movement
+  value remains zero; the corresponding source cost is included once in the
+  accepted scrap disposition. Restockable return value plus accepted scrap
+  cost plus residual WIP equals the original source-line value.
 - Every Inventory movement line is connected to its actual Accounting
   journal line number(s) by the Workflow-owned result linkage; reconcile the
   stored amounts to both movement cost and journal totals without relying on
