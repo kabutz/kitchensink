@@ -106,3 +106,12 @@ an unrelated upstream revision. The application serves the full license at
 network interaction must offer their corresponding source to those users
 under the conditions of the license. A source archive must include the
 build scripts and other material constituting Corresponding Source.
+
+## Agent development
+
+The eight implementation roles are defined in [the agent specifications](specs/agents/README.md)
+and use [the issue dispatcher and safe home lifecycle](README-automatic-assignment.md).
+Independent QA is role `qa`, spec `03-qa.md`, ownership `agent:qa`, parking branch
+`feature/qa` and worktree `kitchensink-qa`; its port remains 8082. Existing QA
+issues, tests and responsibilities keep their identities. The [rename rollout](docs/planning/qa-role-rename-rollout.md)
+coordinates the post-merge GitHub/Mac cutover with the separately supplied Docker v7 package.

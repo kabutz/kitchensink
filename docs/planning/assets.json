@@ -719,7 +719,7 @@
       "priority": "P2",
       "role": "08",
       "collaborators": [
-        "03 Junie QA independently reviews evidence; 07 Operations verifies the guide."
+        "03 QA independently reviews evidence; 07 Operations verifies the guide."
       ],
       "coordination": [
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."

@@ -13,7 +13,7 @@ Review-only assignments can submit evidence rather than PRs. Owner alone merges 
 
 ## Home branches and issue recovery
 
-Every implementation role has a permanent `feature/<agent>` home branch, including `feature/junie-qa`. These are parking branches, not implementation branches. After committing/pushing all issue changes, publishing/linking the PR and setting `status:review`, verify a clean checkout, return to the home branch, and run `./scripts/sync-worktrees.sh --current`. Immediately claim the next independent ready issue. If none exists, remain on the clean home branch; outstanding PRs do not block dispatch.
+Every implementation role has a permanent `feature/<agent>` home branch, including `feature/qa`. These are parking branches, not implementation branches. After committing/pushing all issue changes, publishing/linking the PR and setting `status:review`, verify a clean checkout, return to the home branch, and run `./scripts/sync-worktrees.sh --current`. Immediately claim the next independent ready issue. If none exists, remain on the clean home branch; outstanding PRs do not block dispatch.
 
 For incomplete active issues, inspect assignment comments, PR heads and local/remote refs and recover the original issue branch. A title/slug change or restarted session never authorizes a duplicate branch. New issues always branch from freshly fetched `origin/master`, even if the home could not fast-forward. Preserve unique home commits for owner reconciliation.
 
@@ -34,7 +34,7 @@ script to obtain its replacement; preserve unique home commits.
 # One independent Docker checkout, or the agent's own parking checkout:
 ./scripts/sync-worktrees.sh --current
 # Owner-controlled synchronization of independent clones:
-./scripts/sync-worktrees.sh /workspace/core /workspace/junie-qa
+./scripts/sync-worktrees.sh /workspace/kitchensink-core /workspace/kitchensink-qa
 # Isolated Git scenario tests, no network or other agents' worktrees:
 python3 -B -m unittest discover -s scripts -p 'test_sync_worktrees.py'
 ```
@@ -42,3 +42,22 @@ python3 -B -m unittest discover -s scripts -p 'test_sync_worktrees.py'
 Skipped worktrees are reported with successful exit status; invalid paths, failed fetches or failed fast-forwards exit nonzero. No sibling directory names are assumed. Older macOS Git without NUL-delimited discovery reports/skips exceptional paths that cannot be represented safely; pass such a checkout explicitly or use `--current`. Paths containing spaces are supported in discovery on both old and new Git. Planning can manually fast-forward at a clean checkpoint only if no unique work would be lost; otherwise preserve it for owner coordination, without merge commits or rewriting history.
 
 The macOS Junie launcher uses linked worktrees and the same lifecycle prompt. Linux/Docker agents use the role specifications directly. Synchronization works per clone, but assignment locking is local: independent clones must send claims through one owner-controlled/shared dispatcher checkout. Never rely on isolated container locks to prevent duplicate assignments.
+
+## Canonical QA role and Docker v7
+
+QA is role `qa`, ownership label `agent:qa`, spec `specs/agents/03-qa.md`,
+Mac worktree `kitchensink-qa` and parking branch `feature/qa`. Its port remains
+8082, with the same independent verification duties. Existing issue branches,
+PRs and `KS-QA-*` work packages keep their identities.
+
+The separately supplied Docker v7 host package uses service/role `qa`, tmux
+`ks-qa`, checkout `/workspace/kitchensink-qa` and `./farm.sh run qa`. The owner reports that v7 deployment has already been updated separately.
+Run or confirm its one-time `./farm.sh rename-qa`; it preserves
+the file-based JetBrains login before retiring only the former QA container.
+Keep its legacy physical workspace/Maven volume identifiers as compatibility
+keys; do not delete, recreate or share them between old and new QA services.
+Keep the Unix user and CLI product `junie`, Docker project `kitchensink-junie`,
+tmux-first reattachment, account selection, encrypted credentials, Playwright
+and the other seven services unchanged. There is no repository-owned Docker
+package to deploy. See [the coordinated rollout](docs/planning/qa-role-rename-rollout.md)
+for the required post-merge label and host cutover; do not start a second queue.

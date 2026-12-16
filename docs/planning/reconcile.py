@@ -18,10 +18,15 @@ import time
 
 HERE = Path(__file__).resolve().parent
 REPO = "kabutz/kitchensink"
-ROLES = {"core", "ui", "junie-qa", "finance", "logistics", "manufacturing", "operations", "integration"}
+ROLES = {"core", "ui", "qa", "finance", "logistics", "manufacturing", "operations", "integration"}
 PROTECTED = {"status:in-progress", "status:review"}
 VALID_STATUS = {"ready", "blocked", "backlog"}
 MARKER = re.compile(r"^<!-- kitchensink-work-package: ([A-Z0-9-]+) -->\n?", re.M)
+
+
+def plan_role(role):
+    """Interpret archived audit input using the one current QA ownership queue."""
+    return "qa" if role == "junie-qa" else role
 
 
 def editable(issue):
@@ -33,11 +38,12 @@ def labels_for(issue, row):
     """Replace only classifications owned by this reviewed plan."""
     if not editable(issue):
         raise ValueError("Protected claim")
-    if row["role"] not in ROLES or row["status"] not in VALID_STATUS:
+    role = plan_role(row["role"])
+    if role not in ROLES or row["status"] not in VALID_STATUS:
         raise ValueError("Invalid role/status")
     labels = [x["name"] for x in issue["labels"]
               if not x["name"].startswith(("status:", "agent:", "type:"))]
-    labels += ["status:" + row["status"], "agent:" + row["role"], "type:" + row["kind"]]
+    labels += ["status:" + row["status"], "agent:" + role, "type:" + row["kind"]]
     if row["number"] == 305:
         labels = [x for x in labels if not x.startswith("priority:")] + ["priority:p0"]
     if not any(x.startswith("priority:") for x in labels):
@@ -58,7 +64,7 @@ def validate(plan, new_manifest, mapping):
         raise ValueError("Duplicate/incomplete issue audit")
     graph = {}
     for r in rows:
-        if r["role"] not in ROLES or r["status"] not in VALID_STATUS or not all(r.get(k) for k in ("reason", "scope", "files", "acceptance")):
+        if plan_role(r["role"]) not in ROLES or r["status"] not in VALID_STATUS or not all(r.get(k) for k in ("reason", "scope", "files", "acceptance")):
             raise ValueError(f"Incomplete evidence for #{r['number']}")
         graph[r["number"]] = [resolve(x, mapping) for x in r["dependencies"]]
     for x in new_manifest["leaves"]:
@@ -130,6 +136,8 @@ def apply(plan, manifest, mapping, journal):
         raise ValueError("Integrated baseline moved; inspect the delta and refresh this reviewed plan")
     # Fetch all IDs once rather than a separate lookup for every edge.
     inventory = {i["number"]: i for i in gh.api("issues?state=all&per_page=100", pages=True) if "pull_request" not in i}
+    if any(any(label["name"] == "agent:junie-qa" for label in i["labels"]) for i in inventory.values()):
+        raise ValueError("QA ownership cutover required: pause publishers/claimers and rename the existing agent:junie-qa label in place; do not reconcile individual issues")
     common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()
     lock = Path(common).resolve() / "kitchensink-issue-dispatch.lock"
     outcomes = []

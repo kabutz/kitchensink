@@ -8,7 +8,7 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
 Usage: scripts/launch-junie-agents.sh [--dry-run] [role ...]
-Roles: core ui junie-qa finance logistics manufacturing operations integration
+Roles: core ui qa finance logistics manufacturing operations integration
 Without roles, launches all eight. Planning is deliberately excluded.
 Pause existing IDE agents before running. Dry-run makes no changes.
 HELP
@@ -24,7 +24,8 @@ role_spec() {
     case "$1" in
         core)          echo 01-core-commercial.md ;;
         ui)            echo 02-ui.md ;;
-        junie-qa)      echo 03-junie-qa.md ;;
+        qa)            echo 03-qa.md ;;
+        junie-qa) fail "Role junie-qa was renamed to qa; use qa after the coordinated QA cutover" ;;
         finance)       echo 04-finance.md ;;
         logistics)     echo 05-logistics.md ;;
         manufacturing) echo 06-manufacturing.md ;;
@@ -79,7 +80,9 @@ PROMPT
 }
 
 command -v git >/dev/null || fail 'git is required'
-[[ -d "$root" && $(basename -- "$root") == kitchensink ]] || fail 'Install this script under kitchensink/scripts/'
+[[ -d "$root" ]] || fail 'Cannot resolve the launcher checkout'
+# A migrated linked worktree may hold the canonical launcher before local master
+# advances. Keep sibling discovery relative to that checkout, not its basename.
 common=$(common_dir "$root") || fail 'Cannot resolve shared Git directory'
 
 # Internal worker: a separate invocation in each interactive terminal.
@@ -104,7 +107,7 @@ if [[ ${1:-} == --worker ]]; then
     exit $?
 fi
 
-all_roles=(core ui junie-qa finance logistics manufacturing operations integration)
+all_roles=(core ui qa finance logistics manufacturing operations integration)
 roles=()
 role_count=0
 dry_run=false

@@ -6,11 +6,11 @@ This pack defines the eight implementation roles and their shared contract. It d
 ## Migration (owner)
 
 1. Pause the old agent sessions. Review and preserve existing uncommitted changes and commits on existing `feature/*` home branches. Do not reset or discard them. Let the planning agent reconcile implemented/unmerged work with the new backlog. Integrate only reviewed, verified slices.
-2. Copy `specs/agents/` into the repository, replacing the eight named role files and `00-shared-contract.md`. If an obsolete `03-qa.md` also exists, retire or update it after checking references; the canonical name in this pack is `03-junie-qa.md`. Update any old agent README or startup prompts that refer to the former contract/filename.
+2. Copy `specs/agents/` into the repository, replacing the eight named role files and `00-shared-contract.md`. The canonical QA role file is `03-qa.md`; preserve and reconcile legacy role files through the coordinated rename in [the rollout guide](../../docs/planning/qa-role-rename-rollout.md). Update any old agent README or startup prompts that refer to the former contract/filename.
 3. Keep root, IDE and agent-specific instructions consistent with the shared contract. Submit policy changes through a PR; only the project owner merges to master. Do not restart old open-ended prompts.
 4. Install/authenticate `gh` if required (`gh auth login`, `gh auth status`); do not put tokens in the repo. Configure GitHub project statuses/labels and branch protection as appropriate. The pack does not create GitHub issues, labels or CI workflows.
 5. Implementation agents obtain one active leaf issue at a time using `./scripts/assign-issue.sh <role> --next`. Keep existing worktrees; start each new issue from verified `origin/master`, and resume an existing branch for its review corrections.
-6. Commit/push the issue branch and submit the PR after appropriate targeted verification, set `status:review`, then return to permanent home `feature/<agent>` (`feature/junie-qa` for QA). Run `./scripts/sync-worktrees.sh --current` to fetch/fast-forward from `origin/master`, and immediately request independent work. If none is ready, remain on the clean home branch. Homes are parking branches, not implementation branches; do not wait for full CI, owner approval or merge before requesting another independent ready issue. Integration and CI own full-reactor verification. Only the owner merges to master.
+6. Commit/push the issue branch and submit the PR after appropriate targeted verification, set `status:review`, then return to permanent home `feature/<agent>` (`feature/qa` for QA). Run `./scripts/sync-worktrees.sh --current` to fetch/fast-forward from `origin/master`, and immediately request independent work. If none is ready, remain on the clean home branch. Homes are parking branches, not implementation branches; do not wait for full CI, owner approval or merge before requesting another independent ready issue. Integration and CI own full-reactor verification. Only the owner merges to master.
 
 ## Role files
 
@@ -18,7 +18,7 @@ This pack defines the eight implementation roles and their shared contract. It d
 |---|---|---|---|
 | Core | 01-core-commercial.md | kitchensink-core | 8080 |
 | UI | 02-ui.md | kitchensink-ui | 8081 |
-| QA | 03-junie-qa.md | kitchensink-junie-qa | 8082 |
+| QA | 03-qa.md | kitchensink-qa | 8082 |
 | Finance | 04-finance.md | kitchensink-finance | 8083 |
 | Logistics | 05-logistics.md | kitchensink-logistics | 8084 |
 | Manufacturing | 06-manufacturing.md | kitchensink-manufacturing | 8085 |

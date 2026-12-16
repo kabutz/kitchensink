@@ -21,14 +21,14 @@ When a role is idle, check for existing active work and pending review correctio
 ./scripts/assign-issue.sh <role> --next
 ```
 
-Replace `<role>` with `core`, `ui`, `junie-qa`, `finance`, `logistics`, `manufacturing`, `operations` or `integration`. The owner may also dispatch a specific issue with `./scripts/assign-issue.sh <role> <number>`; a dry run is not an assignment. The dispatcher is the sole routine claim mechanism. Never independently change a ready issue to in-progress, or race another session to claim it. Use one live implementation session per role, and the same shared local Git repository for dispatch; the lock is not distributed.
+Replace `<role>` with `core`, `ui`, `qa`, `finance`, `logistics`, `manufacturing`, `operations` or `integration`. The owner may also dispatch a specific issue with `./scripts/assign-issue.sh <role> <number>`; a dry run is not an assignment. The dispatcher is the sole routine claim mechanism. Never independently change a ready issue to in-progress, or race another session to claim it. Use one live implementation session per role, and the same shared local Git repository for dispatch; the lock is not distributed.
 
 For each successful assignment:
 
 1. Read the issue, acceptance criteria, comments and cited specifications. Check prerequisites and pending PRs only as needed to verify integration, ownership and file conflicts; the Ready label alone is not proof.
 2. Verify prerequisite functionality is integrated in master and the issue does not depend on or materially conflict with unmerged work.
 3. Create or resume the issue's branch, implement only the authorized scope, add relevant tests/docs and submit a PR or assigned review evidence as applicable.
-4. After committing and pushing all implementation changes on the issue branch, publish the PR, link it and transition to `status:review`. Confirm a clean worktree, return to `feature/<agent>` (QA: `feature/junie-qa`), then run `./scripts/sync-worktrees.sh --current` to fetch `origin/master` and fast-forward the home branch where possible. Immediately request another independent ready issue; do not wait for outstanding PRs to merge. Never build the next issue on the unmerged PR branch. If no ready issue exists, remain on the home branch with a clean working tree.
+4. After committing and pushing all implementation changes on the issue branch, publish the PR, link it and transition to `status:review`. Confirm a clean worktree, return to `feature/<agent>` (QA: `feature/qa`), then run `./scripts/sync-worktrees.sh --current` to fetch `origin/master` and fast-forward the home branch where possible. Immediately request another independent ready issue; do not wait for outstanding PRs to merge. Never build the next issue on the unmerged PR branch. If no ready issue exists, remain on the home branch with a clean working tree.
 5. Continue through the dispatcher until no independent ready work remains, a safety or permissions problem occurs, or the owner requests a pause.
 
 If the dispatcher reports an existing in-progress issue, inspect and resume that issue rather than claiming another. If no ready issue exists, report that the role is idle and end the session; do not busy-poll or invent work. If an issue is blocked, record the reason, preserve all work, notify Planning and use `status:blocked` when safe to release the active slot. If assignment/status updates fail or are uncertain, stop and reconcile them before claiming another issue.
@@ -49,7 +49,7 @@ Production code includes Java, SQL, HTML, CSS, JavaScript and application config
 
 ## 4. Mandatory Git branch and worktree policy
 
-Each implementation agent operates in its own permanent linked Git worktree (macOS) or independent checkout (Linux/Docker), with a permanent home branch `feature/<agent>`: `feature/core`, `feature/ui`, `feature/junie-qa`, `feature/finance`, `feature/logistics`, `feature/manufacturing`, `feature/operations` or `feature/integration`. Home branches are parking branches, not implementation branches. Worktree directories are permanent; implementation branches are issue-specific. For each new independent issue, fetch and branch from the latest verified `origin/master` (or an owner-designated verified commit):
+Each implementation agent operates in its own permanent linked Git worktree (macOS) or independent checkout (Linux/Docker), with a permanent home branch `feature/<agent>`: `feature/core`, `feature/ui`, `feature/qa`, `feature/finance`, `feature/logistics`, `feature/manufacturing`, `feature/operations` or `feature/integration`. Home branches are parking branches, not implementation branches. Worktree directories are permanent; implementation branches are issue-specific. For each new independent issue, fetch and branch from the latest verified `origin/master` (or an owner-designated verified commit):
 
 `issue/<number>-<short-description>`
 

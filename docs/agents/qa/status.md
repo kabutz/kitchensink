@@ -1,9 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # QA Status
 
-Updated: 2026-12-12
+Verification snapshot: 2026-12-12
 
-- Branch/worktree: `feature/junie-qa` / `kitchensink-junie-qa`; latest passing Storefront test is based on source snapshot `42d70cf7935059f734d07a1c6eee4fc7e9f66684` (test-only commit `4561a40a5a1f5d75e052f77da323ab614e08d9f1`). The separate Workforce reproduction uses source snapshot `b02e155a558e03b9f4ad651ef953cffc0f4c0db8` (test-only commit `5b6b87fa4b75a567d5f002c769c0d5fd929bd4d2`); earlier module snapshots and findings are recorded in `docs/qa-progress.md`.
+Canonical role infrastructure after the coordinated cutover: `qa`,
+`feature/qa`, `kitchensink-qa`, `specs/agents/03-qa.md`, port 8082.
+The verification results below retain their original historical context.
+
+- Historical branch/worktree: `feature/junie-qa` / `kitchensink-junie-qa`; latest passing Storefront test is based on source snapshot `42d70cf7935059f734d07a1c6eee4fc7e9f66684` (test-only commit `4561a40a5a1f5d75e052f77da323ab614e08d9f1`). The separate Workforce reproduction uses source snapshot `b02e155a558e03b9f4ad651ef953cffc0f4c0db8` (test-only commit `5b6b87fa4b75a567d5f002c769c0d5fd929bd4d2`); earlier module snapshots and findings are recorded in `docs/qa-progress.md`.
 - Source snapshot: Treasury fix `e7e49503fb8ec7b38ae6a941d893989da7f09125` independently verified at tested revision `2d5349b1458bb19999437ee6910712109b8a9ba7`; Inventory implementation commit `8e6cb5969727557c05f04ee499968d0cfa90e5ff`; Accounting `cb68ef9f2c96371269805aec4f92b89fb4fe245f`; Fulfillment `16edff5a74faaed8de5af7254879f4acc808d6e3`. No application code, schema, shared API, POM or coverage gate was changed by QA.
 - QA status: PARTIAL. Passing regressions include Accounting entity isolation, closed-period reversal rollback, inactive-account reversal, consolidation rounding and scale-equivalent idempotency; Inventory rollback; Fulfillment boundary; Procurement and CRM/Catalog entity isolation; Payables proposal retry; Receivables statement; Assets concurrent preview; Risk inverse FX; Subscriptions leap-year billing; Quality census boundary; Projects customer isolation; Storefront checkout isolation; Pricing tier boundaries; Accounting leap-day reports; and Treasury transfer conservation. `QA-0001` and `QA-0002` are VERIFIED; confirmed `QA-0003` (Workforce) is OPEN. The current QA branch deliberately contains a failing concurrency reproduction; the latest full root pass predates it.
 - Module inventory: all 23 root-registered modules passed full `verify` before the new Workforce reproduction; the standalone-only Manufacturing (71 tests), Service (41 tests) and Quality (12 tests) also passed. Existing `WorkforceServiceTest` passes 20 tests on the current branch, while the separate new QA test confirms `QA-0003`. Workforce, Manufacturing, Service and Quality remain PARTIAL; see `docs/qa-progress.md` for exact evidence.

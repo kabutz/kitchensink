@@ -70,6 +70,19 @@ class PublicationTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             return publish.publish(self.plan, self.gh, self.mapping)
 
+    def test_exactly_eight_canonical_roles_and_no_legacy_qa_label(self):
+        self.assertEqual(8, len(publish.ROLE_AGENTS))
+        self.assertEqual("qa", publish.ROLE_AGENTS["03"])
+        self.assertNotIn("junie-qa", publish.ROLE_AGENTS.values())
+        for record in publish.issues(self.plan):
+            self.assertNotIn("agent:junie-qa", record["labels"])
+
+    def test_old_ownership_label_requires_in_place_cutover_before_any_writes(self):
+        self.gh.labels.append(dict(name="agent:junie-qa"))
+        with self.assertRaisesRegex(ValueError, "cutover required"):
+            self.apply()
+        self.assertEqual([], self.gh.writes)
+
     def test_graph_rejects_cycles_unknown_ids_and_oversize(self):
         for field, value, error in [
                 ("depends_on", ["KS-20-001"], CycleError),
@@ -119,7 +132,7 @@ class PublicationTest(unittest.TestCase):
         for i in ("KS-20", "KS-20-F1", "KS-20-F2", "KS-20-F3"):
             self.assertEqual([], labels.pop(i))
         for i, owners in labels.items():
-            self.assertEqual([{"KS-20-009": "agent:junie-qa", "KS-20-010": "agent:integration"}
+            self.assertEqual([{"KS-20-009": "agent:qa", "KS-20-010": "agent:integration"}
                               .get(i, "agent:core")], owners)
         self.plan["leaves"][0]["role"] = "Undecided"
         with self.assertRaisesRegex(ValueError, "primary role"):

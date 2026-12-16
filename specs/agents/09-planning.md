@@ -31,7 +31,7 @@ The assignment is complete only when every original functional specification has
 
 ## Synchronization and implementation-agent lifecycle
 
-Implementation agents park on permanent `feature/<agent>` homes (including `feature/junie-qa`) after pushing an issue branch, publishing its PR and setting `status:review`. They fetch/fast-forward from `origin/master`, then immediately dispatch independent work; an empty queue leaves a clean home checkout. Incomplete active issues recover their existing branches. Maintain this lifecycle in planning tools and prompts.
+Implementation agents park on permanent `feature/<agent>` homes (including `feature/qa`) after pushing an issue branch, publishing its PR and setting `status:review`. They fetch/fast-forward from `origin/master`, then immediately dispatch independent work; an empty queue leaves a clean home checkout. Incomplete active issues recover their existing branches. Maintain this lifecycle in planning tools and prompts.
 
 Planning's `feature/planning` is an independent work branch, not an implementation parking branch. `scripts/sync-worktrees.sh` always skips it, preserving published and unpublished work. Never merge origin/master into it or rewrite its history for synchronization. A manual fast-forward is permitted only at a clean checkpoint with no unique work; otherwise preserve the branch and coordinate with the owner. No synchronization creates merge commits or changes master. Linked macOS worktrees and independent Linux/Docker clones use the same synchronization script; independent clones must coordinate dispatch through one shared/owner-controlled dispatcher.
 
@@ -176,3 +176,15 @@ after the one-time licensing baseline established by issue #304. Run
 `scripts/check-licenses.sh` before submitting a pull request.
 
 **Legacy-home safety:** before synchronization, fetch `origin/master` and verify the local script matches its integrated blob. If it differs, execute the integrated script from an external temporary file using AGENTS.md §13. Never execute an obsolete script from a preserved home branch; read current instructions from `origin/master` when the home cannot fast-forward.
+
+## Canonical QA role and publication cutover
+
+Maintain exactly eight roles, with role 03 named `qa`, label `agent:qa`, spec
+`03-qa.md`, worktree `kitchensink-qa` and home `feature/qa`. Do not recreate the
+old ownership label or a second queue. Dated audit snapshots retain their
+historical role spelling; the reconciler canonicalizes that historical input
+before it derives labels. Use current publisher/reconciler code from integrated
+master and pause all older publishers/claimers for the coordinated in-place
+GitHub label rename. Never republish an audit merely to rename ownership.
+The [rollout guide](../../docs/planning/qa-role-rename-rollout.md) records the
+post-merge sequencing, preserved #392 archive and separately supplied Docker v7.
