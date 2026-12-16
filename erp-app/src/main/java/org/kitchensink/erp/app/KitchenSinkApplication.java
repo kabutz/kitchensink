@@ -14,6 +14,8 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.config.ManufacturingConfiguration;
+import org.kitchensink.erp.quality.api.QualityService;
+import org.kitchensink.erp.quality.config.QualityConfiguration;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.projects.api.ProjectsService;
@@ -59,7 +61,8 @@ import org.springframework.core.env.Environment;
  */
 @SpringBootApplication
 @Import({DemoDataConfiguration.class, PlatformConfiguration.class, CrmConfiguration.class,
-        CatalogConfiguration.class, ManufacturingConfiguration.class, PricingConfiguration.class,
+        CatalogConfiguration.class, ManufacturingConfiguration.class, QualityConfiguration.class,
+        PricingConfiguration.class,
         ProjectsConfiguration.class, AccountingConfiguration.class,
         WorkforceConfiguration.class, AssetsConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
@@ -114,6 +117,7 @@ public class KitchenSinkApplication {
         return args -> {
             for (Class<?> type : new Class<?>[]{KitchenSinkApplication.class, DemoDataService.class, Actor.class,
                     PlatformService.class, CrmService.class, CatalogService.class, BomRevisionService.class,
+                    QualityService.class,
                     PricingService.class, ProjectsService.class, AccountingService.class, WorkforceService.class,
                     AssetService.class,
                     InventoryService.class, ProcurementService.class,
@@ -127,6 +131,7 @@ public class KitchenSinkApplication {
                 Module crm = CrmService.class.getModule();
                 Module catalog = CatalogService.class.getModule();
                 Module manufacturing = BomRevisionService.class.getModule();
+                Module quality = QualityService.class.getModule();
                 Module pricing = PricingService.class.getModule();
                 Module projects = ProjectsService.class.getModule();
                 Module workforce = WorkforceService.class.getModule();
@@ -157,6 +162,12 @@ public class KitchenSinkApplication {
                         || manufacturing.canRead(InventoryService.class.getModule())
                         || manufacturing.canRead(ProcurementService.class.getModule())
                         || manufacturing.canRead(KitchenSinkApplication.class.getModule())
+                        || !quality.canRead(PlatformService.class.getModule())
+                        || !quality.canRead(CatalogService.class.getModule())
+                        || !quality.canRead(InventoryService.class.getModule())
+                        || !quality.canRead(ProcurementService.class.getModule())
+                        || !quality.canRead(Actor.class.getModule())
+                        || quality.canRead(KitchenSinkApplication.class.getModule())
                         || !pricing.canRead(PlatformService.class.getModule())
                         || !pricing.canRead(CrmService.class.getModule())
                         || !pricing.canRead(CatalogService.class.getModule())
