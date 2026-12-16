@@ -102,7 +102,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-002",
@@ -160,7 +160,7 @@
       "kind": "test",
       "external_depends_on": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-003",
@@ -217,8 +217,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-004",
@@ -276,8 +276,8 @@
       "gates": [],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-005",
@@ -340,7 +340,11 @@
         "KS-24-001"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        209,
+        216
+      ]
     }
   ]
 }

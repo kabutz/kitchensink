@@ -123,6 +123,8 @@ A completed REVISE review permits the author to correct the known findings on th
 
 Inspect pending PR diffs before creating a repair issue: a missing graph row or harness capability may already be included in an unmerged registration PR. Route its dependents to that actual integration step and arrange independent verification. Distinguish application blockers from stale checkout tools, browser capability and narrowly repairable PR documentation conflicts; authorize a concrete, history-preserving repair where ownership allows it.
 
+Triage drafts by remaining author work. A fully authored proposal awaiting affected-owner review can be ready for review while its downstream implementation remains blocked; removing draft status is neither contract acceptance nor API availability. Keep drafts with known corrections or unexecuted/failing acceptance checks explicit. For approved legacy-branch repairs, preserve the original head/history, verify the projected integration tree against an exact master SHA and distinguish that evidence from testing the old standalone branch. Never force-push or create a merge commit to clear a draft banner.
+
 The full 2026-12-15 audit is in `docs/planning/reconciliation/2026-12-15.json`; `docs/planning/reconcile.py` validates completeness and the combined graph offline, and applies an explicitly reviewed plan with `--apply`. The publisher remains the idempotent creator of new work packages. Neither tool is an unattended readiness oracle or distributed lock.
 
 ## GitHub integration

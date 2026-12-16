@@ -257,7 +257,8 @@ public interface WorkforceService {
 
     /**
      * Fully reverses one approved time line without changing its historical approval or source values.
-     * An active payroll preview blocks reversal; exact retries return the immutable reversal record.
+     * An active payroll preview blocks reversal without consuming the key; retrying the same key after releasing
+     * the period can succeed. Exact retries return the immutable record, which future payroll previews exclude.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param timeEntryId approved Workforce source line
@@ -317,9 +318,11 @@ public interface WorkforceService {
     List<WorkforceExpenseClaim> expenseClaims(Actor actor, long entityId);
 
     /**
-     * Snapshots approved claims for one complete month into a non-posting reimbursement preview.
-     * Generation requires all claims in the month to be resolved and locks that month against later
-     * claim submission or approval until the preview is cancelled; no payment or journal is created.
+     * Snapshots approved claims for one complete month into a non-posting reimbursement preview. Exact entity,
+     * period and key retries return the stored run; reusing the key for another period is rejected. A rolled-back
+     * generation leaves the key available. After cancellation the same key returns the retained cancelled run, so
+     * a replacement snapshot requires a new key. Generation requires all claims resolved and locks the month until
+     * cancellation; no payment or journal is created.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param periodStartsOn first day of a month
@@ -331,7 +334,8 @@ public interface WorkforceService {
             Actor actor, long entityId, LocalDate periodStartsOn, LocalDate periodEndsOn, String idempotencyKey);
 
     /**
-     * Approves the reimbursement preview as a register snapshot only; no payout or journal is initiated.
+     * Approves the reimbursement preview as a register snapshot only; exact retries return the approved run without
+     * another transition. No payout or journal is initiated.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param reimbursementRunId draft preview to approve
@@ -341,7 +345,9 @@ public interface WorkforceService {
             Actor actor, long entityId, long reimbursementRunId);
 
     /**
-     * Cancels and retains an active reimbursement preview, releasing the period for a fresh snapshot.
+     * Cancels and retains an active reimbursement preview, releasing the period for a fresh snapshot. An exact
+     * retry by the same administrator and reason returns the cancelled run; original claim lines remain immutable.
+     * A replacement snapshot uses a new idempotency key.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param reimbursementRunId preview to cancel

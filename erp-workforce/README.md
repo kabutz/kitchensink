@@ -52,6 +52,8 @@ Accounting is an allowed module dependency, but no payroll/expense journal is cr
 Migrations `V18001`–`V18006` are append-only in Workforce's reserved `V18001`–`V18999` range. The current integrated migration head is `V22001`, so upgrade ordering for a persistent database requires Core/Integration coordination; no out-of-order mode or reset is used. Fresh module tests run the core and Workforce migrations.
 
 Verification is recorded in `docs/agents/operations/status.md`; only commands actually run are listed there. Full root `clean verify` and named-module packaged launch remain pending.
+
+KS-18-003 recovery verification: `./mvnw -B -pl erp-workforce -am -Dtest=WorkforceServiceTest,WorkforceRecoveryRegressionTest,WorkforceQaConcurrentPayrollIdempotencyTest -Dsurefire.failIfNoSpecifiedTests=false verify javadoc:javadoc` passed all 26 tests and generated Javadocs; `./scripts/check-licenses.sh` inspected 1,530 files with 0 errors, and `git diff --check` passed. This targeted selection measured 1,110/1,161 lines (95.6%) and 434/548 branches (79.2%); `JdbcWorkforceService` measured 922/966 lines (95.4%) and 418/530 branches (78.9%). Branch coverage remains below the 85% target. Packaged restart was not run because this test-only/API-documentation slice changes no runtime behavior or migrations.
 ## KS-18-001 attendance safeguards
 
 `WorkforceAttendanceSafeguardsTest` extends WF-003/005/012 with independently

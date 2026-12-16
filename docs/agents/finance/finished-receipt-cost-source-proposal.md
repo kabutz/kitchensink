@@ -4,9 +4,11 @@
 AI-generated educational example. Not production software.
 
 - **Work package:** KS-REC-018 / issue #361
+- **Correction:** issue #490, a follow-up to merged PR #425; this is a new revision, not a rewrite of the merged commit.
 - **Related work:** Manufacturing #336 / #154; cost depends on bounded production-source work in KS-REC-017 / KS-REC-019
 - **Status:** PROPOSED — no production cost/WIP posting contract is available.
-- **Integrated baseline:** `2bd7c5abe7b98c11091b98fe0edf8bdd6cea27fa` (work-package audit: `a2e13184e51acdba656fe682c559585e868d0d1e`)
+- **Original integrated baseline:** `2bd7c5abe7b98c11091b98fe0edf8bdd6cea27fa` (work-package audit: `a2e13184e51acdba656fe682c559585e868d0d1e`)
+- **Current integrated source checked for this correction:** `3a77b5b2c754cdfad08219c9b207a9f0065ed41f`
 
 ## Decision scope and current evidence
 
@@ -18,19 +20,23 @@ implementation, and does not change `docs/financial-postings.md`.
 | Integrated contract | Evidence available | Boundary |
 | --- | --- | --- |
 | `org.kitchensink.erp.inventory.api.InventoryService.issue` / `movement` | A posted entity-owned `InventoryMovement` has a stable movement ID, source type/reference, date and immutable lines; each line snapshots base quantity, unit cost and FIFO `extendedCost`. The movement API documents costs in the entity's functional currency and no journal effect. | This is the current immutable per-event material consumption cost source. The `InventoryMovement` DTO has no currency field; Workflow can validate against the entity's currency via the existing `PlatformService.legalEntity(Actor, long)` query. Inventory does not say which work order consumed it, and the public `issue` Javadoc does not yet state the implementation's identical-retry/changed-payload rule. `sourceType=ISSUE` and a caller reference alone are not verified work-order evidence. |
-| `org.kitchensink.erp.manufacturing.api.WorkOrderService` | Creates, reads, searches and cancels work-order drafts; `WorkOrderMaterial` is an immutable planned BOM snapshot. Current persisted states are `DRAFT` and `CANCELLED`. | No actual production run, component issue, finished receipt, scrap disposition, cost allocation or work-order-to-movement link exists. |
+| `InventoryService.openTraceSnapshot` / snapshot-token `traceBatch` (integrated #373) | `InventoryTraceSnapshot` binds an entity, recorded-time cutoff and movement high-water mark. Each immutable `InventoryTraceEntry` carries the exact movement line, cost, functional currency, business date, return disposition and original issue-line link; `InventoryTracePage` exposes exact total and completeness. | This is bounded physical movement/genealogy evidence only. It does not identify a work order/production run, prove accepted labor/overhead, or supply an accepted production-cost allocation. It is not production-cost authority. |
+| `org.kitchensink.erp.manufacturing.api.WorkOrderService` | Creates, reads, searches and cancels work-order drafts; `WorkOrderMaterial` is an immutable planned BOM snapshot. Current persisted states are `DRAFT` and `CANCELLED`. | No Manufacturing-owned production run, work-order-linked component issue or finished receipt, accepted scrap disposition, cost allocation or work-order-to-movement link exists. |
 | `ProductionCostCalculator.calculate(ProductionCostRequest)` | Pure standard-versus-actual preview; `ProductionCostInput.actualCost` is caller supplied. | It has no entity, persisted source IDs or accepted production event, and explicitly performs no inventory mutation, WIP posting or journal. It cannot provide actual posting evidence. |
 | Quality sampling | `SAMPLE_ACCEPTABLE` is a sample finding, not a physical-stock release. | A good-output quantity and scrap disposition must be accepted in a future persisted production event; a sample result alone is not that event. |
 | `InventoryService.createReceipt` / `postReceipt` | Receives a caller-supplied unit-cost snapshot, then creates physical FIFO layers and a movement atomically. | It writes no Accounting journal and does not prove that the input cost came from WIP. A submitted receipt cost is not independent evidence of finished-goods valuation. |
 
-The accepted #336 boundary also records that actual production, issue/receipt
-linkage and genealogy are absent. Its proposed `WorkOrderProductionService`
-is not an available API. The unmerged #373 branch and any other pending work
-are not prerequisites or evidence for this proposal. Until producer-owned
-source data is integrated, there is no eligible actual labor/overhead amount
-and no complete cost basis for a finished receipt. Do not substitute zero,
-standard/BOM cost, scheduled minutes, current valuation or a
-`ProductionCostReport` preview.
+The accepted #336 boundary also records that actual production and
+work-order/production-run linkage to physical issue/receipt genealogy are
+absent. Its proposed `WorkOrderProductionService` is not an available API.
+At the original audit baseline above, #373 had not
+yet been integrated; current master now includes its bounded trace snapshot
+and exact-identity movement query. That query does not add a work-order or
+production-run link, accepted labor/overhead evidence, or an approved cost
+allocation. Until producer-owned source data is integrated, there is no
+eligible actual labor/overhead amount and no complete cost basis for a
+finished receipt. Do not substitute zero, standard/BOM cost, scheduled
+minutes, current valuation or a `ProductionCostReport` preview.
 
 ## Proposed Finance source and allocation rules
 
@@ -67,10 +73,21 @@ standard/BOM cost, scheduled minutes, current valuation or a
    movement line, propose cumulative allocation:
    `A(q) = HALF_UP(extendedCost × q ÷ sourceLineQuantity, 2)` and
    `allocationCost = A(cumulativeQuantityAfter) - A(cumulativeQuantityBefore)`.
-   This matches the integrated Inventory return calculation; Manufacturing
-   and Logistics must accept its use for production allocations and define a
-   stable allocation order. Do not re-round a posted source or let Workflow
-   invent the split.
+   This matches the integrated Inventory return calculation. For production
+   allocations from one source movement line, serialize concurrent
+   allocations by `(entityId, movementId, lineNumber)` through the
+   Manufacturing-owned source-allocation operation inside the Workflow
+   transaction. Manufacturing serializes by locking the source-line
+   allocation key, assigns its next persisted sequence, and acquires multiple
+   source-line locks in ascending identity order. Each allocation uses the
+   cumulative quantity of earlier committed entries in that sequence as its
+   `cumulativeQuantityBefore`; persist sequence, before/after quantities and
+   exact allocated cents with the immutable production-run snapshot. An exact
+   retry returns that saved allocation; a changed payload rejects; later
+   allocations never reorder or recalculate an earlier committed split.
+   Manufacturing and Logistics must accept this ordering before
+   implementation. Do not re-round a posted source or let Workflow invent
+   the split.
 
 At every run checkpoint, require the exact balance
 `WIP closing = opening WIP + eligible material issues + accepted labor + accepted overhead - finished-good cost - accepted scrap cost - accepted restockable material returns`.
@@ -147,7 +164,9 @@ and entity-scoped read must preserve:
   date, planned/good/scrap/unreported quantities and their Catalog base units;
 - each returned Inventory issue/return movement ID and line number, SKU,
   batch, exact quantity and `extendedCost`, plus the exact source cost
-  allocated to good output, scrap, and remaining WIP;
+  allocated to good output, scrap, and remaining WIP; partial production
+  allocations also retain their committed sequence and cumulative quantity
+  before/after;
 - each accepted labor/overhead evidence ID, owner, currency, exact amount and
   production-run allocation; and
 - the finished receipt movement ID/lines and costs, persisted only after the
@@ -174,13 +193,32 @@ issue creates none.
 Candidate Accounting source identities use the exact entity-scoped producer
 IDs, not a work-order display string:
 
-| Effect | Candidate `sourceType` | Candidate `sourceReference` |
-| --- | --- | --- |
-| WIP material addition | `MANUFACTURING-WIP-MATERIAL` | `MOVEMENT:<movementId>` (journal details retain each `lineNumber`) |
-| Accepted labor addition | `MANUFACTURING-WIP-LABOR` | `LABOR-ALLOCATION:<allocationId>` |
-| Accepted overhead addition | `MANUFACTURING-WIP-OVERHEAD` | `OVERHEAD-ALLOCATION:<allocationId>` |
-| Restockable material return | `MANUFACTURING-WIP-MATERIAL-RETURN` | `RETURN-MOVEMENT:<movementId>` |
-| Good receipt and scrap release | `MANUFACTURING-WIP-OUTPUT` | `PRODUCTION-RUN:<productionRunId>` |
+| Effect | Candidate `sourceType` (≤20) | Candidate `sourceReference` (≤80) | Deterministic journal `reference` (≤20) |
+| --- | --- | --- | --- |
+| WIP material addition | `MFG-WIP-MATERIAL` | `MOVEMENT:<movementId>` | `WM` + uppercase base-36 `movementId` |
+| Accepted labor addition | `MFG-WIP-LABOR` | `LABOR-ALLOCATION:<allocationId>` | `WL` + uppercase base-36 `allocationId` |
+| Accepted overhead addition | `MFG-WIP-OVERHEAD` | `OVERHEAD-ALLOCATION:<allocationId>` | `WH` + uppercase base-36 `allocationId` |
+| Restockable material return | `MFG-WIP-MAT-RETURN` | `RETURN-MOVEMENT:<movementId>` | `WR` + uppercase base-36 `movementId` |
+| Good receipt and scrap release | `MFG-WIP-OUTPUT` | `PRODUCTION-RUN:<productionRunId>` | `WP` + uppercase base-36 `productionRunId` |
+
+Accounting validates `sourceType` and journal `reference` with
+`[A-Z0-9][A-Z0-9_-]{0,19}`; it separately limits `sourceReference` to 80
+characters. The five proposed types above are 13–18 characters; `MFG` denotes
+Manufacturing. The longest listed `sourceReference` at `Long.MAX_VALUE` is
+`OVERHEAD-ALLOCATION:9223372036854775807` (39 characters), so source identity
+is not truncated to fit the distinct journal-reference limit. References use
+reserved two-character WIP prefixes for positive generated IDs and
+`Long.toString(id, 36).toUpperCase(Locale.ROOT)`;
+for `Long.MAX_VALUE` (`9223372036854775807`), base 36 is
+`1Y2P0IJ32E8E7` (13 characters). Thus `WM1Y2P0IJ32E8E7` and reversal
+`WX1Y2P0IJ32E8E7` are each 15 characters. A movement line number, including
+`Integer.MAX_VALUE` (`2147483647`), remains a separate typed link field; it is
+not packed into or truncated from the event-level source or journal
+`reference`. `WX` + uppercase base-36 original `journalId` is the proposed
+deterministic `AccountingService.reverseJournal` reference; Accounting
+continues to own the reversal source type and linkage. A conflicting
+same-entity journal reference fails closed; it must never be truncated,
+reused for another event or varied on retry.
 
 Use `org.kitchensink.erp.accounting.api.AccountingService.postBalanced(Actor,
 long entityId, String reference, String sourceType, String sourceReference,
@@ -213,6 +251,21 @@ the owner of production data; Manufacturing commands must join that
 transaction. Integration and Manufacturing must accept this boundary before
 any producer contract is marked available.
 
+`JournalLineRequest` contains account, debit/credit, cost-center and memo
+fields, not an Inventory movement ID or line number. Therefore Workflow owns a
+durable immutable source/result linkage written in the same transaction as
+the journals: for every movement source line it records the entity, event
+`sourceType`/`sourceReference`, movement ID and line number, exact allocated
+quantity/amount and currency, and the resulting Accounting journal ID and
+actual journal line number(s). The link also associates each finished-receipt
+movement line with its WIP output/scrap journal lines. Manufacturing remains
+the owner of the production-run source/allocation snapshot; Accounting
+remains the journal authority. Do not rely on memo text or implied request
+line ordering as movement provenance, and do not add a movement field to
+Accounting's public DTO as part of this proposal. Workflow can read the
+persisted `JournalEntry` through `AccountingService.journal(...)` in the same
+transaction and link its actual `JournalLine.lineNumber` values.
+
 Posted effects are immutable. Inventory has no generic finished-receipt
 reversal; do not substitute `adjust` or rewrite cost layers. Corrections
 require owner-approved compensating physical movements and linked Accounting
@@ -224,17 +277,21 @@ Operations/Logistics decision.
 
 | Owner | Decision |
 | --- | --- |
-| Finance | Proposed cost provenance, WIP equation, source-key boundaries and balanced example; not yet accepted across owners. |
-| Manufacturing | **REVIEW REQUESTED.** Confirm production-run ownership, actual labor/overhead evidence, output/scrap acceptance, cost allocation and remaining-WIP semantics. |
-| Logistics / Inventory | **REVIEW REQUESTED.** Confirm FIFO movement/line identity, partial-line cents allocation, functional-currency snapshot and physical receipt-cost agreement. |
-| Integration / Workflow | **REVIEW REQUESTED.** Reconcile transaction ownership with #336, and confirm stable retries, rollback, period guard and one journal per source event. |
+| Finance | The exact-revision decision is recorded on #361; the prior proposal review does not accept this correction. |
+| Manufacturing | **REVIEW REQUESTED on the corrected exact revision (#459).** Confirm production-run ownership, actual labor/overhead evidence, output/scrap acceptance, ordered source allocation and remaining-WIP semantics. |
+| Logistics / Inventory | **REVIEW REQUESTED on the corrected exact revision (#460).** Confirm FIFO movement/line identity, cumulative-cent allocation order, functional-currency snapshot and physical receipt-cost agreement. |
+| Integration / Workflow | **REVIEW REQUESTED on the corrected exact revision (#461).** Confirm bounded source and journal references, Workflow-owned movement-line links, transaction ownership, retries, rollback and period guard. |
 
-Until these owners accept this exact revision and the producer/Accounting APIs
-are separately implemented and integrated, all proposed roles, identities,
-examples and posting behavior remain **PROPOSED**. #154 remains blocked on
-the actual issue/receipt, cost and genealogy producer contracts; #336's
-proposal and the preview calculator are not substitutes. No application tests
-or posting implementation are claimed by this decision record.
+The prior owner reviews on PR #425 head
+`9c17e99214adcf9abd51002dc65b639fc09d45bf` apply only to that revision; this
+correction requires explicit accept/revise decisions against its exact PR
+head. Until those owners accept the corrected revision and the
+producer/Accounting APIs are separately implemented and integrated, all
+proposed roles, identities, examples and posting behavior remain
+**PROPOSED**. #154 and #377 remain blocked on the actual issue/receipt, cost
+and genealogy producer contracts; #336's proposal, the #373 trace snapshot
+and the preview calculator are not substitutes. No application tests or
+posting implementation are claimed by this decision record.
 
 ## Future implementation verification
 
@@ -242,7 +299,14 @@ The eventual producer/Workflow tests should prove that:
 
 - Multiple partial allocations from one Inventory movement line use the
   accepted cumulative-cent rule and never exceed its quantity or value;
-  exact retries return one journal, while changed payloads reject.
+  same-line concurrent allocations serialize, persist their committed order,
+  and exact retries return the saved allocation/journal while changed payloads
+  reject. Maximum positive IDs produce bounded journal and reversal
+  references, and event `sourceReference` values remain within 80 characters.
+- Every Inventory movement line is connected to its actual Accounting
+  journal line number(s) by the Workflow-owned result linkage; reconcile the
+  stored amounts to both movement cost and journal totals without relying on
+  memo text.
 - Accepted good, scrap and rework dispositions reconcile source quantities
   and costs to finished Inventory value plus scrap expense plus remaining WIP;
   a sample-only Quality result or caller-supplied cost preview cannot post.
@@ -253,5 +317,5 @@ The eventual producer/Workflow tests should prove that:
   inventory debit, and injected failure between physical and ledger effects
   rolls the complete transaction back.
 
-These are proposed regression expectations, not tests run or behavior
-available at the audited baseline.
+These are proposed regression expectations, not tests run; no WIP-posting
+behavior is available at the current integrated source cited above.

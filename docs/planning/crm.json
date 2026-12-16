@@ -101,8 +101,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-02-002",
@@ -160,7 +160,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-02-003",
@@ -218,7 +218,8 @@
       "kind": "test",
       "external_depends_on": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-02-004",
@@ -230,7 +231,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
-      "assessment": "The actual blocker is the stale acceptance-tests graph row, not missing CRM behavior or PL-022. Current descriptor contains the integrated commercial reads from #389; Core PR #443 already contains the exact required graph-row correction; do not duplicate it. Preserve existing evidence and re-run the packaged journey after it integrates.",
+      "assessment": "The actual Core graph correction from #443 is integrated. Independent review #476 verified its exact head with 48 selected tests, a 25-project reactor and packaged LateMigrationPolicyIT. The packaged CRM case can now be rerun at current master; this transition does not claim that rerun has passed.",
       "requirements": [
         "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -274,11 +275,10 @@
       "depends_on": [],
       "gates": [],
       "kind": "test",
-      "external_depends_on": [
-        "KS-14-001"
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }
