@@ -372,8 +372,21 @@ class CatalogServiceTest {
         long variant = catalog.createVariant(ADMIN, 1, productId, "FILTER-2", "Filter Pump Blue", "EA",
                 TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 "", Map.of("COLOR", "BLUE"));
-        assertEquals(2, catalog.searchProductVariants(VIEWER, 1, productId, "filter", 0, 10)
-                .entries().size());
+        var firstVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 0, 1);
+        assertEquals(List.of(first), firstVariantPage.entries().stream().map(sku -> sku.id()).toList());
+        assertTrue(firstVariantPage.hasNext());
+        var lastVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 1, 1);
+        assertEquals(List.of(variant), lastVariantPage.entries().stream().map(sku -> sku.id()).toList());
+        assertFalse(lastVariantPage.hasNext());
+        var emptyVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 2, 1);
+        assertTrue(emptyVariantPage.entries().isEmpty());
+        assertFalse(emptyVariantPage.hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> catalog.searchProductVariants(VIEWER, 1, productId, "", -1, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> catalog.searchProductVariants(VIEWER, 1, productId, "", 1001, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> catalog.searchProductVariants(VIEWER, 1, productId, "", 0, 0));
 
         assertEquals(2, catalog.searchSkus(VIEWER, 1, "filter", null, null, null, null, 0, 10)
                 .entries().size());
