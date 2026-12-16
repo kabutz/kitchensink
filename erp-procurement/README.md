@@ -89,6 +89,11 @@ documents and decision controls for SUBMITTED documents to administrators,
 including records reached from later list pages. Viewer detail pages remain
 read-only; service authorization and approval limits remain authoritative, and
 the packaged application retains its standard CSRF protection for POST forms.
+The independent app-level `ProcurementCsrfFilterChainWebTest` exercises all
+four detail writes through that real security filter chain, including missing
+and malformed tokens, viewer and entity isolation, valid administrator
+transitions, unchanged history on rejection, and the purchase-order approval
+limit.
 
 Only administrators mutate Procurement. Reads require access to the selected
 legal entity. Every mutation uses a local transaction and appends its Platform

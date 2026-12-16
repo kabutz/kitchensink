@@ -142,6 +142,32 @@ independent review input.
 - Result: no Accounting source-key replay defect was observed. This test
   complements the existing service-level batch idempotency and rollback suite.
 
+## Procurement detail CSRF checkpoint — issue #545 — 2026-12-16
+
+- Tested source SHA: `487d1b8d9d3f1db76bfc4e367532106e1bc3111e`. The independent
+  app-level `ProcurementCsrfFilterChainWebTest` establishes entities, persona,
+  supplier, SKU and documents through public services, then exercises all four
+  Procurement detail write routes through MockMvc and the application's real
+  Spring Security filter chain.
+- Missing and malformed tokens return 403 and preserve document status/history
+  for requisition and purchase-order submit/decision. An entity-authorized
+  viewer with a valid session token cannot mutate either document; a valid-token
+  administrator submission in the wrong entity is rejected for the requisition.
+  Valid administrator tokens permit the requisition submit/approval and
+  purchase-order submit/rejection flows. A valid-token purchase-order approval
+  above the configured limit is rejected without history or status changes.
+  No product defect was observed. This is limited to #545 and does not
+  claim full Procurement coverage or complete verification of issue #97.
+- Focused command:
+  `./mvnw -pl erp-app -am -Dtest=ProcurementCsrfFilterChainWebTest
+  -Dsurefire.failIfNoSpecifiedTests=false test` passed 1 test with 0 failures,
+  errors or skips; all 26 reactor modules succeeded.
+- Packaged command:
+  `./mvnw -pl erp-app -am -Dtest=ProcurementCsrfFilterChainWebTest
+  -Dsurefire.failIfNoSpecifiedTests=false package` passed the same test and all
+  26 modules at the same tested SHA. `scripts/check-licenses.sh` inspected
+  1,572 files with 0 errors; `git diff --check` passed.
+
 ## Regression tests and execution
 
 - Coverage additions: new tests `AccountingServiceTest.journalAmountsRespectMaximumDecimalPrecision`, `AccountingQaEntityIsolationTest.journalCannotUseAnotherEntityAccount`, `AccountingQaReversalClosedPeriodTest.rejectedClosedPeriodReversalLeavesOriginalPostedAndUnchanged`, `InventoryQaIssueRollbackTest.failedMultiSkuIssueLeavesBalancesLayersAndMovementsUnchanged`, `PricingServiceTest.exclusiveTaxRoundsHalfCentUp`, `InventoryServiceTest.partialFifoIssuesConserveRoundedLayerValue`, `DatabaseTest.numberSeriesAllocatesFinalLegalValueBeforeExhaustion`, `CrmServiceTest.mergeUsesRestrictiveConsentAndPreservesTargetCredit`, `QuotationServiceTest.partialConversionGrossAmountsRoundHalfUpPerConversion`, `QuotationServiceTest.zeroNetAlternativeUsesDefinedPercentageBoundaries`, and `SalesConcurrencyTest.concurrentReservationsCannotExceedOrderOrAvailableStock`; `CatalogServiceTest.masterDataAndUnitConversion` gained a half-quantum rounding assertion, existing Procurement test `approvalLimitsFxAndAccessBoundaries` now covers FX-date and approval thresholds, and existing Sales tests `reservationFulfillmentBillingAndCancellationReconcile` and `negotiatedPriceAmendmentCommissionAndValidation` now cover fresh-key billable limits and half-cent commissions. Quotation date-sensitive service tests now use a fixed clock. Fulfillment adds the separately named `FulfillmentQaPackingBoundaryTest.splitParcelsCannotExceedPickedQuantityByOneMicroUnit`, which verifies split allocation, the one-micro-unit overage rejection reason, and persisted quantity after rejection. The Accounting entity-isolation test rejects a balanced journal with one account from a different legal entity and confirms no journal or line rows were persisted; the new closed-period reversal test verifies rejection leaves the original posted journal unlinked, creates no reversal journal, and preserves cash trial-balance totals. The Inventory QA test proves a shortage on a later issue line leaves the earlier SKU's persisted balance, FIFO quantity/value and movement records unchanged.
