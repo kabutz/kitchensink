@@ -10,8 +10,9 @@ AI-generated educational example. Not production software.
 This record defines Finance's proposed posting semantics for a future
 Assets/Workflow integration. It does not add a posting API, change the existing
 `NOT_POSTED` behavior, authorize a Workflow registration, or make the current
-Assets previews ledger evidence. Finance requests Operations, Integration and
-Core review below before this proposal is accepted or copied into the shared
+Assets previews ledger evidence. Finance requests all affected owners to
+record explicit decisions against the exact revised SHA on #29 before this
+proposal is accepted or copied into the shared
 `docs/financial-postings.md`.
 
 ## Audited contracts and ownership
@@ -28,10 +29,12 @@ Core review below before this proposal is accepted or copied into the shared
   posting while rejecting changed content. `reverseJournal` creates a linked,
   exact-opposite journal; posted journals are not edited.
 - `AssetService.registerAcquisition`, accepted depreciation/impairment
-  previews, and `disposeAsset` currently remain register operations. The
-  acquisition source is caller-provided text, the disposal proceeds are an
-  estimate, and `AssetLedgerStatus` has no posted state or journal evidence.
-  These records cannot alone authorize a journal.
+  previews, and `AssetService.confirmDisposal` currently remain register
+  operations. Confirmation persists an `AssetDisposalPreview`, records the
+  caller-supplied proceeds estimate, and changes the asset to `DISPOSED`, but
+  leaves its ledger status `NOT_POSTED`. The acquisition source is
+  caller-provided text, and `AssetLedgerStatus` has no posted state or journal
+  evidence. These records cannot alone authorize a journal.
 - Procurement owns purchase receipts and Inventory owns physical quantities
   and cost layers. A Workflow posting must not manufacture a receipt, alter a
   Payables/Inventory table, create a second AP liability, or post cash merely
@@ -149,11 +152,22 @@ invoice date and both platform/accounting period guards.
 - Depreciation and impairment sources are the exact entity-owned, accepted
   Assets preview IDs. Use the preview's amount and effective date unchanged;
   do not recalculate or round again in Workflow.
-- A disposal source must be a confirmed disposal event with stable evidence
-  of the proceeds owed (or explicit zero proceeds), not merely the current
-  `AssetDisposalPreview` estimate. The current Assets public API does not
-  expose that evidence or a posted-journal lifecycle, so disposal posting is
-  proposed but blocked pending an Operations source/evidence API.
+- `AssetService.confirmDisposal(...)` persists and returns an
+  `AssetDisposalPreview` after checking the reviewed revision; its stable,
+  entity-scoped `id` is the proposed `confirmedDisposalId`. It is sufficient
+  to identify the operationally confirmed disposal and its date, reference,
+  reason and explicitly recorded proceeds value, including `0.00`. It remains
+  a non-posting estimate (`ledgerStatus` is `NOT_POSTED`): it does not prove a
+  receivable, cash receipt or posted journal. Match the preview's entity and
+  asset to the command. For positive proceeds, require a separately accepted
+  and integrated entity-scoped public proceeds-evidence contract before
+  debiting `ASSET_DISPOSAL_CLEARING`; that immutable evidence must have a
+  stable evidence ID, link to the confirmed disposal, identify the
+  counterparty/obligation, and establish the exact amount, functional currency
+  and effective date/status of the amount owed. Until that producer evidence
+  and the Assets journal-evidence API are available, positive-proceeds
+  disposal posting remains blocked. A confirmed `0.00` proceeds value creates
+  no clearing line; it does not imply a cash or receivable event.
 - For depreciation, impairment and disposal, source consumption and Asset
   journal evidence are unique by entity, source event and affected
   asset/period. AP capitalization instead uses the line-capacity and
@@ -230,11 +244,14 @@ capacity:
 
 | Event | Accounting source type | Stable source reference |
 | --- | --- | --- |
-| AP expense-line capitalization | `FIXED-ASSET-CAPITALIZATION` | `AP:<invoiceId>:LINE:<lineNumber>:ASSET:<assetId>` |
-| Depreciation | `FIXED-ASSET-DEPRECIATION` | `ASSET:<assetId>:PERIOD:<YYYY-MM>` |
-| Impairment | `FIXED-ASSET-IMPAIRMENT` | `ASSET:<assetId>:IMPAIRMENT:<previewId>` |
-| Disposal | `FIXED-ASSET-DISPOSAL` | `ASSET:<assetId>:DISPOSAL:<confirmedDisposalId>` |
-| Full posting reversal | `FIXED-ASSET-POSTING-REVERSAL` | `POSTING:<postingId>` |
+| AP expense-line capitalization | `FA-CAPITALIZATION` | `AP:<invoiceId>:LINE:<lineNumber>:ASSET:<assetId>` |
+| Depreciation | `FA-DEPRECIATION` | `ASSET:<assetId>:PERIOD:<YYYY-MM>` |
+| Impairment | `FA-IMPAIRMENT` | `ASSET:<assetId>:IMPAIRMENT:<previewId>` |
+| Disposal | `FA-DISPOSAL` | `ASSET:<assetId>:DISPOSAL:<confirmedDisposalId>` |
+| Full posting reversal | `FA-POSTING-REVERSAL` | `POSTING:<postingId>` |
+
+Accounting validates `sourceType` against `[A-Z0-9][A-Z0-9_-]{0,19}`; each
+proposed value above conforms to that grammar and its 20-character limit.
 
 Workflow owns durable line-capacity, per-asset allocation, and
 source-to-journal evidence, including the AP source journal where applicable.
@@ -255,8 +272,8 @@ Required ownership and release work:
 | Owner | Required decision or implementation before availability |
 | --- | --- |
 | Finance / Accounting | Add the proposed eight roles in `V05004` and expose mappings without hard-coded account IDs; preserve the current `V05003` head and applied migrations. |
-| Operations / Assets | Accept source and dimension semantics; add entity-scoped posted-evidence/status APIs and immutable journal/source evidence, with an additive Assets migration (proposed `V19002`) if persistence is needed. |
-| Integration / Workflow | Own the single transaction, serialized line capacity, per-asset idempotency, supported disposal evidence, result API and Workflow migration (proposed `V23001`) after registration is approved. |
+| Operations / Assets | Accept source and dimension semantics; identify `AssetDisposalPreview.id` as the confirmed operational disposal identity; add entity-scoped posted-evidence/status APIs and immutable journal/source evidence, with an additive Assets migration (proposed `V19002`) if persistence is needed. |
+| Integration / Workflow | Own the single transaction, serialized line capacity, per-asset idempotency, and result API; consume separately accepted proceeds evidence for positive disposal proceeds and coordinate its producing public contract before Workflow migration (proposed `V23001`) and registration are approved. |
 | Core | Own module/app registration and verify the existing out-of-order, validated migration policy for `V05004`, `V19002`, and `V23001` on fresh and upgraded databases, including those already at `V25001`. |
 
 No migration or registration is created by this decision issue. Preserve
@@ -264,7 +281,7 @@ applied migrations. Before any proposed lower-numbered migration is
 implemented, compare a fresh schema with an upgrade from the prior integrated
 database under the existing validated out-of-order policy.
 
-## Worked acceptance examples 008–017
+## Worked acceptance examples 008–018
 
 All examples use EUR, a single legal entity, exact cents and active mapped
 accounts. Each numbered example is an independent fixture except 014, which
@@ -282,22 +299,25 @@ expense classification only.
 | 009 — Previously expensed AP line | The same `1,200.00` net line is already posted. On an open reclassification date, post only Dr `FIXED_ASSET_COST 1,200.00`, Cr `EXPENSE 1,200.00`. AP remains Cr `1,440.00` before settlement; VAT stays Dr `240.00`; no new AP journal, payment or cash line is created. |
 | 010 — Depreciation | An accepted preview is exactly `90.00`. Post Dr `DEPRECIATION_EXPENSE 90.00`, Cr `ACCUMULATED_DEPRECIATION 90.00`. Both sides equal `90.00`; the preview amount is not recalculated. |
 | 011 — Impairment | An accepted impairment amount is `60.00`. Post Dr `IMPAIRMENT_LOSS 60.00`, Cr `ACCUMULATED_IMPAIRMENT 60.00`. Both sides equal `60.00`; future depreciation uses the Assets-approved carrying-value calculation. |
-| 012 — Disposal gain | Cost `1,200.00`, accumulated depreciation `900.00`, accumulated impairment `0.00`, net book value `300.00`, confirmed proceeds receivable `350.00`. Post Dr accumulated depreciation `900.00`, Dr `ASSET_DISPOSAL_CLEARING 350.00`, Cr `FIXED_ASSET_COST 1,200.00`, Cr `ASSET_DISPOSAL_GAIN 50.00`. Debit and credit each equal `1,250.00`. A later separately evidenced settlement posts Dr `CASH 350.00`, Cr `ASSET_DISPOSAL_CLEARING 350.00`. |
-| 013 — Disposal loss | Cost `1,200.00`, accumulated depreciation `900.00`, accumulated impairment `0.00`, net book value `300.00`, confirmed proceeds receivable `250.00`. Post Dr accumulated depreciation `900.00`, Dr `ASSET_DISPOSAL_CLEARING 250.00`, Dr `ASSET_DISPOSAL_LOSS 50.00`, Cr `FIXED_ASSET_COST 1,200.00`. Debit and credit each equal `1,200.00`. Cash settlement, if/when it occurs, remains a separate `250.00` cash/clearing event. |
+| 012 — Disposal gain | Cost `1,200.00`, accumulated depreciation `900.00`, accumulated impairment `0.00`, net book value `300.00`. The confirmed disposal preview records estimated proceeds `350.00`; separate accepted proceeds-due evidence establishes the receivable for `350.00`. Post Dr accumulated depreciation `900.00`, Dr `ASSET_DISPOSAL_CLEARING 350.00`, Cr `FIXED_ASSET_COST 1,200.00`, Cr `ASSET_DISPOSAL_GAIN 50.00`. Debit and credit each equal `1,250.00`. A later separately evidenced settlement posts Dr `CASH 350.00`, Cr `ASSET_DISPOSAL_CLEARING 350.00`. |
+| 013 — Disposal loss | Cost `1,200.00`, accumulated depreciation `900.00`, accumulated impairment `0.00`, net book value `300.00`. The confirmed disposal preview records estimated proceeds `250.00`; separate accepted proceeds-due evidence establishes the receivable for `250.00`. Post Dr accumulated depreciation `900.00`, Dr `ASSET_DISPOSAL_CLEARING 250.00`, Dr `ASSET_DISPOSAL_LOSS 50.00`, Cr `FIXED_ASSET_COST 1,200.00`. Debit and credit each equal `1,200.00`. Cash settlement, if/when it occurs, remains a separate `250.00` cash/clearing event. |
 | 014 — Reverse reclassification | Before any depreciation, impairment or disposal, reverse example 009 in a current open period by linking the exact reversal to its original reclass journal. Post Dr `EXPENSE 1,200.00`, Cr `FIXED_ASSET_COST 1,200.00`; both sides equal `1,200.00`. AP, input tax, payment and cash remain unchanged. Preserve both journals and the original posting date; do not reopen a closed period. |
 | 015 — Split AP-line allocation | An already-posted line has net `1,200.00`, input tax `240.00`, and gross AP `1,440.00`. Allocate `750.00` to Asset A and `450.00` to Asset B. The persisted line aggregate is exactly `1,200.00`; reclass journals debit `FIXED_ASSET_COST` and credit `EXPENSE` by `750.00` and `450.00` respectively. No second AP or tax posting occurs, and remaining line capacity is `0.00`. |
 | 016 — Over-allocation | On a posted `1,200.00` net line with `750.00` already allocated, Asset B requests `450.01` while only `450.00` remains. Reject before creating a new allocation, asset evidence, journal or success audit. The committed `750.00` remains unchanged; AP and tax remain unchanged. A `450.00` request would reach, but not exceed, the line limit. |
 | 017 — Concurrent allocations and retry | On a posted `1,200.00` line with `700.00` allocated to Asset A, concurrent requests allocate `300.00` to B and `201.00` to C. If B commits first, the aggregate is `1,000.00`, `200.00` remains and C rejects; if C commits first, the aggregate is `901.00`, `299.00` remains and B rejects. Both cannot commit (`1,201.00`); the rejected request writes no allocation, asset evidence, journal or success audit. An exact concurrent retry of A's same `700.00` allocation returns the saved result and journal without increasing the aggregate; changing that payload to `701.00` rejects. If a separate Payables post wins before Workflow, its allocation attempt rolls back; an exact retry after AP commits reclassifies only. |
+| 018 — Disposal with zero proceeds | Cost `1,200.00`, accumulated depreciation `900.00`, accumulated impairment `0.00`, net book value `300.00`. The confirmed disposal preview explicitly records proceeds `0.00`; no proceeds-due evidence or clearing line is created. Post Dr accumulated depreciation `900.00`, Dr `ASSET_DISPOSAL_LOSS 300.00`, Cr `FIXED_ASSET_COST 1,200.00`. Debit and credit each equal `1,200.00`; no cash or receivable is implied. |
 
 Future regression evidence must assert: 008 has one AP credit and fully
 reconciles after both journals; 009 leaves AP/tax/payment balances unchanged
 and replays the same reclassification; 010/011 post the accepted snapshot
 amount once; 012/013 reconcile cost and contra balances, compute the exact
-gain/loss, and never debit `CASH` before a separate settlement source; 014 is
+gain/loss only with separate accepted proceeds-due evidence, and never debit
+`CASH` before a separate settlement source; 014 is
 the exact linked opposite of 009 and cannot reverse twice; 015 reconciles
 multiple assets against one line without a second AP/tax effect; 016 rejects
 the one-cent overage without partial effects; and 017 preserves the aggregate
-limit and exact-retry identity under either serialized order. Every case also
+limit and exact-retry identity under either serialized order; 018 records
+zero proceeds without a clearing, receivable or cash line. Every case also
 rejects cross-entity IDs and rolls back all writes on a closed period or
 missing/inactive mapping. These are acceptance requirements for the future
 Workflow/Assets implementation, not tests claimed as already run.
@@ -305,9 +325,10 @@ Workflow/Assets implementation, not tests claimed as already run.
 For disposal, `NBV = cost - accumulated depreciation - accumulated
 impairment`; `gain = max(proceeds - NBV, 0)` and
 `loss = max(NBV - proceeds, 0)`. Disposal derecognizes cost and all contra
-balances. Proceeds are recognized only from confirmed disposal evidence.
-An estimate alone cannot debit `ASSET_DISPOSAL_CLEARING`; settlement alone
-cannot derecognize the asset.
+balances. The `AssetDisposalPreview` amount alone cannot establish positive
+proceeds owed or debit `ASSET_DISPOSAL_CLEARING`; use the separately accepted
+proceeds-due evidence. An explicitly confirmed zero amount produces no
+clearing line. Settlement alone cannot derecognize the asset.
 
 ## Reversal, conflict and failure policy
 
@@ -330,7 +351,7 @@ cannot derecognize the asset.
   value. A closed original period is not reopened implicitly: use an authorized
   reversal date in an open period, preserving the original posting date and
   reason. Allow at most one full reversal per posting; the entity-scoped
-  reversal identity is `FIXED-ASSET-POSTING-REVERSAL` plus
+  reversal identity is `FA-POSTING-REVERSAL` plus
   `POSTING:<postingId>`. Exact retries return its saved result, while a changed
   reversal date or reason rejects. Account deactivation does not authorize
   remapping a historical journal; exact reversals use Accounting's linked
@@ -351,10 +372,10 @@ cannot derecognize the asset.
 
 | Owner | State |
 | --- | --- |
-| Finance | **ACCEPTED** for this revised Finance-owned source, allocation, posting and accounting proposal; the exact revision SHA and decision must be recorded on #29. This does not make unimplemented APIs, mappings or posting flows available. |
-| Operations / Assets | **PENDING.** As of 2026-12-15, #349 remains `status:ready` without an Operations review comment; source, allocation, dimension and evidence decisions are not inferred. |
-| Integration / Workflow | #348 reviewed source `a2e13184e51acdba656fe682c559585e868d0d1e`, accepted the non-allocation Integration boundaries and requested revision of split-line allocation and serialization. Those corrections are included above; explicit acceptance of this revision is **PENDING**. |
-| Core | #350 reviewed source `572824aa9312e4a74d7e39f7a62f7c131328d2de`, accepted bounded Core responsibilities subject to allocation and migration-policy corrections. Those corrections are included above; explicit acceptance of this revision is **PENDING**. |
+| Finance | **PENDING re-acceptance** of this corrected revision; the prior acceptance applied to SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6`. This does not make unimplemented APIs, mappings or posting flows available. |
+| Operations / Assets | **PENDING re-review** of the corrected disposal-source evidence boundary; prior feedback on SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6` is not acceptance of this revision. |
+| Integration / Workflow | **PENDING re-review** of the corrected Accounting source types and disposal evidence boundary; prior feedback on SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6` is not acceptance of this revision. |
+| Core | **PENDING re-acceptance** of this exact revision; prior feedback on SHA `89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6` is not acceptance of this revision. |
 
 Until Finance, Operations, Integration and Core explicitly accept this exact
 revision on #29 and the decision is merged, all APIs, role additions,
