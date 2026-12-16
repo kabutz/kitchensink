@@ -16,11 +16,14 @@ The repository PR introduces `qa`, `agent:qa`, `feature/qa`, `kitchensink-qa`,
 `03-qa.md`, `/workspace/kitchensink-qa` and `ks-qa` as live identifiers.
 Renaming the repository does not by itself migrate a running old process.
 
-**Current operational state at preparation:** repository implementation is in
-progress; the ownership label, home branch and Mac worktree remain unchanged.
-Planning will apply the label and host Git migration only after verifying the
-repository PR is merged and QA/old claimers/publishers are stopped. This record
-must not be read as evidence that the operational cutover has happened.
+**Operational cutover verified after owner merge/pause confirmation.** PR #524
+was merged as `83ac13aaacf2e51f21faa8e39323d0318fa9afa8`. Planning renamed the
+existing GitHub ownership label in place; all 17 QA issue IDs, the label ID,
+assignments, statuses and native dependency links were preserved. Mac QA is
+clean at `kitchensink-qa` on `feature/qa`, tracking the same integrated remote
+home. Planning's independent branch uses the merged canonical tools. The
+separate Docker host migration and inaccessible Projects v2 options retain the
+owner checks described in the completion record below.
 
 No issue or PR is recreated. Do not reset statuses/assignments or change native
 dependencies. No merge to master, forced push, hard reset or disposal of unique
@@ -231,3 +234,46 @@ real claims, terminal launches or changes to live worktrees. Maven verification
 was not run because no application, Maven, JPMS, schema or runtime wiring changed.
 GitHub label, canonical home/path and Docker host cutover remain pending the
 post-merge paused-session steps above.
+
+## Completed operational cutover
+
+The owner confirmed PR #524 merged and QA/old claimers/publishers paused before
+Planning performed the live metadata cutover. Exact snapshots/results are in
+[the after record](reconciliation/2026-12-16-qa-role-after.json).
+
+- Renamed `agent:junie-qa` **in place** to `agent:qa`: same label and 17 issue
+  IDs, including 12 open / 5 closed. Queue remains **1 ready / 1 active /
+  5 blocked / 5 review**. #469 retains its active assignment and #392 retains
+  review. Fresh before/after comparison proved unchanged assignees, non-QA
+  labels and native blocking/blocked-by links; no issue/PR was recreated.
+- Updated only the old display name in the six current open issue bodies
+  #1/#259/#260/#261/#262/#265. Historical comments/closed items remain intact.
+- At resumption, the owner had already moved/renamed the clean Mac checkout to
+  `kitchensink-qa` and `feature/qa`; Planning verified this existing state and
+  advanced its remote home by a normal fast-forward push to the merged SHA.
+  No repeated move, reset, forced push or deletion was performed. All three
+  recorded remote recovery archives remain verified. Old local/remote home
+  refs were already retired before this resumption.
+- Installed the integrated infrastructure patch on independent `feature/planning`
+  without merging master history, then pushed normally. The complete original
+  unpublished Planning inputs/staged specification/IDE edits were preserved in
+  a retained local stash; the unrelated IDE edits are restored separately.
+- Verified canonical live status output, non-mutating dispatcher behavior,
+  launcher dry-run from the actual migrated checkout, exact origin/master home
+  identity/ancestry and clean state, old-name rejection, eight role mappings,
+  retained archives, and unchanged local refs for master and all other agents.
+
+The 53 implementation tests and both macOS/Linux CI checks passed on #524.
+The canonical Planning checkout also passed 26 planning tests, both graph
+checks and licensing after the integrated patch. Detailed operational command
+exit/results are in the after record; dispatcher exit 4 for active #469 is
+correct preservation, not a failed rename. No live claim was made.
+
+QA can resume **the existing #469 branch/assignment**, using only `qa` and
+`03-qa.md`; do not dispatch a second issue while it remains active. Docker v7
+was updated separately. On its host, run or confirm the package's one-time
+`./farm.sh rename-qa` before `./farm.sh run qa` if not already done. Preserve
+its physical workspace/Maven compatibility keys, saved login and seven other
+services. The remaining audit gap is any Projects v2 role option/filter:
+owner verification or `read:project` access is required. No new approval of
+the completed repository/GitHub/Mac migration is needed.
