@@ -123,6 +123,7 @@ class UiWebTest {
         for (String[] page : new String[][] {
                 {"/service/assets", "Installed equipment"},
                 {"/service/tickets", "Service Desk"},
+                {"/service/rmas", "Service returns (RMA)"},
                 {"/service/maintenance", "Preventive maintenance"}
         }) {
             Response response = get(page[0]);

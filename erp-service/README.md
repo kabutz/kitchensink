@@ -111,12 +111,17 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
   append-only `service_rma_event` tables. Exact decimal strings preserve input
   precision. Search is literal and entity-scoped over RMA/ticket reference,
   serial, customer and SKU with bounded 0–1000 paging, page sizes 1–100.
-- This is an explicit Service command/query entry point, not an RMA screen.
-  `V16005` is included in canonical app Flyway discovery; it runs in version
-  order on fresh installs and out of order after higher versions such as
-  `V25001` on upgrades, with validation and checksum checking enabled. No RMA
-  HTTP route, Inventory return, repair work order, carrier charge, customer
-  billing or financial posting is claimed.
+- `/service/rmas` provides entity-scoped literal search, status filtering and
+  bounded paging; `/service/rmas/{id}` displays ticket lineage, immutable
+  warranty evidence, exact estimate/candidate allocations and append-only
+  history. Administrators may open requests from non-cancelled tickets and
+  apply only the action allowed by the current state; viewers can read but not
+  mutate. Ticket details link to the prefilled RMA form.
+- The workbench uses the existing Service, Catalog and Platform contracts.
+  RMA estimates remain provisional review values, and recording receipt means
+  Service custody only; no Inventory receipt, repair scheduling, customer
+  billing, carrier charge or financial posting is created. `V16005` remains
+  included in canonical app Flyway discovery for fresh and out-of-order upgrades.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -131,6 +136,7 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-RMA-09 file-backed persistence reload | `reloadsRmaEstimateAndHistoryAfterContextRestart` |
 | SRV-RMA-10 concurrent exact create serialization | `serializesConcurrentExactOpenRetries` |
 | SRV-RMA-11 exact labor/part and candidate conservation | `coveredChargeCandidatesConserveLaborAndPartEstimateExactly` |
+| SRV-RMA-UI-01–04 search, viewer access, opening, lifecycle and invalid requests | `ServiceRmaWorkbenchWebTest` |
 
 ## Ticket-linked Inventory part consumption (`SRV-PARTS-01`–`SRV-PARTS-08`)
 
@@ -191,8 +197,8 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 - `previewSchedule` reads active persisted plans independently of the search filter, with up to 500 plans and 10,000 occurrences. Before `asOf` is `OVERDUE`, on `asOf` is `DUE`, and after is `UPCOMING`; results sort by due date, plan reference and asset ID. Example: next due 2026-04-08, interval 7, `asOf` 2026-04-15 and horizon 2026-04-29 yields April 8 overdue, April 15 due, and April 22/29 upcoming.
 - The module page is `/service/maintenance`; an installed-asset detail links to plan creation, and `/service/maintenance/{planId}` shows details/history and admin completion/cancel actions. Search pagination is bounded to 20 results per page in the UI.
 - Recording completion is an operator assertion with cited evidence, not proof of technician dispatch or repair. These workflows do not create a service work order, ticket, technician assignment, parts reservation/consumption, warranty adjudication, estimate, asset-history entry or customer charge; those remain blocked on accepted Workforce, Inventory, Warranty and Finance/Workflow contracts.
-- `MaintenanceSchedulePlannerTest` covers pure recurrence, due-state boundaries, scope and output bounds. `MaintenancePlanServiceTest` covers persistence, idempotency, completion/cancellation transitions, concurrency, entity isolation, search/pagination, audit rollback, preview limits, migration startup and the module-owned pages. Root page registration and fresh/`V25001`-baseline migration behavior are verified by the app's `UiWebTest` and `ServiceFlywayRegistrationTest`; canonical-app security/CSRF remain unverified.
+- `MaintenanceSchedulePlannerTest` covers pure recurrence, due-state boundaries, scope and output bounds. `MaintenancePlanServiceTest` covers persistence, idempotency, completion/cancellation transitions, concurrency, entity isolation, search/pagination, audit rollback, preview limits, migration startup and the module-owned pages. Root page registration and fresh/`V25001`-baseline migration behavior are verified by the app's `UiWebTest` and `ServiceFlywayRegistrationTest`; canonical-app RMA CSRF is verified by `PlatformAdministrationReachabilityWebTest.serviceRmaFormRetainsCanonicalApplicationCsrfProtection`.
 
 ## Blocked integrations
 
-Authoritative technician roster/skill management and persisted dispatch, actual parts reservation/consumption rollback, repair/return outcomes, persisted estimate/customer-approval workflows and billing remain unimplemented. The dispatch and estimate previews do not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket and maintenance pages, while no RMA or parts route is claimed.
+Authoritative technician roster/skill management and persisted dispatch, actual parts reservation/consumption rollback, repair work orders, persisted estimate/customer-approval workflows and billing remain unimplemented. The dispatch and estimate previews do not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket, maintenance and RMA pages, while no ticket-parts route is claimed.
