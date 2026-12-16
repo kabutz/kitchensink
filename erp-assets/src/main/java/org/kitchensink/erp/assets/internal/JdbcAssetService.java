@@ -412,14 +412,24 @@ public class JdbcAssetService implements AssetService {
     public DepreciationPreview approveDepreciationPreview(Actor actor, long entityId, long previewId) {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
+        DepreciationPreview existing = requireDepreciation(entityId, previewId);
+        lockAsset(entityId, existing.assetId());
         DepreciationPreview preview = requireDepreciation(entityId, previewId);
         if (preview.status() == DepreciationPreviewStatus.APPROVED_PREVIEW) {
             return preview;
         }
         ensureOpenAssetPeriod(entityId, preview.periodStartsOn());
         Instant now = clock.instant();
-        jdbc.update("UPDATE assets_depreciation_preview SET status = 'APPROVED_PREVIEW' WHERE entity_id = ? AND id = ? AND status = 'PREVIEW'",
+        int updated = jdbc.update("UPDATE assets_depreciation_preview SET status = 'APPROVED_PREVIEW' "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'PREVIEW'",
                 entityId, previewId);
+        if (updated != 1) {
+            DepreciationPreview current = requireDepreciation(entityId, previewId);
+            if (current.status() == DepreciationPreviewStatus.APPROVED_PREVIEW) {
+                return current;
+            }
+            throw new IllegalStateException("Depreciation preview has already changed.");
+        }
         event(actor, entityId, preview.assetId(), "DEPRECIATION", previewId, "DEPRECIATION_PREVIEW_APPROVED",
                 "Depreciation preview accepted for register use; no journal was posted.", now);
         return requireDepreciation(entityId, previewId);
@@ -645,8 +655,16 @@ public class JdbcAssetService implements AssetService {
             throw new IllegalStateException("The impairment timeline exceeds effective carrying value after revisions.");
         }
         Instant now = clock.instant();
-        jdbc.update("UPDATE assets_impairment_preview SET status = 'APPROVED_PREVIEW' WHERE entity_id = ? AND id = ?",
+        int updated = jdbc.update("UPDATE assets_impairment_preview SET status = 'APPROVED_PREVIEW' "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'PREVIEW'",
                 entityId, impairmentId);
+        if (updated != 1) {
+            AssetImpairmentPreview current = requireImpairment(entityId, impairmentId);
+            if (current.status() == DepreciationPreviewStatus.APPROVED_PREVIEW) {
+                return current;
+            }
+            throw new IllegalStateException("Impairment preview has already changed.");
+        }
         event(actor, entityId, impairment.assetId(), "IMPAIRMENT", impairmentId, "IMPAIRMENT_PREVIEW_APPROVED",
                 "Impairment accepted for register calculations; no journal was posted.", now);
         return requireImpairment(entityId, impairmentId);
