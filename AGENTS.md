@@ -195,6 +195,21 @@ Apply the same rules in `AGENTS.md`, `.github/copilot-instructions.md`, `.junie/
 
 Agents are responsible for their own checkout lifecycle. Use `scripts/sync-worktrees.sh` as the single synchronization implementation; `scripts/fast-forward.sh` delegates to it for compatibility.
 
+A preserved home branch can still contain an obsolete synchronization script. Fetch `origin/master` first and read its current operating instructions. Never execute a home-branch synchronization script unless its blob matches `origin/master:scripts/sync-worktrees.sh`. When it differs, run the integrated implementation from a temporary file outside the checkout, while remaining in your own home worktree:
+
+```bash
+git fetch origin refs/heads/master:refs/remotes/origin/master &&
+(
+    set -e
+    sync_script=$(mktemp)
+    trap 'rm -f -- "$sync_script"' EXIT
+    git show origin/master:scripts/sync-worktrees.sh > "$sync_script"
+    bash "$sync_script" --current
+)
+```
+
+This executes the single canonical implementation without changing tracked files or unique home commits. Do not repair another checkout or run a legacy script to obtain the newer script.
+
 After an issue is committed, pushed, submitted as a PR and changed to `status:review`:
 
 1. Verify the repository, role, branch and clean working tree; stop processes that edit the checkout.

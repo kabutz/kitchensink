@@ -12,6 +12,9 @@
   </parent>
   <artifactId>erp-app</artifactId>
   <dependencies>
+    <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-foundation</artifactId><version>${project.version}</version>
+    </dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-demo-data</artifactId><version>${project.version}</version></dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-platform</artifactId><version>${project.version}</version>
@@ -21,6 +24,9 @@
     </dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-catalog</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-manufacturing</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-pricing</artifactId><version>${project.version}</version>
@@ -100,6 +106,11 @@
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
@@ -161,6 +172,15 @@
             <resources><resource><directory>${project.basedir}/../third-party/licenses</directory><filtering>false</filtering></resource></resources>
           </configuration>
         </execution></executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <erp.app.distribution.lib>${project.build.directory}/distribution/lib</erp.app.distribution.lib>
+          </systemPropertyVariables>
+        </configuration>
+        <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
       </plugin>
     </plugins>
   </build>

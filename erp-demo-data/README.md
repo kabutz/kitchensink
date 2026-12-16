@@ -11,7 +11,18 @@ the named-module distribution with `--erp.demo.profile=SMALL`,
 After loading, select DEMO-MFG, DEMO-WHOLESALE or DEMO-RETAIL in the entity switcher.
 Existing entities and records are preserved. Repeating the same recipe/date/profile
 returns the original manifest without recreating stock. Different parameters fail;
-use a separate database for another profile. No automatic reset or deletion exists.
+use a separate database for another profile. No automatic reset is available.
+
+## Resetting the local default database
+
+The demo page has no reset endpoint and does not delete database files. To reset
+the default local database, stop the application and, from the repository root
+after packaging, run [`scripts/reset-demo.sh`](../scripts/reset-demo.sh) with
+`--confirm`. On Windows use [`scripts/reset-demo.cmd`](../scripts/reset-demo.cmd)
+with the same flag. The guarded scripts remove only `kitchensink.mv.db` and its
+trace file from the resolved default data root; they do not reset a separately
+configured datasource. Back up data you need to keep and follow the
+[operator backup/reset guide](../docs/operator-guide.md#back-up-and-restore-local-data).
 
 The first usable spec 25 slice includes:
 
@@ -115,14 +126,23 @@ credit-hold states without reservation, planned project/task records without cos
 billing previews, fictional employee records without payroll, storefront publication,
 permission failures, changed parameters, rendered GET/POST routes, and the admin
 profile options for Standard and Large.
-`DemoDataStandardProfileTest` checks the Standard
-profile's declared scale; `DemoDataLargeProfileTest` checks the Large profile's
-60,000 SKU volume distributed evenly across the three entities, scaled customer/
-supplier/project/employee counts, persisted manifest reload, same-request idempotency,
-rejection of a changed profile, and persistence after an application-context restart.
+`DemoDataStandardProfileTest` checks the Standard profile's declared scale;
+`DemoDataLargeProfileTest` checks the Large profile's 60,000 SKU volume distributed
+evenly across the three entities, scaled customer/supplier/project/employee counts,
+persisted manifest reload, same-request idempotency, rejection of a changed profile,
+and persistence after an application-context restart. The new
+[`DemoDataSeedSafetyTest`](src/test/java/org/kitchensink/erp/demodata/internal/DemoDataSeedSafetyTest.java)
+adds separately named Standard/file-H2 regressions: a constraint-injected failure
+of the final audit write leaves no new entity, audit row, seed metadata, catalog SKU,
+CRM account, inventory movement, quote, sales order, project, or employee before an
+exact retry; conflicting profile/date requests leave the original run intact; and
+identical replay and the manifest survive a context restart. Concurrent identical
+requests return one manifest and assert one set of entity, SKU, account, movement,
+quote, order, and scenario rows. The injected constraint exists only in the
+disposable test database; no seed scenario, manifest or production behavior changes.
 The service and Standard-profile tests use isolated in-memory H2; the Large-profile
-test uses a unique file-backed H2 database and removes only its own files. Application
-data uses the configured file DB. Tests for unrelated modules do not load this dataset.
+and seed-safety tests use unique file-backed H2 databases. Application data uses the
+configured file DB. Tests for unrelated modules do not load this dataset.
 On Java 25 in the current local environment, the Large-profile test took 65.46 seconds
 including both application-context startups; `./mvnw -B -pl erp-demo-data -am verify`
 completed in 6:21. Timings are environment-dependent. Whole-company journal

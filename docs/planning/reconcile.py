@@ -191,7 +191,7 @@ def main():
     manifest = json.loads((HERE / "reconciliation-queue.json").read_text())
     mapping = json.loads((HERE / "issue-mapping.json").read_text())["issues"]
     if args.apply:
-        apply(plan, manifest, mapping, HERE / "reconciliation/2026-12-15-applied.json")
+        apply(plan, manifest, mapping, args.plan.with_name(args.plan.stem + "-applied.json"))
     else:
         # Validate before publication using temporary identities for the new nodes.
         for k, x in enumerate(manifest["leaves"]):

@@ -101,7 +101,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-02-002",
@@ -157,7 +158,9 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-02-003",
@@ -214,7 +217,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-02-004",
@@ -226,7 +230,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
-      "assessment": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "The actual blocker is the stale acceptance-tests graph row, not missing CRM behavior or PL-022. Current descriptor contains the integrated commercial reads from #389; Core PR #443 already contains the exact required graph-row correction; do not duplicate it. Preserve existing evidence and re-run the packaged journey after it integrates.",
       "requirements": [
         "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -270,8 +274,11 @@
       "depends_on": [],
       "gates": [],
       "kind": "test",
-      "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "external_depends_on": [
+        "KS-14-001"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

@@ -5,9 +5,18 @@ AI-generated educational example. Not production software.
 
 ## Purpose and current evidence
 
-Use this guide to reconcile the mandatory reference case from `specs/00-architecture.md` across Accounting, Inventory, Receivables and Payables. It defines expected balances and investigation steps; it does not claim that cross-module posting is implemented. No integrated reference-case acceptance test has passed in this checkout. See `docs/acceptance-matrix.md` (`E2E-01`, `E2E-02`, and `E2E-09`) for current coverage and blockers.
+Use this guide to reconcile the mandatory reference case from `specs/00-architecture.md` across Accounting, Inventory, Receivables and Payables. It defines expected balances and investigation steps; it does not claim that cross-module posting is implemented. The current packaged source has no single test for this full reference case. See `docs/acceptance-matrix.md` (`E2E-01`, `E2E-02`, and `E2E-09`) for current coverage and blockers.
 
 All values below use one fictional EUR legal entity, no FX, 20% illustrative VAT, perpetual FIFO inventory, zero opening stock, and zero opening cash/receivable/payable. These are educational fixture values, not statutory guidance.
+
+## Evidence snapshot — 2026-12-15
+
+The source revision inspected is `4216931d776200d76ff63e32888d42990061a43c`. This documentation update ran no application tests; GitHub reports no check-runs or commit statuses for this source SHA. Pinned source links below identify current tests; they are not claims that those tests passed at this revision.
+
+- [`procurementReceiptPersistsAcrossRestart`](https://github.com/kabutz/kitchensink/blob/4216931d776200d76ff63e32888d42990061a43c/erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java#L2764) exercises receipt and persistence; [`salesOrderPersistsAcrossRestart`](https://github.com/kabutz/kitchensink/blob/4216931d776200d76ff63e32888d42990061a43c/erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java#L3290) exercises a separate sales order; [`accountingJournalPostsAndPersistsAcrossRestart`](https://github.com/kabutz/kitchensink/blob/4216931d776200d76ff63e32888d42990061a43c/erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java#L3090) exercises a basic balanced journal. None reconciles the full reference sequence or its return.
+- The recorded Java 25 root verification at `367b80c8ed5c0364bbb3985cf71852d9214c6e18` passed 24 reactor projects, 13/13 packaged tests and 61/61 app tests ([QA run record](qa-progress.md#L306)). This historical result predates the 21 `DistributionIT` methods currently present at `4216931d`; the cited note does not state a skip count.
+- The earlier Java 25 acceptance-reactor run at `61070317c9973f67dfd44f8e6d69145b41ab7adc` failed the Accounting inactive-account reversal test (19/20 Accounting tests passed) before reaching the packaged module. Finance later fixed it at `efcab894f217bad39ddce577cf30a2545729f506`; the targeted test passed 1/1 and focused Accounting reactor passed 24 tests with 0 failures/errors/skips at tested source `e61a34dfb7c98ec43986397cac3313c0c63e1b5d` ([QA finding `QA-0002`](qa-findings.md#qa-0002--accounting-reversal-is-blocked-after-account-deactivation)). This is historical failure evidence, not a current failure claim.
+- Related blocked leaves remain [#237](https://github.com/kabutz/kitchensink/issues/237) for FX/intercompany/close and failure-recovery acceptance, [#367 / KS-REC-031](https://github.com/kabutz/kitchensink/issues/367) for financially reconciled commercial and physical-to-journal failure journeys, [#236](https://github.com/kabutz/kitchensink/issues/236) for scoped non-posting Storefront/Projects/Subscriptions/Assets acceptance, and [#381 / KS-REC-032](https://github.com/kabutz/kitchensink/issues/381) for integrated checkout, renewal and asset effects. These issue states are blockers, not evidence of completed behavior.
 
 ## Expected reference checkpoints
 
@@ -52,4 +61,4 @@ At each checkpoint, reconcile using entity-scoped public queries:
 
 ## Verification record
 
-The packaged acceptance reactor has been run on the current checkout, but it does not execute this reference case. The exact command/result and scenario coverage are in `docs/agents/integration/status.md` and `docs/acceptance-matrix.md`. The reference case remains an integration release blocker until its full HTTP journey, persisted balances, duplicate retries, return/refund, and reconciliation assertions pass on the registered distribution.
+No application tests were run for this documentation issue. GitHub has no check-runs or commit statuses for current source `4216931d`, which contains 21 packaged test methods; the prior full-root result at `367b80c` covers only the older 13-test suite. The reference case remains an integration release blocker until its full HTTP journey, persisted balances, duplicate retries, return/refund, and reconciliation assertions pass on the registered distribution. See `docs/acceptance-matrix.md` for the scenario links, historical outcomes, unrun checks and blocked leaves.

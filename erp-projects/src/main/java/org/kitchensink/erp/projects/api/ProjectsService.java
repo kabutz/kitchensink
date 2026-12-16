@@ -283,14 +283,19 @@ public interface ProjectsService {
                                      LocalDate acceptedOn, String acceptanceNote, String idempotencyKey);
 
     /**
-     * Captures one idempotent, non-posting eligibility snapshot for an accepted positive-amount milestone.
+     * Captures one non-posting eligibility snapshot for an accepted, positive-amount milestone.
+     * An exact retry with the same entity, project, milestone and key returns the stored snapshot. Reusing the key
+     * for another milestone or requesting a second preview for the same milestone is rejected. This never creates
+     * an invoice, receivable, journal or payment.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param projectId active project
      * @param milestoneId accepted milestone
-     * @param idempotencyKey stable preview replay key
+     * @param idempotencyKey stable preview replay key scoped to the entity
      * @return existing or newly created PREVIEW-only snapshot
-     * @throws IllegalStateException unless milestone is accepted and positive-amount
+     * @throws IllegalArgumentException when the key is invalid or belongs to another milestone
+     * @throws IllegalStateException when the milestone is not accepted, has no positive amount, or already has
+     *                               a preview
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectBillingPreview createMilestoneBillingPreview(Actor actor, long entityId, long projectId,
@@ -401,11 +406,15 @@ public interface ProjectsService {
                                                           int page, int size);
 
     /**
-     * Calculates non-posting budget variance and accepted-milestone margin estimates.
+     * Calculates entity-scoped management estimates from the project budget, approved cost snapshots and
+     * accepted milestone amounts. Budget variance is approved cost minus budget; remaining budget is budget minus
+     * approved cost; estimated margin is accepted milestone amount minus approved cost. All values use the project
+     * currency with no conversion, and the result does not represent accounting profit or post entries.
      * @param actor administrator, because the result includes employee-cost totals
      * @param entityId owning legal entity
      * @param projectId owning project
-     * @return exact functional-currency management estimates, not accounting profit
+     * @return exact functional-currency estimates, with zero cost or milestone totals when their rows are absent
+     * @throws IllegalArgumentException when the project does not belong to the selected entity
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectCostSummary costSummary(Actor actor, long entityId, long projectId);

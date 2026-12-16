@@ -227,6 +227,21 @@ public interface PlatformService extends AuditTrail {
     ConfigurationSnapshotPage configurationSnapshots(Actor actor, long entityId, int page, int size);
 
     /**
+     * Compares two stored snapshots in the same entity without writing job history or audit.
+     * Every delta is the newer snapshot's count minus the older snapshot's count. Equal IDs
+     * are allowed and produce the same snapshot on both sides with zero deltas.
+     * @param actor local administrator
+     * @param entityId owning entity
+     * @param olderSnapshotId ID of the older input snapshot
+     * @param newerSnapshotId ID of the newer input snapshot
+     * @return both persisted snapshots and their signed count deltas
+     * @throws IllegalArgumentException if either ID is invalid or not stored in the entity
+     * @throws SecurityException if actor is not the local administrator
+     */
+    ConfigurationSnapshotComparison compareConfigurationSnapshots(Actor actor, long entityId,
+                                                                    long olderSnapshotId, long newerSnapshotId);
+
+    /**
      * Checks whether an entity has an open fiscal period and an active location.
      * A failed check is a recorded result, not an exception; the history and audit
      * participate in the caller's transaction.

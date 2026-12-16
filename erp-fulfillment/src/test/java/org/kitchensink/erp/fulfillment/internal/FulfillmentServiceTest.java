@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -30,6 +31,7 @@ import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.DeliveredEvidenceCompleteness;
 import org.kitchensink.erp.fulfillment.api.ExceptionResolution;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.fulfillment.api.PickWaveStatus;
@@ -47,8 +49,13 @@ import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,12 +82,14 @@ import org.springframework.transaction.annotation.Propagation;
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration"
 })
 @AutoConfigureMockMvc
+@Import(FulfillmentServiceTest.FixedFulfillmentClockConfiguration.class)
 @Transactional
 @Rollback
 class FulfillmentServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 7, 1);
+    private static final Instant TRACE_TIME = Instant.parse("2100-06-15T12:00:00Z");
     private static final AtomicInteger RUN = new AtomicInteger();
 
     @Autowired private FulfillmentService fulfillment;
@@ -707,6 +716,11 @@ class FulfillmentServiceTest {
 
         sales.releaseReservation(ADMIN, 1, secondReservationId, "Simulated downstream reservation loss.");
         InventoryBalance beforeIssue = stockBalance();
+        int historyBeforeFailure = jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'SHIPMENT' AND document_id = ?",
+                Integer.class, shipmentId);
+        int auditBeforeFailure = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        var shipmentHistoryBeforeFailure = fulfillment.shipment(VIEWER, 1, shipmentId).history();
         assertThrows(IllegalArgumentException.class,
                 () -> fulfillment.confirmShipment(ADMIN, 1, shipmentId));
 
@@ -718,6 +732,11 @@ class FulfillmentServiceTest {
         assertEquals("ACTIVE", sales.reservations(VIEWER, 1, orderId).stream()
                 .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow().status());
         assertEquals("PACKED", fulfillment.shipment(VIEWER, 1, shipmentId).status());
+        assertEquals(shipmentHistoryBeforeFailure, fulfillment.shipment(VIEWER, 1, shipmentId).history());
+        assertEquals(historyBeforeFailure, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'SHIPMENT' AND document_id = ?",
+                Integer.class, shipmentId));
+        assertEquals(auditBeforeFailure, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
     }
 
     /** Verifies failed packing, missing references, entity isolation, search bounds and wave cancellation. */
@@ -740,6 +759,100 @@ class FulfillmentServiceTest {
                         .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow()
                         .inventoryReservationId()).status());
         assertNotEquals(0, fulfillment.searchPickWaves(VIEWER, 1, "FF-CANCEL", null, 0, 10).total());
+    }
+
+    /** FF-WAVE-CANCEL-01: cancellation history, entity access and shipment state remain consistent on retries. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void waveCancellationIsEntityScopedIdempotentAndPreservesShipmentHistory() {
+        long cancelledWave = fulfillment.createPickWave(ADMIN, 1, "FF-CANCEL-EVIDENCE-W-" + suffix,
+                orderId, List.of(firstReservationId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history WHERE entity_id = 1 "
+                + "AND document_type = 'PICK_WAVE' AND document_id = ?", Integer.class, cancelledWave));
+        assertThrows(SecurityException.class,
+                () -> fulfillment.cancelPickWave(VIEWER, 1, cancelledWave, "Viewer cannot cancel."));
+        assertEquals(PickWaveStatus.DRAFT, fulfillment.pickWave(VIEWER, 1, cancelledWave).status());
+
+        String otherCode = "FF-CANCEL-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other cancellation books", "GBP");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.pickWave(ADMIN, otherEntity, cancelledWave));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, otherEntity, cancelledWave, "Wrong entity."));
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class,
+                () -> fulfillment.pickWave(VIEWER, otherEntity, cancelledWave));
+        assertThrows(SecurityException.class,
+                () -> fulfillment.cancelPickWave(VIEWER, otherEntity, cancelledWave, "Wrong entity."));
+
+        fulfillment.releasePickWave(ADMIN, 1, cancelledWave);
+        assertEquals(PickWaveStatus.OPEN, fulfillment.pickWave(VIEWER, 1, cancelledWave).status());
+        InventoryBalance beforeCancellation = stockBalance();
+        fulfillment.cancelPickWave(ADMIN, 1, cancelledWave, "Order re-planned.");
+        assertEquals(PickWaveStatus.CANCELLED, fulfillment.pickWave(VIEWER, 1, cancelledWave).status());
+        var releasedReservation = sales.reservations(VIEWER, 1, orderId).stream()
+                .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow();
+        assertEquals("RELEASED", releasedReservation.status());
+        assertEquals("RELEASED", inventory.reservation(VIEWER, 1,
+                releasedReservation.inventoryReservationId()).status());
+        assertEquals(List.of("DRAFT", "OPEN", "CANCELLED"), jdbc.queryForList("SELECT to_status "
+                + "FROM fulfillment_document_history WHERE entity_id = 1 AND document_type = 'PICK_WAVE' "
+                + "AND document_id = ? ORDER BY occurred_at, id", String.class, cancelledWave));
+        assertEquals("OPEN", jdbc.queryForObject("SELECT from_status FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ? "
+                + "AND to_status = 'CANCELLED'", String.class, cancelledWave));
+        assertEquals("admin", jdbc.queryForObject("SELECT actor_id FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ? "
+                + "AND to_status = 'CANCELLED'", String.class, cancelledWave));
+        assertEquals("Order re-planned.", jdbc.queryForObject("SELECT detail FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ? "
+                + "AND to_status = 'CANCELLED'", String.class, cancelledWave));
+        InventoryBalance afterCancellation = stockBalance();
+        assertEquals(beforeCancellation.onHand(), afterCancellation.onHand());
+        assertEquals(beforeCancellation.reserved().subtract(BigDecimal.ONE.setScale(6)), afterCancellation.reserved());
+
+        int historyAfterCancellation = jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ?",
+                Integer.class, cancelledWave);
+        int auditAfterCancellation = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        fulfillment.cancelPickWave(ADMIN, 1, cancelledWave, "Order re-planned.");
+        assertEquals(historyAfterCancellation, jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_document_history "
+                + "WHERE entity_id = 1 AND document_type = 'PICK_WAVE' AND document_id = ?",
+                Integer.class, cancelledWave));
+        assertEquals(auditAfterCancellation, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.createShipment(ADMIN, 1,
+                "FF-CANCELLED-SHIP-" + suffix, cancelledWave, "Receiving desk", "10 Example Street",
+                "Bonn", "53111", "DE"));
+        assertEquals(0, fulfillment.searchShipments(VIEWER, 1, "FF-CANCELLED-SHIP-" + suffix,
+                null, 0, 10).total());
+
+        long pickedWave = fulfillment.createPickWave(ADMIN, 1, "FF-CANCEL-SHIP-W-" + suffix,
+                orderId, List.of(secondReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, pickedWave);
+        fulfillment.recordPick(ADMIN, 1, pickedWave, 1, BigDecimal.ONE);
+        long shipmentId = openPackedShipment(pickedWave, "FF-CANCEL-SHIP-" + suffix);
+        var packedShipment = fulfillment.shipment(VIEWER, 1, shipmentId);
+        assertEquals(List.of("PACKING", "PACKED"), packedShipment.history().stream()
+                .map(event -> event.toStatus()).toList());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, 1, pickedWave, "Already picked."));
+        assertEquals(PickWaveStatus.PICKED, fulfillment.pickWave(VIEWER, 1, pickedWave).status());
+        assertEquals(packedShipment, fulfillment.shipment(VIEWER, 1, shipmentId));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.shipment(ADMIN, otherEntity, shipmentId));
+        assertThrows(SecurityException.class, () -> fulfillment.shipment(VIEWER, otherEntity, shipmentId));
+
+        fulfillment.confirmShipment(ADMIN, 1, shipmentId);
+        fulfillment.dispatchShipment(ADMIN, 1, shipmentId);
+        var dispatchedShipment = fulfillment.shipment(VIEWER, 1, shipmentId);
+        assertEquals("IN_TRANSIT", dispatchedShipment.status());
+        assertEquals(List.of("PACKING", "PACKED", "CONFIRMED", "IN_TRANSIT"),
+                dispatchedShipment.history().stream().map(event -> event.toStatus()).toList());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.cancelPickWave(ADMIN, 1, pickedWave, "Already dispatched."));
+        assertEquals(dispatchedShipment, fulfillment.shipment(VIEWER, 1, shipmentId));
     }
 
     /** FF-RETURN-VALID-01: malformed null payloads reject with a business error and preserve retry eligibility. */
@@ -1100,6 +1213,207 @@ class FulfillmentServiceTest {
         assertEquals(new BigDecimal("1.000000"), fulfillment.shipmentStockEffects(VIEWER, 1, shipment)
                 .getFirst().quantity());
         assertTrue(fulfillment.returnStockEffects(VIEWER, 1, returned).isEmpty());
+    }
+
+    /** FUL-DELIVERY-EVIDENCE-01: only proof-backed lines are returned with Sales/Inventory snapshots and stable pages. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void deliveredEvidenceRequiresProofAndPreservesBackdatedSnapshotPages() {
+        long lotSku = createTraceSku("FF-TRACE-LOT-SKU-" + suffix, "Trace lot product", TrackingPolicy.LOT, "TL");
+        long serialSku = createTraceSku("FF-TRACE-SERIAL-SKU-" + suffix,
+                "Trace serial product", TrackingPolicy.SERIAL, "TS");
+        String lotCode = "FF-TRACE-LOT-" + suffix;
+        String serialCode = "FF-TRACE-SERIAL-" + suffix;
+        long lotReceipt = inventory.createReceipt(ADMIN, 1, "TL-RC-" + suffix, binId, DATE,
+                "Trace lot stock", List.of(new StockItemRequest(lotSku, new BigDecimal("4"), "EA",
+                        new BigDecimal("20.00"), lotCode, DATE.plusDays(90), List.of(), "Trace lot")));
+        inventory.postReceipt(ADMIN, 1, lotReceipt);
+        long serialReceipt = inventory.createReceipt(ADMIN, 1, "TS-RC-" + suffix, binId, DATE,
+                "Trace serial stock", List.of(new StockItemRequest(serialSku, BigDecimal.ONE, "EA",
+                        new BigDecimal("30.00"), null, null, List.of(serialCode), "Trace serial")));
+        inventory.postReceipt(ADMIN, 1, serialReceipt);
+        String undeliveredLotCode = "FF-TRACE-UND-" + suffix;
+        long undeliveredReceipt = inventory.createReceipt(ADMIN, 1, "TU-RC-" + suffix, binId, DATE,
+                "Undelivered trace lot", List.of(new StockItemRequest(lotSku, BigDecimal.ONE, "EA",
+                        new BigDecimal("20.00"), undeliveredLotCode, DATE.plusDays(90), List.of(), "Undelivered lot")));
+        inventory.postReceipt(ADMIN, 1, undeliveredReceipt);
+
+        long lotOrder = createTraceOrder("TL-ORD-" + suffix, lotSku, new BigDecimal("4"));
+        long lotReservationOne = reserveTraceLine(lotOrder, "TL-RS1-" + suffix, lotCode, null);
+        long lotReservationTwo = reserveTraceLine(lotOrder, "TL-RS2-" + suffix, lotCode, null);
+        long lotReservationThree = reserveTraceLine(lotOrder, "TL-RS3-" + suffix, lotCode, null);
+        long lotReservationFour = reserveTraceLine(lotOrder, "TL-RS4-" + suffix, lotCode, null);
+
+        long firstShipment = createTraceShipment(lotOrder, lotReservationOne, "FF-TRACE-LOT-SHIP-1-" + suffix);
+        fulfillAndDeliver(firstShipment, "FF-TRACE-LOT-EVENT-1-" + suffix,
+                "FF-TRACE-LOT-POD-1-" + suffix, TRACE_TIME);
+        long secondShipment = createTraceShipment(lotOrder, lotReservationTwo, "FF-TRACE-LOT-SHIP-2-" + suffix);
+        long secondEvent = fulfillAndDeliver(secondShipment, "FF-TRACE-LOT-EVENT-2-" + suffix,
+                "FF-TRACE-LOT-POD-2-" + suffix, TRACE_TIME);
+        long confirmedOnlyShipment = createTraceShipment(lotOrder, lotReservationThree,
+                "FF-TRACE-LOT-CONFIRMED-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, confirmedOnlyShipment);
+        long inTransitShipment = createTraceShipment(lotOrder, lotReservationFour,
+                "FF-TRACE-LOT-TRANSIT-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, inTransitShipment);
+        fulfillment.dispatchShipment(ADMIN, 1, inTransitShipment);
+
+        long serialOrder = createTraceOrder("TS-ORD-" + suffix, serialSku, BigDecimal.ONE);
+        long serialReservation = reserveTraceLine(serialOrder, "TS-RS-" + suffix,
+                null, serialCode);
+        long serialShipment = createTraceShipment(serialOrder, serialReservation,
+                "FF-TRACE-SERIAL-SHIP-" + suffix);
+        fulfillAndDeliver(serialShipment, "FF-TRACE-SERIAL-EVENT-" + suffix,
+                "FF-TRACE-SERIAL-POD-" + suffix, TRACE_TIME);
+
+        var lotOrderSnapshot = sales.order(VIEWER, 1, lotOrder);
+        var snapshot = fulfillment.openDeliveredEvidenceSnapshot(VIEWER, 1, TRACE_TIME.plusSeconds(3600));
+        var firstPage = fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, lotCode, null,
+                snapshot.snapshotToken(), 0, 1);
+        assertEquals(2, firstPage.total());
+        assertTrue(firstPage.hasNext());
+        assertEquals(DeliveredEvidenceCompleteness.COMPLETE, firstPage.completeness());
+        var secondEvidence = firstPage.entries().getFirst();
+        assertEquals(secondShipment, secondEvidence.shipmentId());
+        assertEquals(secondEvent, secondEvidence.deliveryEventId());
+        assertEquals(ShipmentStatus.DELIVERED, secondEvidence.shipmentStatus());
+        assertEquals(lotOrder, secondEvidence.salesOrderId());
+        assertEquals(lotOrderSnapshot.reference(), secondEvidence.salesOrderReference());
+        assertEquals(lotOrderSnapshot.accountId(), secondEvidence.customerAccountId());
+        assertEquals(lotOrderSnapshot.accountName(), secondEvidence.customerAccountName());
+        assertEquals(lotSku, secondEvidence.skuId());
+        assertEquals(lotCode, secondEvidence.batchCode());
+        assertNull(secondEvidence.serialCode());
+        assertEquals(new BigDecimal("1.000000"), secondEvidence.quantity());
+        assertEquals("Warehouse receiving", secondEvidence.recipientName());
+        assertEquals("FF-TRACE-LOT-POD-2-" + suffix, secondEvidence.proofReference());
+        var sourceMovement = inventory.movement(VIEWER, 1, secondEvidence.inventoryMovementId());
+        var sourceLine = sourceMovement.lines().stream()
+                .filter(line -> line.lineNumber() == secondEvidence.inventoryMovementLineNumber())
+                .findFirst().orElseThrow();
+        assertEquals(lotSku, sourceLine.skuId());
+        assertEquals(lotCode, sourceLine.batchCode());
+        assertEquals(1, secondEvidence.salesLineNumber());
+        assertFalse(firstPage.entries().stream().anyMatch(row -> row.shipmentId() == confirmedOnlyShipment
+                || row.shipmentId() == inTransitShipment));
+        var noDeliveryPage = fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, undeliveredLotCode, null,
+                snapshot.snapshotToken(), 0, 10);
+        assertEquals(0, noDeliveryPage.total());
+        assertEquals(DeliveredEvidenceCompleteness.COMPLETE, noDeliveryPage.completeness());
+        assertTrue(noDeliveryPage.entries().isEmpty());
+
+        var secondPage = fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, lotCode, null,
+                snapshot.snapshotToken(), 1, 1);
+        assertEquals(2, secondPage.total());
+        assertFalse(secondPage.hasNext());
+        assertEquals(firstShipment, secondPage.entries().getFirst().shipmentId());
+        assertEquals(firstPage, fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, lotCode, null,
+                snapshot.snapshotToken(), 0, 1));
+        var finalAllowedPage = fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, lotCode, null,
+                snapshot.snapshotToken(), 1000, 1);
+        assertFalse(finalAllowedPage.hasNext());
+        assertTrue(finalAllowedPage.entries().isEmpty());
+        assertEquals(DeliveredEvidenceCompleteness.COMPLETE, finalAllowedPage.completeness());
+
+        Instant lateBackdatedTime = TRACE_TIME.minusSeconds(300);
+        long lateEvent = fulfillment.recordTrackingEvent(ADMIN, 1, inTransitShipment,
+                "FF-TRACE-LOT-EVENT-LATE-" + suffix, TrackingEventType.DELIVERED, lateBackdatedTime,
+                "Delivered after the snapshot", "Warehouse receiving", "FF-TRACE-LOT-POD-LATE-" + suffix);
+        assertEquals(firstPage, fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, lotCode, null,
+                snapshot.snapshotToken(), 0, 1));
+        assertEquals(secondPage, fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, lotCode, null,
+                snapshot.snapshotToken(), 1, 1));
+        var laterSnapshot = fulfillment.openDeliveredEvidenceSnapshot(VIEWER, 1, TRACE_TIME.plusSeconds(7200));
+        var laterPage = fulfillment.searchDeliveredEvidence(VIEWER, 1, lotSku, lotCode, null,
+                laterSnapshot.snapshotToken(), 0, 1);
+        assertEquals(3, laterPage.total());
+        assertEquals(lateEvent, laterPage.entries().getFirst().deliveryEventId());
+        Instant persistedDeliveryTime = fulfillment.shipment(VIEWER, 1, inTransitShipment).events().stream()
+                .filter(event -> event.id() == lateEvent).findFirst().orElseThrow().occurredAt();
+        assertEquals(persistedDeliveryTime, laterPage.entries().getFirst().deliveredAt());
+
+        var serialPage = fulfillment.searchDeliveredEvidence(VIEWER, 1, serialSku, serialCode, serialCode,
+                snapshot.snapshotToken(), 0, 10);
+        assertEquals(1, serialPage.total());
+        assertEquals(DeliveredEvidenceCompleteness.COMPLETE, serialPage.completeness());
+        assertEquals(serialShipment, serialPage.entries().getFirst().shipmentId());
+        assertEquals(serialCode, serialPage.entries().getFirst().batchCode());
+        assertEquals(serialCode, serialPage.entries().getFirst().serialCode());
+        var bulkPage = fulfillment.searchDeliveredEvidence(VIEWER, 1, skuId, "@BULK", null,
+                snapshot.snapshotToken(), 0, 10);
+        assertEquals(DeliveredEvidenceCompleteness.UNTRACEABLE, bulkPage.completeness());
+        assertTrue(bulkPage.entries().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.searchDeliveredEvidence(VIEWER, 1,
+                lotSku, "MISSING-LOT", null, snapshot.snapshotToken(), 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.searchDeliveredEvidence(VIEWER, 1,
+                lotSku, lotCode, "NOT-A-SERIAL", snapshot.snapshotToken(), 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.searchDeliveredEvidence(VIEWER, 1,
+                lotSku, lotCode, null, snapshot.snapshotToken(), 1001, 1));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.searchDeliveredEvidence(VIEWER, 1,
+                lotSku, lotCode, null, "invalid-token", 0, 1));
+
+        String otherCode = "FF-TRACE-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other trace books", "GBP");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.searchDeliveredEvidence(ADMIN, otherEntity,
+                lotSku, lotCode, null, snapshot.snapshotToken(), 0, 10));
+        assertThrows(SecurityException.class, () -> fulfillment.searchDeliveredEvidence(VIEWER, otherEntity,
+                lotSku, lotCode, null, snapshot.snapshotToken(), 0, 10));
+    }
+
+    private long createTraceSku(String skuCode, String name, TrackingPolicy policy, String prefix) {
+        String family = "FF-TR-" + prefix + "-F-" + suffix;
+        String category = "FF-TR-" + prefix + "-C-" + suffix;
+        catalog.createFamily(ADMIN, 1, family, name + " family");
+        catalog.createCategory(ADMIN, 1, category, name + " category", null);
+        long sku = catalog.createProduct(ADMIN, 1, skuCode, name, family, category,
+                "EA", policy, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, sku, CatalogLifecycle.ACTIVE);
+        long taxCategory = jdbc.queryForObject("SELECT id FROM pricing_tax_category "
+                + "WHERE entity_id = 1 AND code = 'STANDARD'", Long.class);
+        jdbc.update("INSERT INTO pricing_price_book_item (entity_id, price_book_id, sku_id, unit_price, "
+                        + "tax_category_id) VALUES (1, ?, ?, 100.00, ?)",
+                priceBookId, sku, taxCategory);
+        return sku;
+    }
+
+    private long createTraceOrder(String reference, long skuId, BigDecimal quantity) {
+        long order = sales.createOrder(ADMIN, 1, reference, accountId, priceBookId, DATE,
+                "DE", List.of(new SalesOrderLineRequest(skuId, quantity, null, null)));
+        sales.submitOrder(ADMIN, 1, order);
+        return order;
+    }
+
+    private long reserveTraceLine(long orderId, String requestKey, String lotCode, String serialCode) {
+        return sales.reserveLine(ADMIN, 1, orderId, 1, requestKey, BigDecimal.ONE,
+                DATE, lotCode, serialCode);
+    }
+
+    private long createTraceShipment(long orderId, long reservationId, String reference) {
+        long wave = fulfillment.createPickWave(ADMIN, 1, reference + "-W", orderId, List.of(reservationId));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
+        return openPackedShipment(wave, reference);
+    }
+
+    private long fulfillAndDeliver(long shipmentId, String eventKey, String proofReference, Instant deliveredAt) {
+        fulfillment.confirmShipment(ADMIN, 1, shipmentId);
+        fulfillment.dispatchShipment(ADMIN, 1, shipmentId);
+        return fulfillment.recordTrackingEvent(ADMIN, 1, shipmentId, eventKey, TrackingEventType.DELIVERED,
+                deliveredAt, "Delivered to receiving", "Warehouse receiving", proofReference);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FixedFulfillmentClockConfiguration {
+        @Bean
+        @Primary
+        @Qualifier("fulfillmentClock")
+        Clock fixedFulfillmentClock() {
+            return Clock.fixed(TRACE_TIME, ZoneOffset.UTC);
+        }
     }
 
     /** Test-only common filters keep assertions at the four public search contracts. */

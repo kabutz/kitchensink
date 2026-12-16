@@ -96,7 +96,7 @@ if [[ $requested == --next ]]; then
         . + {rank: ([.labels[].name | select(test("^priority:p[0-3]$")) | .[-1:] | tonumber] | min // 4)}] |
         sort_by(.rank, .number) | .[0].number // empty' <<< "$role_issues")
     if [[ -z $number ]]; then
-        info "No ready issue for $role. Remain on clean home branch feature/$role after parking and running ./scripts/sync-worktrees.sh --current."
+        info "No ready issue for $role. Remain on clean home branch feature/$role after parking and running the verified origin/master synchronization script (AGENTS.md section 13)."
         exit 3
     fi
 else
@@ -166,7 +166,10 @@ After appropriate targeted verification and a verified PR submission, link it
 and transition status:in-progress to status:review. Preserve its branch and
 confirm your worktree is clean. Return to permanent home feature/$role, then run
 ./scripts/sync-worktrees.sh --current to fetch origin/master and fast-forward
-where possible. If the home is absent, fetch first and create it from
+where possible. First verify the local script matches the fetched origin/master
+blob; if not, use the external temporary-file procedure in AGENTS.md section 13.
+Never run a legacy home script to update itself. Read current instructions from
+origin/master if the home cannot fast-forward. If the home is absent, fetch first and create it from
 origin/master; preserve any existing ahead/divergent home without resetting.
 Request another independent issue using
 ./scripts/assign-issue.sh $role --next immediately; do not wait for full CI,

@@ -77,7 +77,8 @@ class DistributionIT {
         }
         for (String licenseFile : List.of("Apache-2.0.txt", "Classpath-exception-2.0.txt",
                 "EPL-1.0.txt", "EPL-2.0.txt", "GPL-2.0-only.txt",
-                "H2-2.5.252-CompressLZF-NOTICE.txt", "LGPL-2.1-only.txt",
+                "H2-2.5.252-CompressLZF-NOTICE.txt", "H2-2.5.252-LICENSE.html",
+                "LGPL-2.1-only.txt", "Logback-1.6.6-LICENSE.txt",
                 "Micrometer-1.18.0-InternalLogger-NOTICE.txt",
                 "MPL-2.0.txt", "Normalize-css-MIT.txt", "Popper-2.11.8-MIT.txt",
                 "RFS-10.0.0-MIT.txt", "Spring-Framework-7.1.0-Cglib-ASM-NOTICE.txt",

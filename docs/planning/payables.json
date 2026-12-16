@@ -56,7 +56,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
-      "assessment": "Existing draft PR #289 is not integrated and must be resumed, not duplicated. Its Platform #302 fixture blocker and licensing #304 hold are both resolved on master. Only scoped PR correction/verification remains. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Resume the SAME published issue branch and draft PR (#289 for #135; #291 for #143). Planning authorizes a bounded append-only documentation compatibility commit for the three reported conflicts: docs/agents/finance/handoff.md, docs/agents/finance/status.md and docs/implementation-status.md. Preserve current origin/master text in those paths; retain relevant issue test/history evidence in the same PR and preserved commits. Do not merge master, rebase, force-push, copy its whole tree or create a replacement branch/PR. The source merge-tree auto-composes the scoped business files; if that changes, report the exact new conflict. Re-run relevant tests and validate the projected integration tree without creating a merge commit; license check the candidate at current master integration. This is branch maintenance for already authorized work, not new business scope.",
       "requirements": [
         "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -102,7 +102,8 @@
       "gates": [],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-12-002",
@@ -159,7 +160,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-12-003",
@@ -216,7 +218,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     },
     {
       "id": "KS-12-004",
@@ -272,7 +275,9 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
     }
   ]
 }

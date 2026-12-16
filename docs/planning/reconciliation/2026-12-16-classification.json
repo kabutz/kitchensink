@@ -1,0 +1,7 @@
+{
+  "number": 417,
+  "status": "ready",
+  "role": "core",
+  "reason": "The report executed an obsolete home-branch script, not the current integrated implementation. At origin/master 8139ca8, owner-merged #340 / 6064dfa already honors --current, fetches origin/master, fast-forwards only, preserves planning/issue/dirty/divergent checkouts and has isolated Git regression tests. This is now a bounded independent verification task for Core: verify that exact integrated source against the reported expectations in isolated fixtures and record tested SHA/results. No duplicate synchronization implementation, home/worktree modification, reset or new merge is authorized. The Planning follow-up additionally documents canonical-blob verification/export for old homes and adds a regression for that recurrence; it does not imply the old script may be run to update itself. A source/test evidence report is sufficient without a new code PR.",
+  "source": "8139ca830872ba5d970bae2b1d1bd727b0f8cf10"
+}

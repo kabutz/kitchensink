@@ -125,6 +125,13 @@ class SalesServiceTest {
         assertEquals(1, sales.holdQueue(VIEWER, 1, "SA-DIRECT", 0, 1).total());
         assertThrows(IllegalArgumentException.class, () -> sales.reserveLine(ADMIN, 1, id, 1, "HOLD-RSV",
                 BigDecimal.ONE, DATE, null, null));
+        var heldHistory = sales.history(VIEWER, 1, id);
+        int auditBeforeRejectedRelease = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.releaseCreditHold(ADMIN, 1, id, "CRM approval is still pending."));
+        assertEquals(SalesOrderStatus.ON_HOLD, sales.order(ADMIN, 1, id).status());
+        assertEquals(heldHistory, sales.history(VIEWER, 1, id));
+        assertEquals(auditBeforeRejectedRelease, platform.audit(ADMIN).size());
         crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
         sales.releaseCreditHold(ADMIN, 1, id, "CRM approved the customer.");
         assertEquals(SalesOrderStatus.OPEN, sales.order(ADMIN, 1, id).status());
@@ -453,6 +460,27 @@ class SalesServiceTest {
         assertThrows(IllegalArgumentException.class, () -> sales.returnHistory(VIEWER, 99999, first));
         assertEquals(new BigDecimal("0.000000"), sales.returnAuthorization(VIEWER, 1, first)
                 .lines().getFirst().previouslyAuthorizedQuantity());
+        String otherEntityCode = "SA-RET-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Return isolation " + suffix, "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        platform.setViewerEntityAccess(ADMIN, otherEntityId, false);
+        var firstAuthorization = sales.returnAuthorization(VIEWER, 1, first);
+        var firstHistory = sales.returnHistory(VIEWER, 1, first);
+        int auditBeforeCrossEntityAttempts = platform.audit(ADMIN).size();
+        assertThrows(SecurityException.class, () -> sales.returnAuthorization(VIEWER, otherEntityId, first));
+        assertThrows(SecurityException.class, () -> sales.returnHistory(VIEWER, otherEntityId, first));
+        assertThrows(IllegalArgumentException.class, () -> sales.returnAuthorization(ADMIN, otherEntityId, first));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.decideReturn(ADMIN, otherEntityId, first, false, "Wrong entity."));
+        assertThrows(IllegalArgumentException.class, () -> sales.requestReturn(ADMIN, otherEntityId, orderId,
+                "SA-RET-CROSS-" + suffix, "SA-RET-CROSS-KEY-" + suffix, "Wrong entity.", one));
+        assertEquals(firstAuthorization, sales.returnAuthorization(VIEWER, 1, first));
+        assertEquals(firstHistory, sales.returnHistory(VIEWER, 1, first));
+        assertEquals(auditBeforeCrossEntityAttempts, platform.audit(ADMIN).size());
         long second = sales.requestReturn(ADMIN, 1, orderId, "SA-RET-2-" + suffix,
                 "SA-RET-KEY-3-" + suffix, "Remaining unit.", one);
         sales.decideReturn(ADMIN, 1, second, false, "Customer withdrew the request.");

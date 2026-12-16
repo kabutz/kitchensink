@@ -3,6 +3,7 @@
 package org.kitchensink.erp.inventory.api;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -147,6 +148,20 @@ public interface InventoryService {
     long createCount(Actor actor, long entityId, String reference, long binId, LocalDate date);
     /** Reads count sheet lines and snapshot state. */
     InventoryCount count(Actor actor, long entityId, long countId);
+    /**
+     * Reads creation and lifecycle status events for an entity-owned receipt, transfer or count,
+     * ordered by ascending revision. Reservation history is not included.
+     *
+     * @param actor persona with read access to the owning entity
+     * @param entityId owning legal entity
+     * @param documentType supported inventory document category
+     * @param documentId document identifier within that entity
+     * @return immutable history events in revision order
+     * @throws IllegalArgumentException if the type or ID is invalid, or the document is missing/foreign
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    List<InventoryDocumentHistory> documentHistory(Actor actor, long entityId,
+                                                    InventoryDocumentType documentType, long documentId);
     /** Searches count sheets by reference or bin, with an optional lifecycle filter. */
     InventoryPage<InventoryCount> searchCounts(Actor actor, long entityId, String text, String status,
                                                 int page, int size);
@@ -207,6 +222,40 @@ public interface InventoryService {
      */
     InventoryPage<InventoryTraceEntry> traceBatch(Actor actor, long entityId, long skuId,
                                                   String batchCode, int page, int size);
+    /**
+     * Opens a bounded evidence snapshot for subsequent exact-identity trace pages. The token binds
+     * this entity, the inclusive movement-recorded-time cutoff and the highest movement ID visible
+     * while holding the Inventory entity lock. Later movement inserts cannot shift its pages.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @param asOf inclusive recorded-time cutoff; movement business dates are not used as evidence time
+     * @return immutable snapshot metadata and its opaque paging token
+     * @throws IllegalArgumentException if the entity or cutoff is invalid
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    InventoryTraceSnapshot openTraceSnapshot(Actor actor, long entityId, Instant asOf);
+    /**
+     * Reads one page of exact-identity movement evidence using an opened snapshot. The canonical batch
+     * code is case-sensitive, and the SKU is part of the identity. Every page rechecks entity access.
+     * `COMPLETE` means all matching rows fit within the allowed pages; follow `hasNext` to exhaust them.
+     * `INCOMPLETE` means the exact total exceeds that bound. `UNAVAILABLE` means the batch exists but
+     * has no movement evidence at the snapshot cutoff. A return without its persisted disposition fails.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity; it must match the token
+     * @param skuId Inventory SKU identity scoped to this entity
+     * @param batchCode canonical batch/serial code; bulk uses `@BULK`
+     * @param snapshotToken token returned by {@link #openTraceSnapshot(Actor, long, Instant)}
+     * @param page zero-based page from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return immutable movement-line page with exact total and completeness
+     * @throws IllegalArgumentException for a malformed/foreign token, missing identity or invalid bounds
+     * @throws SecurityException if the actor cannot read this entity
+     * @throws IllegalStateException if a matching return movement lacks its recorded disposition
+     */
+    InventoryTracePage traceBatch(Actor actor, long entityId, long skuId, String batchCode,
+                                  String snapshotToken, int page, int size);
     /** Searches current lot balances, excluding expired lots from the available quantity. */
     InventoryPage<InventoryLot> searchLots(Actor actor, long entityId, String text, int page, int size);
     /** Searches serial history including issued, scrapped and in-transit identities. */
