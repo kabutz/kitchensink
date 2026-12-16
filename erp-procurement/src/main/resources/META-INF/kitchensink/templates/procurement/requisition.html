@@ -13,6 +13,20 @@
   <h1 th:text="${'Requisition ' + requisition.reference()}"></h1>
   <p th:text="${requisition.status() + ' — required by ' + requisition.requiredBy() + ' — ' + requisition.currency()}"></p>
   <p th:if="${!requisition.decisionNote().isBlank()}" th:text="${'Decision: ' + requisition.decisionNote()}"></p>
+  <section class="mb-3" th:if="${actor.role().name() == 'ADMIN'}" aria-labelledby="requisition-actions-heading">
+    <h2 id="requisition-actions-heading">Approval actions</h2>
+    <form th:if="${requisition.status() == 'DRAFT'}" method="post"
+          th:action="@{/procurement/requisitions/{id}/submit(id=${requisition.id()})}">
+      <button class="btn btn-primary" type="submit">Submit for approval</button>
+    </form>
+    <form th:if="${requisition.status() == 'SUBMITTED'}" method="post"
+          th:action="@{/procurement/requisitions/{id}/decision(id=${requisition.id()})}">
+      <label for="requisitionDecisionNote">Decision note</label>
+      <input class="form-control" id="requisitionDecisionNote" name="note" required>
+      <button class="btn btn-success mt-2" type="submit" name="decision" value="APPROVE">Approve</button>
+      <button class="btn btn-danger mt-2" type="submit" name="decision" value="REJECT">Reject</button>
+    </form>
+  </section>
   <table class="table"><thead><tr><th>Line</th><th>SKU</th><th>Requested</th><th>Estimate</th><th>Approved quantity</th></tr></thead>
     <tbody><tr th:each="line : ${requisition.lines()}"><td th:text="${line.lineNumber()}"></td>
       <td th:text="${line.skuCode() + ' — ' + line.description()}"></td>

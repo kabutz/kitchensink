@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,6 +54,7 @@ import org.springframework.transaction.annotation.Propagation;
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.aop.proxy-target-class=false",
+        "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,"
@@ -829,6 +832,101 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> procurement.approvePurchaseOrder(admin, 1, order, "Cannot approve rejected order"));
         assertEquals(3, procurement.history(admin, 1, "ORDER", order).size());
+    }
+
+    /** PC-APPROVAL-DETAIL-01: off-page approvals remain reachable and keep current authorization/amount limits. */
+    @Test
+    void offPageRequisitionAndPurchaseOrderActionsRemainAdminAndLimitBound() throws Exception {
+        platform.setEntityPageSize(admin, 1, 5);
+        procurement.configure(admin, 1, new BigDecimal("1.00"), BigDecimal.ZERO);
+        long requisition = procurement.createRequisition(admin, 1, "REQ-PAGED-TARGET", TODAY.plusDays(2), "EUR",
+                List.of(new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", new BigDecimal("0.25"))));
+        for (int filler = 0; filler < 5; filler++) {
+            procurement.createRequisition(admin, 1, "REQ-PAGED-FILLER-" + filler, TODAY.plusDays(2), "EUR",
+                    List.of(new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", new BigDecimal("0.25"))));
+        }
+
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-PAGED-TARGET", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("2.00"), "Above approval limit")));
+        for (int filler = 0; filler < 5; filler++) {
+            procurement.createPurchaseOrder(admin, 1, "PO-PAGED-FILLER-" + filler, supplierOne, "EUR", TODAY,
+                    List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                            new BigDecimal("0.25"), "Within approval limit")));
+        }
+
+        MockHttpSession adminSession = new MockHttpSession();
+        adminSession.setAttribute("persona", "admin");
+        adminSession.setAttribute("entityId", 1L);
+        mvc.perform(get("/procurement").session(adminSession)
+                        .param("text", "REQ-PAGED").param("requisitionStatus", "DRAFT")
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/procurement/requisitions/" + requisition + "\"")));
+        mvc.perform(get("/procurement").session(adminSession)
+                        .param("text", "PO-PAGED").param("orderStatus", "DRAFT")
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/procurement/orders/" + order + "\"")));
+
+        MockHttpSession viewerSession = new MockHttpSession();
+        viewerSession.setAttribute("persona", "viewer");
+        viewerSession.setAttribute("entityId", 1L);
+        mvc.perform(get("/procurement/requisitions/" + requisition).session(viewerSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("/procurement/requisitions/" + requisition + "/submit"))));
+        mvc.perform(post("/procurement/requisitions/" + requisition + "/submit").session(viewerSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        assertEquals("DRAFT", procurement.requisition(admin, 1, requisition).status());
+
+        mvc.perform(get("/procurement/requisitions/" + requisition).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/procurement/requisitions/" + requisition + "/submit")));
+        mvc.perform(post("/procurement/requisitions/" + requisition + "/submit").session(adminSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        mvc.perform(get("/procurement/requisitions/" + requisition).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "name=\"decision\" value=\"APPROVE\"")));
+        mvc.perform(post("/procurement/requisitions/" + requisition + "/decision").session(adminSession)
+                        .param("decision", "APPROVE").param("note", "Within administrator limit"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        assertEquals("APPROVED", procurement.requisition(admin, 1, requisition).status());
+
+        mvc.perform(get("/procurement/orders/" + order).session(viewerSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("/procurement/orders/" + order + "/submit"))));
+        mvc.perform(post("/procurement/orders/" + order + "/submit").session(viewerSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        assertEquals("DRAFT", procurement.purchaseOrder(admin, 1, order).status());
+
+        mvc.perform(get("/procurement/orders/" + order).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/procurement/orders/" + order + "/submit")));
+        mvc.perform(post("/procurement/orders/" + order + "/submit").session(adminSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        mvc.perform(get("/procurement/orders/" + order).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "name=\"decision\" value=\"APPROVE\"")));
+        mvc.perform(post("/procurement/orders/" + order + "/decision").session(adminSession)
+                        .param("decision", "APPROVE").param("note", "Above configured limit"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString(
+                        "Purchase order exceeds the configured administrator approval limit")));
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, order).status());
+        assertEquals(List.of("DRAFT", "SUBMITTED"), procurement.history(admin, 1, "ORDER", order).stream()
+                .map(event -> event.status()).toList());
+        mvc.perform(post("/procurement/orders/" + order + "/decision").session(adminSession)
+                        .param("decision", "REJECT").param("note", "Approval limit exceeded"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        assertEquals("REJECTED", procurement.purchaseOrder(admin, 1, order).status());
     }
 
     /** PC-002/003: real control transitions and terminal contracts preserve scoped history and audit. */
