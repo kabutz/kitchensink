@@ -21,6 +21,6 @@ from an outer read-committed transaction.
 
 Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
 internal service configuration through the module's auto-configuration
-metadata. Root reactor and application registration remain owned by Core issue
-#360; until that work is integrated, this module is intentionally not listed in
-the root POM or application module descriptor. No migration is required.
+metadata. The root reactor and canonical application register this named module
+and its public `ReportingService`; it depends only on Foundation, Platform and
+Accounting. No migration is required.
