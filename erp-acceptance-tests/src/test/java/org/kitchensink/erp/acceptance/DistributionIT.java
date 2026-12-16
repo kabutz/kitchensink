@@ -2320,11 +2320,11 @@ class DistributionIT {
     }
 
     /**
-     * Exercises a Catalog-linked asset disposal review through packaged CSRF protection.
+     * Exercises a Catalog-linked asset impairment acceptance and disposal review through packaged CSRF protection.
      * @throws Exception if the module-path process or HTTP exchange fails
      */
     @Test
-    void assetDisposalRequiresCsrfAndExplicitConfirmation() throws Exception {
+    void assetImpairmentApprovalAndDisposalRequireCsrfAndExplicitConfirmation() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) {
             port = socket.getLocalPort();
@@ -2383,6 +2383,34 @@ class DistributionIT {
                             + csrf(assetPage.body())).statusCode());
 
             assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("No impairment history."), assetPage.body());
+            assertEquals(302, post(client, base.resolve("/assets/" + assetId + "/impairments"),
+                    "effectiveOn=" + inServiceOn.withDayOfMonth(1)
+                            + "&amount=100.00&reference=ASSET-IMPAIRMENT-1"
+                            + "&reason=Fictional+impairment+for+depreciation"
+                            + "&idempotencyKey=asset-accept-impairment&_csrf="
+                            + csrf(assetPage.body())).statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("Impairment history"), assetPage.body());
+            assertTrue(assetPage.body().contains("EUR 100.00"), assetPage.body());
+            assertTrue(assetPage.body().contains("Fictional impairment for depreciation"), assetPage.body());
+            assertTrue(assetPage.body().contains("PREVIEW"), assetPage.body());
+            Matcher impairmentMatcher = Pattern.compile("action=\"/assets/impairments/(\\d+)/approve\"")
+                    .matcher(assetPage.body());
+            assertTrue(impairmentMatcher.find(), assetPage.body());
+            String impairmentId = impairmentMatcher.group(1);
+            assertEquals(403, post(client, base.resolve("/assets/impairments/" + impairmentId + "/approve"), "")
+                    .statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("PREVIEW"), assetPage.body());
+            assertEquals(302, post(client, base.resolve("/assets/impairments/" + impairmentId + "/approve"),
+                    "_csrf=" + csrf(assetPage.body())).statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("APPROVED_PREVIEW"), assetPage.body());
+            assertTrue(assetPage.body().contains("NOT_POSTED"), assetPage.body());
+            assertFalse(Pattern.compile("action=\"/assets/impairments/" + impairmentId + "/approve\"")
+                    .matcher(assetPage.body()).find(), assetPage.body());
+
             assertEquals(302, post(client, base.resolve("/assets/" + assetId + "/depreciation"),
                     "periodStartsOn=" + inServiceOn.withDayOfMonth(1) + "&periodEndsOn=" + periodEndsOn
                             + "&idempotencyKey=asset-accept-depreciation&_csrf=" + csrf(assetPage.body())).statusCode());
@@ -2401,8 +2429,8 @@ class DistributionIT {
             assertEquals(200, review.statusCode(), review.body());
             assertTrue(review.body().contains("Disposal review"), review.body());
             assertTrue(review.body().contains("Estimated gain/loss"), review.body());
-            assertTrue(review.body().contains("EUR 1110.00"), review.body());
-            assertTrue(review.body().contains("EUR -985.00"), review.body());
+            assertTrue(review.body().contains("EUR 1018.33"), review.body());
+            assertTrue(review.body().contains("EUR -893.33"), review.body());
             assertTrue(review.body().contains("does not post to the ledger"), review.body());
             Matcher tokenMatcher = Pattern.compile("name=\"confirmationToken\"\\s+value=\"([^\"]+)\"")
                     .matcher(review.body());

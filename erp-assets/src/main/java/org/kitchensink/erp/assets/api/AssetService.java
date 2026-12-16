@@ -86,11 +86,14 @@ public interface AssetService {
                                             String idempotencyKey);
 
     /**
-     * Marks a calculation preview accepted for register close; it still has no ledger effect.
+     * Marks a calculation preview accepted for register close; repeated or concurrent confirmation returns the
+     * existing accepted state and does not append a second transition event. It still has no ledger effect.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param previewId depreciation preview to accept
      * @return APPROVED_PREVIEW calculation; never a posted journal
+     * @throws IllegalArgumentException when the preview does not belong to the entity
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     DepreciationPreview approveDepreciationPreview(Actor actor, long entityId, long previewId);
 
@@ -149,11 +152,14 @@ public interface AssetService {
                                             String reference, String reason, String idempotencyKey);
 
     /**
-     * Revalidates and accepts an impairment estimate for future register calculations; no journal is posted.
+     * Revalidates and accepts an impairment estimate for future register calculations. Repeated or concurrent
+     * confirmation returns the existing accepted state without another transition event; no journal is posted.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param impairmentId impairment preview to accept
      * @return accepted non-posting impairment preview
+     * @throws IllegalArgumentException when the preview does not belong to the entity
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     AssetImpairmentPreview approveImpairmentPreview(Actor actor, long entityId, long impairmentId);
 
