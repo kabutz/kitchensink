@@ -46,6 +46,35 @@ and its saved native-graph snapshot. Source cutoff:
   responsibilities. No master changes, PR merges, force pushes or application
   business implementation were performed by Planning.
 
+## Home-branch reconciliation — 2026-12-16
+
+- Audited all eight fetched `origin/feature/<role>` refs at master
+  `83ac13aaacf2e51f21faa8e39323d0318fa9afa8`. Core and QA are aligned; Finance
+  is behind only (78/0); Integration, Logistics, Manufacturing, Operations and
+  UI share the four-commit planning-only tip (82/4). Local agent worktrees are
+  not present in this Planning checkout, so their clean/dirty state remains
+  unverified. No live branch was changed.
+- The Core four-commit history is preserved in `archive/core-*` and
+  `feature/planning`; its only content changes are superseded planning manifests
+  and the canonical issue-search helper. The archived QA AP change is already
+  integrated; the QA role-renaming rollout remains the source for its historical
+  archive reconciliation.
+- Published the P0, ready Integration work package #531 under feature #530.
+  Core had no ready leaf, but the only prerequisite of #359 was completed by
+  merged PR #499; the former #443 root-file conflict is also merged. Under the
+  dispatcher lock, Planning removed #358's obsolete dependency and restored
+  #359 to `status:ready`, preserving its existing issue-branch recovery
+  instruction. Core can resume independently without waiting for #531.
+- Manufacturing #505 remains active on its recorded issue branch. Do not
+  rewrite its home until the role is idle/stopped and its local dependency is
+  verified. Other local agent status is unavailable here; remote home realignment
+  remains an explicitly owner-authorized operation after archive verification.
+- Full evidence, exact refs, open-PR/assignment checks and owner actions are in
+  [the branch audit](home-branch-reconciliation-2026-12-16.md); permanent IDs
+  #530/#531/#532 are recorded in [issue-mapping.json](issue-mapping.json).
+- Independent QA package #532 is blocked until #531 submits a reviewable PR;
+  Planning will pin the exact candidate SHA and release QA before merge.
+
 ## Historical publication baseline
 
 Live GitHub verification: master `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`; 261 permanent issue mappings through issue #265.

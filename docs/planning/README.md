@@ -116,6 +116,13 @@ Follow the [planning agent reconciliation contract](../../specs/agents/09-planni
 
 The [2026-12-15 full audit](reconciliation/2026-12-15.json) records every initially blocked issue, its specific evidence, bounded scope and minimal native prerequisites. The [follow-up queue](reconciliation-queue.json) retains split acceptance and missing owner reviews/producer implementations. The reviewed overlay supersedes historical generic manifest assessments; it is not permission for automatic promotion from a closed dependency alone.
 
+The [2026-12-16 home-branch audit](home-branch-reconciliation-2026-12-16.md)
+records the eight remote parking refs, exact archive/history evidence, inaccessible
+local worktrees, active conflicts, Core's restored ready issue, and remaining
+owner-only recovery actions. Implementation is tracked by KS-INFRA-F2 (#530)
+and KS-INFRA-002 (#531); independent QA is KS-INFRA-003 (#532), held until
+the implementation PR provides a verifiable SHA.
+
 ```sh
 python3 docs/planning/publish.py --check-all
 python3 docs/planning/reconcile.py            # offline completeness and combined graph
