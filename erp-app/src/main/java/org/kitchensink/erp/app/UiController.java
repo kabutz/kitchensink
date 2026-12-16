@@ -3,7 +3,9 @@
 package org.kitchensink.erp.app;
 
 import jakarta.servlet.http.HttpSession;
+import java.math.BigDecimal;
 import java.net.URI;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -15,15 +17,19 @@ import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.LocalPersona;
 import org.kitchensink.erp.platform.api.Notification;
 import org.kitchensink.erp.platform.api.PlatformService;
-import org.springframework.stereotype.Controller;
+import org.kitchensink.erp.reporting.api.ReportingService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Serves the platform-owned dashboard and UI component examples. */
 @Controller
@@ -32,16 +38,19 @@ public class UiController {
             DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm z", Locale.ENGLISH);
 
     private final PlatformService platform;
+    private final ReportingService reporting;
     private final String correspondingSourceUrl;
 
     /**
      * Creates the UI controller.
      * @param platform public platform services for the active local persona and entity
+     * @param reporting public entity-scoped financial reporting query
      * @param correspondingSourceUrl URL to the source corresponding to this deployment, or blank
      */
-    public UiController(PlatformService platform,
+    public UiController(PlatformService platform, ReportingService reporting,
             @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
         this.platform = platform;
+        this.reporting = reporting;
         if (!correspondingSourceUrl.isBlank()) {
             URI source = URI.create(correspondingSourceUrl);
             if (!("http".equalsIgnoreCase(source.getScheme()) || "https".equalsIgnoreCase(source.getScheme()))
@@ -53,18 +62,44 @@ public class UiController {
     }
 
     /**
-     * Displays a dashboard using only current platform context and local notifications.
+     * Displays the selected entity's ledger statements and local notifications.
+     * @param startsOn inclusive P&amp;L posting-date start, defaulting to January 1 of {@code asOf}'s year
+     * @param endsOn inclusive P&amp;L posting-date end, defaulting to {@code asOf}
+     * @param asOf inclusive balance-sheet posting-date cutoff, defaulting to the entity's local date
      * @param session the local persona and entity selection
      * @param model server-rendered page model
      * @return the dashboard view
      */
     @GetMapping("/dashboard")
-    public String dashboard(HttpSession session, Model model) {
+    public String dashboard(@RequestParam(required = false) LocalDate startsOn,
+                            @RequestParam(required = false) LocalDate endsOn,
+                            @RequestParam(required = false) LocalDate asOf,
+                            HttpSession session, Model model) {
         ShellContext context = shellContext(session);
         addShellModel(context, model);
         model.addAttribute("timeZone", context.timeZone());
-        model.addAttribute("asOf", AS_OF_FORMAT.format(ZonedDateTime.now(context.timeZone())));
+        model.addAttribute("viewedAt", AS_OF_FORMAT.format(ZonedDateTime.now(context.timeZone())));
         model.addAttribute("recentNotifications", context.notifications().stream().limit(5).toList());
+        LocalDate reportAsOf = asOf == null ? LocalDate.now(context.timeZone()) : asOf;
+        LocalDate reportStartsOn = startsOn == null ? reportAsOf.withDayOfYear(1) : startsOn;
+        LocalDate reportEndsOn = endsOn == null ? reportAsOf : endsOn;
+        if (reportStartsOn.isAfter(reportEndsOn) || reportEndsOn.isAfter(reportAsOf)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Financial dashboard dates must satisfy startsOn <= endsOn <= asOf.");
+        }
+        var financialDashboard = reporting.financialDashboard(context.actor(), context.selectedEntity().id(),
+                reportStartsOn, reportEndsOn, reportAsOf);
+        boolean balanceCheckBalanced = financialDashboard.balanceSheet().total().compareTo(BigDecimal.ZERO) == 0;
+        model.addAttribute("financialDashboard", financialDashboard);
+        model.addAttribute("reportStartsOn", reportStartsOn);
+        model.addAttribute("reportEndsOn", reportEndsOn);
+        model.addAttribute("reportAsOf", reportAsOf);
+        model.addAttribute("profitAndLossAmount", financialDashboard.profitAndLoss().currency() + " "
+                + financialDashboard.profitAndLoss().total().toPlainString());
+        model.addAttribute("balanceCheckStatus", balanceCheckBalanced ? "Balanced" : "Out of balance");
+        model.addAttribute("balanceCheckAmount", financialDashboard.balanceSheet().currency() + " "
+                + financialDashboard.balanceSheet().total().toPlainString());
+        model.addAttribute("balanceCheckTone", balanceCheckBalanced ? "teal" : "red");
         return "app/dashboard";
     }
 
