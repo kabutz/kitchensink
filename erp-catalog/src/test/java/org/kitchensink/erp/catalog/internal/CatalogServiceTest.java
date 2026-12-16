@@ -381,6 +381,15 @@ class CatalogServiceTest {
         var emptyProductVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 2, 1);
         assertTrue(emptyProductVariantPage.entries().isEmpty());
         assertFalse(emptyProductVariantPage.hasNext());
+        var firstVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 0, 1);
+        assertEquals(List.of(first), firstVariantPage.entries().stream().map(sku -> sku.id()).toList());
+        assertTrue(firstVariantPage.hasNext());
+        var lastVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 1, 1);
+        assertEquals(List.of(variant), lastVariantPage.entries().stream().map(sku -> sku.id()).toList());
+        assertFalse(lastVariantPage.hasNext());
+        var emptyVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 2, 1);
+        assertTrue(emptyVariantPage.entries().isEmpty());
+        assertFalse(emptyVariantPage.hasNext());
         assertThrows(IllegalArgumentException.class,
                 () -> catalog.searchProductVariants(VIEWER, 1, productId, "", -1, 1));
         assertThrows(IllegalArgumentException.class,
