@@ -380,45 +380,64 @@ public interface WorkforceService {
             Actor actor, long entityId, long reimbursementRunId);
 
     /**
-     * Creates a unique monthly non-posting payroll snapshot from approved time entries.
+     * Creates a unique monthly non-posting payroll snapshot from approved time entries. An exact entity/key/period
+     * retry returns the saved run; reusing the key for another period or generating a second active run is rejected.
+     * The run, calculation lines, active period lock, history and audit commit in one transaction.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param periodStartsOn first day of a month
      * @param periodEndsOn last day of the same month
      * @param idempotencyKey stable period replay key
      * @return draft simulation, not a journal or payment
+     * @throws IllegalArgumentException for an invalid period/key or changed key payload
+     * @throws IllegalStateException when the period is locked, a cancelled preview must be reopened, submitted time
+     *                                remains, or no approved hours exist
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     WorkforcePayrollRun generatePayrollPreview(Actor actor, long entityId, LocalDate periodStartsOn,
                                                LocalDate periodEndsOn, String idempotencyKey);
 
     /**
-     * Approves the simulated payroll snapshot without posting a journal or initiating payment.
+     * Approves the simulated payroll snapshot without posting a journal or initiating payment. Repeated approval
+     * returns the already-approved run without another state transition.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param payrollRunId draft monthly simulation
      * @return approved simulation
+     * @throws IllegalArgumentException when the run does not belong to the entity
+     * @throws IllegalStateException when the run is not the active draft for its period
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     WorkforcePayrollRun approvePayrollPreview(Actor actor, long entityId, long payrollRunId);
 
     /**
      * Cancels an active draft or approved simulation and releases its period without deleting the snapshot.
-     * Exact retries by the same administrator and reason return the cancelled run; no financial reversal is needed.
+     * Exact retries by the same administrator and reason return the cancelled run; status, period lock, history and
+     * audit are updated atomically, and no financial reversal is needed.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param payrollRunId active preview to cancel
      * @param reason fictional cancellation explanation retained for audit
      * @return cancelled historical preview
+     * @throws IllegalStateException when the run is not active or a retry changes the cancellation reason
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     WorkforcePayrollRun cancelPayrollPreview(Actor actor, long entityId, long payrollRunId, String reason);
 
     /**
      * Recalculates a fresh draft from currently approved time after cancelling the latest preview for the period.
-     * The prior run and lines remain unchanged; a new entity-scoped key is required for the replacement snapshot.
+     * The prior run and lines remain unchanged; only the latest cancelled run can be replaced. An exact entity/key
+     * retry returns the replacement, while a new key cannot create a second active run. The new lines, period lock,
+     * history and audit commit together.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param cancelledRunId latest cancelled preview to replace
      * @param idempotencyKey stable exact-period replacement replay key
      * @return the new draft preview linked to the cancelled run
+     * @throws IllegalArgumentException for an invalid key or changed key payload
+     * @throws IllegalStateException when the run is not the latest cancellation, the period is locked, submitted
+     *                                time remains unresolved, or no approved hours exist
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     WorkforcePayrollRun reopenPayrollPreview(Actor actor, long entityId, long cancelledRunId,
                                              String idempotencyKey);
