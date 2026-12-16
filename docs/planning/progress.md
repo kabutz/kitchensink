@@ -3,6 +3,10 @@
 
 AI-generated educational example. Not production software.
 
+Current role 03 is **QA (`qa`)**, with ownership `agent:qa`; the dated tables
+below retain their original role spelling. Follow the [QA rename rollout](qa-role-rename-rollout.md)
+before applying GitHub or host changes. Exactly eight implementation roles remain.
+
 ## Current refresh — 2026-12-16
 
 The current queues and review gates supersede the historical publication tables
