@@ -1,0 +1,1196 @@
+{
+  "initial_audit_sha": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "merge_review_delta_sha": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
+  "issue_snapshot_max_updated_at": "2026-12-15T19:58:59Z",
+  "before_counts": {
+    "core": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 24,
+      "review": 0,
+      "backlog": 0,
+      "total": 24
+    },
+    "finance": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 9,
+      "review": 0,
+      "backlog": 0,
+      "total": 9
+    },
+    "logistics": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 7,
+      "review": 0,
+      "backlog": 0,
+      "total": 7
+    },
+    "manufacturing": {
+      "ready": 0,
+      "in-progress": 1,
+      "blocked": 6,
+      "review": 2,
+      "backlog": 0,
+      "total": 9
+    },
+    "operations": {
+      "ready": 3,
+      "in-progress": 1,
+      "blocked": 4,
+      "review": 0,
+      "backlog": 0,
+      "total": 8
+    },
+    "integration": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 23,
+      "review": 0,
+      "backlog": 5,
+      "total": 28
+    },
+    "junie-qa": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 5,
+      "review": 4,
+      "backlog": 0,
+      "total": 9
+    },
+    "ui": {
+      "ready": 0,
+      "in-progress": 0,
+      "blocked": 4,
+      "review": 0,
+      "backlog": 0,
+      "total": 4
+    }
+  },
+  "after_counts": {
+    "core": {
+      "ready": 23,
+      "in-progress": 1,
+      "blocked": 5,
+      "review": 4,
+      "backlog": 0,
+      "total": 33
+    },
+    "finance": {
+      "ready": 7,
+      "in-progress": 1,
+      "blocked": 6,
+      "review": 3,
+      "backlog": 0,
+      "total": 17
+    },
+    "logistics": {
+      "ready": 8,
+      "in-progress": 0,
+      "blocked": 1,
+      "review": 5,
+      "backlog": 0,
+      "total": 14
+    },
+    "manufacturing": {
+      "ready": 1,
+      "in-progress": 1,
+      "blocked": 8,
+      "review": 2,
+      "backlog": 0,
+      "total": 12
+    },
+    "operations": {
+      "ready": 9,
+      "in-progress": 1,
+      "blocked": 2,
+      "review": 0,
+      "backlog": 0,
+      "total": 12
+    },
+    "integration": {
+      "ready": 11,
+      "in-progress": 1,
+      "blocked": 25,
+      "review": 3,
+      "backlog": 0,
+      "total": 40
+    },
+    "junie-qa": {
+      "ready": 3,
+      "in-progress": 0,
+      "blocked": 3,
+      "review": 7,
+      "backlog": 0,
+      "total": 13
+    },
+    "ui": {
+      "ready": 3,
+      "in-progress": 1,
+      "blocked": 1,
+      "review": 0,
+      "backlog": 0,
+      "total": 5
+    }
+  },
+  "initial_blocked_audited": 82,
+  "original_promoted": [
+    11,
+    13,
+    27,
+    39,
+    40,
+    42,
+    47,
+    48,
+    49,
+    50,
+    55,
+    57,
+    58,
+    63,
+    65,
+    66,
+    73,
+    74,
+    82,
+    87,
+    90,
+    95,
+    97,
+    98,
+    106,
+    112,
+    119,
+    120,
+    129,
+    135,
+    136,
+    137,
+    143,
+    151,
+    176,
+    184,
+    193,
+    194,
+    226,
+    227,
+    228,
+    234,
+    236,
+    237,
+    238,
+    244,
+    245,
+    246,
+    251,
+    253,
+    254,
+    305
+  ],
+  "additional_new_blocked_to_ready": [
+    358,
+    359,
+    373,
+    374
+  ],
+  "removed_native_edges": [
+    [
+      13,
+      5
+    ],
+    [
+      13,
+      6
+    ],
+    [
+      14,
+      6
+    ],
+    [
+      14,
+      7
+    ],
+    [
+      29,
+      348
+    ],
+    [
+      29,
+      349
+    ],
+    [
+      29,
+      350
+    ],
+    [
+      30,
+      305
+    ],
+    [
+      31,
+      26
+    ],
+    [
+      31,
+      305
+    ],
+    [
+      33,
+      23
+    ],
+    [
+      33,
+      24
+    ],
+    [
+      151,
+      305
+    ],
+    [
+      154,
+      153
+    ],
+    [
+      154,
+      336
+    ],
+    [
+      162,
+      154
+    ],
+    [
+      162,
+      161
+    ],
+    [
+      162,
+      336
+    ],
+    [
+      167,
+      305
+    ],
+    [
+      168,
+      357
+    ],
+    [
+      207,
+      305
+    ],
+    [
+      216,
+      346
+    ],
+    [
+      216,
+      347
+    ],
+    [
+      235,
+      170
+    ],
+    [
+      263,
+      25
+    ],
+    [
+      263,
+      33
+    ],
+    [
+      264,
+      263
+    ],
+    [
+      265,
+      28
+    ],
+    [
+      305,
+      304
+    ],
+    [
+      358,
+      305
+    ],
+    [
+      359,
+      305
+    ],
+    [
+      372,
+      352
+    ],
+    [
+      372,
+      353
+    ],
+    [
+      373,
+      305
+    ],
+    [
+      373,
+      353
+    ],
+    [
+      374,
+      305
+    ],
+    [
+      374,
+      353
+    ],
+    [
+      376,
+      305
+    ]
+  ],
+  "new_work_packages": 50,
+  "ready_kinds": {
+    "decision": 17,
+    "implementation": 12,
+    "documentation": 4,
+    "test": 32
+  },
+  "classification_errors": [],
+  "native_cycles": [],
+  "native_graph": {
+    "1": [],
+    "2": [],
+    "3": [],
+    "4": [],
+    "11": [],
+    "13": [],
+    "14": [
+      355
+    ],
+    "18": [],
+    "19": [],
+    "20": [],
+    "21": [],
+    "22": [],
+    "27": [],
+    "29": [
+      395
+    ],
+    "30": [
+      29
+    ],
+    "31": [
+      29
+    ],
+    "32": [
+      207,
+      31,
+      30
+    ],
+    "33": [
+      32
+    ],
+    "35": [],
+    "36": [],
+    "37": [],
+    "38": [],
+    "39": [],
+    "40": [],
+    "42": [],
+    "43": [],
+    "44": [],
+    "45": [],
+    "46": [],
+    "47": [],
+    "48": [],
+    "49": [],
+    "50": [],
+    "51": [],
+    "52": [],
+    "53": [],
+    "54": [],
+    "55": [],
+    "57": [],
+    "58": [],
+    "59": [],
+    "60": [],
+    "61": [],
+    "62": [],
+    "63": [],
+    "65": [],
+    "66": [],
+    "67": [],
+    "68": [],
+    "69": [],
+    "70": [],
+    "73": [],
+    "74": [],
+    "75": [],
+    "76": [],
+    "77": [],
+    "78": [],
+    "82": [],
+    "83": [],
+    "84": [],
+    "85": [],
+    "86": [],
+    "87": [],
+    "90": [],
+    "91": [],
+    "92": [],
+    "93": [],
+    "94": [],
+    "95": [],
+    "97": [],
+    "98": [],
+    "99": [],
+    "100": [],
+    "101": [],
+    "102": [],
+    "104": [
+      371
+    ],
+    "106": [],
+    "107": [],
+    "108": [],
+    "109": [],
+    "110": [],
+    "112": [],
+    "115": [],
+    "116": [],
+    "117": [],
+    "118": [],
+    "119": [],
+    "120": [],
+    "123": [],
+    "124": [],
+    "125": [],
+    "126": [],
+    "129": [],
+    "131": [],
+    "132": [],
+    "133": [],
+    "134": [],
+    "135": [],
+    "136": [],
+    "137": [],
+    "139": [],
+    "140": [],
+    "141": [],
+    "142": [],
+    "143": [],
+    "144": [
+      370
+    ],
+    "147": [],
+    "148": [],
+    "149": [],
+    "150": [],
+    "151": [],
+    "154": [
+      380,
+      377,
+      361
+    ],
+    "155": [],
+    "156": [],
+    "157": [],
+    "158": [],
+    "159": [
+      362,
+      359
+    ],
+    "160": [
+      376,
+      362
+    ],
+    "162": [
+      380,
+      374,
+      373,
+      359
+    ],
+    "163": [],
+    "164": [],
+    "165": [],
+    "166": [],
+    "167": [
+      358
+    ],
+    "168": [
+      398
+    ],
+    "169": [],
+    "171": [],
+    "172": [],
+    "173": [],
+    "174": [],
+    "176": [],
+    "177": [],
+    "178": [],
+    "179": [],
+    "180": [],
+    "181": [],
+    "182": [],
+    "184": [],
+    "185": [],
+    "186": [],
+    "187": [],
+    "188": [],
+    "189": [],
+    "190": [],
+    "193": [],
+    "194": [],
+    "195": [],
+    "196": [],
+    "197": [],
+    "198": [],
+    "203": [],
+    "204": [],
+    "205": [],
+    "206": [],
+    "207": [
+      372
+    ],
+    "208": [
+      209,
+      207,
+      98
+    ],
+    "209": [
+      377,
+      361,
+      372,
+      207
+    ],
+    "210": [
+      379,
+      207,
+      32,
+      13
+    ],
+    "211": [
+      207
+    ],
+    "212": [],
+    "213": [],
+    "214": [],
+    "215": [],
+    "216": [
+      393
+    ],
+    "217": [
+      360,
+      216
+    ],
+    "218": [
+      216
+    ],
+    "219": [
+      360,
+      216
+    ],
+    "220": [
+      216
+    ],
+    "221": [],
+    "222": [],
+    "223": [],
+    "224": [],
+    "227": [],
+    "228": [],
+    "229": [
+      216,
+      209
+    ],
+    "230": [],
+    "231": [],
+    "232": [],
+    "233": [],
+    "234": [],
+    "235": [
+      401,
+      209,
+      377,
+      168,
+      162,
+      160
+    ],
+    "236": [],
+    "237": [],
+    "238": [],
+    "239": [],
+    "240": [],
+    "241": [],
+    "242": [],
+    "244": [],
+    "245": [],
+    "246": [],
+    "247": [],
+    "248": [],
+    "249": [],
+    "250": [],
+    "251": [],
+    "252": [
+      360,
+      216
+    ],
+    "253": [],
+    "254": [],
+    "256": [],
+    "257": [],
+    "259": [],
+    "260": [],
+    "261": [],
+    "262": [],
+    "263": [
+      32,
+      31
+    ],
+    "264": [
+      33,
+      32,
+      31
+    ],
+    "265": [
+      263,
+      264,
+      27
+    ],
+    "305": [],
+    "307": [],
+    "308": [],
+    "309": [],
+    "310": [
+      309,
+      308,
+      307
+    ],
+    "311": [
+      310,
+      246
+    ],
+    "312": [],
+    "336": [],
+    "342": [],
+    "343": [],
+    "344": [],
+    "345": [],
+    "346": [],
+    "347": [],
+    "348": [],
+    "349": [],
+    "350": [],
+    "351": [],
+    "352": [],
+    "353": [],
+    "354": [],
+    "355": [],
+    "356": [],
+    "358": [],
+    "359": [],
+    "360": [
+      216
+    ],
+    "361": [],
+    "362": [],
+    "363": [
+      135
+    ],
+    "364": [],
+    "365": [],
+    "366": [],
+    "367": [
+      209,
+      208
+    ],
+    "368": [],
+    "369": [],
+    "370": [],
+    "371": [],
+    "372": [
+      394,
+      351
+    ],
+    "373": [],
+    "374": [],
+    "375": [
+      207,
+      354
+    ],
+    "376": [
+      356
+    ],
+    "377": [
+      336,
+      361,
+      353,
+      351
+    ],
+    "378": [
+      207,
+      364
+    ],
+    "379": [
+      207,
+      13,
+      366
+    ],
+    "380": [
+      377
+    ],
+    "381": [
+      406,
+      210,
+      32,
+      14,
+      379
+    ],
+    "391": [],
+    "392": [],
+    "393": [],
+    "394": [],
+    "395": [
+      348,
+      349,
+      350
+    ],
+    "396": [],
+    "397": [
+      396
+    ],
+    "398": [
+      358,
+      207,
+      397
+    ],
+    "399": [],
+    "400": [
+      399
+    ],
+    "401": [
+      358,
+      207,
+      400
+    ],
+    "403": [],
+    "404": [
+      403
+    ],
+    "406": [
+      209,
+      208,
+      207,
+      404
+    ]
+  },
+  "ranked_bottlenecks": [
+    {
+      "number": 351,
+      "downstream": 26,
+      "title": "[KS-REC-006] Review Core transaction semantics for shipment posting and genealogy"
+    },
+    {
+      "number": 394,
+      "downstream": 22,
+      "title": "[KS-REC-040] Resolve COGS date and atomic state-boundary contradictions"
+    },
+    {
+      "number": 372,
+      "downstream": 21,
+      "title": "[KS-REC-016] Implement atomic shipment confirmation and COGS posting"
+    },
+    {
+      "number": 207,
+      "downstream": 20,
+      "title": "[KS-23-001] Register workflow module and migration block"
+    },
+    {
+      "number": 336,
+      "downstream": 11,
+      "title": "[KS-14-005] Agree evidence-backed production genealogy and recall read contracts"
+    },
+    {
+      "number": 348,
+      "downstream": 11,
+      "title": "[KS-REC-003] Review Integration ownership in the fixed-asset posting proposal"
+    },
+    {
+      "number": 349,
+      "downstream": 11,
+      "title": "[KS-REC-004] Review Operations ownership in the fixed-asset posting proposal"
+    },
+    {
+      "number": 350,
+      "downstream": 11,
+      "title": "[KS-REC-005] Review Core ownership in the fixed-asset posting proposal"
+    },
+    {
+      "number": 353,
+      "downstream": 11,
+      "title": "[KS-REC-008] Review Logistics physical-evidence semantics for shipment posting and genealogy"
+    },
+    {
+      "number": 361,
+      "downstream": 11,
+      "title": "[KS-REC-018] Agree finished-receipt cost and WIP source semantics"
+    },
+    {
+      "number": 377,
+      "downstream": 10,
+      "title": "[KS-REC-017] Implement actual work-order component issue and finished receipt"
+    },
+    {
+      "number": 395,
+      "downstream": 10,
+      "title": "[KS-REC-041] Revise asset AP-line allocation and source-consumption contract"
+    },
+    {
+      "number": 29,
+      "downstream": 9,
+      "title": "[KS-19-007] Agree the fixed-asset posting map and ownership of acquisition sources"
+    },
+    {
+      "number": 393,
+      "downstream": 8,
+      "title": "[KS-REC-039] Revise the ledger Reporting proposal from completed owner reviews"
+    },
+    {
+      "number": 30,
+      "downstream": 7,
+      "title": "[KS-19-008] Resolve asset posting accounts from the selected entity's chart"
+    },
+    {
+      "number": 31,
+      "downstream": 7,
+      "title": "[KS-19-009] Read stable, entity-scoped financial facts for one asset event"
+    },
+    {
+      "number": 216,
+      "downstream": 7,
+      "title": "[KS-24-001] Register reporting module and public read APIs"
+    },
+    {
+      "number": 32,
+      "downstream": 6,
+      "title": "[KS-19-010] Capitalize one verified acquisition without booking the purchase twice"
+    },
+    {
+      "number": 209,
+      "downstream": 6,
+      "title": "[KS-23-003] Add stock-cost ledger and batch failure recovery"
+    },
+    {
+      "number": 358,
+      "downstream": 5,
+      "title": "[KS-REC-013] Register the integrated Service module through Core composition"
+    },
+    {
+      "number": 98,
+      "downstream": 4,
+      "title": "[KS-07-004] Verify procurement-to-ledger contract handoff"
+    },
+    {
+      "number": 396,
+      "downstream": 4,
+      "title": "[KS-REC-042] Specify the authoritative Workforce appointment contract"
+    },
+    {
+      "number": 13,
+      "downstream": 3,
+      "title": "[KS-20-008] Resolve a renewal preview to a stable billing source"
+    },
+    {
+      "number": 208,
+      "downstream": 3,
+      "title": "[KS-23-002] Implement quote-to-cash and purchase-to-pay orchestration"
+    },
+    {
+      "number": 356,
+      "downstream": 3,
+      "title": "[KS-REC-011] Publish Inventory-owned quality hold and release contract"
+    },
+    {
+      "number": 359,
+      "downstream": 3,
+      "title": "[KS-REC-014] Register the integrated Quality module through Core composition"
+    },
+    {
+      "number": 360,
+      "downstream": 3,
+      "title": "[KS-REC-015] Register the first read-only Reporting implementation"
+    },
+    {
+      "number": 362,
+      "downstream": 3,
+      "title": "[KS-REC-023] Persist receipt-linked inspection plans and findings"
+    },
+    {
+      "number": 366,
+      "downstream": 3,
+      "title": "[KS-REC-029] Agree subscription preview to invoice tax and source semantics"
+    },
+    {
+      "number": 380,
+      "downstream": 3,
+      "title": "[KS-REC-019] Expose persisted production genealogy from actual runs"
+    },
+    {
+      "number": 397,
+      "downstream": 3,
+      "title": "[KS-REC-043] Implement accepted Workforce appointment availability and booking"
+    },
+    {
+      "number": 399,
+      "downstream": 3,
+      "title": "[KS-REC-045] Define the verified Service billable-work source contract"
+    },
+    {
+      "number": 403,
+      "downstream": 3,
+      "title": "[KS-REC-048] Define the verified checkout-to-financial-workflow handoff"
+    },
+    {
+      "number": 33,
+      "downstream": 2,
+      "title": "[KS-19-011] Run approved depreciation and impairment charges for a capitalized asset-period"
+    },
+    {
+      "number": 307,
+      "downstream": 2,
+      "title": "Assess exact-version third-party license compatibility"
+    },
+    {
+      "number": 308,
+      "downstream": 2,
+      "title": "Complete third-party license texts and attribution"
+    },
+    {
+      "number": 309,
+      "downstream": 2,
+      "title": "Verify third-party corresponding-source availability"
+    },
+    {
+      "number": 355,
+      "downstream": 2,
+      "title": "[KS-REC-010] Resolve the metered mid-cycle proration policy"
+    },
+    {
+      "number": 373,
+      "downstream": 2,
+      "title": "[KS-REC-020] Implement stable Inventory trace evidence snapshots"
+    },
+    {
+      "number": 374,
+      "downstream": 2,
+      "title": "[KS-REC-021] Expose delivered-lot proof and customer evidence through Fulfillment"
+    },
+    {
+      "number": 376,
+      "downstream": 2,
+      "title": "[KS-REC-022] Enforce accepted Inventory quality holds atomically"
+    },
+    {
+      "number": 379,
+      "downstream": 2,
+      "title": "[KS-REC-030] Complete subscription financial consumer handoff"
+    },
+    {
+      "number": 398,
+      "downstream": 2,
+      "title": "[KS-REC-044] Coordinate actual Service appointments through Workflow"
+    },
+    {
+      "number": 400,
+      "downstream": 2,
+      "title": "[KS-REC-046] Persist the accepted Service billable-work evidence"
+    },
+    {
+      "number": 404,
+      "downstream": 2,
+      "title": "[KS-REC-049] Expose the accepted immutable checkout financial source"
+    },
+    {
+      "number": 14,
+      "downstream": 1,
+      "title": "[KS-20-002] Prorate an upgrade or downgrade from its effective service day"
+    },
+    {
+      "number": 27,
+      "downstream": 1,
+      "title": "[KS-19-005] Review impairment decisions and service history on the asset detail screen"
+    },
+    {
+      "number": 135,
+      "downstream": 1,
+      "title": "[KS-12-001] Complete supplier invoice and credit replay safeguards"
+    },
+    {
+      "number": 160,
+      "downstream": 1,
+      "title": "[KS-15-002] Implement inspection plans, results and release/quarantine controls"
+    },
+    {
+      "number": 162,
+      "downstream": 1,
+      "title": "[KS-15-004] Add recall genealogy and delivered-lot trace reports"
+    },
+    {
+      "number": 168,
+      "downstream": 1,
+      "title": "[KS-16-002] Implement service-ticket lifecycle and technician scheduling"
+    },
+    {
+      "number": 210,
+      "downstream": 1,
+      "title": "[KS-23-004] Implement asset and subscription recurring-billing jobs"
+    },
+    {
+      "number": 246,
+      "downstream": 1,
+      "title": "[KS-27-004] Create distribution archive and release freeze checklist"
+    },
+    {
+      "number": 263,
+      "downstream": 1,
+      "title": "[KS-19-012] Derecognize a disposed asset and record its gain or loss once"
+    },
+    {
+      "number": 264,
+      "downstream": 1,
+      "title": "[KS-19-013] Reconcile the fixed-asset register to posted ledger balances as of a date"
+    },
+    {
+      "number": 310,
+      "downstream": 1,
+      "title": "Complete binary distribution licensing compliance"
+    },
+    {
+      "number": 354,
+      "downstream": 1,
+      "title": "[KS-REC-009] Agree the non-posting payroll to journal handoff"
+    },
+    {
+      "number": 364,
+      "downstream": 1,
+      "title": "[KS-REC-027] Agree Projects and Workforce approval-source ownership"
+    },
+    {
+      "number": 370,
+      "downstream": 1,
+      "title": "[KS-REC-035] Decide Treasury payment-batch lifecycle compatibility"
+    },
+    {
+      "number": 371,
+      "downstream": 1,
+      "title": "[KS-REC-036] Decide quote cancellation lifecycle and compatibility"
+    },
+    {
+      "number": 401,
+      "downstream": 1,
+      "title": "[KS-REC-047] Invoice verified Service work exactly once through Workflow"
+    },
+    {
+      "number": 406,
+      "downstream": 1,
+      "title": "[KS-REC-050] Execute approved simulated checkout and refund through Workflow"
+    }
+  ],
+  "open_prs": [
+    {
+      "headRefName": "issue/120-ks-10-002-add-return-inspection-quarantine-and-refund-handoff",
+      "isDraft": false,
+      "number": 410,
+      "title": "Verify Fulfillment return quarantine financial boundary",
+      "updatedAt": "2026-12-15T19:58:47Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/410"
+    },
+    {
+      "headRefName": "issue/395-ks-rec-041-revise-asset-ap-line-allocation-and-source-consumptio",
+      "isDraft": true,
+      "number": 409,
+      "title": "Revise fixed-asset AP-line allocation contract",
+      "updatedAt": "2026-12-15T19:56:38Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/409"
+    },
+    {
+      "headRefName": "issue/307-assess-exact-version-third-party-license-compatibility",
+      "isDraft": false,
+      "number": 408,
+      "title": "Assess exact-version third-party license compatibility",
+      "updatedAt": "2026-12-15T19:56:10Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/408"
+    },
+    {
+      "headRefName": "issue/119-ks-10-001-complete-shipment-document-lifecycle-and-cancellation",
+      "isDraft": false,
+      "number": 407,
+      "title": "Verify Fulfillment cancellation lifecycle and history",
+      "updatedAt": "2026-12-15T19:53:54Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/407"
+    },
+    {
+      "headRefName": "issue/365-ks-rec-028-verify-independent-service-ticket-and-rma-acceptance",
+      "isDraft": false,
+      "number": 405,
+      "title": "[KS-REC-028] Verify standalone Service ticket and RMA boundaries",
+      "updatedAt": "2026-12-15T19:48:00Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/405"
+    },
+    {
+      "headRefName": "issue/136-ks-12-002-finish-three-way-match-correction-and-payment-allocati",
+      "isDraft": false,
+      "number": 402,
+      "title": "[KS-12-002] Finish three-way match correction and payment allocation boundaries",
+      "updatedAt": "2026-12-15T19:45:28Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/402"
+    },
+    {
+      "headRefName": "issue/244-ks-27-002-finish-operator-and-developer-module-documentation",
+      "isDraft": false,
+      "number": 390,
+      "title": "docs: reconcile operator and developer guidance for #244",
+      "updatedAt": "2026-12-15T19:23:42Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/390"
+    },
+    {
+      "headRefName": "issue/234-ks-26-001-add-lead-to-cash-and-purchase-to-pay-acceptance-journe",
+      "isDraft": false,
+      "number": 389,
+      "title": "Add commercial journey acceptance coverage",
+      "updatedAt": "2026-12-15T19:21:47Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/389"
+    },
+    {
+      "headRefName": "issue/87-ks-06-001-complete-inventory-document-approval-and-cancellation",
+      "isDraft": false,
+      "number": 388,
+      "title": "[KS-06-001] Add Inventory document history timelines",
+      "updatedAt": "2026-12-15T19:19:52Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/388"
+    },
+    {
+      "headRefName": "issue/143-ks-13-001-complete-bank-statement-import-and-duplicate-line-reco",
+      "isDraft": true,
+      "number": 291,
+      "title": "[KS-13-001] Verify bank statement duplicate-line recovery",
+      "updatedAt": "2026-12-13T22:29:50Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/291"
+    },
+    {
+      "headRefName": "issue/135-ks-12-001-complete-supplier-invoice-and-credit-replay-safeguards",
+      "isDraft": true,
+      "number": 289,
+      "title": "[KS-12-001] Reject changed-reference AP source-key retries",
+      "updatedAt": "2026-12-13T22:04:22Z",
+      "url": "https://github.com/kabutz/kitchensink/pull/289"
+    }
+  ],
+  "notes": [
+    "Counts include independent contract reviews, tests and documentation, not only new runtime implementation.",
+    "Active/review changes since the initial snapshot were made by dispatched agents; Planning preserved their claims.",
+    "Asset exact-SHA review dependency additions on #395 were read/written after the main count snapshot; they do not change classification counts.",
+    "Owner merged #382/#383/#384/#385/#387 during the audit. Planning did not merge PRs."
+  ]
+}

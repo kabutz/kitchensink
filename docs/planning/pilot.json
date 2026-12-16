@@ -63,7 +63,9 @@
       "exclude": "Changing CRM merge behavior or implementing invoice creation.",
       "priority": "P1",
       "role": "01 Core/commercial",
-      "coordination": "Core service/API and module README overlap other Core leaves; serialize edits."
+      "coordination": "Core service/API and module README overlap other Core leaves; serialize edits.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-002",
@@ -112,7 +114,11 @@
       "external_depends_on": [
         "KS-REC-010"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        355
+      ]
     },
     {
       "id": "KS-20-003",
@@ -148,7 +154,9 @@
       "exclude": "Cash credits, active-day meter-entry policy, customer notification delivery.",
       "priority": "P1",
       "role": "01 Core/commercial",
-      "coordination": "Shares renewal logic with 006/007; do not interleave service edits even if graph roots are independent."
+      "coordination": "Shares renewal logic with 006/007; do not interleave service edits even if graph roots are independent.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-004",
@@ -184,7 +192,9 @@
       "exclude": "Editing or reversing a committed reading; accepting new usage on a cancelled contract.",
       "priority": "P1",
       "role": "01 Core/commercial",
-      "coordination": "Same command as 007; sequence their edits even though no functional dependency is required."
+      "coordination": "Same command as 007; sequence their edits even though no functional dependency is required.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-005",
@@ -223,7 +233,9 @@
       "exclude": "Shared shell, CRM account management, new meter pricing rules.",
       "priority": "P1",
       "role": "01 Core/commercial (02 UI review)",
-      "coordination": "Reserve both module templates/controller; do not assign 002/006 UI work concurrently."
+      "coordination": "Reserve both module templates/controller; do not assign 002/006 UI work concurrently.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-006",
@@ -263,7 +275,9 @@
       "exclude": "Invoice eligibility/posting, background jobs, forecast beyond the chosen cutoff.",
       "priority": "P2",
       "role": "01 Core/commercial",
-      "coordination": "Service/API/UI overlap 005 and 008; use separately named tests and a Core/UI handoff."
+      "coordination": "Service/API/UI overlap 005 and 008; use separately named tests and a Core/UI handoff.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-007",
@@ -299,7 +313,9 @@
       "exclude": "A general-purpose monetary framework, administrator data-repair tooling.",
       "priority": "P1",
       "role": "01 Core/commercial",
-      "coordination": "Exclusive access to meter/charge calculation changes in 003/004."
+      "coordination": "Exclusive access to meter/charge calculation changes in 003/004.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-008",
@@ -342,7 +358,8 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-009",
@@ -378,7 +395,9 @@
       "exclude": "Coverage padding, test doubles for billing, known-failing reproductions merged alone.",
       "priority": "P1",
       "role": "03 independent QA",
-      "coordination": "New QA test files only; safe alongside one Core issue, using separate worktree/database. Core owns shared README edits."
+      "coordination": "New QA test files only; safe alongside one Core issue, using separate worktree/database. Core owns shared README edits.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-20-010",
@@ -386,7 +405,7 @@
       "title": "Supply an opt-in repeatable subscription teaching scenario",
       "spec_refs": "Prompt 20 meaningful scenario fixtures, operator experience; prompt 25 repeatable sample ownership.",
       "objective": "Supply the isolated opt-in public-API fixture with EUR31 base, 10 included, 12 used at 2.50 => EUR36, exact repeat/restart and no unrelated contract mutation. Keep canonical seed wiring outside this issue.",
-      "assessment": "Public SubscriptionService and isolated test entity support the exact non-posting scenario; DemoData LARGE #270 is merged. A new runtime seed dependency is unnecessary for the allowed isolated fixture. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "The old graph prerequisite is fixed by integrated #443. Actual execution of PR #488 exposed an incorrect expectation that a transient flash message persists across restart, not an invoice-posting defect. A test-only correction now checks the public invoice list before/after preview and after restart/retry; both targeted packaged cases passed in the isolated current-master candidate. Resume the SAME PR/branch to apply that bounded correction, or let the owner-approved forward repair finish. Do not create a duplicate test branch. The published head remains incomplete until the correction is pushed.",
       "requirements": [
         "Supply the isolated opt-in public-API fixture with EUR31 base, 10 included, 12 used at 2.50 => EUR36, exact repeat/restart and no unrelated contract mutation. Keep canonical seed wiring outside this issue.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -422,7 +441,9 @@
       ],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }

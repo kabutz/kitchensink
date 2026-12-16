@@ -9,11 +9,14 @@
 <body><div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
 <main id="page-main" class="container py-4" tabindex="-1"><h1>Everything But the Kitchen Sink Ltd</h1>
 <p>Fictional educational demo data. No real people, payments or communications.</p>
+<p><strong>Recorded seed status:</strong> <span th:if="${run == null}" class="badge text-bg-secondary">NOT SEEDED</span>
+<span th:if="${run != null}" class="badge text-bg-success">COMPLETED</span></p>
 <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
 <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
 <p class="alert alert-warning">This profile includes real catalog, CRM, prices, warehouses, physical stock and purchasing examples.
 Stock fixtures and supplier receipts are pending accounting integration. No journals, invoices, manufacturing orders or service tickets are seeded.</p>
 <section th:if="${run == null}"><h2>Load a dataset</h2>
+<p>No completed demo seed is recorded in this database.</p>
 <p>Creates three new DEMO entities, six warehouses and four showroom locations. Existing records are preserved.
 Small: 1,200 SKUs, 800 customers, 60 suppliers. Standard: ten times those master records. Large: five times Standard for optional stress loading. All profiles include 26 guided examples.
 Loading is atomic and may take a little time. An identical retry is safe.</p>
@@ -23,13 +26,20 @@ Loading is atomic and may take a little time. An identical retry is safe.</p>
 <button class="btn btn-primary" type="submit">Load fictional demo data</button></form></section>
 <section th:if="${run != null}"><h2>Completed load</h2>
 <dl><dt>Profile / reference date</dt><dd><span th:text="${run.profile()}"></span> / <span th:text="${run.referenceDate()}"></span></dd>
-<dt>Records created</dt><dd><span th:text="${run.skus()}"></span> SKUs, <span th:text="${run.customers()}"></span> customers,
+<dt>Records created at completion</dt><dd><span th:text="${run.entities()}"></span> entities,
+<span th:text="${run.warehouses()}"></span> warehouses, <span th:text="${run.storeLocations()}"></span> showroom locations,
+<span th:text="${run.skus()}"></span> SKUs, <span th:text="${run.customers()}"></span> customers,
 <span th:text="${run.suppliers()}"></span> suppliers, <span th:text="${run.movements()}"></span> physical movements,
-<span th:text="${run.purchaseOrders()}"></span> partially received purchase orders.</dd>
+<span th:text="${run.purchaseOrders()}"></span> partially received purchase orders, and
+<span th:text="${run.scenarios().size()}"></span> guided scenarios.</dd>
 <dt>Recipe version</dt><dd th:text="${run.version()}"></dd><dt>Recipe fingerprint</dt><dd class="text-break" th:text="${run.fingerprint()}"></dd></dl>
+<p class="small text-body-secondary">A completed manifest is recorded only after the seed transaction commits. These counts describe records created then, not current live balances.</p>
 <p>Choose the scenario's entity in the entity switcher before following its link. These are initial states; normal operations can change them.</p>
 <div class="table-responsive"><table class="table"><caption>Guided fictional scenarios</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Entity ID</th><th scope="col">Expected initial state</th></tr></thead>
 <tbody><tr th:each="scenario : ${run.scenarios()}"><th scope="row"><a th:href="${scenario.path()}" th:text="${scenario.title()}"></a></th><td th:text="${scenario.entityId()}"></td><td th:text="${scenario.expected()}"></td></tr></tbody></table></div>
 </section><h2>Repeat or start over</h2><p>The same profile/date returns its original manifest without recreating stock.
 For another dataset, use a separate database. Existing reset scripts require explicit confirmation; this page never deletes records.</p>
+<section class="mt-4" aria-labelledby="local-reset-title"><h2 id="local-reset-title">Reset the local default database</h2>
+<p>This page has no reset action. Stop the application first, then run the guarded repository script from the repository root after packaging: <code>./scripts/reset-demo.sh --confirm</code>. On Windows, use <code>scripts\reset-demo.cmd --confirm</code>.</p>
+<p>The script removes only the default <code>kitchensink.mv.db</code> and trace file. It does not reset a separately configured datasource; back up data you need to keep.</p></section>
 <a href="/">Back to home</a></main></body></html>

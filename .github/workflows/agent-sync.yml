@@ -6,11 +6,19 @@ on:
     paths:
       - 'scripts/**'
       - '.github/workflows/agent-sync.yml'
+      - 'AGENTS.md'
+      - 'specs/agents/**'
+      - 'specs/qa/**'
+      - 'docs/planning/**'
   push:
     branches: [master]
     paths:
       - 'scripts/**'
       - '.github/workflows/agent-sync.yml'
+      - 'AGENTS.md'
+      - 'specs/agents/**'
+      - 'specs/qa/**'
+      - 'docs/planning/**'
 permissions:
   contents: read
 jobs:
@@ -25,3 +33,10 @@ jobs:
         run: /bin/bash -n scripts/sync-worktrees.sh scripts/fast-forward.sh scripts/assign-issue.sh scripts/launch-junie-agents.sh
       - name: Exercise isolated Git scenarios
         run: python3 -B -m unittest discover -s scripts -p 'test_sync_worktrees.py'
+      - name: Exercise canonical roles and dispatch safety
+        run: python3 -B -m unittest discover -s scripts -p 'test_agent_roles.py'
+      - name: Check planning publication and reconciliation
+        run: |
+          python3 -B -m unittest discover -s docs/planning -p 'test_*.py'
+          python3 -B docs/planning/publish.py --check-all
+          python3 -B docs/planning/reconcile.py

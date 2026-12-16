@@ -52,7 +52,7 @@ is not a production security boundary or an ERP feature baseline.
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
 | manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sample/recall previews, issue #335's persisted nonconformance/CAPA/supplier history through V15001–V15002, and issue #362's receipt-linked finding-only inspection plans/results through V15003–V15004; all 31 Quality tests pass, and findings do not release or quarantine stock. Service includes delivered-shipment installed assets, tickets/SLA, maintenance, RMA/candidate history and issue #170's Inventory-backed ticket parts links through V16001–V16007; all 77 Service tests pass, with Inventory as the sole physical/FIFO-cost owner. Root/app registration and fresh/previous-`V25001` schema verification remain Core/Integration gates under the configured out-of-order policy. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
-| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
+| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
@@ -127,6 +127,21 @@ Integration have not approved the required migration plan.
 pre-existing missing SPDX header in unchanged `scripts/look-for-issues.sh`
 (reported once for the working tree and once for the staged index); see issue
 #337. All new Service files carry the required license/provenance headers.
+### Service billable-work source contract — issue #399 — 2026-12-15
+
+Service inspection confirms that tickets, part-consumption movements and
+covered-charge estimates exist, but none is an approved billable-work source.
+The proposed contract in `docs/agents/manufacturing/service-ticket-contract.md`
+defines immutable completion evidence, actual labor/part links, coverage and
+zero-charge outcomes, customer/currency/tax evidence, source-key retries and
+corrections. `ReceivableInvoiceSourceType` remains `SALES`/`MANUAL`; no Service
+invoice, direct Receivables edge or journal path is implemented. Finance and
+Integration acceptance remains pending; #168 stays blocked on #398 actual
+Workforce/Workflow appointment booking, and the cited reconciliation file was
+not present at the audited source SHA. No build/tests were run for this
+documentation-only decision; `git diff --check` and license verification are
+recorded in the Manufacturing status checkpoint.
+
 ### Quality nonconformance, CAPA and supplier complaint history — issue #161 — 2026-12-15
 
 Quality adds module-owned persisted records and append-only lifecycle history

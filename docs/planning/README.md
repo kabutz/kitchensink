@@ -121,9 +121,15 @@ python3 docs/planning/publish.py --check-all
 python3 docs/planning/reconcile.py            # offline completeness and combined graph
 python3 -B -m unittest discover -s docs/planning -p 'test_*.py'
 # After human/agent source inspection and idempotent publication of new packages:
-python3 docs/planning/reconcile.py --apply    # direct corrections; shared dispatcher lock
+python3 docs/planning/reconcile.py --plan /path/to/reviewed-plan.json --apply
 scripts/look-for-issues.sh
 ```
+
+Historical audit plans are evidence, not replay instructions. An apply operation
+requires the reviewed integrated SHA to remain current and writes its mutation
+journal beside that plan. The [full audit and merge/review follow-up](reconciliation-audit.md)
+and [final queue snapshot](reconciliation/2026-12-15-final.json) preserve the
+2026-12-15 reconciliation; later dispatched work can change these observed counts.
 
 Application re-reads each issue under the dispatcher lock, preserves active/review/closed issues and concurrently revised bodies, applies native edges before readiness, retains original publication text as historical context, and writes a read-back journal. It does not merge code, claim work or infer readiness. Each issue mutation releases the lock before the next, allowing implementation dispatch between changes. If a lock or API update fails, reconcile the recorded outcome before resuming; never delete another session's lock.
 

@@ -75,13 +75,13 @@ class SyncWorktreesTest(unittest.TestCase):
         self.git(repo, "switch", "master")
         local_master = self.commit(repo, "local-only.txt", "not integrated\n")
         linked = self.root / 'QA space'
-        self.git(repo, "worktree", "add", "-b", "feature/junie-qa", str(linked), self.initial)
+        self.git(repo, "worktree", "add", "-b", "feature/qa", str(linked), self.initial)
         integrated = self.advance()
         out = self.sync(repo)
         self.assertIn("UPDATED", out)
         self.assert_head(linked, integrated)
         self.assert_head(repo, local_master)
-        self.assertEqual("feature/junie-qa", self.git(linked, "branch", "--show-current"))
+        self.assertEqual("feature/qa", self.git(linked, "branch", "--show-current"))
         self.assertEqual("", self.git(linked, "status", "--porcelain"))
         self.assertEqual("", self.git(repo, "rev-list", "--min-parents=2", "--all"))
         self.assertEqual(integrated, self.git(self.remote, "rev-parse", "master"))
@@ -90,7 +90,7 @@ class SyncWorktreesTest(unittest.TestCase):
     def test_exceptional_path_is_handled_safely_on_old_and_new_git(self):
         repo = self.clone()
         linked = self.root / 'QA "quote"\nline'
-        self.git(repo, "worktree", "add", "-b", "feature/junie-qa", str(linked), self.initial)
+        self.git(repo, "worktree", "add", "-b", "feature/qa", str(linked), self.initial)
         integrated = self.advance()
         out = self.sync(repo)
         if "path requires explicit" in out:
@@ -116,9 +116,31 @@ class SyncWorktreesTest(unittest.TestCase):
         self.assert_head(repo, integrated)
         self.assert_head(other, self.initial)
 
+    def test_integrated_script_bootstraps_a_home_with_legacy_script(self):
+        scripts = self.seed / "scripts"
+        scripts.mkdir()
+        self.commit(self.seed, "scripts/sync-worktrees.sh", "echo unsafe > unsafe-marker\n")
+        self.git(self.seed, "push", "origin", "master")
+        repo = self.clone(branch="feature/ui")
+        local_master = self.git(repo, "rev-parse", "master")
+        integrated = self.commit(self.seed, "scripts/sync-worktrees.sh",
+                                 (SCRIPTS / "sync-worktrees.sh").read_text())
+        self.git(self.seed, "push", "origin", "master")
+        self.git(repo, "fetch", "origin", "refs/heads/master:refs/remotes/origin/master")
+        exported = self.root / "verified-sync.sh"
+        exported.write_text(self.git(repo, "show", "origin/master:scripts/sync-worktrees.sh"))
+        result = subprocess.run(["bash", str(exported), "--current"], cwd=repo,
+                                env=self.env, text=True, capture_output=True)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assert_head(repo, integrated)
+        self.assertEqual(local_master, self.git(repo, "rev-parse", "master"))
+        self.assertFalse((repo / "unsafe-marker").exists())
+        self.assertEqual("", self.git(repo, "status", "--porcelain"))
+        self.assertEqual("", self.git(repo, "rev-list", "--min-parents=2", "--all"))
+
     def test_dirty_tracked_staged_and_untracked_are_preserved(self):
         repos = [self.clone(kind, f"feature/{role}") for kind, role in
-                 [("unstaged", "core"), ("staged", "ui"), ("untracked", "junie-qa")]]
+                 [("unstaged", "core"), ("staged", "ui"), ("untracked", "qa")]]
         self.advance()
         for kind, repo in zip(("unstaged", "staged", "untracked"), repos):
             with self.subTest(kind=kind):
@@ -149,6 +171,13 @@ class SyncWorktreesTest(unittest.TestCase):
         self.assertIn("ahead", self.sync(repo, "--current"))
         self.assert_head(repo, unique)
         self.assertEqual(self.initial, self.git(self.remote, "rev-parse", "master"))
+
+    def test_retired_qa_home_is_preserved_instead_of_synchronized(self):
+        repo = self.clone(branch="feature/junie-qa")
+        self.advance()
+        self.assertIn("not an implementation home", self.sync(repo, "--current"))
+        self.assert_head(repo, self.initial)
+        self.assertEqual(self.initial, self.git(repo, "rev-parse", "origin/master"))
 
     def test_all_issue_branches_skipped_even_if_clean_and_fast_forwardable(self):
         repo = self.clone(branch="issue/123-incomplete")

@@ -34,17 +34,20 @@ public interface TreasuryService {
     /**
      * Imports a simulated bank statement from CSV.
      * CSV header required: {@code bookingDate,valueDate,amount,currency,counterparty,reference,externalId}.
-     * Rejects duplicate {@code externalId} within the entity and duplicate statement {@code sourceKey}.
-     * Validates {@code opening + sum(amounts) == closing} at scale 2. Status becomes IMPORTED.
+     * Rejects duplicate {@code externalId} values in the CSV or elsewhere in the entity, and
+     * duplicate statement {@code sourceKey}s or references. Validation occurs before statement
+     * rows are written, so a corrected CSV can retry the same reference and key; imported references
+     * and keys remain entity-unique. Validates {@code opening + sum(amounts) == closing} at scale 2.
+     * Status becomes IMPORTED.
      */
     long importStatement(Actor actor, long entityId, long bankAccountId, String statementReference,
                          LocalDate statementDate, BigDecimal openingBalance, BigDecimal closingBalance,
                          String csvContent, String sourceKey);
 
     /**
-     * Non-persisting CSV preview for a simulated statement. Validates header/rows, currency,
-     * duplicate {@code externalId} against existing DB lines, and
-     * {@code opening + sum(amounts) == closing}. VIEWER may call; nothing is written.
+     * Non-persisting CSV preview for a simulated statement. Reports malformed headers/rows, currency
+     * errors, duplicate {@code externalId}s within the CSV or against existing entity lines, and
+     * {@code opening + sum(amounts) != closing}. VIEWER may call; nothing is written.
      */
     StatementCsvPreview previewStatementCsv(Actor actor, long entityId, long bankAccountId,
                                             BigDecimal openingBalance, BigDecimal closingBalance,

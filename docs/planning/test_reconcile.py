@@ -40,6 +40,33 @@ class ReconcileSafetyTest(unittest.TestCase):
         self.assertEqual(["agent:ui"], [x for x in result if x.startswith("agent:")])
         self.assertEqual(["status:ready"], [x for x in result if x.startswith("status:")])
 
+    def test_historical_qa_input_uses_only_canonical_ownership_without_rewriting_source(self):
+        historical = dict(row(), role="junie-qa")
+        snapshot = copy.deepcopy(historical)
+        labels = reconcile.labels_for(issue(), historical)
+        self.assertIn("agent:qa", labels)
+        self.assertNotIn("agent:junie-qa", labels)
+        self.assertEqual(snapshot, historical)
+        graph = reconcile.validate(dict(initial_blocked=[1], records=[historical]), dict(leaves=[]), {})
+        self.assertEqual({1: []}, graph)
+        self.assertEqual(8, len(reconcile.ROLES))
+        self.assertNotIn("junie-qa", reconcile.ROLES)
+
+    def test_old_live_ownership_label_stops_reconciliation_before_any_write(self):
+        calls = []
+        class FakeGitHub:
+            def api(self, path, payload=None, method=None, pages=False):
+                calls.append((path, payload, method))
+                if path == "branches/master":
+                    return {"commit": {"sha": "a" * 40}}
+                old = issue(); old["labels"].append(dict(name="agent:junie-qa"))
+                return [old]
+        with tempfile.TemporaryDirectory() as d, patch.object(reconcile, "GitHub", FakeGitHub):
+            with self.assertRaisesRegex(ValueError, "cutover required"):
+                reconcile.apply(dict(audit_sha="a" * 40, initial_blocked=[1], records=[row()]),
+                                dict(leaves=[]), {}, Path(d)/"journal.json")
+        self.assertTrue(all(payload is None and method is None for _, payload, method in calls))
+
     def test_invalid_classification_rejected(self):
         for key, value in [("role", "missing"), ("status", "review")]:
             bad = dict(row(), **{key: value})

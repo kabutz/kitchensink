@@ -1,0 +1,273 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Workforce service-appointment contract proposal
+
+AI-generated educational example. Not production software.
+
+**Status: PROPOSED — no appointment API or Workflow orchestration is available.**
+This revision incorporates Core #501 ACCEPT and Integration #502 REVISE for
+the Operations proposal reviewed at `3a77b5b2c754cdfad08219c9b207a9f0065ed41f`
+(audit `772bd1a4362bd20c0939d1e8b13c287d708f0564`). The current integrated
+baseline inspected for this revision is `79da33b`. The earlier owner decisions
+are evidence for their stated boundaries, not acceptance of this revised
+document. Obtain explicit Operations, Core, and Integration acceptance of this
+exact revision before treating it as an available contract or unblocking
+dependent work.
+
+## Ownership and current source boundary
+
+- **Service** owns ticket state/SLA and the controlled classification that
+  determines required skills. It must snapshot the classification revision,
+  skill references, and minimum illustrative levels on the ticket. Service
+  does not depend on Workforce or read Workforce tables.
+- **Workforce** owns the persistent employee appointment, employee/skill
+  assessment and availability checks, appointment lifecycle, and its audit.
+  The ticket identifier stored by Workforce is an opaque same-entity source
+  reference; Workforce neither reads Service data nor claims to validate a
+  ticket.
+- **Workflow** is the sole cross-module coordinator. It validates the ticket
+  through the public Service API, passes the immutable Service skill snapshot
+  to the public Workforce API, and owns the durable ticket-to-appointment
+  relationship and its history. No Service-to-Workforce edge, foreign-table
+  access, or direct writes to Service/Workforce tables are permitted.
+
+At `79da33b`, `ServiceTicket` has no required-skill snapshot and its states are
+`OPEN`, `IN_PROGRESS`, `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS`, and
+`CANCELLED`. `ServiceTicketService.ticket(Actor, long, long)` provides the
+entity-scoped ticket read; its current ticket has no appointment eligibility
+or skill mapping. `WorkforceService` exposes generic shifts and fictional
+skill-assessment history, but no appointment command. `WorkforceShift` stores
+zone-less `LocalDateTime` bounds; `scheduleShift` is not a customer booking.
+The assessment records are explicitly fictional and not verified credentials.
+There is no `erp-workflow` module or appointment relationship API. These
+contracts therefore remain proposed and must not be presented as implemented.
+
+## Service-owned skill evidence and ticket eligibility
+
+Service must derive required skills from a controlled, Service-owned mapping
+for the ticket's normalized classification. At ticket creation, it stores an
+immutable `org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot`
+containing a mapping status, mapping revision, and stable ordered list of
+`org.kitchensink.erp.service.api.ServiceTicketSkillRequirement` values. Each
+requirement has the proposed shape
+`ServiceTicketSkillRequirement(String skillReference, String minimumIllustrativeLevel)`.
+The snapshot shape is
+`ServiceTicketSkillSnapshot(MappingStatus mappingStatus, String mappingRevision, List<ServiceTicketSkillRequirement> requirements)`,
+where `MappingStatus` is `RESOLVED` or `UNRESOLVED`.
+The level is a Service-owned token (`BASIC`, `INTERMEDIATE`, or `ADVANCED`),
+not a Workforce type; Workflow maps it to the corresponding Workforce level.
+`mappingStatus=RESOLVED` requires a revision and may have an empty list only for
+an explicitly mapped no-skill classification. `mappingStatus=UNRESOLVED` has no
+revision and cannot be booked.
+An absent or unknown mapping is not an empty requirement and fails booking
+closed. Later mapping edits do not change an existing ticket snapshot.
+`ServiceTicket` returns this immutable snapshot through its public API; these
+Service-owned types must not import Workforce types.
+
+Workflow may create an appointment only after it reads the ticket through
+`ServiceTicketService.ticket(actor, entityId, ticketId)`, confirms the returned
+entity is the requested entity, and confirms state `OPEN` or `IN_PROGRESS`.
+It passes the ticket's immutable skill snapshot; callers and UI forms cannot
+submit or override required skills. `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS`,
+`CANCELLED`, missing tickets, foreign tickets, or tickets without a resolved
+skill snapshot are rejected. This proposal does not add the currently missing
+Service skill mapping or API.
+
+Workforce compares each required reference exactly against its own employee
+assessment history. For each skill it uses the latest assessment with
+`assessedOn` not later than the appointment's entity-local start date; the
+proficiency must meet or exceed the required illustrative level, and a
+non-null `validUntil` must be on or after the appointment's entity-local end
+date (inclusive). A null `validUntil` means the fictional record has no
+recorded expiry; it is not external verification. Missing, stale, lower-level,
+or mismatched assessments make the employee ineligible. These assessments
+must never be described as professional or safety credentials.
+
+## Proposed Workforce API
+
+Add these methods and immutable DTOs to
+`org.kitchensink.erp.workforce.api.WorkforceService` (all are proposed, not
+available):
+
+```java
+WorkforceService.createServiceAppointment(
+    Actor actor, long entityId, WorkforceServiceAppointmentRequest request)
+    -> WorkforceServiceAppointment
+
+WorkforceService.serviceAppointment(
+    Actor actor, long entityId, long appointmentId)
+    -> WorkforceServiceAppointment
+
+WorkforceService.cancelServiceAppointment(
+    Actor actor, long entityId, long appointmentId, String externalKey, String reason)
+    -> WorkforceServiceAppointment
+```
+
+`WorkforceServiceAppointmentRequest` contains the opaque `serviceTicketId`,
+entity-owned `employeeId`, Workflow-provided `skillMappingRevision` and
+immutable required-skill list, entity-local `startsAt`/`endsAt`, optional
+`startOffset`/`endOffset`, and the caller's stable `externalKey`. A
+`WorkforceServiceAppointmentSkillRequirement` contains exactly a stable
+`skillReference` and `WorkforceSkillLevel minimumLevel`. Workflow constructs
+this request from the current same-entity Service ticket and never accepts
+skill values directly from the operator.
+
+In `org.kitchensink.erp.workforce.api`, the proposed immutable request fields
+are `String externalKey`, `long serviceTicketId`, `long employeeId`,
+`String skillMappingRevision`,
+`List<WorkforceServiceAppointmentSkillRequirement> requiredSkills`,
+`LocalDateTime startsAt`, nullable `ZoneOffset startOffset`,
+`LocalDateTime endsAt`, and nullable `ZoneOffset endOffset`. The returned
+`WorkforceServiceAppointment` exposes the entity/employee/ticket identifiers,
+skill snapshot, local inputs, zone/offset and resolved-instant snapshots,
+create/cancel replay keys, `BOOKED`/`CANCELLED` state, and immutable creation
+and cancellation audit facts. Reads and writes are entity-scoped. Create/cancel
+require an administrator; reads require an actor authorized for the entity.
+Expected errors are `SecurityException` for denied access,
+`IllegalArgumentException` for malformed or missing/foreign references and
+changed-key payloads, and `IllegalStateException` for an ineligible
+ticket/employee or availability/lifecycle conflict. No method changes Service
+ticket state, creates a shift, records attendance, or writes payroll/time-entry
+data.
+
+## Time-zone, shift, and availability rules
+
+Use the current `PlatformService.entityTimeZone(actor, entityId)` when resolving
+each new appointment and its unbooked shift bounds. This is the explicit
+appointment use accepted by Core #501; it does not change Platform's existing
+display-zone contract or `scheduleShift` validation. Resolve local start/end
+values in that zone: reject daylight-saving gaps; for a repeated local time,
+require an explicit offset valid for that zone; reject any supplied invalid
+offset. When a local value has one valid offset, omission selects that offset.
+Require the resolved `startInstant` to be strictly before `endInstant`.
+
+Because current `WorkforceShift` bounds have no stored zone or offset, resolve
+both bounds using the same current entity zone at booking time. If either bound
+falls in a gap or has more than one valid offset, fail closed; do not guess an
+offset. A booking must fit wholly inside one `SCHEDULED` shift after resolving
+both intervals to instants. Persist the appointment's exact instants together
+with the original local inputs, zone ID, and offsets. Later entity-zone changes
+never move an existing appointment; they may change how an unbooked local shift
+is interpreted for a future booking, as accepted by Core #501.
+
+An appointment is a positive half-open interval `[start, end)`. Adjacent
+appointments are allowed; any overlap with another active appointment for the
+employee is rejected. The employee must be active in the requested entity.
+Any `SUBMITTED` or `APPROVED` leave covering a local calendar date from the
+appointment's local start date through its local end date makes the employee
+unavailable. The appointment is not a replacement for a scheduled shift and
+does not consume or alter the shift.
+
+Serialize create/cancel and all availability mutations on the same
+entity-owned employee lock, then re-read and validate employee status,
+assessments, shifts, leave, and appointments under that lock before writing.
+Shift/leave/deactivation commands must use the same lock domain. In
+particular, `cancelShift` must not cancel a shift with an active appointment;
+it must require appointment cancellation first. Concurrent overlapping
+appointments have one winner, even when requests use different tickets or
+idempotency keys. Preserve the existing generic shift overlap/rest rules; do
+not reinterpret them as appointment rules.
+
+## Lifecycle, idempotency, and ticket relationship
+
+The Workforce appointment state is `BOOKED` or `CANCELLED`; cancellation
+retains the record and history and releases the employee interval. In the same
+Workflow transaction, Workflow marks its relationship cancelled and appends
+relationship history. There is no implicit expiration or completion when an
+appointment's end instant passes. A past `BOOKED` appointment remains active.
+This proposal defines no completion command: another appointment for the same
+ticket requires explicit cancellation first and a new create key. Changing an
+employee or time also requires cancellation and a new appointment; existing
+records are never edited.
+
+Replay keys are unique in `(entityId, operation, externalKey)`, with operation
+names `SERVICE_APPOINTMENT_CREATE` and `SERVICE_APPOINTMENT_CANCEL`. Workflow
+passes the canonical key to Workforce. A create key binds the ticket,
+employee, full skill snapshot and mapping revision, local window, offsets,
+resolved zone, and resolved instants. Exact replay returns the original
+appointment and relationship; changed payload under the key conflicts. A
+cancellation key binds the exact appointment and reason; exact replay returns
+the prior cancellation, while a different key against an already-cancelled
+appointment is an invalid transition. A replacement after cancellation uses a
+fresh create key.
+
+Workflow persists an entity-scoped `ServiceAppointmentRelationship` and
+append-only relationship history containing entity ID, opaque Service ticket
+ID, Workforce appointment ID, canonical create key, lifecycle state, and
+timestamps. Enforce at most one active relationship for `(entityId, ticketId)`
+under a ticket-scoped serialization guard; do not add a foreign-key constraint
+to another module's table. Independently, at most one active appointment may
+exist for each `(entityId, ticketId)` in Workforce. Replaying a create must
+return the same persisted Workforce appointment and Workflow relationship.
+
+Only `OPEN` and `IN_PROGRESS` tickets can receive an appointment. A ticket
+transition to `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS`, or `CANCELLED` cannot
+leave an active relationship behind. This proposal requires the caller to
+cancel the appointment first, then perform the ticket transition; Workflow
+must reject an ineligible transition while a relationship is active. All
+transition paths for a ticket with an active relationship must use this guard;
+the current direct Service transition API is not itself an appointment guard
+and must not be represented as one. Service/Workflow owners must agree on the
+enforcement path before implementation is accepted.
+
+## Workflow transaction boundary
+
+Add an ordinary, explicit
+`org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService` with
+entity-scoped booking, cancellation, relationship-read, and guarded ticket
+transition commands (all proposed, not available):
+
+```java
+ServiceAppointmentWorkflowService.bookServiceAppointment(
+    Actor actor, long entityId, long ticketId, ServiceAppointmentBookingRequest request)
+    -> ServiceAppointmentRelationship
+ServiceAppointmentWorkflowService.cancelServiceAppointment(
+    Actor actor, long entityId, long ticketId, String externalKey, String reason)
+    -> ServiceAppointmentRelationship
+ServiceAppointmentWorkflowService.serviceAppointment(
+    Actor actor, long entityId, long ticketId)
+    -> ServiceAppointmentRelationship
+ServiceAppointmentWorkflowService.transitionTicket(
+    Actor actor, long entityId, long ticketId, ServiceTicketTransitionRequest request)
+    -> ServiceTicket
+```
+
+`ServiceAppointmentBookingRequest` contains `employeeId`, `externalKey`, local
+start/end values, and optional start/end offsets; Workflow obtains the skill
+snapshot itself from Service. `ServiceAppointmentRelationship` returns the
+entity/ticket/Workforce appointment identifiers, active/cancelled state, and
+immutable history. Booking validates the ticket and its skill snapshot via
+public Service APIs, calls Workforce's public appointment API, persists the
+Workflow relationship/history, and records Platform audit. Cancellation
+updates Workforce, relationship/history, and audit. Each command joins one
+shared-database Spring `PROPAGATION_REQUIRED` transaction; transaction failure
+after either module's write rolls back all writes. Do not use `REQUIRES_NEW`,
+remote effects, foreign-table writes, or an unapproved compensation. Exact
+retry after commit returns the same committed result; retry after rollback can
+succeed; changed payload conflicts. The Workflow module is not registered at
+the current baseline, so registration, migration ordering, and the required
+shared-transaction wiring remain prerequisites, not available functionality.
+
+## Required implementation verification
+
+The implementation work packages must test observable behavior at their own
+module boundaries. The contract-only issue adds no test or API. At minimum:
+
+| Area | Required cases and observable result |
+| --- | --- |
+| Entity/ticket | Same-entity `OPEN`/`IN_PROGRESS` bookings succeed; foreign/missing tickets and all other states fail without partial records or audit. |
+| Skill evidence | Missing mapping fails closed; explicit no-skill mapping differs from missing mapping; mapping snapshot survives later edits; exact skill, minimum level, effective assessment date and inclusive `validUntil` boundaries are enforced. |
+| Employee/availability | Inactive/foreign employee, missing shift, incomplete shift containment, submitted/approved leave, and conflicting employee appointments are rejected; adjacent half-open intervals succeed. |
+| Time | Normal offsets, invalid offsets, spring gaps, fall-back overlaps, ambiguous shift bounds, local-date assessment/leave boundaries, entity-zone changes, and reload of immutable instants are covered. |
+| Idempotency/concurrency | Exact and changed create/cancel replays are distinguished; concurrent same-ticket/different-employee and same-employee/different-ticket races preserve one-active invariants. |
+| Cancellation/transitions | Cancellation retains history, releases availability, and requires a reason; elapsed appointments do not expire; active appointments block unsafe ticket transitions until cancelled. |
+| Atomicity/reload | Inject failures after Workforce mutation, relationship/history write, and audit; verify no partial state remains, exact retry succeeds, and appointment/relationship/history survive database reopen. |
+
+The review at `3a77b5b2c754cdfad08219c9b207a9f0065ed41f` inspected
+`WorkforceAttendanceSafeguardsTest` (generic shift concurrency and audit
+rollback) and Workforce skill-assessment tests; they do not prove appointment
+or DST behavior. At current integrated baseline `79da33b`, `ServiceTicket`
+still has no required-skill snapshot. No tests or builds were run for this
+documentation-only proposal. Keep #397 and #398 blocked until this exact
+contract is accepted and the actual Workforce API and Workflow
+registration/orchestration are integrated; #168 remains blocked on actual
+ticket-to-technician booking.

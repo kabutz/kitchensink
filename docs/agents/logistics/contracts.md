@@ -370,3 +370,189 @@ Procurement and Fulfillment measured service/module coverage floors are met in t
 combined 347bfde pin. Coverage does not establish financial integration or external
 contract acceptance. Coupled receipt/COGS/return journal E2E remains Integration's
 pending workflow, with Core reservation and Finance receipt-value contracts needed.
+
+## Append-only correction: Inventory quality-hold receipt boundary (#506)
+
+**Status: CORRECTED PROPOSAL, pending affected-owner acceptance.** This addendum
+preserves the original #412 proposal unchanged. It corrects the exact reviewed
+proposal blob `8a1d61cf56ea990e6276af23cfe82dbe995c6f5c` at audit baseline
+`3a77b5b2c754cdfad08219c9b207a9f0065ed41f`, following Integration's #468
+**REVISE**. Source/spec review of the current integrated baseline was performed at
+`cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2`; this is not evidence that the proposed
+commands exist or are accepted.
+
+### Current module and behavior boundary
+
+The direct Quality-to-Inventory edge is allowed by `specs/00-architecture.md` and
+exists in both `erp-quality/pom.xml` and Quality's JPMS descriptor at the reviewed
+baseline. Inventory has no reverse Quality dependency. Quality is still outside
+the root Maven reactor and canonical application composition, and has no integrated
+HTTP route. The existing Quality receipt-plan service accepts only posted receipt
+lines and records findings; it neither holds nor releases stock. Inventory's
+`postReceipt` and `/inventory/receipts/{id}/post` path post physical stock without
+an inspection gate or hold. No public hold, release, or disposition API is
+currently available. Earlier statements in this proposal that Quality lacks the
+Inventory module edge describe the older `772bd1a` baseline only and are superseded
+by this correction.
+
+### Inspection-required receipt entrypoint and atomicity
+
+For a future implementation, the public orchestration owner is Quality, which
+already depends on Inventory. Add a `QualityReceiptInspectionService` operation
+such as `postReceiptForInspection(Actor actor, long entityId, long receiptId,
+List<QualityInspectionPlanRequest> plans)`. It is the only application entrypoint
+for an inspection-required receipt. The receipt must carry an immutable
+inspection-required marker while still a draft; the requirement cannot be inferred
+after posting or supplied only by the HTTP form. Under one outer Spring
+`REQUIRED` transaction, the operation validates entity, receipt, bin and complete
+line coverage, then calls a new Inventory-owned
+`postReceiptWithQualityHolds(...)` command. That command posts the receipt and
+places holds for every required line before returning. Quality then opens the
+finding-only plan(s) against the uncommitted `POSTED` receipt through
+`QualityInspectionPlanService.openPlan`; the plan records the same receipt and
+line identities. The hold's opaque `sourceReference` identifies the immutable
+Inventory receipt ID and line number, not a plan line that does not exist when the
+first hold is created. Resolve the bin from the Inventory receipt header and use
+the receipt line's stored SKU, lot/serial identity and base quantity; do not accept
+caller-substituted physical identity.
+
+The ordinary `InventoryService.postReceipt` service and
+`POST /inventory/receipts/{id}/post` route must reject a draft marked
+inspection-required, including when called without the Quality orchestration;
+the guard belongs in the Inventory service as well as the route. The specialized
+Inventory command is not exposed as a direct HTTP posting route. Exact retries
+must return the original movement, plan and hold results only when the complete
+original payload and all holds match. Any posting, hold, plan, audit or validation
+failure rolls the receipt status, movement, on-hand quantity, holds, plan history
+and audit back together. No `REQUIRES_NEW`, after-commit hold, direct SQL or
+committed-then-quarantined interval is permitted. This remains a proposed contract;
+the existing direct post behavior is unchanged until a separately assigned,
+accepted implementation and application wiring land.
+
+When implemented, Inventory alone owns held quantity and computes
+`available = onHand - reserved - held`, preserving
+`0 <= reserved + held <= onHand`; all receipt, hold and availability checks are
+entity-scoped and serialize with reservations and stock consumption. A hold does
+not alter physical on-hand or FIFO cost.
+
+### Disposition, serial fan-out and other inspected inflows
+
+`SAMPLE_ACCEPTABLE` remains a finding only. A separate persisted, entity-scoped
+Quality disposition command/event must identify its authorized actor, evidence,
+plan/receipt line and exact positive base quantity. Only an explicit authorized
+`RELEASE` disposition may invoke Inventory's release command; it does so in the
+same `REQUIRED` transaction and under Inventory's entity/balance serialization.
+An exact disposition retry returns its original immutable event and result even
+after later partial releases; changed payload under the same reference rejects.
+Unaccepted, rejected or damaged quantity stays held. A `SCRAP` disposition uses a
+separate Inventory-owned physical disposal command that removes the held quantity
+without making it available first; release-then-issue/adjust is not an allowed
+substitute.
+
+For a receipt line containing multiple SERIAL items, expand the stored serials in
+Inventory's canonical serial order and create one one-base-unit hold per serial.
+Use a stable composite idempotency identity `(entityId, receiptId, lineNumber,
+canonicalSerial)` for each hold, not a display reference that can be truncated or
+reordered. Create every hold for the receipt in the same posting transaction; a
+duplicate, invalid or failed serial aborts the whole receipt, all holds and all
+plans. A disposition covering multiple serials uses the same canonical ordering,
+with a stable per-serial release identity derived from the disposition event. Its
+exact retry returns each original release result, not a later aggregate hold
+snapshot; changed serial set, quantity, evidence or disposition rejects. The
+composite identities and immutable per-event results must be persisted so replay
+remains deterministic after subsequent releases.
+
+This receipt contract does not silently cover customer returns. Today
+`InventoryService.receiveReturn(restockable=true)` adds returned stock to
+availability. If a restockable return requires inspection, it needs a separate
+return-specific pre-commit hold path and a guard against direct available posting
+before it can be described as quarantined. No Quality finding alone changes that
+behavior. Inventory remains the sole owner of held quantity, availability,
+physical stock and cost; holds do not alter on-hand or FIFO value or create a
+journal. Issues #376 and #160 remain blocked pending affected-owner acceptance and
+actual implementation/integration; this corrected proposal grants no API or
+application behavior.
+
+## Follow-up correction: source for inspection-required receipt marker (#506)
+
+**Status: owner decision requested; not accepted.** This append-only follow-up
+responds to Manufacturing/Quality's #467 **REVISE** on the corrected proposal
+blob `710256b2fe94a0d134761768b7f08bb5ae381842`. The integrated source reviewed
+for this correction is `79da33b94326902f81ed86ed0e7817e370f85fd3`. It preserves
+the earlier proposal and records the remaining policy choice without selecting
+an owner or granting an API.
+
+### Current integrated boundary and evidence
+
+At the reviewed source, Quality is in the root Maven reactor (`pom.xml`), is a
+dependency of `erp-app`, is required by the app's JPMS descriptor, and its
+configuration is imported by `KitchenSinkApplication`; the app also discovers
+Quality migrations through its Flyway locations. Quality has the allowed
+direct Inventory dependency. It still has no Quality-owned HTTP controller.
+This supersedes the earlier statement in the preceding addendum that Quality
+was outside the root reactor and canonical application composition; it does
+not change the remaining receipt-posting boundary.
+
+The current `InventoryService.createReceipt`/`postReceipt` contract has no
+inspection-required field or trusted-policy result. `InventoryController`'s
+`POST /inventory/receipts/{id}/post` calls `InventoryService.postReceipt`
+directly. `QualityInspectionPlanService.openPlan` accepts an already-posted
+receipt line and persists findings only. `specs/07-procurement.md` defines
+receipt rules but no inspection trigger; `specs/15-quality.md` requires
+inspection and quarantine workflows but does not define the authority that
+selects an inbound receipt for inspection. Therefore a UI flag, an omitted
+marker, or opening a plan after posting cannot establish the trusted decision.
+The direct-post bypass identified by #467 remains possible today.
+
+### Trusted-source alternatives for affected-owner decision
+
+No current integrated contract identifies whether the inspection requirement
+comes from the purchase commitment, a Quality policy, or an entity-wide
+receiving rule. The following are alternatives for the affected owners to
+accept, revise or replace; none is selected by this proposal:
+
+1. **Procurement-owned source snapshot:** Procurement determines the requirement
+   from an accepted, versioned supplier/contract or purchase-order-line rule and
+   snapshots its source and result onto the receipt before inventory posting.
+   This fits Procurement's ownership of supplier contracts, purchase orders and
+   receipt records, but no such inspection rule or snapshot currently exists.
+2. **Quality-owned policy decision:** Quality owns a versioned, entity-scoped
+   inspection policy and evaluates the trusted receipt context before posting;
+   the result is persisted with the draft and passed through the approved
+   Quality orchestration. The existing finding-only `openPlan` is not that
+   policy service and cannot determine the requirement after posting.
+3. **Entity receiving policy:** the owners designate an entity-level policy
+   owner and decide whether inspection is required by default, including who
+   may authorize documented exceptions. The default and exception authority
+   must be explicit; neither is implied by current specifications.
+
+The affected owners must identify the authoritative inputs, policy owner and
+revision/effective date, where the decision is persisted, and who may correct
+or override it before posting. Inventory remains the owner of physical stock
+and must not silently become the owner of Quality policy.
+
+### Enforcement invariants required under any selected source
+
+- Every draft must have an authoritative, entity-scoped decision of
+  `REQUIRED` or `NOT_REQUIRED` before it can be posted. Absence, lookup failure
+  or an unrecognized source is not equivalent to `NOT_REQUIRED`; it must fail
+  closed. A caller-supplied boolean, form value, or mutable request field is
+  not authority.
+- The decision and its source/revision are stored immutably with the draft.
+  No direct Inventory API or HTTP caller may omit, clear or downgrade a
+  `REQUIRED` decision. Any permitted correction before posting must use the
+  designated source owner, retain an audit trail, and re-evaluate the gate.
+- Both `InventoryService.postReceipt` and
+  `POST /inventory/receipts/{id}/post` must enforce the same trusted decision.
+  A `REQUIRED` receipt can post only through the accepted Quality-owned
+  orchestration that creates its plan and Inventory holds before commit; a
+  `NOT_REQUIRED` receipt may use the ordinary path only after the authoritative
+  decision is verified. Posting, holds, plans and audit remain one
+  `REQUIRED` transaction as specified above.
+
+Inventory, Procurement, Quality and Integration owners: please record
+**ACCEPT** or **REVISE** against this exact source/document revision and name
+the selected policy owner/source, including any exceptions and enforcement
+mechanism. Until that acceptance and the real producer/gate APIs are available,
+this remains a proposal only; issues #376 and #160 remain blocked. No
+application behavior or public API is changed by this correction.

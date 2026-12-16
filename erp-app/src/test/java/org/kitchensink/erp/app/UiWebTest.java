@@ -119,6 +119,20 @@ class UiWebTest {
     }
 
     @Test
+    void servicePagesRenderInTheCanonicalApplication() throws Exception {
+        for (String[] page : new String[][] {
+                {"/service/assets", "Installed equipment"},
+                {"/service/tickets", "Service Desk"},
+                {"/service/maintenance", "Preventive maintenance"}
+        }) {
+            Response response = get(page[0]);
+
+            assertEquals(200, response.statusCode(), page[0]);
+            assertTrue(response.body().contains("<h1>" + page[1] + "</h1>"), page[0]);
+        }
+    }
+
+    @Test
     void sharedNavigationToggleDeclaresItsControlledSidebarAndInitialState() throws Exception {
         Response response = get("/dashboard");
 

@@ -29,7 +29,7 @@ sync_checkout() {
     case "$branch" in
         feature/planning) printf 'SKIP %s: independent planning branch\n' "$root"; return ;;
         issue/*) printf 'SKIP %s: active issue branch %s\n' "$root" "$branch"; return ;;
-        feature/core|feature/ui|feature/junie-qa|feature/finance|feature/logistics|feature/manufacturing|feature/operations|feature/integration) ;;
+        feature/core|feature/ui|feature/qa|feature/finance|feature/logistics|feature/manufacturing|feature/operations|feature/integration) ;;
         *) printf 'SKIP %s: not an implementation home branch (%s)\n' "$root" "${branch:-detached HEAD}"; return ;;
     esac
     if ! status=$(git -C "$root" status --porcelain --untracked-files=all); then

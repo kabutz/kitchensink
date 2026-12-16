@@ -8,7 +8,7 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
 Usage: scripts/launch-junie-agents.sh [--dry-run] [role ...]
-Roles: core ui junie-qa finance logistics manufacturing operations integration
+Roles: core ui qa finance logistics manufacturing operations integration
 Without roles, launches all eight. Planning is deliberately excluded.
 Pause existing IDE agents before running. Dry-run makes no changes.
 HELP
@@ -24,7 +24,8 @@ role_spec() {
     case "$1" in
         core)          echo 01-core-commercial.md ;;
         ui)            echo 02-ui.md ;;
-        junie-qa)      echo 03-junie-qa.md ;;
+        qa)            echo 03-qa.md ;;
+        junie-qa) fail "Role junie-qa was renamed to qa; use qa after the coordinated QA cutover" ;;
         finance)       echo 04-finance.md ;;
         logistics)     echo 05-logistics.md ;;
         manufacturing) echo 06-manufacturing.md ;;
@@ -72,13 +73,16 @@ Read AGENTS.md, specs/agents/00-shared-contract.md and specs/agents/$spec in the
 Inspect Git status, existing assignments, issue branches and requested PR corrections. Preserve all existing work; never switch or overwrite another agent's worktree. Recover the existing local/remote implementation branch for a verified incomplete active assignment belonging to your role before claiming another; inspect assignment comments and PR heads, and never create duplicate work. If existing changes or ownership are unclear, stop and report rather than discarding anything.
 If available for work, run ./scripts/assign-issue.sh $role --next from the worktree root. Follow its assignment instructions; do not claim issues by editing labels yourself. Fetch origin and start each independent issue from verified origin/master, not a prior issue branch. Re-read applicable instructions after switching branches.
 Implement only the assigned issue. Preserve AGPL-3.0-or-later licensing, AI provenance, module boundaries and the educational baseline. Run the required license checks and appropriate Java 25 Maven tests. Commit and push only your assigned issue branch, submit a PR against master and update the status according to repository policy. Never merge into master, force-push or approve your own PR.
+Before executing synchronization, fetch origin/master and verify the local script matches its integrated blob. A preserved home may contain an unsafe legacy script. If it differs, use the external temporary-file procedure in AGENTS.md section 13; never run the old script to update itself. Read current operating instructions directly from origin/master if the home cannot fast-forward.
 Once all issue changes are committed/pushed, the PR is submitted and the issue is status:review, confirm a clean worktree, return to permanent home feature/$role (a parking branch, not an implementation branch), then run ./scripts/sync-worktrees.sh --current to fetch origin/master and fast-forward where possible. Immediately obtain another independent ready issue via the dispatcher without waiting for outstanding PRs to merge. Synchronization skips dirty/active issue/divergent homes and planning; never create merge commits, force-push or hard-reset. Preserve any unique home commits. Prioritize requested review corrections at safe checkpoints, keeping only one active implementation at a time. Maintain QA independence and integration ownership as applicable to your role.
 Continue until there is no ready independent work, a maintenance hold applies, a safety or permission blocker prevents progress, or the owner instructs you to stop. If no work is ready, report it and remain on home feature/$role with a clean working tree; do not poll continuously or invent work.
 PROMPT
 }
 
 command -v git >/dev/null || fail 'git is required'
-[[ -d "$root" && $(basename -- "$root") == kitchensink ]] || fail 'Install this script under kitchensink/scripts/'
+[[ -d "$root" ]] || fail 'Cannot resolve the launcher checkout'
+# A migrated linked worktree may hold the canonical launcher before local master
+# advances. Keep sibling discovery relative to that checkout, not its basename.
 common=$(common_dir "$root") || fail 'Cannot resolve shared Git directory'
 
 # Internal worker: a separate invocation in each interactive terminal.
@@ -103,7 +107,7 @@ if [[ ${1:-} == --worker ]]; then
     exit $?
 fi
 
-all_roles=(core ui junie-qa finance logistics manufacturing operations integration)
+all_roles=(core ui qa finance logistics manufacturing operations integration)
 roles=()
 role_count=0
 dry_run=false

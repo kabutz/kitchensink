@@ -33,6 +33,8 @@
     <module>erp-platform</module>
     <module>erp-crm</module>
     <module>erp-catalog</module>
+    <module>erp-manufacturing</module>
+    <module>erp-quality</module>
     <module>erp-pricing</module>
     <module>erp-projects</module>
     <module>erp-accounting</module>
@@ -43,6 +45,7 @@
     <module>erp-quotations</module>
     <module>erp-sales</module>
     <module>erp-fulfillment</module>
+    <module>erp-service</module>
     <module>erp-subscriptions</module>
     <module>erp-receivables</module>
     <module>erp-payables</module>

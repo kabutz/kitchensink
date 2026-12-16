@@ -27,12 +27,14 @@ import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Checks concurrent order, fulfillment and billing behavior against real H2 transactions. */
+/** Checks concurrent order, reservation, return, fulfillment and billing behavior against real H2 transactions. */
 @SpringBootTest(classes = SalesTestApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:sales_concurrency;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
@@ -144,6 +146,109 @@ class SalesConcurrencyTest {
             assertEquals(new BigDecimal("1.000000"),
                     sales.order(ADMIN, 1, orderId).lines().getFirst().reservedQuantity());
         }
+    }
+
+    /** Competing return keys respect the shipped allowance; concurrent exact retries persist one authorization. */
+    @Test
+    void concurrentReturnRequestsRespectShippedLimitAndExactRetry() throws Exception {
+        long accountId = crm.createAccount(ADMIN, 1, "SA-RETURN-RACE-CUSTOMER", "Return Race Customer",
+                AccountType.ORGANIZATION, null, "SA-RETURN-RACE-CUSTOMER-ID", null);
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        catalog.createFamily(ADMIN, 1, "SA-RETURN-RACE-FAMILY", "Return Race Family");
+        catalog.createCategory(ADMIN, 1, "SA-RETURN-RACE-CATEGORY", "Return Race Category", null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long skuId = catalog.createProduct(ADMIN, 1, "SA-RETURN-RACE-SKU", "Return Race Product",
+                "SA-RETURN-RACE-FAMILY", "SA-RETURN-RACE-CATEGORY", "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "SA-RETURN-RACE-BOOK", "Return Race Book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("25.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        LocalDate date = LocalDate.of(2030, 6, 15);
+        long warehouseId = inventory.createWarehouse(ADMIN, 1, "SA-RETURN-RACE-WH", "Return Race Warehouse", null);
+        long binId = inventory.createBin(ADMIN, 1, warehouseId, "MAIN", "Main bin");
+        long receiptId = inventory.createReceipt(ADMIN, 1, "SA-RET-RACE-RCV", binId, date,
+                "One shipped unit", List.of(new StockItemRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("10.00"), null, null, List.of(), "Return-race stock")));
+        inventory.postReceipt(ADMIN, 1, receiptId);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-RETURN-RACE-ORDER", accountId, priceBookId,
+                date, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-RETURN-RACE-RESERVATION",
+                BigDecimal.ONE, date, null, null);
+        sales.fulfillReservation(ADMIN, 1, reservationId, "SA-RETURN-RACE-FULFILLMENT");
+
+        int authorizationCountBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_return_authorization "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int orderHistoryBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int auditBefore = platform.audit(ADMIN).size();
+        String firstReference = "SA-RET-RACE-A";
+        String firstKey = "SA-RET-RACE-KEY-A";
+        String secondReference = "SA-RET-RACE-B";
+        String secondKey = "SA-RET-RACE-KEY-B";
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ReturnAttempt firstAttempt;
+        ReturnAttempt secondAttempt;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> requestReturnAfterRelease(ready, start, orderId,
+                    firstReference, firstKey));
+            var second = executor.submit(() -> requestReturnAfterRelease(ready, start, orderId,
+                    secondReference, secondKey));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            firstAttempt = first.get(10, TimeUnit.SECONDS);
+            secondAttempt = second.get(10, TimeUnit.SECONDS);
+        }
+
+        assertTrue((firstAttempt.returnId() > 0) ^ (secondAttempt.returnId() > 0));
+        ReturnAttempt accepted = firstAttempt.returnId() > 0 ? firstAttempt : secondAttempt;
+        ReturnAttempt rejected = firstAttempt.returnId() > 0 ? secondAttempt : firstAttempt;
+        String acceptedReference = firstAttempt.returnId() > 0 ? firstReference : secondReference;
+        String acceptedKey = firstAttempt.returnId() > 0 ? firstKey : secondKey;
+        assertEquals("Return quantity exceeds delivered quantity less prior authorizations.",
+                rejected.failureMessage());
+        assertEquals(authorizationCountBefore + 1, jdbc.queryForObject("SELECT COUNT(*) "
+                + "FROM sales_return_authorization WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(orderHistoryBefore + 1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
+        var authorization = sales.returnAuthorization(ADMIN, 1, accepted.returnId());
+        assertEquals(acceptedReference, authorization.reference());
+        assertEquals(acceptedKey, authorization.sourceKey());
+        assertEquals(SalesReturnStatus.REQUESTED, authorization.status());
+        assertEquals(new BigDecimal("1.000000"), authorization.lines().getFirst().authorizedQuantity());
+        assertEquals(List.of(SalesReturnStatus.REQUESTED.name()), sales.returnHistory(ADMIN, 1,
+                accepted.returnId()).stream().map(event -> event.toStatus()).toList());
+
+        int orderHistoryAfterRace = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int returnHistoryAfterRace = sales.returnHistory(ADMIN, 1, accepted.returnId()).size();
+        int auditAfterRace = platform.audit(ADMIN).size();
+        CountDownLatch retryReady = new CountDownLatch(2);
+        CountDownLatch retryStart = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstRetry = executor.submit(() -> requestReturnAfterRelease(retryReady, retryStart, orderId,
+                    acceptedReference, acceptedKey));
+            var secondRetry = executor.submit(() -> requestReturnAfterRelease(retryReady, retryStart, orderId,
+                    acceptedReference, acceptedKey));
+            assertTrue(retryReady.await(5, TimeUnit.SECONDS));
+            retryStart.countDown();
+            assertEquals(accepted.returnId(), firstRetry.get(10, TimeUnit.SECONDS).returnId());
+            assertEquals(accepted.returnId(), secondRetry.get(10, TimeUnit.SECONDS).returnId());
+        }
+        assertEquals(authorizationCountBefore + 1, jdbc.queryForObject("SELECT COUNT(*) "
+                + "FROM sales_return_authorization WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(orderHistoryAfterRace, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(returnHistoryAfterRace, sales.returnHistory(ADMIN, 1, accepted.returnId()).size());
+        assertEquals(auditAfterRace, platform.audit(ADMIN).size());
+        assertEquals(1, sales.searchReturns(ADMIN, 1, "SA-RETURN-RACE-ORDER", null, 0, 10).total());
     }
 
     /** Same-key fulfillment and invoice retries create one set of effects under concurrent calls. */
@@ -330,6 +435,23 @@ class SalesConcurrencyTest {
         }
     }
 
+    /** Runs one return request after both workers reach the start gate. */
+    private ReturnAttempt requestReturnAfterRelease(CountDownLatch ready, CountDownLatch start,
+                                                    long orderId, String reference, String sourceKey)
+            throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent Sales return request was not released.");
+        }
+        try {
+            long returnId = sales.requestReturn(ADMIN, 1, orderId, reference, sourceKey,
+                    "Concurrent return request.", List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+            return new ReturnAttempt(returnId, null);
+        } catch (IllegalArgumentException expected) {
+            return new ReturnAttempt(0, expected.getMessage());
+        }
+    }
+
     private long createAfterRelease(CountDownLatch ready, CountDownLatch start,
                                     long accountId, long priceBookId, List<SalesOrderLineRequest> lines)
             throws InterruptedException {
@@ -339,5 +461,8 @@ class SalesConcurrencyTest {
         }
         return sales.createOrder(ADMIN, 1, "SA-CONCURRENT-ORDER", accountId, priceBookId,
                 LocalDate.of(2030, 6, 15), "DE", lines);
+    }
+
+    private record ReturnAttempt(long returnId, String failureMessage) {
     }
 }
