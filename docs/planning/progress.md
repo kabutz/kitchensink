@@ -7,6 +7,17 @@ Current role 03 is **QA (`qa`)**, with ownership `agent:qa`; the dated tables
 below retain their original role spelling. Follow the [QA rename rollout](qa-role-rename-rollout.md)
 before applying GitHub or host changes. Exactly eight implementation roles remain.
 
+## Canonical QA cutover — 2026-12-16
+
+PR #524 is merged; Planning applied the in-place `agent:qa` label rename after
+owner-confirmed pause. All 17 QA issue IDs and statuses/assignments/dependencies
+are preserved. The clean Mac `kitchensink-qa` / `feature/qa` home tracks merged
+`origin/master`; archives retain the #392 history. Canonical Planning tools
+prevent old label recreation. See [the verified rollout](qa-role-rename-rollout.md)
+and [after snapshot](reconciliation/2026-12-16-qa-role-after.json). Separately
+supplied Docker v7 host migration/Projects v2 role-option verification remain
+owner checks where not already completed.
+
 ## Current refresh — 2026-12-16
 
 The current queues and review gates supersede the historical publication tables

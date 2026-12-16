@@ -33,7 +33,7 @@
       "role": "08",
       "kind": "implementation",
       "objective": "Implement the owner-authorized mechanical cross-role migration in specs/extras/qa-role-rename-planning-spec.md. Exactly eight roles; responsibilities/port/QA work IDs and active/review assignments unchanged.",
-      "assessment": "Integrated source cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2. Old role is wired into dispatcher, publisher/reconciler, synchronizer, Mac launcher, specs, active docs and tests. Planning owns GitHub/Git/worktree cutover AFTER owner merges repository changes. Docker host v7 is separately supplied; no parallel package.",
+      "assessment": "Repository implementation #524 merged as 83ac13aaacf2e51f21faa8e39323d0318fa9afa8; authorized GitHub/Mac operational cutover verified. Seventeen existing QA issue/label identities and all non-ownership metadata preserved; Planning tools canonical. Docker v7 host one-time migration and Projects v2 read-scope check remain owner-side actions.",
       "spec_refs": [
         "specs/extras/qa-role-rename-planning-spec.md",
         "specs/agents/00-shared-contract.md"
