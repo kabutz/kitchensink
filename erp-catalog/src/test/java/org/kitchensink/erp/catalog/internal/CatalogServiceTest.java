@@ -372,6 +372,15 @@ class CatalogServiceTest {
         long variant = catalog.createVariant(ADMIN, 1, productId, "FILTER-2", "Filter Pump Blue", "EA",
                 TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 "", Map.of("COLOR", "BLUE"));
+        var firstProductVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 0, 1);
+        assertEquals(List.of(first), firstProductVariantPage.entries().stream().map(sku -> sku.id()).toList());
+        assertTrue(firstProductVariantPage.hasNext());
+        var lastProductVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 1, 1);
+        assertEquals(List.of(variant), lastProductVariantPage.entries().stream().map(sku -> sku.id()).toList());
+        assertFalse(lastProductVariantPage.hasNext());
+        var emptyProductVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 2, 1);
+        assertTrue(emptyProductVariantPage.entries().isEmpty());
+        assertFalse(emptyProductVariantPage.hasNext());
         var firstVariantPage = catalog.searchProductVariants(VIEWER, 1, productId, "filter", 0, 1);
         assertEquals(List.of(first), firstVariantPage.entries().stream().map(sku -> sku.id()).toList());
         assertTrue(firstVariantPage.hasNext());
