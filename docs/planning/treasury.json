@@ -102,8 +102,9 @@
       "gates": [],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-13-002",
@@ -115,7 +116,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
-      "assessment": "Current createPaymentBatch immediately records SETTLED for existing AP payments; no accepted approval/execution/cancellation contract exists. #143 import recovery is unrelated. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Merged #432 resolves compatibility only: existing SETTLED batches remain references to already-posted AP payments with no bank execution/cancellation. It does not satisfy original approval/execution/cancellation acceptance. The actual additive lifecycle/source/transaction contract is now explicitly tracked by 492; preserve all original #144 criteria and old behavior, and split actual producers before release.",
       "requirements": [
         "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -161,10 +162,13 @@
       ],
       "kind": "implementation",
       "external_depends_on": [
-        "KS-REC-035"
+        "KS-REC-085"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        492
+      ]
     },
     {
       "id": "KS-13-003",
@@ -222,7 +226,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-13-004",
@@ -280,7 +284,7 @@
       "depends_on": [],
       "gates": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     }
   ]
 }

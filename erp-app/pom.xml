@@ -29,6 +29,9 @@
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-manufacturing</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-quality</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-pricing</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
@@ -57,6 +60,9 @@
     </dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-fulfillment</artifactId><version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.kitchensink.erp</groupId><artifactId>erp-service</artifactId><version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>org.kitchensink.erp</groupId><artifactId>erp-receivables</artifactId><version>${project.version}</version>

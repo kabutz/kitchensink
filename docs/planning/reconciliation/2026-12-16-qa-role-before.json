@@ -1,0 +1,863 @@
+{
+  "repository": "kabutz/kitchensink",
+  "observed_at": "2026-12-16T11:09:51.701674+00:00",
+  "phase": "pre-cutover: no label/branch/worktree rename yet",
+  "source_sha": "cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2",
+  "work_issue": 523,
+  "role_before": "junie-qa",
+  "role_after": "qa",
+  "counts": {
+    "items": 17,
+    "open": 12,
+    "closed": 5,
+    "open_statuses": {
+      "status:ready": 1,
+      "status:in-progress": 1,
+      "status:review": 5,
+      "status:blocked": 5
+    }
+  },
+  "items": [
+    {
+      "id": "I_kwDOWOXC788AAAABo9rFWQ",
+      "number": 470,
+      "title": "[KS-REC-068] Independently verify stable trace and delivery evidence",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE8PQ",
+            "name": "status:ready"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIklRhA",
+            "name": "module:module:architecture"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABo9rA5w",
+      "number": 469,
+      "title": "[KS-REC-067] Independently verify integrated receipt-inspection boundaries",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIj2w",
+            "name": "status:in-progress"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIklRhA",
+            "name": "module:module:architecture"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABo1V7_Q",
+      "number": 392,
+      "title": "[KS-REC-038] Reproduce subscription pagination suite-order failure",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkvE1g",
+            "name": "module:module:projects"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADJCSyng",
+            "name": "priority:p0"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABo0f4IA",
+      "number": 381,
+      "title": "[KS-REC-032] Complete integrated storefront recurring billing and asset journeys",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE7Ig",
+            "name": "status:blocked"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkvE1g",
+            "name": "module:module:projects"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": [
+          {
+            "id": "I_kwDOWOXC788AAAABo1t-7w",
+            "number": 406
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoC5-ZQ",
+            "number": 210
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoCodAA",
+            "number": 32
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoA8tJw",
+            "number": 14
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABo0fkQA",
+            "number": 379
+          }
+        ]
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABo0dQGw",
+      "number": 367,
+      "title": "[KS-REC-031] Complete financially reconciled commercial and failure journeys",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE7Ig",
+            "name": "status:blocked"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkvE1g",
+            "name": "module:module:projects"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": [
+          {
+            "id": "I_kwDOWOXC788AAAABoC56xw",
+            "number": 209
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoC53Ig",
+            "number": 208
+          }
+        ]
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABo0c4PA",
+      "number": 365,
+      "title": "[KS-REC-028] Verify independent Service ticket and RMA acceptance boundaries",
+      "state": "CLOSED",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkvE1g",
+            "name": "module:module:projects"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC-pFA",
+      "number": 262,
+      "title": "[KS-QA-005] Audit and test packaged restart and migration evidence",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC-lPg",
+      "number": 261,
+      "title": "[KS-QA-004] Audit and test procurement, sales and fulfillment concurrency",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC-hYg",
+      "number": 260,
+      "title": "[KS-QA-003] Audit and test inventory reservation and rollback boundaries",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC-Wjg",
+      "number": 259,
+      "title": "[KS-QA-002] Audit and test accounting source-key replay boundaries",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC-S8g",
+      "number": 258,
+      "title": "[KS-QA-001] Audit and test platform entity-isolation boundaries",
+      "state": "CLOSED",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC8j7g",
+      "number": 238,
+      "title": "[KS-26-005] Publish acceptance and reconciliation matrices",
+      "state": "CLOSED",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEzuA",
+            "name": "priority:p2"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE1pg",
+            "name": "size:L"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIzcDrA",
+            "name": "type:documentation"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC8ZgA",
+      "number": 237,
+      "title": "[KS-26-004] Add FX, intercompany, close and failure/recovery journeys",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEzuA",
+            "name": "priority:p2"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE2uQ",
+            "name": "size:M"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE7Ig",
+            "name": "status:blocked"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": [
+          {
+            "id": "I_kwDOWOXC788AAAABo9tdyg",
+            "number": 479
+          }
+        ]
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC8V4w",
+      "number": 236,
+      "title": "[KS-26-003] Add storefront, project, subscription and asset journeys",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEzuA",
+            "name": "priority:p2"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE2uQ",
+            "name": "size:M"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE7Ig",
+            "name": "status:blocked"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": [
+          {
+            "id": "I_kwDOWOXC788AAAABo9tdyg",
+            "number": 479
+          }
+        ]
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC8SPw",
+      "number": 235,
+      "title": "[KS-26-002] Add manufacturing, quality and service acceptance journeys",
+      "state": "OPEN",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE2uQ",
+            "name": "size:M"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE7Ig",
+            "name": "status:blocked"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": [
+          {
+            "id": "I_kwDOWOXC788AAAABo1qOIQ",
+            "number": 401
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoC56xw",
+            "number": 209
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABo0e-cA",
+            "number": 377
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoC2Ufg",
+            "number": 168
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoC1wRg",
+            "number": 162
+          },
+          {
+            "id": "I_kwDOWOXC788AAAABoC1pIg",
+            "number": 160
+          }
+        ]
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoC8Ocw",
+      "number": 234,
+      "title": "[KS-26-001] Add lead-to-cash and purchase-to-pay acceptance journeys",
+      "state": "CLOSED",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE2uQ",
+            "name": "size:M"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIkzlFw",
+            "name": "module:module:acceptance-tests"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    },
+    {
+      "id": "I_kwDOWOXC788AAAABoA8VSw",
+      "number": 10,
+      "title": "[KS-20-009] Prove charge floors and exactly-once renewal recovery",
+      "state": "CLOSED",
+      "assignees": {
+        "nodes": []
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "LA_kwDOWOXC788AAAADIjExaQ",
+            "name": "module:subscriptions"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjEyjg",
+            "name": "priority:p1"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjE5hA",
+            "name": "size:test-only"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjFAZQ",
+            "name": "type:test"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIdhA",
+            "name": "agent:junie-qa"
+          },
+          {
+            "id": "LA_kwDOWOXC788AAAADIjIkzQ",
+            "name": "status:review"
+          }
+        ]
+      },
+      "blockedBy": {
+        "nodes": []
+      },
+      "blocking": {
+        "nodes": []
+      }
+    }
+  ],
+  "verified_refs": {
+    "origin/master": "cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2",
+    "feature/junie-qa": "cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2",
+    "origin/feature/junie-qa": "cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2",
+    "origin/archive/junie-qa-20261216-0700": "49e844b9b22ee13f64e45ef17f8435f08524927d",
+    "origin/archive/junie-qa-20261216-123854": "0de823d14b6541c206336175e1738aa63fcb1fd1",
+    "origin/archive/junie-qa-20261216-123916": "cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2"
+  },
+  "mac_unpublished_paths": [
+    {
+      "path": ".idea/compiler.xml",
+      "sha256": "232ea0dbabaafc1587d92a0a31f6a5c67169117bf9beb2f15220c57ebaf1a0d8"
+    },
+    {
+      "path": ".idea/encodings.xml",
+      "sha256": "1b4517407fd555c46d12030d49a362d4140736626ad310f388375a5948a6a79b"
+    }
+  ],
+  "github_configuration": {
+    "variables": [],
+    "secret_names": [],
+    "environments": [
+      "copilot"
+    ],
+    "old_home_pr_heads": [],
+    "old_home_pr_bases": [],
+    "master_ruleset_id": 29579861,
+    "master_ruleset_conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "refs/heads/master"
+        ]
+      }
+    },
+    "projects_v2": "not readable: existing token lacks read:project"
+  },
+  "legacy_reconciliation": {
+    "issue": 392,
+    "archive_commit": "49e844b9b22ee13f64e45ef17f8435f08524927d",
+    "authored_planning_commit": "c9388b2b10d9353f2ca0b89d74328aedcf5bcb4c",
+    "all_archived_work_package_ids_retained": true,
+    "genealogy_contract_requirements_and_acceptance_retained": true,
+    "action": "Preserve archives; current bounded producer plans supersede archived full files; no stale cherry-pick or merge."
+  }
+}

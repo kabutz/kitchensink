@@ -20,6 +20,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.crm;
     requires org.kitchensink.erp.catalog;
     requires org.kitchensink.erp.manufacturing;
+    requires org.kitchensink.erp.quality;
     requires org.kitchensink.erp.pricing;
     requires org.kitchensink.erp.projects;
     requires org.kitchensink.erp.accounting;
@@ -30,6 +31,7 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.quotations;
     requires org.kitchensink.erp.sales;
     requires org.kitchensink.erp.fulfillment;
+    requires org.kitchensink.erp.service;
     requires org.kitchensink.erp.subscriptions;
     requires org.kitchensink.erp.receivables;
     requires org.kitchensink.erp.payables;

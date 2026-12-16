@@ -10,6 +10,11 @@
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-app</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-platform</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-foundation</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-projects</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-assets</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-storefront</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-subscriptions</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-treasury</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.jacoco</groupId><artifactId>org.jacoco.core</artifactId><version>0.8.16</version><scope>test</scope></dependency>
   </dependencies>

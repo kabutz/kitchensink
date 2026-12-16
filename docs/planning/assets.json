@@ -68,7 +68,7 @@
       "role": "07 Operations",
       "coordination": "Small isolated correction; serialize with 002/003 in JdbcAssetService. No dependency on Finance.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-002",
@@ -106,7 +106,7 @@
       "role": "07 Operations",
       "coordination": "Competes with 001/003 for the asset calculation service and tests; not a separate parallel Operations assignment.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-003",
@@ -144,7 +144,7 @@
       "role": "07 Operations",
       "coordination": "Shares service with 001/002/004; independently verifiable against master.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-004",
@@ -182,7 +182,7 @@
       "role": "07 Operations",
       "coordination": "Service and README overlap other Operations leaves. Coordinate additive migration only if required.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-005",
@@ -228,8 +228,9 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "in-progress",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-19-006",
@@ -271,7 +272,7 @@
       ],
       "coordination": "Serialize with 005 template/handler changes; no concurrent edits to the shared shell.",
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-007",
@@ -319,10 +320,21 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "external_depends_on": [
-        "KS-REC-041"
+        "KS-REC-041",
+        "KS-REC-093",
+        "KS-REC-094",
+        "KS-REC-095",
+        "KS-REC-096"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        395,
+        508,
+        509,
+        510,
+        511
+      ]
     },
     {
       "id": "KS-19-008",
@@ -369,7 +381,10 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        29
+      ]
     },
     {
       "id": "KS-19-009",
@@ -419,7 +434,10 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        29
+      ]
     },
     {
       "id": "KS-19-010",
@@ -477,7 +495,12 @@
         "KS-23-001"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        30,
+        31,
+        207
+      ]
     },
     {
       "id": "KS-19-011",
@@ -530,7 +553,10 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        32
+      ]
     },
     {
       "id": "KS-19-012",
@@ -549,8 +575,8 @@
         "docs": 35
       },
       "depends_on": [
-        "KS-19-010",
-        "KS-19-009"
+        "KS-19-009",
+        "KS-19-010"
       ],
       "gates": [
         "No actual capitalization/posting evidence or confirmed disposal proceeds source exists; #29 is still proposed."
@@ -584,7 +610,11 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        31,
+        32
+      ]
     },
     {
       "id": "KS-19-013",
@@ -639,7 +669,12 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        31,
+        32,
+        33
+      ]
     },
     {
       "id": "KS-19-014",
@@ -684,7 +719,7 @@
       "priority": "P2",
       "role": "08",
       "collaborators": [
-        "03 Junie QA independently reviews evidence; 07 Operations verifies the guide."
+        "03 QA independently reviews evidence; 07 Operations verifies the guide."
       ],
       "coordination": [
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
@@ -692,7 +727,12 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        27,
+        263,
+        264
+      ]
     }
   ]
 }

@@ -13,7 +13,7 @@ usage() {
     cat <<'HELP'
 Usage: ./scripts/assign-issue.sh ROLE ISSUE_NUMBER [--dry-run]
        ./scripts/assign-issue.sh ROLE --next [--dry-run]
-Roles: core ui junie-qa finance logistics manufacturing operations integration
+Roles: core ui qa finance logistics manufacturing operations integration
 --next: choose highest priority (p0 first), then lowest issue number.
 --dry-run: validate and print proposed assignment; do not change GitHub.
 Exit 3: no ready issue; exit 4: role already has work in progress.
@@ -39,7 +39,8 @@ fi
 case "$role" in
     core)          spec=01-core-commercial.md ;;
     ui)            spec=02-ui.md ;;
-    junie-qa)      spec=03-junie-qa.md ;;
+    qa)            spec=03-qa.md ;;
+    junie-qa) die "Role junie-qa was renamed to qa; use ./scripts/assign-issue.sh qa. Complete the coordinated QA cutover before dispatch." ;;
     finance)       spec=04-finance.md ;;
     logistics)     spec=05-logistics.md ;;
     manufacturing) spec=06-manufacturing.md ;;
@@ -64,6 +65,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 api() { gh api --hostname github.com "$@"; }
+# Fail closed during the post-merge label cutover; never start a second QA queue.
+if [[ $role == qa ]]; then
+    ownership_labels=$(api --paginate --slurp "repos/$REPO/labels?per_page=100" | jq -ce 'add // []')
+    if jq -e 'any(.[]; .name == "agent:junie-qa")' <<< "$ownership_labels" >/dev/null; then
+        die "QA ownership cutover required: pause old claimers/publishers and rename agent:junie-qa to agent:qa in place before dispatch."
+    fi
+fi
 # Use the REST listing rather than search indexing; paginate every page.
 role_issues=$(api --method GET --paginate --slurp "repos/$REPO/issues" \
     -f state=open -f "labels=agent:$role" -f per_page=100 | jq -ce 'add // []')

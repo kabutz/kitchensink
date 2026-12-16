@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8139ca830872ba5d970bae2b1d1bd727b0f8cf10",
+  "baseline": "3a77b5b2c754cdfad08219c9b207a9f0065ed41f",
   "spec": "specs/00-architecture.md; specs/14-manufacturing.md; specs/15-quality.md; specs/23-workflow.md; specs/24-reporting.md; specs/26-end-to-end.md",
   "epic": {
     "id": "KS-REC",
@@ -86,7 +86,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-002",
@@ -140,7 +141,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-003",
@@ -194,7 +196,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-004",
@@ -248,7 +251,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-005",
@@ -302,7 +306,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-006",
@@ -357,7 +362,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-007",
@@ -412,7 +418,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-008",
@@ -467,7 +474,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-009",
@@ -522,7 +530,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-010",
@@ -576,7 +585,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-011",
@@ -630,7 +640,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-012",
@@ -685,7 +696,7 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-REC-013",
@@ -694,7 +705,7 @@
       "role": "01",
       "kind": "implementation",
       "objective": "Register current erp-service POM/JPMS/config and V16001-V16007 using integrated #384 policy. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned. Include every migration currently integrated for this module; Service includes V16006-V16007. No domain implementation or missing test pass is implied.",
-      "assessment": "PR #443 for #151 modifies the same Core root/app/JPMS/migration registration files and is unmerged. This is a material file conflict, not a Flyway configuration blocker. Resume the existing #358 branch after integration.",
+      "assessment": "Owner-merged #443 / 35ec0ed actually registers Manufacturing and fixes the documented acceptance graph. The prior material registration-file conflict is integrated. Resume the existing Service registration branch against current origin/master; preserve any unique work and use a safe fast-forward only where possible. Its own fresh/licensed-upgrade/schema proof is still required.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
@@ -735,15 +746,12 @@
         "docs": 30
       },
       "depends_on": [],
-      "external_depends_on": [
-        "KS-14-001"
-      ],
+      "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        151
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-014",
@@ -801,7 +809,10 @@
         358
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        358
+      ]
     },
     {
       "id": "KS-REC-015",
@@ -860,7 +871,10 @@
         216
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        216
+      ]
     },
     {
       "id": "KS-REC-016",
@@ -919,7 +933,11 @@
         474
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        394,
+        474
+      ]
     },
     {
       "id": "KS-REC-017",
@@ -928,7 +946,7 @@
       "role": "06",
       "kind": "implementation",
       "objective": "Implement bounded actual production-run commands only after #336 reviews and accepted physical/cost contract. Persist links to actual Inventory issue/receipt IDs in one transaction; preserve draft API and test partial runs. If this exceeds 1,000 production LOC, return for another split; do not invent WIP/cost behavior.",
-      "assessment": "Core #351 accepts Manufacturing/genealogy ownership as a proposal and Logistics #353 accepts those evidence boundaries; their separate COGS REVISE finding is not a production dependency. #336 contract is merged and actual Inventory/Fulfillment evidence readers are integrated. Remaining actual run/receipt implementation requires the accepted and merged Finance cost/WIP proposal #361 and its specific Manufacturing/Logistics/Integration decisions. It does not require the unrelated shipment-date producer.",
+      "assessment": "Merged #425 is still a PROPOSED WIP/cost contract. Integration #461 completed with REVISE: overlength source types, missing bounded journal references, movement-line provenance and stale trace wording. New Finance correction 490 must be accepted and integrated, with affected-owner cost/quantity decisions preserved; a merged proposal is not an available or accepted implementation contract.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
@@ -970,21 +988,27 @@
         "docs": 55
       },
       "depends_on": [
-        "KS-REC-018",
         "KS-REC-058",
-        "KS-REC-059",
-        "KS-REC-060"
+        "KS-REC-083",
+        "KS-REC-097",
+        "KS-REC-100"
       ],
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        361,
         459,
-        460,
-        461
+        490,
+        512,
+        515
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        459,
+        490,
+        512,
+        515
+      ]
     },
     {
       "id": "KS-REC-018",
@@ -1039,7 +1063,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-019",
@@ -1094,10 +1119,13 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-017"
+        377
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        377
+      ]
     },
     {
       "id": "KS-REC-020",
@@ -1150,7 +1178,7 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-REC-021",
@@ -1203,7 +1231,7 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-REC-022",
@@ -1252,16 +1280,20 @@
       },
       "depends_on": [
         "KS-REC-065",
-        "KS-REC-066"
+        "KS-REC-091"
       ],
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
         467,
-        468
+        506
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        467,
+        506
+      ]
     },
     {
       "id": "KS-REC-023",
@@ -1315,7 +1347,7 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-REC-024",
@@ -1372,7 +1404,10 @@
         135
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        135
+      ]
     },
     {
       "id": "KS-REC-025",
@@ -1432,7 +1467,11 @@
         475
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        207,
+        475
+      ]
     },
     {
       "id": "KS-REC-026",
@@ -1489,11 +1528,15 @@
       ],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-027",
-        207
+        207,
+        364
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        207,
+        364
+      ]
     },
     {
       "id": "KS-REC-027",
@@ -1543,12 +1586,22 @@
         "tests": 0,
         "docs": 60
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-REC-088",
+        "KS-REC-089"
+      ],
       "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_dependencies": [
+        503,
+        504
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        503,
+        504
+      ]
     },
     {
       "id": "KS-REC-028",
@@ -1602,7 +1655,7 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-REC-029",
@@ -1657,7 +1710,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-030",
@@ -1706,9 +1760,7 @@
         "docs": 35
       },
       "depends_on": [
-        "KS-REC-029",
-        "KS-REC-069",
-        "KS-REC-070"
+        "KS-REC-092"
       ],
       "external_depends_on": [
         "KS-23-001"
@@ -1716,12 +1768,14 @@
       "gates": [],
       "reconciliation_dependencies": [
         207,
-        366,
-        471,
-        472
+        507
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        207,
+        507
+      ]
     },
     {
       "id": "KS-REC-031",
@@ -1780,7 +1834,11 @@
         209
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        208,
+        209
+      ]
     },
     {
       "id": "KS-REC-032",
@@ -1843,11 +1901,18 @@
         14,
         32,
         210,
-        "KS-REC-030",
-        "KS-REC-050"
+        379,
+        406
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        14,
+        32,
+        210,
+        379,
+        406
+      ]
     },
     {
       "id": "KS-REC-033",
@@ -1901,7 +1966,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-034",
@@ -1955,7 +2021,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-035",
@@ -2009,7 +2076,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-036",
@@ -2063,7 +2131,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-037",
@@ -2117,7 +2186,7 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-REC-038",
@@ -2171,7 +2240,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-039",
@@ -2231,8 +2301,12 @@
         455,
         456
       ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        455,
+        456
+      ]
     },
     {
       "id": "KS-REC-040",
@@ -2293,8 +2367,12 @@
         457,
         458
       ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        457,
+        458
+      ]
     },
     {
       "id": "KS-REC-041",
@@ -2348,8 +2426,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-042",
@@ -2400,12 +2479,22 @@
         "tests": 0,
         "docs": 70
       },
-      "depends_on": [],
+      "depends_on": [
+        "KS-REC-086",
+        "KS-REC-087"
+      ],
       "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_dependencies": [
+        501,
+        502
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        501,
+        502
+      ]
     },
     {
       "id": "KS-REC-043",
@@ -2462,10 +2551,13 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-042"
+        396
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        396
+      ]
     },
     {
       "id": "KS-REC-044",
@@ -2517,20 +2609,25 @@
         "docs": 45
       },
       "depends_on": [
-        "KS-REC-043",
-        "KS-REC-013"
+        "KS-REC-013",
+        "KS-REC-043"
       ],
       "external_depends_on": [
         "KS-23-001"
       ],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-043",
         207,
-        "KS-REC-013"
+        358,
+        397
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        207,
+        358,
+        397
+      ]
     },
     {
       "id": "KS-REC-045",
@@ -2585,7 +2682,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-046",
@@ -2636,17 +2734,18 @@
         "docs": 45
       },
       "depends_on": [
-        "KS-REC-063",
-        "KS-REC-064"
+        "KS-REC-090"
       ],
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        465,
-        466
+        505
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        505
+      ]
     },
     {
       "id": "KS-REC-047",
@@ -2697,20 +2796,25 @@
         "docs": 45
       },
       "depends_on": [
-        "KS-REC-046",
-        "KS-REC-013"
+        "KS-REC-013",
+        "KS-REC-046"
       ],
       "external_depends_on": [
         "KS-23-001"
       ],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-046",
         207,
-        "KS-REC-013"
+        358,
+        400
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        207,
+        358,
+        400
+      ]
     },
     {
       "id": "KS-REC-048",
@@ -2765,7 +2869,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-049",
@@ -2824,7 +2929,10 @@
         483
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        483
+      ]
     },
     {
       "id": "KS-REC-050",
@@ -2886,15 +2994,23 @@
       ],
       "gates": [],
       "reconciliation_dependencies": [
-        404,
-        484,
-        485,
         207,
         208,
-        209
+        209,
+        404,
+        484,
+        485
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        207,
+        208,
+        209,
+        404,
+        484,
+        485
+      ]
     },
     {
       "id": "KS-REC-051",
@@ -2945,8 +3061,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-052",
@@ -2997,8 +3114,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-053",
@@ -3049,8 +3167,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-054",
@@ -3101,8 +3220,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-055",
@@ -3151,19 +3271,24 @@
         "docs": 45
       },
       "depends_on": [
+        "KS-REC-040",
         "KS-REC-053",
-        "KS-REC-054",
-        "KS-REC-040"
+        "KS-REC-054"
       ],
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-053",
-        "KS-REC-054",
-        "KS-REC-040"
+        394,
+        457,
+        458
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        394,
+        457,
+        458
+      ]
     },
     {
       "id": "KS-REC-056",
@@ -3217,10 +3342,13 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-055"
+        463
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        463
+      ]
     },
     {
       "id": "KS-REC-057",
@@ -3274,10 +3402,13 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-056"
+        473
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        473
+      ]
     },
     {
       "id": "KS-REC-058",
@@ -3329,7 +3460,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-059",
@@ -3380,8 +3512,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-060",
@@ -3432,8 +3565,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-061",
@@ -3484,8 +3618,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-062",
@@ -3536,8 +3671,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-063",
@@ -3588,8 +3724,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-064",
@@ -3640,8 +3777,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-065",
@@ -3694,7 +3832,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-066",
@@ -3746,8 +3885,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-067",
@@ -3800,7 +3940,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-068",
@@ -3853,7 +3994,8 @@
       "gates": [],
       "reconciliation_dependencies": [],
       "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-069",
@@ -3904,8 +4046,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-070",
@@ -3956,8 +4099,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-071",
@@ -3966,7 +4110,7 @@
       "role": "07",
       "kind": "implementation",
       "objective": "After Operations/Integration accept the integrated payroll handoff, implement the Workforce-owned posted/reversed run and reimbursement-source guards agreed by #420. Persist source journal/date/consumption evidence, exact/conflicting transitions, cancellation/reopen restrictions, replacement-snapshot semantics and entity/concurrency/rollback invariants through approved public contracts. Operations decides API/migration details during the accepted review; do not introduce a prohibited Accounting edge, Workflow substitute or journal writer. Workflow #375 requires this actual source-state capability; an approved simulation run alone is insufficient.",
-      "assessment": "Post-interruption audit at integrated 8532fe172531cb61cbc5079e4691a8e99114764e. This is a distinct revision review or missing producer handoff, not a second implementation of an existing PR. Original reviews/branches remain preserved.",
+      "assessment": "Integration review #464 is complete with REVISE, not acceptance. The merged payroll proposal has an invalid 31-character source type and unbounded journal references, and needs durable claim consumption plus mandatory posted/reversed and cancellation guards. Finance correction 491 and Operations acceptance remain prerequisites to implementing the actual Workforce source guards; do not treat simulations or proposed signatures as posted APIs.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
@@ -4006,17 +4150,24 @@
         "docs": 45
       },
       "depends_on": [
-        "KS-REC-061",
-        "KS-REC-062"
+        "KS-REC-084",
+        "KS-REC-098",
+        "KS-REC-099"
       ],
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-061",
-        "KS-REC-062"
+        491,
+        513,
+        514
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        491,
+        513,
+        514
+      ]
     },
     {
       "id": "KS-REC-072",
@@ -4068,8 +4219,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-073",
@@ -4078,7 +4230,7 @@
       "role": "08",
       "kind": "implementation",
       "objective": "After #151/#443 integrates its actual graph correction and Core KS-REC-076 records its one-row handoff, add only the acceptance-test Maven/JPMS reads needed by #236/#237 for existing Projects, Assets, Storefront, Subscriptions and Treasury public services. Spring Boot/context and the commercial reads are already integrated by #389. Update the explicitly handed-off acceptance-tests graph row with the descriptor in one commit; preserve all runtime/domain graphs, checkers and tests. Verify named-module test discovery and compilation plus relevant existing smoke; do not implement business functions or claim full financial acceptance. This issue explicitly owns erp-acceptance-tests/POM+descriptor needed for these QA assignments.",
-      "assessment": "Post-interruption audit at integrated 8532fe172531cb61cbc5079e4691a8e99114764e. This is a distinct revision review or missing producer handoff, not a second implementation of an existing PR. Original reviews/branches remain preserved.",
+      "assessment": "Manufacturing registration and the actual graph correction #151/#443 are integrated. The remaining real prerequisite is Core ownership handoff #477 for the explicitly bounded five-module QA harness reads; no duplicate graph fix or dependence on the old unmerged #389 is needed.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
@@ -4118,19 +4270,13 @@
         "tests": 50,
         "docs": 45
       },
-      "depends_on": [
-        "KS-REC-076"
-      ],
-      "external_depends_on": [
-        "KS-14-001"
-      ],
+      "depends_on": [],
+      "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        "KS-REC-076",
-        151
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-074",
@@ -4182,8 +4328,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-075",
@@ -4238,10 +4385,13 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-074"
+        478
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        478
+      ]
     },
     {
       "id": "KS-REC-076",
@@ -4292,8 +4442,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-077",
@@ -4346,8 +4497,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-078",
@@ -4400,8 +4552,9 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
-      "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-081",
@@ -4450,18 +4603,13 @@
         "tests": 0,
         "docs": 100
       },
-      "depends_on": [
-        "KS-REC-077",
-        "KS-REC-078"
-      ],
+      "depends_on": [],
       "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        "KS-REC-077",
-        "KS-REC-078"
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-079",
@@ -4516,10 +4664,13 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-081"
+        483
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        483
+      ]
     },
     {
       "id": "KS-REC-080",
@@ -4574,10 +4725,13 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [
-        "KS-REC-081"
+        483
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        483
+      ]
     },
     {
       "id": "KS-REC-082",
@@ -4628,8 +4782,965 @@
       "external_depends_on": [],
       "gates": [],
       "reconciliation_dependencies": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-083",
+      "feature": "KS-REC-F1",
+      "title": "Correct integrated WIP posting proposal from completed Integration review",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Correct the Finance-owned proposal merged in #425, reviewed at exact 9c17e99214adcf9abd51002dc65b639fc09d45bf with REVISE in #461/#361. All five MANUFACTURING-WIP-* source types exceed Accounting CODE length 20; define bounded sourceType and deterministic <=20-character journal/reversal reference with maximum-ID examples, and distinguish <=80 sourceReference. Record movement-line provenance in an owned source/result linkage because JournalLineRequest has no typed movement field. Scope the trace-availability statement to its original audit baseline; #373 is now integrated but is not production-cost authority. Preserve the accepted cumulative-cent return formula, WIP/cost/source meanings and transaction ownership. Publish one append-only documentation correction from current master (PR #425 is merged, do not resurrect it); obtain affected-owner decisions on the corrected exact revision before #377 treats the contract as accepted. No app, API or migration implementation.",
+      "assessment": "Refreshed integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed review requested correction, not approval of an available API. Original active/review assignments remain unchanged.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Correct the Finance-owned proposal merged in #425, reviewed at exact 9c17e99214adcf9abd51002dc65b639fc09d45bf with REVISE in #461/#361. All five MANUFACTURING-WIP-* source types exceed Accounting CODE length 20; define bounded sourceType and deterministic <=20-character journal/reversal reference with maximum-ID examples, and distinguish <=80 sourceReference. Record movement-line provenance in an owned source/result linkage because JournalLineRequest has no typed movement field. Scope the trace-availability statement to its original audit baseline; #373 is now integrated but is not production-cost authority. Preserve the accepted cumulative-cent return formula, WIP/cost/source meanings and transaction ownership. Publish one append-only documentation correction from current master (PR #425 is merged, do not resurrect it); obtain affected-owner decisions on the corrected exact revision before #377 treats the contract as accepted. No app, API or migration implementation."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "docs/agents/finance/finished-receipt-cost-source-proposal.md"
+      ],
+      "acceptance": [
+        "Correct the Finance-owned proposal merged in #425, reviewed at exact 9c17e99214adcf9abd51002dc65b639fc09d45bf with REVISE in #461/#361. All five MANUFACTURING-WIP-* source types exceed Accounting CODE length 20; define bounded sourceType and deterministic <=20-character journal/reversal reference with maximum-ID examples, and distinguish <=80 sourceReference. Record movement-line provenance in an owned source/result linkage because JournalLineRequest has no typed movement field. Scope the trace-availability statement to its original audit baseline; #373 is now integrated but is not production-cost authority. Preserve the accepted cumulative-cent return formula, WIP/cost/source meanings and transaction ownership. Publish one append-only documentation correction from current master (PR #425 is merged, do not resurrect it); obtain affected-owner decisions on the corrected exact revision before #377 treats the contract as accepted. No app, API or migration implementation.",
+        "Record exact revised SHA and affected-owner accept/revise evidence. No application implementation or completion claim for downstream full acceptance."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 130
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-084",
+      "feature": "KS-REC-F1",
+      "title": "Correct payroll contract identifiers and durable consumption boundaries",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Correct the merged #420 proposal from Integration REVISE #464/#354. Replace the 31-character reimbursement sourceType with a valid <=20 CODE; bind journal/reversal references to fields and deterministic <=20 encoding without truncation, preserve <=80 sourceReference. Specify mandatory Workforce POSTED/REVERSED journal/date markers, claim-level entity+claim consumption and reversal/replacement policy, guarded post-versus-cancel/reopen and affected-row checks, all joining one REQUIRED Workflow transaction. Require rollback when Accounting succeeds but source/claim update fails, plus races and exact/conflicting retries. Publish a documentation correction from current master and re-request Operations/Integration acceptance; preserve current non-posting simulations and #475/#375 as separate actual producers/consumer. Do not edit app code or invent available APIs.",
+      "assessment": "Refreshed integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed review requested correction, not approval of an available API. Original active/review assignments remain unchanged.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Correct the merged #420 proposal from Integration REVISE #464/#354. Replace the 31-character reimbursement sourceType with a valid <=20 CODE; bind journal/reversal references to fields and deterministic <=20 encoding without truncation, preserve <=80 sourceReference. Specify mandatory Workforce POSTED/REVERSED journal/date markers, claim-level entity+claim consumption and reversal/replacement policy, guarded post-versus-cancel/reopen and affected-row checks, all joining one REQUIRED Workflow transaction. Require rollback when Accounting succeeds but source/claim update fails, plus races and exact/conflicting retries. Publish a documentation correction from current master and re-request Operations/Integration acceptance; preserve current non-posting simulations and #475/#375 as separate actual producers/consumer. Do not edit app code or invent available APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "docs/agents/finance/payroll-expense-posting-proposal.md"
+      ],
+      "acceptance": [
+        "Correct the merged #420 proposal from Integration REVISE #464/#354. Replace the 31-character reimbursement sourceType with a valid <=20 CODE; bind journal/reversal references to fields and deterministic <=20 encoding without truncation, preserve <=80 sourceReference. Specify mandatory Workforce POSTED/REVERSED journal/date markers, claim-level entity+claim consumption and reversal/replacement policy, guarded post-versus-cancel/reopen and affected-row checks, all joining one REQUIRED Workflow transaction. Require rollback when Accounting succeeds but source/claim update fails, plus races and exact/conflicting retries. Publish a documentation correction from current master and re-request Operations/Integration acceptance; preserve current non-posting simulations and #475/#375 as separate actual producers/consumer. Do not edit app code or invent available APIs.",
+        "Record exact revised SHA and affected-owner accept/revise evidence. No application implementation or completion claim for downstream full acceptance."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 130
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-085",
+      "feature": "KS-REC-F1",
+      "title": "Define executable Treasury batch lifecycle while preserving reference batches",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Complete the missing lifecycle contract required by original #144 after merged #432 compatibility decision. Existing createPaymentBatch remains immediate SETTLED references to already-posted AP payments, permits cross-batch reference reuse and performs no payment/GL execution. Preserve that API and immutable rows. Propose the actual additive approval/execution/cancellation/reversal capability needed by original spec13 acceptance, with fully qualified public command/DTO shapes, real unpaid/payment source authority, state transitions, authorization, amount/currency grouping, reuse/reservation, exact/conflicting retry, same-transaction posting/recovery and migration ownership. Seek affected Finance/Integration/Core decisions; escalate only irreconcilable business choices. Publish the bounded producer/orchestration implementation slices before #144 is released; do not silently narrow #144 to reference-only verification or implement a second AP/journal authority. No app code in this decision.",
+      "assessment": "Refreshed integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed review requested correction, not approval of an available API. Original active/review assignments remain unchanged.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Complete the missing lifecycle contract required by original #144 after merged #432 compatibility decision. Existing createPaymentBatch remains immediate SETTLED references to already-posted AP payments, permits cross-batch reference reuse and performs no payment/GL execution. Preserve that API and immutable rows. Propose the actual additive approval/execution/cancellation/reversal capability needed by original spec13 acceptance, with fully qualified public command/DTO shapes, real unpaid/payment source authority, state transitions, authorization, amount/currency grouping, reuse/reservation, exact/conflicting retry, same-transaction posting/recovery and migration ownership. Seek affected Finance/Integration/Core decisions; escalate only irreconcilable business choices. Publish the bounded producer/orchestration implementation slices before #144 is released; do not silently narrow #144 to reference-only verification or implement a second AP/journal authority. No app code in this decision."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "specs/13-treasury.md",
+        "docs/agents/finance/payment-batch-lifecycle-compatibility.md",
+        "erp-treasury/src/main/java"
+      ],
+      "acceptance": [
+        "Complete the missing lifecycle contract required by original #144 after merged #432 compatibility decision. Existing createPaymentBatch remains immediate SETTLED references to already-posted AP payments, permits cross-batch reference reuse and performs no payment/GL execution. Preserve that API and immutable rows. Propose the actual additive approval/execution/cancellation/reversal capability needed by original spec13 acceptance, with fully qualified public command/DTO shapes, real unpaid/payment source authority, state transitions, authorization, amount/currency grouping, reuse/reservation, exact/conflicting retry, same-transaction posting/recovery and migration ownership. Seek affected Finance/Integration/Core decisions; escalate only irreconcilable business choices. Publish the bounded producer/orchestration implementation slices before #144 is released; do not silently narrow #144 to reference-only verification or implement a second AP/journal authority. No app code in this decision.",
+        "Record exact revised SHA and affected-owner accept/revise evidence. No application implementation or completion claim for downstream full acceptance."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 130
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "in-progress",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-086",
+      "feature": "KS-REC-F1",
+      "title": "Review Workforce appointment proposal timezone and composition",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Review the Operations proposal recorded on #396 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Core must ACCEPT or REVISE mutable entity-zone versus existing local shift interpretation, DST gap/overlap/offset rules, immutable appointment instant snapshots and allowed Workflow composition. Workforce owns appointments, Service owns tickets; generic shifts and caller snapshots are not bookings. No implementation or invented interfaces. Record precise decision on #396; do not make #397/#398 ready merely for completing this review.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the Operations proposal recorded on #396 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Core must ACCEPT or REVISE mutable entity-zone versus existing local shift interpretation, DST gap/overlap/offset rules, immutable appointment instant snapshots and allowed Workflow composition. Workforce owns appointments, Service owns tickets; generic shifts and caller snapshots are not bookings. No implementation or invented interfaces. Record precise decision on #396; do not make #397/#398 ready merely for completing this review."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #396 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review the Operations proposal recorded on #396 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Core must ACCEPT or REVISE mutable entity-zone versus existing local shift interpretation, DST gap/overlap/offset rules, immutable appointment instant snapshots and allowed Workflow composition. Workforce owns appointments, Service owns tickets; generic shifts and caller snapshots are not bookings. No implementation or invented interfaces. Record precise decision on #396; do not make #397/#398 ready merely for completing this review.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
       "reconciliation_status": "ready",
-      "reconciliation_observed_at": "2026-12-16T05:05:53Z"
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-087",
+      "feature": "KS-REC-F1",
+      "title": "Review Workforce appointment source and Workflow ownership",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Review the Operations proposal on #396 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE opaque Service-ticket identity and eligibility, trusted skill source, multiple-appointment policy, entity/key namespace, Workflow relationship persistence, transaction/rollback and recovery. No direct Service-to-Workforce edge; generic shifts and caller snapshots are not bookings. Record explicit decision on #396. #397/#398 remain implementation gates until contract acceptance and actual APIs.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review the Operations proposal on #396 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE opaque Service-ticket identity and eligibility, trusted skill source, multiple-appointment policy, entity/key namespace, Workflow relationship persistence, transaction/rollback and recovery. No direct Service-to-Workforce edge; generic shifts and caller snapshots are not bookings. Record explicit decision on #396. #397/#398 remain implementation gates until contract acceptance and actual APIs."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #396 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review the Operations proposal on #396 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE opaque Service-ticket identity and eligibility, trusted skill source, multiple-appointment policy, entity/key namespace, Workflow relationship persistence, transaction/rollback and recovery. No direct Service-to-Workforce edge; generic shifts and caller snapshots are not bookings. Record explicit decision on #396. #397/#398 remain implementation gates until contract acceptance and actual APIs.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-088",
+      "feature": "KS-REC-F1",
+      "title": "Review Projects Workforce approval evidence and composition",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Review Operations proposal on #364 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE using one Workforce record ID for Projects source document/line identity, whether approved status plus decidedBy suffices or a durable approval-event reference is required, actor permissions and allowed Workflow composition. Do not fabricate approval references. Projects snapshots remain imports, not approval authority; retain #378/#207 blocked until actual prerequisites.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review Operations proposal on #364 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE using one Workforce record ID for Projects source document/line identity, whether approved status plus decidedBy suffices or a durable approval-event reference is required, actor permissions and allowed Workflow composition. Do not fabricate approval references. Projects snapshots remain imports, not approval authority; retain #378/#207 blocked until actual prerequisites."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #364 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review Operations proposal on #364 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE using one Workforce record ID for Projects source document/line identity, whether approved status plus decidedBy suffices or a durable approval-event reference is required, actor permissions and allowed Workflow composition. Do not fabricate approval references. Projects snapshots remain imports, not approval authority; retain #378/#207 blocked until actual prerequisites.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-089",
+      "feature": "KS-REC-F1",
+      "title": "Review Projects Workforce import transaction and reversals",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Review Operations proposal on #364 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE Workflow verification of Workforce APPROVED sources, stable identity/retry conflicts, original-amount reversal correlation, lack of expense-correction producer, authorization and shared transaction/rollback. Projects owns immutable cost snapshots, Workforce owns approval and reversal. No foreign tables, fabricated approval references or actual Workflow availability. Record decision on #364.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review Operations proposal on #364 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE Workflow verification of Workforce APPROVED sources, stable identity/retry conflicts, original-amount reversal correlation, lack of expense-correction producer, authorization and shared transaction/rollback. Projects owns immutable cost snapshots, Workforce owns approval and reversal. No foreign tables, fabricated approval references or actual Workflow availability. Record decision on #364."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #364 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review Operations proposal on #364 at integrated 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. ACCEPT or REVISE Workflow verification of Workforce APPROVED sources, stable identity/retry conflicts, original-amount reversal correlation, lack of expense-correction producer, authorization and shared transaction/rollback. Projects owns immutable cost snapshots, Workforce owns approval and reversal. No foreign tables, fabricated approval references or actual Workflow availability. Record decision on #364.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-090",
+      "feature": "KS-REC-F1",
+      "title": "Correct integrated Service billable-source contract from owner reviews",
+      "role": "06",
+      "kind": "decision",
+      "objective": "Publish an append-only documentation correction to merged #421 service-ticket-contract.md from completed Finance #465 and Integration #466 REVISE, exact blob 18ad31da0ca532b7e7a27fb3c2c1c39b1e7e6862 at 3a77b5b. Establish authoritative approved customer labor/parts price source (caller estimate and FIFO cost are insufficient), immutable bill-to country/address, invoice-date tax authority, functional-currency equality or explicitly gated FX, distinct SERVICE invoice source with immutable billable-work-ID idempotency, and one REQUIRED Workflow transaction covering source/draft/post/link with retry/recovery. Preserve zero-charge/no-invoice, eligibility versus coverage authorization and Receivables-owned corrections. Record unavailable producers as explicit residual gates, not speculative available APIs. Request exact corrected-revision Finance/Integration acceptance; #400/#401 remain blocked.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Publish an append-only documentation correction to merged #421 service-ticket-contract.md from completed Finance #465 and Integration #466 REVISE, exact blob 18ad31da0ca532b7e7a27fb3c2c1c39b1e7e6862 at 3a77b5b. Establish authoritative approved customer labor/parts price source (caller estimate and FIFO cost are insufficient), immutable bill-to country/address, invoice-date tax authority, functional-currency equality or explicitly gated FX, distinct SERVICE invoice source with immutable billable-work-ID idempotency, and one REQUIRED Workflow transaction covering source/draft/post/link with retry/recovery. Preserve zero-charge/no-invoice, eligibility versus coverage authorization and Receivables-owned corrections. Record unavailable producers as explicit residual gates, not speculative available APIs. Request exact corrected-revision Finance/Integration acceptance; #400/#401 remain blocked."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #399 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Publish an append-only documentation correction to merged #421 service-ticket-contract.md from completed Finance #465 and Integration #466 REVISE, exact blob 18ad31da0ca532b7e7a27fb3c2c1c39b1e7e6862 at 3a77b5b. Establish authoritative approved customer labor/parts price source (caller estimate and FIFO cost are insufficient), immutable bill-to country/address, invoice-date tax authority, functional-currency equality or explicitly gated FX, distinct SERVICE invoice source with immutable billable-work-ID idempotency, and one REQUIRED Workflow transaction covering source/draft/post/link with retry/recovery. Preserve zero-charge/no-invoice, eligibility versus coverage authorization and Receivables-owned corrections. Record unavailable producers as explicit residual gates, not speculative available APIs. Request exact corrected-revision Finance/Integration acceptance; #400/#401 remain blocked.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-091",
+      "feature": "KS-REC-F1",
+      "title": "Correct Inventory quality-hold receipt and disposition boundary",
+      "role": "05",
+      "kind": "decision",
+      "objective": "Publish append-only documentation correction to merged #412 Inventory hold proposal from Integration #468 REVISE, exact blob 8a1d61cf56ea990e6276af23cfe82dbe995c6f5c at 3a77b5b. Specify concrete atomic pre-commit receipt/plan/hold entrypoint and guard the direct receipt-post route; separate authorized release disposition from SAMPLE_ACCEPTABLE; handle every serial in multi-serial lines deterministically/atomically; refresh actual integrated Quality/Inventory graph statement. Preserve held-aware available=onHand-reserved-held, Inventory-owned quantity/cost, exact retry, entity scope and separate scrap. Obtain affected-owner acceptance of corrected revision. No app implementation; #376/#160 stay blocked.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Publish append-only documentation correction to merged #412 Inventory hold proposal from Integration #468 REVISE, exact blob 8a1d61cf56ea990e6276af23cfe82dbe995c6f5c at 3a77b5b. Specify concrete atomic pre-commit receipt/plan/hold entrypoint and guard the direct receipt-post route; separate authorized release disposition from SAMPLE_ACCEPTABLE; handle every serial in multi-serial lines deterministically/atomically; refresh actual integrated Quality/Inventory graph statement. Preserve held-aware available=onHand-reserved-held, Inventory-owned quantity/cost, exact retry, entity scope and separate scrap. Obtain affected-owner acceptance of corrected revision. No app implementation; #376/#160 stay blocked."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #356 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Publish append-only documentation correction to merged #412 Inventory hold proposal from Integration #468 REVISE, exact blob 8a1d61cf56ea990e6276af23cfe82dbe995c6f5c at 3a77b5b. Specify concrete atomic pre-commit receipt/plan/hold entrypoint and guard the direct receipt-post route; separate authorized release disposition from SAMPLE_ACCEPTABLE; handle every serial in multi-serial lines deterministically/atomically; refresh actual integrated Quality/Inventory graph statement. Preserve held-aware available=onHand-reserved-held, Inventory-owned quantity/cost, exact retry, entity scope and separate scrap. Obtain affected-owner acceptance of corrected revision. No app implementation; #376/#160 stay blocked.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-092",
+      "feature": "KS-REC-F1",
+      "title": "Resolve subscription invoice classification and net-tax contract",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Correct merged #429 subscription invoice proposal after completed Core #471 and Integration #472 REVISE at blob f5a5cdaf99aa372de49f240bc733b1d16ff22ebc. Finance/Receivables must explicitly accept MANUAL as generic non-Sales classification or propose a separately owned approved type change; do not silently add an enum. Resolve pre-tax/net amount interpretation, exclusive tax rule and explicit country/category/date inputs, acknowledging Pricing selects by entity/category/date, not country. Core requires Subscriptions API documentation of net basis before consumer readiness: retain a separate bounded producer follow-up, not a fictional existing API. Preserve accepted read-only identity, entity/customer/currency guards, Workflow consumption/retry/credit boundary. Publish doc correction and exact-owner acceptance; #379/#210 remain blocked.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Correct merged #429 subscription invoice proposal after completed Core #471 and Integration #472 REVISE at blob f5a5cdaf99aa372de49f240bc733b1d16ff22ebc. Finance/Receivables must explicitly accept MANUAL as generic non-Sales classification or propose a separately owned approved type change; do not silently add an enum. Resolve pre-tax/net amount interpretation, exclusive tax rule and explicit country/category/date inputs, acknowledging Pricing selects by entity/category/date, not country. Core requires Subscriptions API documentation of net basis before consumer readiness: retain a separate bounded producer follow-up, not a fictional existing API. Preserve accepted read-only identity, entity/customer/currency guards, Workflow consumption/retry/credit boundary. Publish doc correction and exact-owner acceptance; #379/#210 remain blocked."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #366 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Correct merged #429 subscription invoice proposal after completed Core #471 and Integration #472 REVISE at blob f5a5cdaf99aa372de49f240bc733b1d16ff22ebc. Finance/Receivables must explicitly accept MANUAL as generic non-Sales classification or propose a separately owned approved type change; do not silently add an enum. Resolve pre-tax/net amount interpretation, exclusive tax rule and explicit country/category/date inputs, acknowledging Pricing selects by entity/category/date, not country. Core requires Subscriptions API documentation of net basis before consumer readiness: retain a separate bounded producer follow-up, not a fictional existing API. Preserve accepted read-only identity, entity/customer/currency guards, Workflow consumption/retry/credit boundary. Publish doc correction and exact-owner acceptance; #379/#210 remain blocked.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-093",
+      "feature": "KS-REC-F1",
+      "title": "Re-review corrected asset proposal as Core",
+      "role": "01",
+      "kind": "decision",
+      "objective": "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. Prior acceptance of 89b0260 is not acceptance of this correction. ACCEPT or REVISE graph/registration, additive migration ordering and source-identity ownership; distinguish confirmDisposal non-posting evidence and the separately missing positive-proceeds source from journal authority. Record decision on #29. No app code or registration; proposed API unavailable until accepted and implemented.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. Prior acceptance of 89b0260 is not acceptance of this correction. ACCEPT or REVISE graph/registration, additive migration ordering and source-identity ownership; distinguish confirmDisposal non-posting evidence and the separately missing positive-proceeds source from journal authority. Record decision on #29. No app code or registration; proposed API unavailable until accepted and implemented."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #29 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. Prior acceptance of 89b0260 is not acceptance of this correction. ACCEPT or REVISE graph/registration, additive migration ordering and source-identity ownership; distinguish confirmDisposal non-posting evidence and the separately missing positive-proceeds source from journal authority. Record decision on #29. No app code or registration; proposed API unavailable until accepted and implemented.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-094",
+      "feature": "KS-REC-F1",
+      "title": "Re-review corrected asset transaction contract as Integration",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. ACCEPT or REVISE corrected <=20 source types, Workflow invoice gate/line capacity/per-asset identity, non-posting confirmDisposal identity, separate immutable positive-proceeds evidence, zero-proceeds path and atomic rollback/reversal. Prior REVISE on89b0260 remains historical. Record exact decision on #29; no posted API or Workflow availability inferred.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. ACCEPT or REVISE corrected <=20 source types, Workflow invoice gate/line capacity/per-asset identity, non-posting confirmDisposal identity, separate immutable positive-proceeds evidence, zero-proceeds path and atomic rollback/reversal. Prior REVISE on89b0260 remains historical. Record exact decision on #29; no posted API or Workflow availability inferred."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #29 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. ACCEPT or REVISE corrected <=20 source types, Workflow invoice gate/line capacity/per-asset identity, non-posting confirmDisposal identity, separate immutable positive-proceeds evidence, zero-proceeds path and atomic rollback/reversal. Prior REVISE on89b0260 remains historical. Record exact decision on #29; no posted API or Workflow availability inferred.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-095",
+      "feature": "KS-REC-F1",
+      "title": "Re-review corrected asset source contract as Operations",
+      "role": "07",
+      "kind": "decision",
+      "objective": "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. ACCEPT or REVISE AssetDisposalPreview.id operational evidence, explicit zero-proceeds semantics versus separate positive proceeds due evidence, immutable asset/source/journal links, event/cost-center histories and required source-owned posted status. Preserve existing non-posting Assets behavior. Record exact decision on #29; prior #349 REVISE remains intact; no app implementation.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. ACCEPT or REVISE AssetDisposalPreview.id operational evidence, explicit zero-proceeds semantics versus separate positive proceeds due evidence, immutable asset/source/journal links, event/cost-center histories and required source-owned posted status. Preserve existing non-posting Assets behavior. Record exact decision on #29; prior #349 REVISE remains intact; no app implementation."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #29 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. ACCEPT or REVISE AssetDisposalPreview.id operational evidence, explicit zero-proceeds semantics versus separate positive proceeds due evidence, immutable asset/source/journal links, event/cost-center histories and required source-owned posted status. Preserve existing non-posting Assets behavior. Record exact decision on #29; prior #349 REVISE remains intact; no app implementation.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-096",
+      "feature": "KS-REC-F1",
+      "title": "Re-accept corrected asset posting semantics as Finance",
+      "role": "04",
+      "kind": "decision",
+      "objective": "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. Explicitly ACCEPT or REVISE bounded Accounting source identifiers, balanced zero-proceeds example, separate positive proceeds obligation source, split AP-line capacity and no duplicate AP/tax. Prior Finance acceptance applied to89b0260 only. Record decision on #29, preserve missing proceeds producer and actual mapping/source implementations as separate gates. Review only; no app or financial policy guessed.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. Explicitly ACCEPT or REVISE bounded Accounting source identifiers, balanced zero-proceeds example, separate positive proceeds obligation source, split AP-line capacity and no duplicate AP/tax. Prior Finance acceptance applied to89b0260 only. Record decision on #29, preserve missing proceeds producer and actual mapping/source implementations as separate gates. Review only; no app or financial policy guessed."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #29 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #409 exact c90e4ac5dda8b4a87b49e9a8fc4b84c29465c8ec. Explicitly ACCEPT or REVISE bounded Accounting source identifiers, balanced zero-proceeds example, separate positive proceeds obligation source, split AP-line capacity and no duplicate AP/tax. Prior Finance acceptance applied to89b0260 only. Record decision on #29, preserve missing proceeds producer and actual mapping/source implementations as separate gates. Review only; no app or financial policy guessed.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-097",
+      "feature": "KS-REC-F1",
+      "title": "Review corrected WIP contract as Integration",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Review PR #498 exact 0c1592b5c7a2c928881870fcf3bf1ba732096db5 correcting #490. ACCEPT or REVISE bounded <=20 source types and deterministic journal/reversal references versus <=80 sourceReference, maximum IDs, owned movement-line provenance, source/link transaction and trace baseline. Preserve accepted cumulative-cent return/cost semantics. Record decision on #361; prior #461 REVISE is not acceptance of this SHA. No implementation or availability claim.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #498 exact 0c1592b5c7a2c928881870fcf3bf1ba732096db5 correcting #490. ACCEPT or REVISE bounded <=20 source types and deterministic journal/reversal references versus <=80 sourceReference, maximum IDs, owned movement-line provenance, source/link transaction and trace baseline. Preserve accepted cumulative-cent return/cost semantics. Record decision on #361; prior #461 REVISE is not acceptance of this SHA. No implementation or availability claim."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #361 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #498 exact 0c1592b5c7a2c928881870fcf3bf1ba732096db5 correcting #490. ACCEPT or REVISE bounded <=20 source types and deterministic journal/reversal references versus <=80 sourceReference, maximum IDs, owned movement-line provenance, source/link transaction and trace baseline. Preserve accepted cumulative-cent return/cost semantics. Record decision on #361; prior #461 REVISE is not acceptance of this SHA. No implementation or availability claim.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-098",
+      "feature": "KS-REC-F1",
+      "title": "Review corrected payroll source contract as Integration",
+      "role": "08",
+      "kind": "decision",
+      "objective": "Review PR #500 exact 8ac261930a364b3d291649426655ff0d9aaef924 correcting #491. ACCEPT or REVISE bounded identifiers/references, mandatory source-owned POSTED/REVERSED journal/date markers, unique durable entity+claim consumption retained after reversal, linked replacement claims, exact affected-row transition guards and REQUIRED rollback/race evidence. Record exact decision on #354; prior #464 REVISE remains historical. No API availability or implementation.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #500 exact 8ac261930a364b3d291649426655ff0d9aaef924 correcting #491. ACCEPT or REVISE bounded identifiers/references, mandatory source-owned POSTED/REVERSED journal/date markers, unique durable entity+claim consumption retained after reversal, linked replacement claims, exact affected-row transition guards and REQUIRED rollback/race evidence. Record exact decision on #354; prior #464 REVISE remains historical. No API availability or implementation."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #354 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #500 exact 8ac261930a364b3d291649426655ff0d9aaef924 correcting #491. ACCEPT or REVISE bounded identifiers/references, mandatory source-owned POSTED/REVERSED journal/date markers, unique durable entity+claim consumption retained after reversal, linked replacement claims, exact affected-row transition guards and REQUIRED rollback/race evidence. Record exact decision on #354; prior #464 REVISE remains historical. No API availability or implementation.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-099",
+      "feature": "KS-REC-F1",
+      "title": "Review corrected payroll source contract as Operations",
+      "role": "07",
+      "kind": "decision",
+      "objective": "Review PR #500 exact 8ac261930a364b3d291649426655ff0d9aaef924. ACCEPT or REVISE source-owned posted/reversed journal/date markers, claim consumption/replacement policy, cancel/reopen/new-period guards, affected-row checks and lock/rollback/race semantics. Record decision on #354; preserve #462 prior REVISE and #475 actual source implementation. Existing simulations remain non-posting; review only.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #500 exact 8ac261930a364b3d291649426655ff0d9aaef924. ACCEPT or REVISE source-owned posted/reversed journal/date markers, claim consumption/replacement policy, cancel/reopen/new-period guards, affected-row checks and lock/rollback/race semantics. Record decision on #354; preserve #462 prior REVISE and #475 actual source implementation. Existing simulations remain non-posting; review only."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #354 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #500 exact 8ac261930a364b3d291649426655ff0d9aaef924. ACCEPT or REVISE source-owned posted/reversed journal/date markers, claim consumption/replacement policy, cancel/reopen/new-period guards, affected-row checks and lock/rollback/race semantics. Record decision on #354; preserve #462 prior REVISE and #475 actual source implementation. Existing simulations remain non-posting; review only.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-REC-100",
+      "feature": "KS-REC-F1",
+      "title": "Review corrected WIP cost contract as Logistics",
+      "role": "05",
+      "kind": "decision",
+      "objective": "Review PR #498 exact 0c1592b5c7a2c928881870fcf3bf1ba732096db5. ACCEPT or REVISE Inventory-owned movement-line provenance and quantity/cost meaning, cumulative-cent consumption/return examples and bounded source identities; distinguish genealogy trace from production cost authority. Record decision on #361; preserve original #460 review evidence and Manufacturing #459 review. No app implementation.",
+      "assessment": "Current integrated baseline 3a77b5b2c754cdfad08219c9b207a9f0065ed41f. Completed reviews are REVISE or require acceptance of an actual published proposal; no pending proposal is integrated application functionality.",
+      "spec_refs": [
+        "specs/00-architecture.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Review PR #498 exact 0c1592b5c7a2c928881870fcf3bf1ba732096db5. ACCEPT or REVISE Inventory-owned movement-line provenance and quantity/cost meaning, cumulative-cent consumption/return examples and bounded source identities; distinguish genealogy trace from production cost authority. Record decision on #361; preserve original #460 review evidence and Manufacturing #459 review. No app implementation."
+      ],
+      "preserve": [
+        "Java 25, JPMS, H2 and existing public behavior",
+        "Distinguish proposed/accepted contracts from available implementations"
+      ],
+      "exclude": [
+        "No implementation changes for review-only tasks; no duplicate implementation branches or self-approval.",
+        "No foreign-table access, speculative adapter, force-push, master merge or rewritten migration."
+      ],
+      "coordination": [
+        "Use the dispatcher. Review-only tasks record exact tested/source SHA and accept/revise evidence in the owning GitHub issue; no shared-file editing is required."
+      ],
+      "modules": [
+        "module:architecture"
+      ],
+      "files": [
+        "GitHub issue #361 and cited exact proposal revision (owned review/correction only)"
+      ],
+      "acceptance": [
+        "Review PR #498 exact 0c1592b5c7a2c928881870fcf3bf1ba732096db5. ACCEPT or REVISE Inventory-owned movement-line provenance and quantity/cost meaning, cumulative-cent consumption/return examples and bounded source identities; distinguish genealogy trace from production cost authority. Record decision on #361; preserve original #460 review evidence and Manufacturing #459 review. No app implementation.",
+        "Record exact reviewed/corrected SHA, ACCEPT/REVISE and concrete residual gates. Preserve active/review assignments and all original acceptance criteria."
+      ],
+      "regressions": [
+        "Review observable contracts and existing tests; add independent reproductions only for confirmed gaps, preserve passing tests."
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 0,
+        "tests": 0,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }
