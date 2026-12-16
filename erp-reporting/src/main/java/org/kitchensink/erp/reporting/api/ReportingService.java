@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.reporting.api;
+
+import java.time.LocalDate;
+import org.kitchensink.erp.foundation.api.Actor;
+
+/** Read-only financial dashboard queries composed from Platform and Accounting. */
+public interface ReportingService {
+    /**
+     * Reads one entity's profit-and-loss and balance-sheet statements consistently.
+     * The P&amp;L range is inclusive; the balance sheet is inclusive through {@code asOf}.
+     * Its {@code CURRENT-RESULT} row is cumulative through {@code asOf}, not bounded
+     * by the selected P&amp;L range.
+     *
+     * @param actor selected persona requesting the report
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive P&amp;L start date
+     * @param endsOn inclusive P&amp;L end date, not after {@code asOf}
+     * @param asOf inclusive balance-sheet date
+     * @return immutable entity and source statement values in functional currency
+     * @throws IllegalArgumentException if a date is missing or the date range is invalid
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    FinancialDashboard financialDashboard(Actor actor, long entityId,
+                                          LocalDate startsOn, LocalDate endsOn,
+                                          LocalDate asOf);
+}

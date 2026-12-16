@@ -5,3 +5,8 @@ version = 1
 path = ["docs/planning/*.json", "docs/planning/reconciliation/*.json", "docs/planning/fixtures/*.json", "docs/screenshots/*.png", "docs/planning/__pycache__/*.pyc", ".idea/kitchensink.iml", "ui.txt", "specs/ui-reference/components.png", "specs/ui-reference/dashboard.png", "specs/ui-reference/design-system.png"]
 precedence = "aggregate"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["erp-reporting/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"]
+precedence = "aggregate"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
