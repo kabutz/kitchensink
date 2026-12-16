@@ -17,7 +17,7 @@ CATEGORIES = ("production", "tests", "docs")
 KINDS = ("implementation", "test", "documentation", "decision")
 ID = re.compile(r"KS-[A-Z0-9-]+")
 ROLE_AGENTS = dict(zip(("01", "02", "03", "04", "05", "06", "07", "08"),
-                       ("core", "ui", "junie-qa", "finance", "logistics", "manufacturing", "operations", "integration")))
+                       ("core", "ui", "qa", "finance", "logistics", "manufacturing", "operations", "integration")))
 
 
 def validate(p):
@@ -190,6 +190,8 @@ def publish(p, gh, map_path):
 
     counts = dict(created=0, reused=0, parent_links_added=0, dependencies_added=0, labels_created=0)
     labels = {r["name"] for r in gh.api("labels?per_page=100", pages=True)}
+    if "agent:junie-qa" in labels:
+        raise ValueError("QA ownership cutover required: pause publishers/claimers and rename the existing agent:junie-qa label in place; do not create a second QA label")
     colors = {"priority": "B60205", "type": "5319E7", "status": "0E8A16", "module": "0052CC",
               "size": "536B80", "agent": "1D76DB"}
     for name in sorted({name for x in records for name in x["labels"]} - labels):

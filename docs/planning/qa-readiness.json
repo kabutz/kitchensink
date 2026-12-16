@@ -58,7 +58,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -114,7 +114,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -172,7 +172,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -230,7 +230,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -288,7 +288,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"

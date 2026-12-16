@@ -197,7 +197,7 @@
       "acceptance": ["A real admin creates or loads a fictional acquisition source, capitalizes, depreciates, transfers, impairs and disposes; verify exact account totals and zero explained difference at prescribed checkpoints.", "Force an unavailable mapping/closed-period failure, show no partial effects, correct it and retry. Restart on the same file and replay source IDs: no extra journals, history or charges. Viewer cannot post or see financial detail."],
       "regressions": ["Real HTTP with cookies/CSRF, fresh and restarted file H2, local templates/assets, isolated fixture, named Java modules, release gates retained. Mark only the asset half of E2E-07 covered."],
       "preserve": "Existing Subscriptions and other packaged checks; one temporary DB per scenario.", "exclude": "Payroll acceptance, test count padding, bulk demo profile and unverified claims about all business coverage.",
-      "priority": "P2", "role": "08 Integration", "collaborators": ["03 Junie QA independently reviews evidence; 07 Operations verifies the guide."], "coordination": "Reserve acceptance harness and central matrix; do not edit the file alongside a pending acceptance PR."
+      "priority": "P2", "role": "08 Integration", "collaborators": ["03 QA independently reviews evidence; 07 Operations verifies the guide."], "coordination": "Reserve acceptance harness and central matrix; do not edit the file alongside a pending acceptance PR."
     }
   ]
 }
