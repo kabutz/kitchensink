@@ -1091,6 +1091,81 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
     @Override
     @Transactional
+    public void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId,
+                                String allocationReference, BigDecimal amount) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockPayment(entityId, paymentId);
+        lockInvoice(entityId, invoiceId);
+        ReceivablePayment payment = loadPayment(entityId, paymentId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        String reference = code(allocationReference, 40, "allocation reference");
+        BigDecimal allocate = positiveMoney(amount, "allocation amount");
+        String hash = payloadHash(paymentId + "|" + invoiceId + "|" + decimal(allocate)
+                + "|" + payment.currency());
+        String existingHash = jdbc.query("SELECT payload_hash FROM receivables_payment_allocation_event "
+                        + "WHERE entity_id = ? AND allocation_reference = ?",
+                (rs, row) -> rs.getString("payload_hash"), entityId, reference).stream().findFirst()
+                .orElse(null);
+        if (existingHash != null) {
+            if (existingHash.equals(hash)) {
+                return;
+            }
+            throw new IllegalArgumentException(
+                    "Payment allocation reference already exists with a different payload.");
+        }
+        if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Payments can only be allocated to posted invoices.");
+        }
+        if (payment.accountId() != invoice.accountId()) {
+            throw new IllegalArgumentException("Payment and invoice must belong to the same customer.");
+        }
+        if (!payment.currency().equals(invoice.currency())) {
+            throw new IllegalArgumentException("Payment and invoice currencies must match.");
+        }
+        if (allocate.compareTo(payment.remainingAmount()) > 0) {
+            throw new IllegalArgumentException("Allocation exceeds payment unallocated remaining.");
+        }
+        if (allocate.compareTo(invoice.openBalance()) > 0) {
+            throw new IllegalArgumentException("Allocation exceeds invoice open balance.");
+        }
+        jdbc.update("INSERT INTO receivables_payment_allocation_event (entity_id, payment_id, invoice_id, "
+                        + "allocation_reference, payload_hash, amount, currency, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, paymentId, invoiceId, reference, hash, allocate, payment.currency(), actor.id());
+        Long existingAllocation = jdbc.query(
+                "SELECT id FROM receivables_payment_allocation WHERE entity_id = ? "
+                        + "AND payment_id = ? AND invoice_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, paymentId, invoiceId).stream().findFirst()
+                .orElse(null);
+        if (existingAllocation != null) {
+            jdbc.update("UPDATE receivables_payment_allocation SET amount = amount + ? "
+                            + "WHERE entity_id = ? AND id = ?",
+                    allocate, entityId, existingAllocation);
+        } else {
+            jdbc.update("INSERT INTO receivables_payment_allocation (entity_id, payment_id, invoice_id, "
+                            + "amount, allocated_by) VALUES (?, ?, ?, ?, ?)",
+                    entityId, paymentId, invoiceId, allocate, actor.id());
+        }
+        jdbc.update("UPDATE receivables_invoice SET open_balance = open_balance - ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                allocate, entityId, invoiceId);
+        BigDecimal newAllocated = payment.allocatedAmount().add(allocate);
+        BigDecimal newRemaining = payment.remainingAmount().subtract(allocate);
+        BigDecimal availableAmount = payment.amount().subtract(payment.refundedAmount());
+        ReceivablePaymentStatus next = paymentStatus(newAllocated, newRemaining, availableAmount);
+        jdbc.update("UPDATE receivables_payment SET allocated_amount = ?, remaining_amount = ?, status = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ?",
+                newAllocated, newRemaining, next.name(), entityId, paymentId);
+        appendPaymentHistory(actor, entityId, paymentId, payment.status().name(), next.name(),
+                "Allocated " + allocate.toPlainString() + " with reference " + reference
+                        + " to invoice " + invoice.reference());
+        audit(actor, "Receivables payment allocated: " + payment.reference() + " -> "
+                + invoice.reference() + " / " + reference);
+    }
+
+    @Override
+    @Transactional
     public void refundUnallocated(Actor actor, long entityId, long paymentId, String refundReference,
                                   BigDecimal amount, String reason) {
         authorizeWrite(actor, entityId);

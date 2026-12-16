@@ -151,9 +151,28 @@ public interface ReceivablesService {
 
     /**
      * Allocates part or all of a payment's remaining amount to a posted invoice open balance.
-     * Partial allocations are allowed; over-allocation is rejected.
+     * Partial allocations are allowed; over-allocation is rejected. Every call applies its
+     * amount, including repeated calls with the same arguments.
      */
     void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId, BigDecimal amount);
+
+    /**
+     * Allocates part or all of a payment's remaining amount using an entity-scoped retry reference.
+     * The reference is trimmed and uppercased with {@link java.util.Locale#ROOT}; exact retries are
+     * no-ops, while reusing the reference with another payment, invoice, amount or currency rejects.
+     * Distinct references remain additive, including when their amounts are equal.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param paymentId posted payment receipt
+     * @param invoiceId posted invoice to allocate against
+     * @param allocationReference entity-scoped idempotency reference
+     * @param amount positive allocation amount with at most two decimals
+     * @throws IllegalArgumentException for invalid references, conflicting retries, invalid
+     *                                  invoice/payment relationships, or exceeded balances
+     * @throws SecurityException if the actor cannot write to the entity
+     */
+    void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId,
+                         String allocationReference, BigDecimal amount);
 
     /**
      * Refunds unallocated payment remaining by posting Dr AR / Cr CASH. The entity-scoped
