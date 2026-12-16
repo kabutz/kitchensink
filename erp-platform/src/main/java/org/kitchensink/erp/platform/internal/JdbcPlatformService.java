@@ -10,6 +10,7 @@ import org.kitchensink.erp.platform.api.AttachmentContent;
 import org.kitchensink.erp.platform.api.AttachmentPage;
 import org.kitchensink.erp.platform.api.AttachmentStatus;
 import org.kitchensink.erp.platform.api.ConfigurationSnapshot;
+import org.kitchensink.erp.platform.api.ConfigurationSnapshotComparison;
 import org.kitchensink.erp.platform.api.ConfigurationSnapshotPage;
 import org.kitchensink.erp.platform.api.ConfigurationReadiness;
 import org.kitchensink.erp.platform.api.ConfigurationReadinessPage;
@@ -312,6 +313,41 @@ public class JdbcPlatformService implements PlatformService {
                         rs.getLong("active_units"), rs.getLong("inactive_units")), entityId, size + 1, page * size);
         return new ConfigurationSnapshotPage(entries.size() > size ? entries.subList(0, size) : entries,
                 entries.size() > size && page < 1000);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ConfigurationSnapshotComparison compareConfigurationSnapshots(Actor actor, long entityId,
+                                                                          long olderSnapshotId,
+                                                                          long newerSnapshotId) {
+        requireAdmin(actor);
+        legalEntity(actor, entityId);
+        if (olderSnapshotId < 1 || newerSnapshotId < 1) {
+            throw new IllegalArgumentException("Configuration snapshot IDs must be positive.");
+        }
+        List<ConfigurationSnapshot> snapshots = jdbc.query(
+                "SELECT id, actor_id, completed_at, open_periods, active_locations, inactive_locations, "
+                        + "active_units, inactive_units FROM configuration_snapshot_job "
+                        + "WHERE entity_id = ? AND id IN (?, ?) ORDER BY id",
+                (rs, row) -> new ConfigurationSnapshot(rs.getLong("id"), rs.getString("actor_id"),
+                        rs.getTimestamp("completed_at").toInstant(), rs.getLong("open_periods"),
+                        rs.getLong("active_locations"), rs.getLong("inactive_locations"),
+                        rs.getLong("active_units"), rs.getLong("inactive_units")),
+                entityId, olderSnapshotId, newerSnapshotId);
+        ConfigurationSnapshot olderSnapshot = snapshots.stream()
+                .filter(snapshot -> snapshot.id() == olderSnapshotId)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Configuration snapshot not found in this entity."));
+        ConfigurationSnapshot newerSnapshot = snapshots.stream()
+                .filter(snapshot -> snapshot.id() == newerSnapshotId)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Configuration snapshot not found in this entity."));
+        return new ConfigurationSnapshotComparison(olderSnapshot, newerSnapshot,
+                newerSnapshot.openPeriods() - olderSnapshot.openPeriods(),
+                newerSnapshot.activeLocations() - olderSnapshot.activeLocations(),
+                newerSnapshot.inactiveLocations() - olderSnapshot.inactiveLocations(),
+                newerSnapshot.activeUnits() - olderSnapshot.activeUnits(),
+                newerSnapshot.inactiveUnits() - olderSnapshot.inactiveUnits());
     }
 
     @Override

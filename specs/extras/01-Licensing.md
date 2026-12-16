@@ -730,7 +730,7 @@ Update the following files where applicable:
 - `specs/agents/00-shared-contract.md`.
 - `specs/agents/01-core-commercial.md`.
 - `specs/agents/02-ui.md`.
-- `specs/agents/03-junie-qa.md`.
+- `specs/agents/03-qa.md`.
 - `specs/agents/04-finance.md`.
 - `specs/agents/05-logistics.md`.
 - `specs/agents/06-manufacturing.md`.
@@ -903,9 +903,9 @@ Report actual results. Do not invent test counts, coverage figures or compatibil
 
 ## 21. Independent review
 
-Request independent verification by the Junie QA and Integration agents.
+Request independent verification by the QA and Integration agents.
 
-### Junie QA
+### QA
 
 Verify:
 

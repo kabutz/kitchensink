@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/24-*.md",
   "epic": {
     "id": "KS-24",
@@ -56,10 +56,9 @@
         "docs/implementation-status.md"
       ],
       "objective": "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
-      "assessment": "Reporting module is absent, but its ledger-only proposal uses stable Platform/Accounting contracts and needs no Workflow dependency. Only Core/Finance statement/snapshot reviews remain. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Core #346 and Finance #347 both completed with REVISE: CURRENT-RESULT is cumulative through asOf, not the selected P&L range. #393 must revise and obtain accepted wording. The graph/read-snapshot design is conditionally accepted; no Reporting implementation exists.",
       "requirements": [
-        "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -99,14 +98,17 @@
       },
       "depends_on": [],
       "gates": [
-        "Reporting module is absent, but its ledger-only proposal uses stable Platform/Accounting contracts and needs no Workflow dependency. Only Core/Finance statement/snapshot reviews remain."
+        "Core #346 and Finance #347 both completed with REVISE: CURRENT-RESULT is cumulative through asOf, not the selected P&L range. #393 must revise and obtain accepted wording. The graph/read-snapshot design is conditionally accepted; no Reporting implementation exists."
       ],
       "kind": "implementation",
       "external_depends_on": [
-        "KS-REC-001",
-        "KS-REC-002"
+        "KS-REC-039"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        393
+      ]
     },
     {
       "id": "KS-24-002",
@@ -168,7 +170,12 @@
       "external_depends_on": [
         "KS-REC-015"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        216,
+        360
+      ]
     },
     {
       "id": "KS-24-003",
@@ -229,7 +236,11 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        216
+      ]
     },
     {
       "id": "KS-24-004",
@@ -291,7 +302,12 @@
       "external_depends_on": [
         "KS-REC-015"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        216,
+        360
+      ]
     },
     {
       "id": "KS-24-005",
@@ -352,7 +368,11 @@
       ],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        216
+      ]
     }
   ]
 }

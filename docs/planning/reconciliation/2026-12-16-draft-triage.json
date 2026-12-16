@@ -1,0 +1,38 @@
+[
+  {
+    "number": 418,
+    "head": "41295f2cb09c20303da4888ba097763d12b31af0",
+    "action": "ready for review; acceptance still pending",
+    "reason": "The author revision is complete and can be reviewed now. Required exact-revision decisions remain Core #455 and Finance #456 for 41295f2cb09c20303da4888ba097763d12b31af0. Older #346/#347 comments requested the revision; they are not acceptance of this text. Reporting implementation #216 and registration #360 remain blocked until an accepted contract is merged. This PR adds no Reporting implementation or API. Application tests are unnecessary for this documentation-only proposal; owner comments must not be mistaken for an available service."
+  },
+  {
+    "number": 422,
+    "head": "3cae236f11de955304cd46f3400fb12fab949438",
+    "action": "ready for review; acceptance still pending",
+    "reason": "The author revision is complete and can be reviewed now. Logistics #353 accepts exact 3cae236f11de955304cd46f3400fb12fab949438 as a proposal; remaining decisions are Core #457 and Finance #458. The formerly missing dated/conditional producer slices are already published: Inventory #463 -> Sales #473 -> Fulfillment #474. Atomic consumer #372 still requires the accepted/merged contract and actual integrated producers. Removing draft is not approval or a claim that Workflow/dated APIs exist."
+  },
+  {
+    "number": 409,
+    "head": "89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6",
+    "action": "draft retained with concrete remaining action",
+    "reason": "Still a genuine author-revision draft. Integration and Operations completed REVISE against 89b0260f43daf534d3c25d5ec1c4c9acbcf0b4b6: four proposed Accounting sourceType values exceed the 20-character CODE limit, and disposal wording must acknowledge actual non-posting AssetService.confirmDisposal evidence. Finance #395 is ready to correct this same branch/PR, then request exact corrected-revision Core/Integration/Operations acceptance. Operations #349 is no longer waiting to start; its REVISE finding must be addressed. Do not merge this known-invalid contract text."
+  },
+  {
+    "number": 289,
+    "head": "f586360ef35c9e8767976a642b967cda7f186ccf",
+    "action": "draft retained with concrete remaining action",
+    "reason": "Current master 3a77b5b2c754cdfad08219c9b207a9f0065ed41f resolves the old packaged Platform fixture blocker. The projected integration tree, with only the three conflicting documentation paths replaced by current master, passed the 10-project Payables verify: 39 Payables tests, zero failures/errors/skips. Tree 86ed5d6f0b4981cedf53a3ab1a6c34545bcf176b retains the actual changed-reference fix; it is not already integrated. Remaining work is an append-only repair of docs/agents/finance/handoff.md, docs/agents/finance/status.md and docs/implementation-status.md on THIS branch, then update proof/ready status. All original commits are preserved; no merge/rebase/force push or replacement PR is needed. The published head itself remains unrepaired; Planning direct branch writes await the explicit owner authorization requested in this session."
+  },
+  {
+    "number": 291,
+    "head": "c5c68992dbcf4a27d80ef063864bc56e09718d46",
+    "action": "draft retained with concrete remaining action",
+    "reason": "Current master 3a77b5b2c754cdfad08219c9b207a9f0065ed41f resolves the old packaged Platform fixture blocker. The projected integration tree, with only the three conflicting documentation paths replaced by current master, passed the 15-project Treasury verify: 24 Treasury tests, zero failures/errors/skips. Tree 301e0c77c50de4746b5dfc6fc694c89d3a91e2d8 retains the unique duplicate-CSV retry regression and docs; it is not already integrated. Remaining work is an append-only repair of docs/agents/finance/handoff.md, docs/agents/finance/status.md and docs/implementation-status.md on THIS branch, then update proof/ready status. Preserve all commits; no merge/rebase/force push or replacement PR is needed. The published head itself remains unrepaired; Planning direct branch writes await the explicit owner authorization requested in this session."
+  },
+  {
+    "number": 488,
+    "head": "25fcd886fda008468b07f3dea596905bc7c9f600",
+    "action": "draft retained with concrete remaining action",
+    "reason": "The old Core graph mismatch is fixed by integrated #443. Executing the actual new packaged case found a test error at DistributionIT.java:960: a transient No-invoice flash message was expected after process restart. The preview persisted as 36.00 EUR/PREVIEW. A test-only correction replaces that restart assertion with public /receivables invoice-list checks before/after preview and after restart/retry; no business logic changed. Against current master 3a77b5b2c754cdfad08219c9b207a9f0065ed41f the corrected scenario and platformEntityIsolationPersistsAcrossRetryAndRestart both pass (2/2); prerequisite module unit suites also passed in the initial reactor run. The published head 25fcd88 still needs that patch, so it remains draft until the author or explicitly authorized forward repair is pushed. Do not just delete the non-posting check or treat compilation as acceptance."
+  }
+]

@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-Status: PROPOSED handoff, pending Core/Finance/Manufacturing/Integration acceptance.
+Status: PROPOSED handoff, pending Core/Finance/Manufacturing/Quality/Integration acceptance.
 Baseline implementation exists at 16edff5a74faaed8de5af7254879f4acc808d6e3.
 This document describes actual APIs, including limitations; it does not certify
 specs 06, 07 or 10 complete.
@@ -72,6 +72,116 @@ searchMovements remains the paginated history search.
 Migration reservations: Inventory V06001–V06999, Procurement V07001–V07999,
 Fulfillment V10001–V10999. Existing module registration is present; this checkpoint
 requires no root wiring or migration. No cross-owner shared files were changed.
+
+## Inventory-owned quality hold/release proposal (KS-REC-011)
+
+**Status: PROPOSED for Inventory, Quality and Integration review.** This is a
+design handoff, not a callable API, migration, or current availability guarantee.
+The reconciliation audit was at `a2e13184e51acdba656fe682c559585e868d0d1e`;
+the reviewed source is `origin/master` at `772bd1a4362bd20c0939d1e8b13c287d708f0564`.
+That source has no Inventory quality-hold command: `InventoryBalance.available`
+and `allocateAvailable` use `on_hand - reserved`. Quality's sample result is not
+a stock release. Issue #160 remains blocked on #362 and #376 as well as acceptance
+of an Inventory enforcement contract.
+
+### Ownership and proposed public surface
+
+Inventory must own the authoritative held quantity, availability calculation,
+hold/release history and audit. Quality owns inspection evidence and decisions;
+it may retain an Inventory hold ID, but must not keep a second held-quantity or
+availability ledger, write Inventory tables, or infer release from
+`SAMPLE_ACCEPTABLE`. Inventory continues to require its existing authorized
+writer and same-entity Platform access; this proposal creates no Quality-role
+bypass.
+
+Candidate `InventoryService` operations (names and DTO remain subject to review):
+
+```java
+InventoryQualityHold placeQualityHold(Actor actor, long entityId, String holdReference,
+                                      long skuId, long binId, String batchCode,
+                                      BigDecimal quantity, String unitCode,
+                                      String sourceReference, String reason);
+InventoryQualityHold releaseQualityHold(Actor actor, long entityId, long holdId,
+                                        String releaseReference, BigDecimal quantity,
+                                        String unitCode, String sourceReference, String reason);
+InventoryQualityHold qualityHold(Actor actor, long entityId, long holdId);
+```
+
+The immutable read snapshot should expose the entity and physical stock identity,
+original, released and remaining base quantities, state, source/reason and
+append-only hold/release events (actor and event time). Resolve the target only
+within `(entityId, binId, skuId, batchCode)`: the batch code is the stored lot
+code for LOT, the serial for SERIAL (exactly one base unit), and `@BULK` for
+BULK, which is an aggregate and must not be presented as lot traceability. Use
+Catalog conversion and existing six-decimal base-unit precision. A required
+source reference identifies the originating Quality inspection/result line; it
+is opaque to Inventory, not a cross-module foreign key. Holds and releases do
+not create movements, change on-hand or FIFO cost, or post currency/journals.
+
+### Availability, atomicity and retries
+
+The accepted Inventory read model must expose held quantity separately (for
+example, `InventoryBalance.qualityHeld`) and calculate `available = onHand -
+reserved - held`; `onHand` remains physical stock and transit remains separate.
+The balance invariant is `0 <= reserved + held <= onHand`. A hold can claim only
+existing, same-entity, unreserved and unheld stock; insufficient quantity,
+foreign/missing bin, SKU or batch, invalid unit/quantity, or an already-reserved
+serial rejects without pre-empting reservations. New reservations, direct
+issues, transfer dispatches and other operations that consume available stock
+must use the same held-aware check. Existing reservations remain fulfillable
+because a valid hold cannot overlap their allocations. Counts or adjustments
+that would violate the balance invariant must fail or use a separately accepted
+Inventory disposition operation.
+
+Inspection-required stock must be held before its first commit as available. For
+receipt/output inspection, the caller must invoke Inventory posting and hold
+creation inside one shared REQUIRED transaction, before commit; a committed
+receipt followed by a later hold has a reservation race and is not quarantine.
+Quality inspection state/history and Inventory hold/release events plus Platform
+audit must likewise commit or roll back together. No `REQUIRES_NEW`, direct SQL,
+or Quality-owned quantity ledger is allowed. A failed or damaged item stays held;
+do not release it into availability and then scrap it in a separate transaction.
+Scrap/disposal requires a separately accepted Inventory-owned physical command.
+
+`holdReference` is the entity-scoped idempotency key: exact normalized retries
+return the original hold without another held quantity, event or audit; changed
+stock identity, quantity/unit, source or reason under that key rejects. The
+line-level `sourceReference` is also unique per entity and stock identity, so a
+changed request key cannot create a duplicate hold for the same Quality finding.
+Each partial release uses a distinct entity/hold-scoped `releaseReference`; an exact
+retry returns the prior result, changed payload rejects, and cumulative releases
+cannot exceed remaining held quantity. A new reference is required for another
+partial release. All hold, release, reservation and stock-consumption writes
+serialize on Inventory's entity lock and affected balance row; quantity, event
+history and audit are one transaction. A failure leaves every side effect
+unchanged.
+
+Worked partial case (base units): `onHand=10, reserved=2, held=0` gives
+`available=8`. Holding 5 gives `held=5, available=3`; reserving 4 fails.
+Releasing 2 gives `held=3, available=5`; reserving 4 then succeeds, leaving
+`reserved=6, held=3, available=1`. No existing reservation was moved, and
+`reserved + held` never exceeds 10.
+
+Worked concurrent case: from `onHand=10, reserved=2, held=5, available=3`, a
+reservation for 4 races a release of 2. If reservation acquires the entity lock
+first it fails and release leaves `held=3, available=5`; if release wins first,
+the reservation succeeds and leaves `reserved=6, held=3, available=1`. Both
+serial orders preserve the balance invariant; neither can spend the same held
+units twice.
+
+### Review gates and evidence
+
+The direct Quality-to-Inventory public API edge is allowed by `specs/15-quality.md`,
+but Quality's current standalone POM/module descriptor does not declare it and
+Quality is outside the root reactor. Add that edge only after acceptance; never
+reverse the dependency or access Inventory internals. This proposal changes no
+source, tests, module graph or migration. Review evidence is source inspection
+at the SHA above: Inventory locks its entity row for reservation/release and
+currently subtracts only reservations; Quality documents the missing gate and
+has no Inventory dependency. No application tests were run for this documentation
+proposal. After acceptance, a separately assigned implementation must test the
+entity/lot/serial/bin and unit boundaries, quantity and retry failures, concurrent
+reserve/release ordering, rollback and persisted reads.
 
 ## Additional verified contracts and limitations
 
@@ -260,3 +370,105 @@ Procurement and Fulfillment measured service/module coverage floors are met in t
 combined 347bfde pin. Coverage does not establish financial integration or external
 contract acceptance. Coupled receipt/COGS/return journal E2E remains Integration's
 pending workflow, with Core reservation and Finance receipt-value contracts needed.
+
+## Append-only correction: Inventory quality-hold receipt boundary (#506)
+
+**Status: CORRECTED PROPOSAL, pending affected-owner acceptance.** This addendum
+preserves the original #412 proposal unchanged. It corrects the exact reviewed
+proposal blob `8a1d61cf56ea990e6276af23cfe82dbe995c6f5c` at audit baseline
+`3a77b5b2c754cdfad08219c9b207a9f0065ed41f`, following Integration's #468
+**REVISE**. Source/spec review of the current integrated baseline was performed at
+`cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2`; this is not evidence that the proposed
+commands exist or are accepted.
+
+### Current module and behavior boundary
+
+The direct Quality-to-Inventory edge is allowed by `specs/00-architecture.md` and
+exists in both `erp-quality/pom.xml` and Quality's JPMS descriptor at the reviewed
+baseline. Inventory has no reverse Quality dependency. Quality is still outside
+the root Maven reactor and canonical application composition, and has no integrated
+HTTP route. The existing Quality receipt-plan service accepts only posted receipt
+lines and records findings; it neither holds nor releases stock. Inventory's
+`postReceipt` and `/inventory/receipts/{id}/post` path post physical stock without
+an inspection gate or hold. No public hold, release, or disposition API is
+currently available. Earlier statements in this proposal that Quality lacks the
+Inventory module edge describe the older `772bd1a` baseline only and are superseded
+by this correction.
+
+### Inspection-required receipt entrypoint and atomicity
+
+For a future implementation, the public orchestration owner is Quality, which
+already depends on Inventory. Add a `QualityReceiptInspectionService` operation
+such as `postReceiptForInspection(Actor actor, long entityId, long receiptId,
+List<QualityInspectionPlanRequest> plans)`. It is the only application entrypoint
+for an inspection-required receipt. The receipt must carry an immutable
+inspection-required marker while still a draft; the requirement cannot be inferred
+after posting or supplied only by the HTTP form. Under one outer Spring
+`REQUIRED` transaction, the operation validates entity, receipt, bin and complete
+line coverage, then calls a new Inventory-owned
+`postReceiptWithQualityHolds(...)` command. That command posts the receipt and
+places holds for every required line before returning. Quality then opens the
+finding-only plan(s) against the uncommitted `POSTED` receipt through
+`QualityInspectionPlanService.openPlan`; the plan records the same receipt and
+line identities. The hold's opaque `sourceReference` identifies the immutable
+Inventory receipt ID and line number, not a plan line that does not exist when the
+first hold is created. Resolve the bin from the Inventory receipt header and use
+the receipt line's stored SKU, lot/serial identity and base quantity; do not accept
+caller-substituted physical identity.
+
+The ordinary `InventoryService.postReceipt` service and
+`POST /inventory/receipts/{id}/post` route must reject a draft marked
+inspection-required, including when called without the Quality orchestration;
+the guard belongs in the Inventory service as well as the route. The specialized
+Inventory command is not exposed as a direct HTTP posting route. Exact retries
+must return the original movement, plan and hold results only when the complete
+original payload and all holds match. Any posting, hold, plan, audit or validation
+failure rolls the receipt status, movement, on-hand quantity, holds, plan history
+and audit back together. No `REQUIRES_NEW`, after-commit hold, direct SQL or
+committed-then-quarantined interval is permitted. This remains a proposed contract;
+the existing direct post behavior is unchanged until a separately assigned,
+accepted implementation and application wiring land.
+
+When implemented, Inventory alone owns held quantity and computes
+`available = onHand - reserved - held`, preserving
+`0 <= reserved + held <= onHand`; all receipt, hold and availability checks are
+entity-scoped and serialize with reservations and stock consumption. A hold does
+not alter physical on-hand or FIFO cost.
+
+### Disposition, serial fan-out and other inspected inflows
+
+`SAMPLE_ACCEPTABLE` remains a finding only. A separate persisted, entity-scoped
+Quality disposition command/event must identify its authorized actor, evidence,
+plan/receipt line and exact positive base quantity. Only an explicit authorized
+`RELEASE` disposition may invoke Inventory's release command; it does so in the
+same `REQUIRED` transaction and under Inventory's entity/balance serialization.
+An exact disposition retry returns its original immutable event and result even
+after later partial releases; changed payload under the same reference rejects.
+Unaccepted, rejected or damaged quantity stays held. A `SCRAP` disposition uses a
+separate Inventory-owned physical disposal command that removes the held quantity
+without making it available first; release-then-issue/adjust is not an allowed
+substitute.
+
+For a receipt line containing multiple SERIAL items, expand the stored serials in
+Inventory's canonical serial order and create one one-base-unit hold per serial.
+Use a stable composite idempotency identity `(entityId, receiptId, lineNumber,
+canonicalSerial)` for each hold, not a display reference that can be truncated or
+reordered. Create every hold for the receipt in the same posting transaction; a
+duplicate, invalid or failed serial aborts the whole receipt, all holds and all
+plans. A disposition covering multiple serials uses the same canonical ordering,
+with a stable per-serial release identity derived from the disposition event. Its
+exact retry returns each original release result, not a later aggregate hold
+snapshot; changed serial set, quantity, evidence or disposition rejects. The
+composite identities and immutable per-event results must be persisted so replay
+remains deterministic after subsequent releases.
+
+This receipt contract does not silently cover customer returns. Today
+`InventoryService.receiveReturn(restockable=true)` adds returned stock to
+availability. If a restockable return requires inspection, it needs a separate
+return-specific pre-commit hold path and a guard against direct available posting
+before it can be described as quarantined. No Quality finding alone changes that
+behavior. Inventory remains the sole owner of held quantity, availability,
+physical stock and cost; holds do not alter on-hand or FIFO value or create a
+journal. Issues #376 and #160 remain blocked pending affected-owner acceptance and
+actual implementation/integration; this corrected proposal grants no API or
+application behavior.

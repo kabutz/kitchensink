@@ -1,0 +1,464 @@
+{
+  "repository": "kabutz/kitchensink",
+  "audit_sha": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
+  "source_snapshot": "2026-12-15-merge-delta",
+  "initial_blocked": [
+    30,
+    31,
+    151,
+    207,
+    358,
+    359,
+    373,
+    374,
+    376,
+    29,
+    216,
+    372,
+    168,
+    235,
+    381,
+    209
+  ],
+  "records": [
+    {
+      "number": 30,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "finance",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
+      "scope": "Implement the agreed asset account mapping only after #29; #305 must establish upgrade behavior for an additive V05 migration.",
+      "files": [
+        "erp-accounting/src/main/java",
+        "erp-accounting/src/main/resources"
+      ],
+      "dependencies": [
+        29
+      ],
+      "old_dependencies": [
+        29,
+        305
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-008] Resolve asset posting accounts from the selected entity's chart",
+      "acceptance": [
+        "Implement the agreed asset account mapping only after #29; #305 must establish upgrade behavior for an additive V05 migration.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "2c07b64eafccfc506dcaa8264e6120dd9c168bb0afe1a242ad6eabf6e804cc04",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 31,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "operations",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
+      "scope": "Implement the accepted Assets-owned financial event/evidence read and dimension snapshot after #29; preserve no-journal ownership and require #305 for additive canonical migration.",
+      "files": [
+        "erp-assets/src/main/java",
+        "docs/agents/finance/fixed-asset-posting-decision.md"
+      ],
+      "dependencies": [
+        29
+      ],
+      "old_dependencies": [
+        29,
+        305
+      ],
+      "kind": "implementation",
+      "title": "[KS-19-009] Read stable, entity-scoped financial facts for one asset event",
+      "acceptance": [
+        "Implement the accepted Assets-owned financial event/evidence read and dimension snapshot after #29; preserve no-journal ownership and require #305 for additive canonical migration.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "7d1a9b8b3a332a35dc7febe591dc65ab4449869e0a7b8f0da8cfe32b0ebc3d0a",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 151,
+      "before": "blocked",
+      "status": "ready",
+      "role": "core",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The actual configuration prerequisite is available. Register the current integrated module and prove its own fresh/licensed-upgrade/schema-equivalence acceptance; do not wait for closure of the broader review issue.",
+      "scope": "The ordering configuration is integrated. Register the current Manufacturing module and its integrated migrations through Core composition; include fresh/licensed-upgrade/schema-equivalence verification. Stale checkpoint history and closure of the broader migration review are not prerequisites.",
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "erp-manufacturing/pom.xml"
+      ],
+      "dependencies": [],
+      "old_dependencies": [
+        305
+      ],
+      "kind": "implementation",
+      "title": "[KS-14-001] Register manufacturing module and add migration block",
+      "acceptance": [
+        "The ordering configuration is integrated. Register the current Manufacturing module and its integrated migrations through Core composition; include fresh/licensed-upgrade/schema-equivalence verification. Stale checkpoint history and closure of the broader migration review are not prerequisites.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "2a43aa27fa7b181a31b6002e85ebc200f92c2afed8517f98c553dcd387de797a",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 207,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "core",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
+      "scope": "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "docs/agents/integration/workflow-shipment-posting-contract.md"
+      ],
+      "dependencies": [
+        "KS-REC-016"
+      ],
+      "old_dependencies": [
+        305,
+        372
+      ],
+      "kind": "implementation",
+      "title": "[KS-23-001] Register workflow module and migration block",
+      "acceptance": [
+        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "a53abe0e37dbe963dd2adecebe81337ca3ed70e6f542c8b6b702b83d7a6637cf",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 358,
+      "status": "ready",
+      "role": "core",
+      "kind": "implementation",
+      "title": "[KS-REC-013] Register the integrated Service module through Core composition",
+      "scope": "Register current erp-service POM/JPMS/config and V16001-V16007 using integrated #384 policy. Use integrated source only; installed-asset relationships and RMA already exist. Root/app composition is Core-owned. Include every migration currently integrated for this module; Service includes V16006-V16007. No domain implementation or missing test pass is implied.",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The actual configuration prerequisite is available. Register the current integrated module and prove its own fresh/licensed-upgrade/schema-equivalence acceptance; do not wait for closure of the broader review issue.",
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "erp-service/pom.xml"
+      ],
+      "acceptance": [
+        "Named-module application loads ServiceConfiguration and service pages; fresh and licensed-baseline upgrade/restart pass.",
+        "Do not implement Service domain code or assume active #170 is integrated."
+      ],
+      "before": "blocked",
+      "dependencies": [],
+      "old_dependencies": [
+        305
+      ],
+      "body_sha256": "1aacfc21d9bfc3a0306e89582c38e78309f22b292ca62711e4493029776cd00c"
+    },
+    {
+      "number": 359,
+      "status": "ready",
+      "role": "core",
+      "kind": "implementation",
+      "title": "[KS-REC-014] Register the integrated Quality module through Core composition",
+      "scope": "Register erp-quality and its integrated case-history service/configuration and V15001-V15002 using integrated #384 policy, preserving Core composition ownership. Include every migration currently integrated for this module; Service includes V16006-V16007. No domain implementation or missing test pass is implied.",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The actual configuration prerequisite is available. Register the current integrated module and prove its own fresh/licensed-upgrade/schema-equivalence acceptance; do not wait for closure of the broader review issue.",
+      "files": [
+        "pom.xml",
+        "erp-app",
+        "erp-quality/pom.xml"
+      ],
+      "acceptance": [
+        "Named-module context loads QualityConfiguration; fresh and licensed-baseline upgrade/restart pass.",
+        "Do not implement inspection/release domain code or claim missing recall functionality."
+      ],
+      "before": "blocked",
+      "dependencies": [],
+      "old_dependencies": [
+        305
+      ],
+      "body_sha256": "501989dee2f9ad7c0901224a6ea95c7c0bce92a88d2e5c283a873c06c2cd3e8b"
+    },
+    {
+      "number": 373,
+      "status": "ready",
+      "role": "logistics",
+      "kind": "implementation",
+      "title": "[KS-REC-020] Implement stable Inventory trace evidence snapshots",
+      "scope": "Implement the accepted bounded snapshot/read semantics proposed in #336 only after Logistics review. Expose actual depleted/returned movement evidence with an unambiguous watermark and completeness; coordinate any V06002+ through #305. Implement the real owner-scoped immutable evidence query over existing data, publishing exact snapshot/permission/completeness semantics in its own PR before consumers use it. Keep existing/pending document-history methods and tests isolated; do not invent genealogy, customer or delivery proof.",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. Completed Logistics review #353 confirms the genuine evidence gap and owner boundaries. The producer query implementation can proceed independently of the unrelated COGS date-policy revision and closure of that review issue.",
+      "files": [
+        "erp-inventory",
+        "docs/agents/manufacturing/quality-recall-contract.md"
+      ],
+      "acceptance": [
+        "Concurrent movement insertion cannot shift/omit pages within one snapshot; wrong entity/token and missing evidence fail explicitly.",
+        "No foreign reads or modified applied migration; fresh and previous-integrated upgrade if schema changes."
+      ],
+      "before": "blocked",
+      "dependencies": [],
+      "old_dependencies": [
+        353,
+        305
+      ],
+      "body_sha256": "2bfcff4e2b64d274f7cb7ca8e0efab1b87fcb8e71cf569bc851276cdce9834ce"
+    },
+    {
+      "number": 374,
+      "status": "ready",
+      "role": "logistics",
+      "kind": "implementation",
+      "title": "[KS-REC-021] Expose delivered-lot proof and customer evidence through Fulfillment",
+      "scope": "Implement the accepted #336 delivered evidence query using Fulfillment-owned shipment/proof and actual Inventory links plus customer-account snapshots obtained through the existing Sales edge. Coordinate any additive schema through #305. Implement the real owner-scoped immutable evidence query over existing data, publishing exact snapshot/permission/completeness semantics in its own PR before consumers use it. Keep existing/pending document-history methods and tests isolated; do not invent genealogy, customer or delivery proof.",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. Completed Logistics review #353 confirms the genuine evidence gap and owner boundaries. The producer query implementation can proceed independently of the unrelated COGS date-policy revision and closure of that review issue.",
+      "files": [
+        "erp-fulfillment",
+        "docs/agents/manufacturing/quality-recall-contract.md"
+      ],
+      "acceptance": [
+        "Confirmed/issued is not delivered; return only genuine delivered proof, customer account and lot/serial lineage with stable paging/completeness.",
+        "No Quality->Sales/CRM edge, recipient-as-customer shortcut or foreign-table query."
+      ],
+      "before": "blocked",
+      "dependencies": [],
+      "old_dependencies": [
+        353,
+        305
+      ],
+      "body_sha256": "8c9dcab969a3e00ddd8fcc09777b5121cae416ffe68da95d4b886cd1037dd8d0"
+    },
+    {
+      "number": 376,
+      "status": "blocked",
+      "role": "logistics",
+      "kind": "implementation",
+      "title": "[KS-REC-022] Enforce accepted Inventory quality holds atomically",
+      "scope": "Implement the accepted Inventory hold/release contract after its review and #305; enforce it in availability/reservations and release, with source/history and partial-quantity invariants.",
+      "reason": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
+      "files": [
+        "erp-inventory"
+      ],
+      "acceptance": [
+        "Concurrent hold/reservation and partial release cannot expose held stock; rollback/replay/entity tests and file-H2 restart pass.",
+        "Do not edit Quality internals or add a shadow stock ledger."
+      ],
+      "before": "blocked",
+      "dependencies": [
+        "KS-REC-011"
+      ],
+      "old_dependencies": [
+        356,
+        305
+      ],
+      "body_sha256": "bf753cbf3b2ada6e794b8156513b97b4ed564118f105500475a084e63ba2c7f7"
+    },
+    {
+      "number": 29,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "finance",
+      "reason": "Completed Integration review #348 requires revision of partial AP-line allocation versus consumed-source semantics and aggregate concurrency. Review completion is not acceptance; #395 must incorporate all affected-owner feedback and obtain accepted revised semantics.",
+      "scope": "Retain all financial source/dimension/transaction acceptance. Obtain the three bounded owner reviews, then record accepted semantics and separately track implementation availability.",
+      "files": [
+        "docs/agents/finance/fixed-asset-posting-decision.md"
+      ],
+      "dependencies": [
+        "KS-REC-041"
+      ],
+      "old_dependencies": [
+        348,
+        349,
+        350
+      ],
+      "kind": "decision",
+      "title": "[KS-19-007] Agree the fixed-asset posting map and ownership of acquisition sources",
+      "acceptance": [
+        "Retain all financial source/dimension/transaction acceptance. Obtain the three bounded owner reviews, then record accepted semantics and separately track implementation availability.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "ca68c335b5c8a5012a7ab8e1ba9dc0aa83222dc17b3175ff0133f11d93b2d378",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 216,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Core #346 and Finance #347 both completed with REVISE: CURRENT-RESULT is cumulative through asOf, not the selected P&L range. #393 must revise and obtain accepted wording. The graph/read-snapshot design is conditionally accepted; no Reporting implementation exists.",
+      "scope": "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
+      "files": [
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-accounting/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-039"
+      ],
+      "old_dependencies": [
+        346,
+        347
+      ],
+      "kind": "implementation",
+      "title": "[KS-24-001] Register reporting module and public read APIs",
+      "acceptance": [
+        "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "94a68f3df80d07deff42cecb48ffd2f34b5b8c1a68cb808584c4bbffade6b016",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 372,
+      "status": "blocked",
+      "role": "integration",
+      "kind": "implementation",
+      "title": "[KS-REC-016] Implement atomic shipment confirmation and COGS posting",
+      "scope": "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction.",
+      "reason": "Finance #352 and Logistics #353 completed with REVISE: stored movementDate is reservation date, PACKED rules contradict, and a later journal failure cannot roll back earlier committed physical effects. #394 must resolve dates/state/concurrency and obtain acceptance, adding any actually missing producer API dependency before implementation.",
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "erp-workflow"
+      ],
+      "acceptance": [
+        "Failure between physical issue and journal rolls back Inventory, Sales, Accounting and Workflow evidence; exact retry returns original effects.",
+        "Zero value is explicit NO_VALUE; reject wrong entity/currency/date and conflicting source reuse. No registration changes here."
+      ],
+      "before": "blocked",
+      "dependencies": [
+        "KS-REC-006",
+        "KS-REC-040"
+      ],
+      "old_dependencies": [
+        351,
+        352,
+        353
+      ],
+      "body_sha256": "485a8fa7556dec044836811998d089f99672ba108e703f9dc923805450170163"
+    },
+    {
+      "number": 168,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "Merged #385 delivers a proposed ownership/draft-request decision, not an actual Workforce appointment API or Workflow booking. #357 is closed, but real booking remains unavailable. Preserve the full original acceptance through #396/#397/#398; do not substitute a visit proposal merely to release this issue.",
+      "scope": "Track/verify the already implemented Service lifecycle and the eventual real same-entity ticket/technician appointment through registered Workflow. Actual booking is higher-owned orchestration; no Service->Workforce edge or duplicate calendar is authorized.",
+      "files": [
+        "erp-service/src/main/java",
+        "erp-workforce/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-044"
+      ],
+      "old_dependencies": [
+        357
+      ],
+      "kind": "test",
+      "title": "[KS-16-002] Implement service-ticket lifecycle and technician scheduling",
+      "acceptance": [
+        "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "9c43810b899e110184cf6b13d305b25a72617102545e458f7db3d63b4c84c442",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 235,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "junie-qa",
+      "reason": "Part consumption #382 is integrated, but full manufacturing WIP/stock-ledger and Service invoicing are still absent. The full journey additionally requires actual stock-cost completion #209 and Service source/invoice #399/#400/#401, not just ticket/RMA/covered-charge calculations.",
+      "scope": "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
+      "files": [
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "erp-service/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-017",
+        160,
+        162,
+        168,
+        209,
+        "KS-REC-047"
+      ],
+      "old_dependencies": [
+        160,
+        162,
+        168,
+        170,
+        377
+      ],
+      "kind": "test",
+      "title": "[KS-26-002] Add manufacturing, quality and service acceptance journeys",
+      "acceptance": [
+        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "1b1127a146c0f5090eaf253b8e70b62e6281b63667c7993e8a81973c285922b9",
+      "observed_status": "blocked"
+    },
+    {
+      "number": 381,
+      "status": "blocked",
+      "role": "junie-qa",
+      "kind": "test",
+      "title": "[KS-REC-032] Complete integrated storefront recurring billing and asset journeys",
+      "scope": "Retain the full posting/refund/proration/capitalization acceptance from #236; first-slice tests of existing non-posting APIs do not satisfy these remaining journeys.",
+      "reason": "Current simulation/preview/register journeys are independently testable, but full paid/refund checkout needs an accepted immutable Storefront financial source and actual higher-owned execution (#403/#404/#406), in addition to proration/assets/recurring billing.",
+      "files": [
+        "erp-acceptance-tests/src/test",
+        "specs/26-end-to-end.md"
+      ],
+      "acceptance": [
+        "Actual payment/refund and renewal proration/asset journals reconcile after upstream contracts/implementations, with retry/failure recovery."
+      ],
+      "before": "blocked",
+      "dependencies": [
+        14,
+        32,
+        210,
+        "KS-REC-030",
+        "KS-REC-050"
+      ],
+      "old_dependencies": [
+        379,
+        14,
+        32,
+        210
+      ],
+      "body_sha256": "c04289ae778ccd7e50ca053e6f6a93843d1567680c02a67878f1e7ccee52c682"
+    },
+    {
+      "number": 209,
+      "before": "blocked",
+      "status": "blocked",
+      "role": "integration",
+      "reason": "The first shipment COGS slice is separate; complete stock-cost/WIP needs actual production source #377 and accepted cost semantics #361 as well as Workflow registration. No pure preview supplies authoritative WIP cost.",
+      "scope": "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows. Full return/receipt/WIP/cost-batch requirements are not completed by the first shipment slice. Planning must publish bounded residual cost-family implementations after accepted #361 cost/source semantics; do not release or close this whole package solely because #372 and registration land.",
+      "files": [
+        "docs/agents/integration/workflow-shipment-posting-contract.md",
+        "erp-fulfillment/src/main/java"
+      ],
+      "dependencies": [
+        "KS-REC-016",
+        207,
+        "KS-REC-018",
+        "KS-REC-017"
+      ],
+      "old_dependencies": [
+        207,
+        372
+      ],
+      "kind": "implementation",
+      "title": "[KS-23-003] Add stock-cost ledger and batch failure recovery",
+      "acceptance": [
+        "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
+      ],
+      "body_sha256": "49cd1d6a2ac188a13b15c1e07ea6208b9a69f0f05419653bef6b623650ce2a30",
+      "observed_status": "blocked"
+    }
+  ],
+  "events": [
+    "#382 Service part consumption integrated",
+    "#383/#387 audit records integrated by owner",
+    "#384 configuration integrated with explicit missing test evidence",
+    "#385 proposal merged, actual appointment API absent",
+    "Completed owner reviews #346/#347/#348/#352/#353 request revisions, not unconditional acceptance"
+  ]
+}

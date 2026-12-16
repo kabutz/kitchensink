@@ -84,13 +84,19 @@ observations; they do not imply an external performance feed.
 | Receipt | Recorded once; no edit/delete transition | Source-key retries must match the initial payload. Inventory posting is deferred to Workflow. |
 | Supplier return | Recorded once; no edit/delete transition; at most one separate reversal event | Reversal preserves the original, records its own unique entity reference and history, and restores net returned quantity once; physical stock and journal effects remain deferred to Workflow. |
 
+Requisition and purchase-order detail pages expose submit controls for DRAFT
+documents and decision controls for SUBMITTED documents to administrators,
+including records reached from later list pages. Viewer detail pages remain
+read-only; service authorization and approval limits remain authoritative, and
+the packaged application retains its standard CSRF protection for POST forms.
+
 Only administrators mutate Procurement. Reads require access to the selected
 legal entity. Every mutation uses a local transaction and appends its Platform
 audit record in that transaction. Local personas are a teaching convenience,
 not production authentication.
 
 The schema is in `V07001__procurement_sourcing_and_orders.sql` and
-`V07002__supplier_return_reversals.sql`. The feature-to-rule-to-test matrix is `PC-001` through `PC-016` in
+`V07002__supplier_return_reversals.sql`. The feature-to-rule-to-test matrix is `PC-001` through `PC-017` in
 `docs/business-rules.md`; see `docs/data-dictionary.md`,
 `docs/data-ownership.md`, `docs/module-dependencies.md`, and
 `docs/financial-postings.md` for ownership and integration boundaries.
@@ -172,6 +178,7 @@ The database-backed `ProcurementServiceTest` matrix supplements PC-001–016:
 | PC-007/008/009 | Invitation counts, expired opening, complete matching bids, withdrawal and closed RFQ eligibility | rfqAndBidEligibilityPreserveUnchangedSnapshotsOnRejection |
 | PC-001/015 | All seven search families validate input/page bounds, literal text and entity access; immutable detail/history reads preserve quantities | publicSearchAndDocumentReadsPreserveEntityScopeAndImmutableSnapshots |
 | PC-014/016 | Return reversal boundaries, exact/concurrent retries, restored allowance, history/audit and no-stock effects | supplierReturnReversalRestoresAllowanceAndPreservesOriginalRecord, concurrentSupplierReturnReversalRetriesPreserveOneEventAndQuantity |
+| PC-017 | Paged requisition/order detail submit and decision actions, viewer denial, and amount-limit enforcement | offPageRequisitionAndPurchaseOrderActionsRemainAdminAndLimitBound |
 
 Each matrix test uses real public CRM/Catalog/Pricing/Platform fixtures and committed
 service transactions against a disposable Flyway/H2 database. The test context is

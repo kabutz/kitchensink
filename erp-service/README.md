@@ -20,7 +20,7 @@ This module contains evidence-backed installed-asset, diagnostic-ticket and RMA 
 - `V16003` persists entity-scoped tickets, SLA/calendar snapshots, holiday/weekday rows and append-only event/note history. Asset and ticket writes share the `V16002` per-entity lock; ticket creation and event retries are idempotent and audit-transactional.
 - State commands are limited to `OPEN`, `IN_PROGRESS`, `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS` and terminal `CANCELLED`; waiting does not reserve stock, and completion explicitly does not claim parts use. No Inventory, Fulfillment, Manufacturing or accounting effect is performed.
 - `/service/tickets` provides bounded search/open forms; `/service/tickets/{id}` displays warranty/SLA snapshots, current business-time status, history, notes and allowed administrator transitions.
-- Ticket contracts are proposed in `docs/agents/manufacturing/service-ticket-contract.md`; remain PROPOSED pending owner review and Core's canonical module registration.
+- Ticket contracts are proposed in `docs/agents/manufacturing/service-ticket-contract.md`; remain PROPOSED pending owner review.
 
 ## Non-persisting estimate preview (`SRV-ESTIMATE-01`–`SRV-ESTIMATE-03`)
 
@@ -111,12 +111,12 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
   append-only `service_rma_event` tables. Exact decimal strings preserve input
   precision. Search is literal and entity-scoped over RMA/ticket reference,
   serial, customer and SKU with bounded 0–1000 paging, page sizes 1–100.
-- This is an explicit Service command/query entry point, not a module-owned
-  screen. Service remains outside the root reactor and canonical app, and
-  `V16005` is not in app Flyway discovery because the integrated database may
-  already be at `V25001`; Core/Integration must approve the fresh/upgrade path
-  before registration. No RMA HTTP route, Inventory return, repair work order,
-  carrier charge, customer billing or financial posting is claimed.
+- This is an explicit Service command/query entry point, not an RMA screen.
+  `V16005` is included in canonical app Flyway discovery; it runs in version
+  order on fresh installs and out of order after higher versions such as
+  `V25001` on upgrades, with validation and checksum checking enabled. No RMA
+  HTTP route, Inventory return, repair work order, carrier charge, customer
+  billing or financial posting is claimed.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -160,9 +160,10 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
   shortage, ticket transition or audit failure rolls back every participant;
   receipt/return, chargeable billing and accounting are separate operations.
 - `V16006` adds the entity/ticket-scoped immutable link and request fingerprint;
-  `V16007` adds the short-reference sequence. Both are module-local and not in
-  canonical Flyway discovery because they arrive below integrated `V25001`.
-  Service remains outside the root reactor and no parts HTTP route is claimed.
+  `V16007` adds the short-reference sequence. Both migrations are included in
+  canonical Flyway discovery and apply out of order on an existing `V25001`
+  baseline. Service is registered in the root reactor; no parts HTTP route is
+  claimed.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -190,8 +191,8 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 - `previewSchedule` reads active persisted plans independently of the search filter, with up to 500 plans and 10,000 occurrences. Before `asOf` is `OVERDUE`, on `asOf` is `DUE`, and after is `UPCOMING`; results sort by due date, plan reference and asset ID. Example: next due 2026-04-08, interval 7, `asOf` 2026-04-15 and horizon 2026-04-29 yields April 8 overdue, April 15 due, and April 22/29 upcoming.
 - The module page is `/service/maintenance`; an installed-asset detail links to plan creation, and `/service/maintenance/{planId}` shows details/history and admin completion/cancel actions. Search pagination is bounded to 20 results per page in the UI.
 - Recording completion is an operator assertion with cited evidence, not proof of technician dispatch or repair. These workflows do not create a service work order, ticket, technician assignment, parts reservation/consumption, warranty adjudication, estimate, asset-history entry or customer charge; those remain blocked on accepted Workforce, Inventory, Warranty and Finance/Workflow contracts.
-- `MaintenanceSchedulePlannerTest` covers pure recurrence, due-state boundaries, scope and output bounds. `MaintenancePlanServiceTest` covers persistence, idempotency, completion/cancellation transitions, concurrency, entity isolation, search/pagination, audit rollback, preview limits, migration startup and the module-owned pages. Root registration, upgrade from the previous integration revision and canonical-app security/CSRF remain unverified.
+- `MaintenanceSchedulePlannerTest` covers pure recurrence, due-state boundaries, scope and output bounds. `MaintenancePlanServiceTest` covers persistence, idempotency, completion/cancellation transitions, concurrency, entity isolation, search/pagination, audit rollback, preview limits, migration startup and the module-owned pages. Root page registration and fresh/`V25001`-baseline migration behavior are verified by the app's `UiWebTest` and `ServiceFlywayRegistrationTest`; canonical-app security/CSRF remain unverified.
 
 ## Blocked integrations
 
-Authoritative technician roster/skill management and persisted dispatch, actual parts reservation/consumption rollback, repair/return outcomes, persisted estimate/customer-approval workflows and billing remain unimplemented. The dispatch and estimate previews do not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.
+Authoritative technician roster/skill management and persisted dispatch, actual parts reservation/consumption rollback, repair/return outcomes, persisted estimate/customer-approval workflows and billing remain unimplemented. The dispatch and estimate previews do not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket and maintenance pages, while no RMA or parts route is claimed.

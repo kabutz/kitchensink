@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/16-*.md",
   "epic": {
     "id": "KS-16",
@@ -106,7 +106,11 @@
         "KS-REC-013"
       ],
       "kind": "implementation",
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        358
+      ]
     },
     {
       "id": "KS-16-002",
@@ -117,11 +121,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
-      "assessment": "Ticket lifecycle is implemented; technician scheduling remains a non-persisting caller-roster preview, and Service has no allowed direct Workforce edge. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "objective": "Track/verify the already implemented Service lifecycle and the eventual real same-entity ticket/technician appointment through registered Workflow. Actual booking is higher-owned orchestration; no Service->Workforce edge or duplicate calendar is authorized.",
+      "assessment": "Merged #385 delivers a proposed ownership/draft-request decision, not an actual Workforce appointment API or Workflow booking. #357 is closed, but real booking remains unavailable. Preserve the full original acceptance through #396/#397/#398; do not substitute a visit proposal merely to release this issue.",
       "requirements": [
-        "Retain actual scheduling acceptance after KS-REC-012 settles booking/orchestration ownership. Do not replace it with a fabricated authoritative roster or temporary adapter.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Track/verify the already implemented Service lifecycle and the eventual real same-entity ticket/technician appointment through registered Workflow. Actual booking is higher-owned orchestration; no Service->Workforce edge or duplicate calendar is authorized."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -133,7 +136,7 @@
         "Invented production accounting or security guarantees",
         "Unrelated refactoring or framework replacement"
       ],
-      "role": "06",
+      "role": "08",
       "coordination": [
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
@@ -161,13 +164,17 @@
       },
       "depends_on": [],
       "gates": [
-        "Ticket lifecycle is implemented; technician scheduling remains a non-persisting caller-roster preview, and Service has no allowed direct Workforce edge."
+        "Merged #385 delivers a proposed ownership/draft-request decision, not an actual Workforce appointment API or Workflow booking. #357 is closed, but real booking remains unavailable. Preserve the full original acceptance through #396/#397/#398; do not substitute a visit proposal merely to release this issue."
       ],
-      "kind": "implementation",
+      "kind": "test",
       "external_depends_on": [
-        "KS-REC-012"
+        "KS-REC-044"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        398
+      ]
     },
     {
       "id": "KS-16-003",
@@ -224,7 +231,10 @@
       },
       "depends_on": [],
       "gates": [],
-      "reconciliation_status": "review"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "external_depends_on": [],
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-16-004",
@@ -281,7 +291,8 @@
       },
       "depends_on": [],
       "gates": [],
-      "reconciliation_status": "review"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     }
   ]
 }

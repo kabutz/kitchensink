@@ -7,17 +7,25 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -235,6 +243,197 @@ class ReceivablesReplayBoundaryTest {
         assertEquals(ar.id(), journal.lines().get(1).accountId());
         assertEquals(new BigDecimal("0.00"), journal.lines().get(1).debit());
         assertEquals(amount, journal.lines().get(1).credit());
+    }
+
+    /** Distinct concurrent allocation amounts add; competing amounts cannot exceed invoice or payment balances. */
+    @Test
+    void concurrentAllocationAmountsRemainAdditiveAndWithinBounds() throws Exception {
+        String invoiceReference = "AR-RPL-ALLOC-CONCURRENT-" + suffix;
+        long invoiceId = createManualInvoice(1, accountId, taxCategory, invoiceReference,
+                invoiceReference + "-KEY");
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-RPL-ALLOC-PAY-" + suffix,
+                "AR-RPL-ALLOC-PAY-KEY-" + suffix, accountId, new BigDecimal("252.00"), "EUR", DATE);
+
+        String otherEntityCode = "AR-AE-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Allocation entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, otherEntityCode);
+        assertThrows(SecurityException.class, () -> receivables.allocatePayment(VIEWER, 1,
+                paymentId, invoiceId, BigDecimal.ONE));
+        assertThrows(SecurityException.class, () -> receivables.refundUnallocated(VIEWER, 1,
+                paymentId, "AR-RPL-ALLOC-VIEWER-" + suffix, BigDecimal.ONE, "Viewer denied"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.allocatePayment(ADMIN,
+                otherEntityId, paymentId, invoiceId, BigDecimal.ONE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN,
+                otherEntityId, paymentId, "AR-RPL-ALLOC-FOREIGN-" + suffix,
+                BigDecimal.ONE, "Foreign payment denied"));
+
+        int journalCount = count("accounting_journal", 1);
+        int journalLineCount = count("accounting_journal_line", 1);
+        List<Boolean> additiveResults = concurrently(
+                () -> {
+                    receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("100.00"));
+                    return true;
+                },
+                () -> {
+                    receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("152.00"));
+                    return true;
+                });
+        assertEquals(List.of(true, true), additiveResults);
+        var allocatedPayment = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, allocatedPayment.status());
+        assertEquals(new BigDecimal("252.00"), allocatedPayment.allocatedAmount());
+        assertEquals(new BigDecimal("0.00"), allocatedPayment.remainingAmount());
+        assertEquals(new BigDecimal("252.00"), allocatedPayment.allocations().getFirst().amount());
+        assertEquals(new BigDecimal("108.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals(3, receivables.paymentHistory(VIEWER, 1, paymentId).size());
+        assertEquals(journalCount, count("accounting_journal", 1));
+        assertEquals(journalLineCount, count("accounting_journal_line", 1));
+
+        String boundedReference = "AR-RPL-ALLOC-BOUND-" + suffix;
+        long boundedInvoiceId = createManualInvoice(1, accountId, taxCategory, boundedReference,
+                boundedReference + "-KEY");
+        receivables.postInvoice(ADMIN, 1, boundedInvoiceId);
+        long boundedPaymentId = receivables.recordPayment(ADMIN, 1, "AR-RPL-ALLOC-BOUND-PAY-" + suffix,
+                "AR-RPL-ALLOC-BOUND-PAY-KEY-" + suffix, accountId, new BigDecimal("360.00"), "EUR", DATE);
+        int boundedJournalCount = count("accounting_journal", 1);
+        int boundedJournalLineCount = count("accounting_journal_line", 1);
+        List<Boolean> boundedResults = concurrently(
+                () -> {
+                    try {
+                        receivables.allocatePayment(ADMIN, 1, boundedPaymentId, boundedInvoiceId,
+                                new BigDecimal("260.00"));
+                        return true;
+                    } catch (IllegalArgumentException expectedOverAllocation) {
+                        return false;
+                    }
+                },
+                () -> {
+                    try {
+                        receivables.allocatePayment(ADMIN, 1, boundedPaymentId, boundedInvoiceId,
+                                new BigDecimal("200.00"));
+                        return true;
+                    } catch (IllegalArgumentException expectedOverAllocation) {
+                        return false;
+                    }
+                });
+        assertEquals(1L, boundedResults.stream().filter(Boolean::booleanValue).count());
+        var boundedPayment = receivables.payment(VIEWER, 1, boundedPaymentId);
+        BigDecimal allocated = boundedPayment.allocatedAmount();
+        assertTrue(allocated.compareTo(new BigDecimal("260.00")) == 0
+                || allocated.compareTo(new BigDecimal("200.00")) == 0);
+        BigDecimal remaining = new BigDecimal("360.00").subtract(allocated);
+        assertEquals(ReceivablePaymentStatus.PARTIALLY_ALLOCATED, boundedPayment.status());
+        assertEquals(remaining, boundedPayment.remainingAmount());
+        assertEquals(remaining, receivables.invoice(VIEWER, 1, boundedInvoiceId).openBalance());
+        assertEquals(2, receivables.paymentHistory(VIEWER, 1, boundedPaymentId).size());
+        assertEquals(boundedJournalCount, count("accounting_journal", 1));
+        assertEquals(boundedJournalLineCount, count("accounting_journal_line", 1));
+    }
+
+    /** A failure after the refund journal posts rolls back AP, journal, history and audit before retry. */
+    @Test
+    void refundPostingRollbackAllowsExactRetryAndRejectsConflictingPayloads() {
+        String paymentReference = "AR-RPL-REFUND-ROLLBACK-PAY-" + suffix;
+        long paymentId = receivables.recordPayment(ADMIN, 1, paymentReference,
+                paymentReference + "-KEY", accountId, new BigDecimal("100.00"), "EUR", DATE);
+        var payment = receivables.payment(VIEWER, 1, paymentId);
+        String refundReference = "AR-RPL-REFUND-ROLLBACK-REF-" + suffix;
+        BigDecimal refundAmount = new BigDecimal("20.00");
+        String reason = "Refund unallocated cash";
+        int journalCount = count("accounting_journal", 1);
+        int journalLineCount = count("accounting_journal_line", 1);
+        int refundCount = count("receivables_payment_refund", 1);
+        int historyCount = receivables.paymentHistory(VIEWER, 1, paymentId).size();
+        int auditCountBeforeFailure = auditCount();
+        failNextAudit("Receivables payment refund: " + payment.reference() + " / " + refundReference);
+
+        assertThrows(DataIntegrityViolationException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                paymentId, refundReference, refundAmount, reason));
+        assertEquals(journalCount, count("accounting_journal", 1));
+        assertEquals(journalLineCount, count("accounting_journal_line", 1));
+        assertEquals(refundCount, count("receivables_payment_refund", 1));
+        assertEquals(historyCount, receivables.paymentHistory(VIEWER, 1, paymentId).size());
+        assertEquals(auditCountBeforeFailure, auditCount());
+        var unchanged = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(BigDecimal.ZERO.setScale(2), unchanged.refundedAmount());
+        assertEquals(new BigDecimal("100.00"), unchanged.remainingAmount());
+
+        receivables.refundUnallocated(ADMIN, 1, paymentId, refundReference, refundAmount, reason);
+        var refunded = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(new BigDecimal("20.00"), refunded.refundedAmount());
+        assertEquals(new BigDecimal("80.00"), refunded.remainingAmount());
+        assertEquals(ReceivablePaymentStatus.UNALLOCATED, refunded.status());
+        assertEquals(refundCount + 1, count("receivables_payment_refund", 1));
+        assertEquals(journalCount + 1, count("accounting_journal", 1));
+        assertEquals(journalLineCount + 2, count("accounting_journal_line", 1));
+        assertEquals(historyCount + 1, receivables.paymentHistory(VIEWER, 1, paymentId).size());
+        assertEquals(auditCountBeforeFailure + 3, auditCount());
+
+        var refundJournal = refundJournal(refundReference);
+        assertEquals("CUSTOMER-REFUND", refundJournal.sourceType());
+        assertEquals(refundReference, refundJournal.sourceReference());
+        assertJournalBalanced(refundJournal.id(), refundAmount);
+        var ar = accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_RECEIVABLE);
+        var cash = accounting.requireMappedAccount(VIEWER, 1, AccountRole.CASH);
+        assertEquals(ar.id(), refundJournal.lines().get(0).accountId());
+        assertEquals(refundAmount, refundJournal.lines().get(0).debit());
+        assertEquals(cash.id(), refundJournal.lines().get(1).accountId());
+        assertEquals(refundAmount, refundJournal.lines().get(1).credit());
+
+        receivables.refundUnallocated(ADMIN, 1, paymentId, refundReference, refundAmount, reason);
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                paymentId, refundReference, new BigDecimal("21.00"), reason));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundUnallocated(ADMIN, 1,
+                paymentId, refundReference, refundAmount, "Changed reason"));
+        assertEquals(refundCount + 1, count("receivables_payment_refund", 1));
+        assertEquals(journalCount + 1, count("accounting_journal", 1));
+        assertEquals(journalLineCount + 2, count("accounting_journal_line", 1));
+        assertEquals(historyCount + 1, receivables.paymentHistory(VIEWER, 1, paymentId).size());
+        assertEquals(auditCountBeforeFailure + 3, auditCount());
+    }
+
+    /** Concurrent exact refund retries commit once; a conflicting payload cannot add a second refund. */
+    @Test
+    void concurrentRefundRetriesAndConflictsPreserveOneJournalPerReference() throws Exception {
+        long exactPaymentId = receivables.recordPayment(ADMIN, 1, "AR-RPL-REFUND-EXACT-" + suffix,
+                "AR-RPL-REFUND-EXACT-KEY-" + suffix, accountId,
+                new BigDecimal("100.00"), "EUR", DATE);
+        String exactReference = "AR-RPL-REFUND-EXACT-REF-" + suffix;
+        int journalCountBeforeExact = count("accounting_journal", 1);
+        List<Boolean> exactResults = concurrently(
+                () -> refundAndSucceed(exactPaymentId, exactReference, new BigDecimal("30.00"), "Same refund"),
+                () -> refundAndSucceed(exactPaymentId, exactReference, new BigDecimal("30.00"), "Same refund"));
+        assertEquals(List.of(true, true), exactResults);
+        var exactPayment = receivables.payment(VIEWER, 1, exactPaymentId);
+        assertEquals(new BigDecimal("30.00"), exactPayment.refundedAmount());
+        assertEquals(new BigDecimal("70.00"), exactPayment.remainingAmount());
+        assertEquals(2, receivables.paymentHistory(VIEWER, 1, exactPaymentId).size());
+        assertEquals(journalCountBeforeExact + 1, count("accounting_journal", 1));
+        assertEquals(1, accounting.searchJournals(VIEWER, 1, exactReference, null, 0, 10)
+                .entries().stream().filter(entry -> entry.sourceType().equals("CUSTOMER-REFUND")).count());
+
+        long conflictPaymentId = receivables.recordPayment(ADMIN, 1, "AR-RPL-REFUND-CONFLICT-" + suffix,
+                "AR-RPL-REFUND-CONFLICT-KEY-" + suffix, accountId,
+                new BigDecimal("100.00"), "EUR", DATE);
+        String conflictReference = "AR-RPL-REFUND-CONFLICT-REF-" + suffix;
+        int journalCountBeforeConflict = count("accounting_journal", 1);
+        List<Boolean> conflictResults = concurrently(
+                () -> refundAndReportConflict(conflictPaymentId, conflictReference,
+                        new BigDecimal("20.00"), "First payload"),
+                () -> refundAndReportConflict(conflictPaymentId, conflictReference,
+                        new BigDecimal("25.00"), "Conflicting payload"));
+        assertEquals(1L, conflictResults.stream().filter(Boolean::booleanValue).count());
+        var conflictPayment = receivables.payment(VIEWER, 1, conflictPaymentId);
+        BigDecimal committedRefund = conflictPayment.refundedAmount();
+        assertTrue(committedRefund.compareTo(new BigDecimal("20.00")) == 0
+                || committedRefund.compareTo(new BigDecimal("25.00")) == 0);
+        assertEquals(new BigDecimal("100.00").subtract(committedRefund), conflictPayment.remainingAmount());
+        assertEquals(2, receivables.paymentHistory(VIEWER, 1, conflictPaymentId).size());
+        assertEquals(journalCountBeforeConflict + 1, count("accounting_journal", 1));
+        assertEquals(1, accounting.searchJournals(VIEWER, 1, conflictReference, null, 0, 10)
+                .entries().stream().filter(entry -> entry.sourceType().equals("CUSTOMER-REFUND")).count());
     }
 
     @Test
@@ -475,5 +674,64 @@ class ReceivablesReplayBoundaryTest {
                 .doCallRealMethod()
                 .when(platform)
                 .recordAuditEvent(ADMIN, description);
+    }
+
+    /** Executes a valid refund and returns success for concurrent outcome assertions. */
+    private boolean refundAndSucceed(long paymentId, String reference, BigDecimal amount, String reason) {
+        receivables.refundUnallocated(ADMIN, 1, paymentId, reference, amount, reason);
+        return true;
+    }
+
+    /** Returns false when another payload has already committed the refund reference. */
+    private boolean refundAndReportConflict(long paymentId, String reference,
+                                            BigDecimal amount, String reason) {
+        try {
+            receivables.refundUnallocated(ADMIN, 1, paymentId, reference, amount, reason);
+            return true;
+        } catch (IllegalArgumentException expectedConflict) {
+            return false;
+        }
+    }
+
+    /** Finds the persisted customer-refund journal by its stable source reference. */
+    private JournalEntry refundJournal(String reference) {
+        return accounting.searchJournals(VIEWER, 1, reference, null, 0, 10).entries().stream()
+                .filter(entry -> entry.sourceType().equals("CUSTOMER-REFUND"))
+                .filter(entry -> entry.sourceReference().equals(reference))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /** Starts two independent public-service transactions together without a test-wide transaction. */
+    private <T> List<T> concurrently(Callable<T> first, Callable<T> second) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<T> firstTask = () -> {
+            ready.countDown();
+            if (!start.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting to start the first concurrent request.");
+            }
+            return first.call();
+        };
+        Callable<T> secondTask = () -> {
+            ready.countDown();
+            if (!start.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting to start the second concurrent request.");
+            }
+            return second.call();
+        };
+        try {
+            Future<T> firstResult = executor.submit(firstTask);
+            Future<T> secondResult = executor.submit(secondTask);
+            assertTrue(ready.await(10, TimeUnit.SECONDS), "Both concurrent requests should be ready.");
+            start.countDown();
+            return List.of(firstResult.get(20, TimeUnit.SECONDS), secondResult.get(20, TimeUnit.SECONDS));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS),
+                    "Concurrent request workers should terminate.");
+        }
     }
 }

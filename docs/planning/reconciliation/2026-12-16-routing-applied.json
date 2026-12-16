@@ -1,0 +1,34 @@
+[
+  {
+    "number": 404,
+    "result": "reconciled",
+    "dependencies": [
+      483
+    ],
+    "added": [
+      483
+    ],
+    "removed": [
+      403
+    ],
+    "reason": "Core #403 is a completed source-review proposal, not the fully specified accepted interface. Its Finance/Integration decisions are now #481/#482, followed by complete contract documentation #483. Source lookup, customer/address/tax evidence and legacy/persona eligibility remain real Storefront producer work."
+  },
+  {
+    "number": 406,
+    "result": "reconciled",
+    "dependencies": [
+      404,
+      484,
+      485,
+      207,
+      208,
+      209
+    ],
+    "added": [
+      484,
+      485
+    ],
+    "removed": [],
+    "reason": "Core source inspection confirms Sales.createOrder reprices, checkout lacks an authoritative public source/address snapshot, and refundUnallocated cannot refund allocated receipts. Actual accepted Sales snapshot-consumption and AR allocated-refund capability are now separately owned prerequisites; do not relabel old simulation/payment/availability behavior as full paid/refunded execution."
+  }
+]

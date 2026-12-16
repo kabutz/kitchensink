@@ -15,7 +15,12 @@ import java.time.ZoneOffset;
 import java.time.temporal.TemporalAdjusters;
 import java.time.DayOfWeek;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -46,7 +51,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
 
-/** JDBC implementation for fictional workforce workflows and non-posting payroll simulations. */
+/** JDBC implementation for fictional workforce workflows and externally posted source snapshots. */
 public class JdbcWorkforceService implements WorkforceService {
     private static final BigDecimal MAX_EXPENSE = new BigDecimal("500.00");
     private static final BigDecimal ILLUSTRATIVE_WITHHOLDING_RATE = new BigDecimal("0.10");
@@ -116,14 +121,25 @@ public class JdbcWorkforceService implements WorkforceService {
     private static final RowMapper<WorkforceExpenseReimbursementRun> REIMBURSEMENT_RUN_ROW = (rs, row) -> {
         OffsetDateTime approvedAt = rs.getObject("approved_at", OffsetDateTime.class);
         OffsetDateTime cancelledAt = rs.getObject("cancelled_at", OffsetDateTime.class);
+        Long postedJournalId = rs.getObject("posted_journal_id", Long.class);
+        Long reversalJournalId = rs.getObject("reversal_journal_id", Long.class);
+        WorkforceExpenseReimbursementStatus status = WorkforceExpenseReimbursementStatus.valueOf(
+                rs.getString("status"));
+        if (reversalJournalId != null) {
+            status = WorkforceExpenseReimbursementStatus.REVERSED;
+        } else if (postedJournalId != null) {
+            status = WorkforceExpenseReimbursementStatus.POSTED;
+        }
         return new WorkforceExpenseReimbursementRun(rs.getLong("id"), rs.getLong("entity_id"),
                 rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
                 rs.getBigDecimal("total_amount"), rs.getString("currency"), rs.getInt("claim_count"),
-                WorkforceExpenseReimbursementStatus.valueOf(rs.getString("status")),
+                status,
                 rs.getString("idempotency_key"), rs.getString("created_by"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getString("approved_by"),
                 approvedAt == null ? null : approvedAt.toInstant(), rs.getString("cancelled_by"),
-                rs.getString("cancellation_reason"), cancelledAt == null ? null : cancelledAt.toInstant());
+                rs.getString("cancellation_reason"), cancelledAt == null ? null : cancelledAt.toInstant(),
+                postedJournalId, rs.getObject("posted_on", LocalDate.class), reversalJournalId,
+                rs.getObject("reversed_on", LocalDate.class), rs.getString("reversal_reason"));
     };
     private static final RowMapper<WorkforceExpenseReimbursementLine> REIMBURSEMENT_LINE_ROW = (rs, row) ->
             new WorkforceExpenseReimbursementLine(rs.getLong("entity_id"), rs.getLong("reimbursement_run_id"),
@@ -132,16 +148,27 @@ public class JdbcWorkforceService implements WorkforceService {
                     rs.getString("receipt_reference"), rs.getBigDecimal("amount"), rs.getString("currency"));
     private static final RowMapper<WorkforcePayrollRun> PAYROLL_ROW = (rs, row) -> {
         OffsetDateTime cancelledAt = rs.getObject("cancelled_at", OffsetDateTime.class);
+        Long postedJournalId = rs.getObject("posted_journal_id", Long.class);
+        Long reversalJournalId = rs.getObject("reversal_journal_id", Long.class);
+        WorkforcePayrollStatus status = cancelledAt == null
+                ? WorkforcePayrollStatus.valueOf(rs.getString("status")) : WorkforcePayrollStatus.CANCELLED;
+        if (cancelledAt == null && reversalJournalId != null) {
+            status = WorkforcePayrollStatus.REVERSED;
+        } else if (cancelledAt == null && postedJournalId != null) {
+            status = WorkforcePayrollStatus.POSTED;
+        }
         return new WorkforcePayrollRun(rs.getLong("id"), rs.getLong("entity_id"),
                 rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
                 rs.getBigDecimal("gross_amount"), rs.getBigDecimal("illustrative_withholding"),
                 rs.getBigDecimal("net_amount"), rs.getString("currency"), rs.getInt("employee_count"),
-                cancelledAt == null ? WorkforcePayrollStatus.valueOf(rs.getString("status"))
-                        : WorkforcePayrollStatus.CANCELLED,
+                status,
                 rs.getString("idempotency_key"), rs.getString("approved_by"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("reopened_from_run_id", Long.class), rs.getString("cancelled_by"),
-                rs.getString("cancellation_reason"), cancelledAt == null ? null : cancelledAt.toInstant());
+                rs.getString("cancellation_reason"), cancelledAt == null ? null : cancelledAt.toInstant(),
+                postedJournalId, rs.getObject("posted_on", LocalDate.class), reversalJournalId,
+                rs.getObject("reversed_on", LocalDate.class), rs.getString("reversal_reason"),
+                rs.getObject("replacement_for_run_id", Long.class));
     };
     private static final RowMapper<WorkforcePayrollLine> PAYROLL_LINE_ROW = (rs, row) ->
             new WorkforcePayrollLine(rs.getLong("payroll_run_id"), rs.getLong("employee_id"),
@@ -152,12 +179,14 @@ public class JdbcWorkforceService implements WorkforceService {
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
+    private final AccountingService accounting;
     private final Clock clock;
 
     /** Creates the Workforce service with a shared JDBC transaction boundary. */
-    public JdbcWorkforceService(JdbcTemplate jdbc, PlatformService platform, Clock clock) {
+    public JdbcWorkforceService(JdbcTemplate jdbc, PlatformService platform, AccountingService accounting, Clock clock) {
         this.jdbc = jdbc;
         this.platform = platform;
+        this.accounting = accounting;
         this.clock = clock;
     }
 
@@ -925,7 +954,11 @@ public class JdbcWorkforceService implements WorkforceService {
         }
         List<WorkforceExpenseClaim> claims = jdbc.query("""
                 SELECT * FROM workforce_expense_claim WHERE entity_id = ? AND incurred_on BETWEEN ? AND ?
-                    AND status = 'APPROVED' ORDER BY incurred_on, id
+                    AND status = 'APPROVED'
+                    AND NOT EXISTS (SELECT 1 FROM workforce_expense_reimbursement_claim_consumption c
+                        WHERE c.entity_id = workforce_expense_claim.entity_id
+                            AND c.expense_claim_id = workforce_expense_claim.id)
+                ORDER BY incurred_on, id
                 """, EXPENSE_ROW, entityId, periodStartsOn, periodEndsOn);
         if (claims.isEmpty()) {
             throw new IllegalStateException("The month has no approved expense claims to preview.");
@@ -1019,19 +1052,157 @@ public class JdbcWorkforceService implements WorkforceService {
         if (activeRunId == null || activeRunId != run.id()) {
             throw new IllegalStateException("Only the active reimbursement preview can be cancelled.");
         }
+        if (run.status() != WorkforceExpenseReimbursementStatus.DRAFT_PREVIEW
+                && run.status() != WorkforceExpenseReimbursementStatus.APPROVED_PREVIEW) {
+            throw new IllegalStateException("Posted or reversed reimbursement sources cannot be cancelled.");
+        }
         Instant now = clock.instant();
-        jdbc.update("""
+        int cancelled = jdbc.update("""
                 UPDATE workforce_expense_reimbursement_run
                 SET status = 'CANCELLED_PREVIEW', cancelled_by = ?, cancellation_reason = ?, cancelled_at = ?
                 WHERE entity_id = ? AND id = ? AND status IN ('DRAFT_PREVIEW', 'APPROVED_PREVIEW')
+                    AND posted_journal_id IS NULL AND reversal_journal_id IS NULL
                 """, actor.id(), cancellationReason, offset(now), entityId, reimbursementRunId);
-        jdbc.update("""
+        if (cancelled != 1) {
+            throw new IllegalStateException("Reimbursement preview changed while cancellation was being processed.");
+        }
+        int released = jdbc.update("""
                 UPDATE workforce_expense_reimbursement_period_lock SET active_run_id = NULL
                 WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? AND active_run_id = ?
                 """, entityId, run.periodStartsOn(), run.periodEndsOn(), run.id());
+        if (released != 1) {
+            throw new IllegalStateException("Reimbursement period lock changed while cancellation was being processed.");
+        }
         event(actor, entityId, "EXPENSE_REIMBURSEMENT", reimbursementRunId, "REIMBURSEMENT_PREVIEW_CANCELLED",
                 cancellationReason + "; snapshot retained, no payment or journal to reverse.", now);
         return requireExpenseReimbursementRun(entityId, reimbursementRunId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceExpenseReimbursementRun recordExpenseReimbursementPosting(
+            Actor actor, long entityId, long reimbursementRunId, long journalId, LocalDate postedOn) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforceExpenseReimbursementRun initial = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        Long activeRunId = lockExpenseReimbursementPeriod(entityId,
+                initial.periodStartsOn(), initial.periodEndsOn());
+        WorkforceExpenseReimbursementRun run = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        if (run.status() == WorkforceExpenseReimbursementStatus.POSTED
+                || run.status() == WorkforceExpenseReimbursementStatus.REVERSED) {
+            if (!java.util.Objects.equals(run.postedJournalId(), journalId)
+                    || !java.util.Objects.equals(run.postedOn(), postedOn)) {
+                throw new IllegalStateException("Reimbursement posting source already has a different journal marker.");
+            }
+            List<WorkforceExpenseReimbursementLine> lines = reimbursementSourceLines(entityId, run);
+            requireClaimConsumptionMatches(run, lines);
+            if (run.status() == WorkforceExpenseReimbursementStatus.REVERSED) {
+                requireReimbursementReversal(actor, run, run.reversalJournalId(), run.reversedOn(),
+                        run.reversalReason());
+            } else {
+                requireReimbursementJournal(actor, run, journalId, postedOn, JournalStatus.POSTED);
+            }
+            return run;
+        }
+        if (run.status() != WorkforceExpenseReimbursementStatus.APPROVED_PREVIEW
+                || activeRunId == null || activeRunId.longValue() != run.id()) {
+            throw new IllegalStateException("Only the active approved reimbursement snapshot can be posted.");
+        }
+        if (postedOn == null || !postedOn.equals(run.periodEndsOn())) {
+            throw new IllegalArgumentException("Reimbursement journal date must equal the snapshot's final date.");
+        }
+        List<WorkforceExpenseReimbursementLine> lines = reimbursementSourceLines(entityId, run);
+        if (lines.size() != run.claimCount()) {
+            throw new IllegalStateException("Reimbursement claim snapshot is incomplete.");
+        }
+        requireReimbursementJournal(actor, run, journalId, postedOn, JournalStatus.POSTED);
+        List<WorkforceExpenseReimbursementLine> orderedLines = lockUnconsumedReimbursementClaims(entityId, lines);
+        int updated = jdbc.update("""
+                UPDATE workforce_expense_reimbursement_run
+                SET posted_journal_id = ?, posted_on = ?
+                WHERE entity_id = ? AND id = ? AND status = 'APPROVED_PREVIEW'
+                    AND posted_journal_id IS NULL AND reversal_journal_id IS NULL
+                """, journalId, postedOn, entityId, run.id());
+        if (updated != 1) {
+            throw new IllegalStateException("Reimbursement source changed while posting was being recorded.");
+        }
+        for (WorkforceExpenseReimbursementLine line : orderedLines) {
+            int inserted = jdbc.update("""
+                    INSERT INTO workforce_expense_reimbursement_claim_consumption
+                        (entity_id, expense_claim_id, reimbursement_run_id, posted_journal_id, posted_on)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, entityId, line.expenseClaimId(), run.id(), journalId, postedOn);
+            if (inserted != 1) {
+                throw new IllegalStateException("Reimbursement claim consumption was not recorded.");
+            }
+        }
+        Instant now = clock.instant();
+        event(actor, entityId, "EXPENSE_REIMBURSEMENT", run.id(), "REIMBURSEMENT_POSTED",
+                "Validated journal " + journalId + " recorded; " + orderedLines.size() + " claims consumed.", now);
+        return requireExpenseReimbursementRun(entityId, run.id());
+    }
+
+    @Override
+    @Transactional
+    public WorkforceExpenseReimbursementRun recordExpenseReimbursementReversal(
+            Actor actor, long entityId, long reimbursementRunId, long reversalJournalId,
+            LocalDate reversedOn, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String reversalReason = text(reason, 240, "Reimbursement reversal reason");
+        WorkforceExpenseReimbursementRun initial = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        Long activeRunId = lockExpenseReimbursementPeriod(entityId,
+                initial.periodStartsOn(), initial.periodEndsOn());
+        WorkforceExpenseReimbursementRun run = requireExpenseReimbursementRun(entityId, reimbursementRunId);
+        List<WorkforceExpenseReimbursementLine> lines = reimbursementSourceLines(entityId, run);
+        if (run.status() == WorkforceExpenseReimbursementStatus.REVERSED) {
+            if (!java.util.Objects.equals(run.reversalJournalId(), reversalJournalId)
+                    || !java.util.Objects.equals(run.reversedOn(), reversedOn)
+                    || !reversalReason.equals(run.reversalReason())) {
+                throw new IllegalStateException("Reimbursement source already has a different reversal marker.");
+            }
+            requireClaimConsumptionMatches(run, lines);
+            requireReimbursementReversal(actor, run, reversalJournalId, reversedOn, reversalReason);
+            return run;
+        }
+        if (run.status() != WorkforceExpenseReimbursementStatus.POSTED
+                || activeRunId == null || activeRunId.longValue() != run.id()) {
+            throw new IllegalStateException("Only the active posted reimbursement source can be reversed.");
+        }
+        requireClaimConsumptionMatches(run, lines);
+        requireReimbursementReversal(actor, run, reversalJournalId, reversedOn, reversalReason);
+        int updated = jdbc.update("""
+                UPDATE workforce_expense_reimbursement_run
+                SET reversal_journal_id = ?, reversed_on = ?, reversal_reason = ?
+                WHERE entity_id = ? AND id = ? AND status = 'APPROVED_PREVIEW'
+                    AND posted_journal_id IS NOT NULL AND reversal_journal_id IS NULL
+                """, reversalJournalId, reversedOn, reversalReason, entityId, run.id());
+        if (updated != 1) {
+            throw new IllegalStateException("Reimbursement source changed while reversal was being recorded.");
+        }
+        for (WorkforceExpenseReimbursementLine line : orderedClaimLines(lines)) {
+            int consumed = jdbc.update("""
+                    UPDATE workforce_expense_reimbursement_claim_consumption
+                    SET reversal_journal_id = ?, reversed_on = ?, reversal_reason = ?
+                    WHERE entity_id = ? AND expense_claim_id = ? AND reimbursement_run_id = ?
+                        AND posted_journal_id = ? AND posted_on = ? AND reversal_journal_id IS NULL
+                    """, reversalJournalId, reversedOn, reversalReason, entityId, line.expenseClaimId(), run.id(),
+                    run.postedJournalId(), run.postedOn());
+            if (consumed != 1) {
+                throw new IllegalStateException("Reimbursement claim consumption changed during reversal.");
+            }
+        }
+        int released = jdbc.update("""
+                UPDATE workforce_expense_reimbursement_period_lock SET active_run_id = NULL
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? AND active_run_id = ?
+                """, entityId, run.periodStartsOn(), run.periodEndsOn(), run.id());
+        if (released != 1) {
+            throw new IllegalStateException("Reimbursement period lock changed during reversal.");
+        }
+        Instant now = clock.instant();
+        event(actor, entityId, "EXPENSE_REIMBURSEMENT", run.id(), "REIMBURSEMENT_REVERSED",
+                "Reversal journal " + reversalJournalId + " recorded; consumed claims remain unavailable.", now);
+        return requireExpenseReimbursementRun(entityId, run.id());
     }
 
     @Override
@@ -1093,9 +1264,9 @@ public class JdbcWorkforceService implements WorkforceService {
                 SELECT id FROM workforce_payroll_run
                 WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ?
                 """, entityId, periodStartsOn, periodEndsOn)) {
-            throw new IllegalStateException("A cancelled preview exists; reopen it to create a fresh snapshot.");
+            throw new IllegalStateException("A retained payroll source exists; use its explicit replacement flow.");
         }
-        return createPayrollSnapshot(actor, entity, periodStartsOn, periodEndsOn, key, null);
+        return createPayrollSnapshot(actor, entity, periodStartsOn, periodEndsOn, key, null, null);
     }
 
     @Override
@@ -1134,11 +1305,66 @@ public class JdbcWorkforceService implements WorkforceService {
             throw new IllegalStateException("Only the latest cancelled preview can be reopened.");
         }
         return createPayrollSnapshot(actor, platform.legalEntity(actor, entityId), cancelledRun.periodStartsOn(),
-                cancelledRun.periodEndsOn(), key, cancelledRunId);
+                cancelledRun.periodEndsOn(), key, cancelledRunId, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkforcePayrollRun replaceReversedPayrollPreview(
+            Actor actor, long entityId, long reversedRunId, String idempotencyKey) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        String key = idempotencyKey(idempotencyKey);
+        WorkforcePayrollRun reversedRun = requirePayrollRun(entityId, reversedRunId);
+        List<WorkforcePayrollRun> byKey = jdbc.query("""
+                SELECT * FROM workforce_payroll_run WHERE entity_id = ? AND idempotency_key = ?
+                """, PAYROLL_ROW, entityId, key);
+        if (!byKey.isEmpty()) {
+            WorkforcePayrollRun existing = byKey.getFirst();
+            if (java.util.Objects.equals(existing.replacementForRunId(), reversedRunId)
+                    && existing.periodStartsOn().equals(reversedRun.periodStartsOn())
+                    && existing.periodEndsOn().equals(reversedRun.periodEndsOn())) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Payroll idempotency key was reused for a different replacement.");
+        }
+        if (reversedRun.status() != WorkforcePayrollStatus.REVERSED) {
+            throw new IllegalStateException("Only a reversed payroll source can create a replacement snapshot.");
+        }
+        validateMonthlyPeriod(reversedRun.periodStartsOn(), reversedRun.periodEndsOn());
+        Long activeRunId = lockPayrollPeriod(entityId, reversedRun.periodStartsOn(), reversedRun.periodEndsOn());
+        reversedRun = requirePayrollRun(entityId, reversedRunId);
+        List<WorkforcePayrollRun> afterLockByKey = jdbc.query("""
+                SELECT * FROM workforce_payroll_run WHERE entity_id = ? AND idempotency_key = ?
+                """, PAYROLL_ROW, entityId, key);
+        if (!afterLockByKey.isEmpty()) {
+            WorkforcePayrollRun existing = afterLockByKey.getFirst();
+            if (java.util.Objects.equals(existing.replacementForRunId(), reversedRunId)
+                    && existing.periodStartsOn().equals(reversedRun.periodStartsOn())
+                    && existing.periodEndsOn().equals(reversedRun.periodEndsOn())) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Payroll idempotency key was reused for a different replacement.");
+        }
+        if (reversedRun.status() != WorkforcePayrollStatus.REVERSED || activeRunId != null) {
+            throw new IllegalStateException("A payroll preview already locks this reversed source period.");
+        }
+        Long latestRunId = jdbc.queryForObject("""
+                SELECT MAX(id) FROM workforce_payroll_run
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ?
+                """, Long.class, entityId, reversedRun.periodStartsOn(), reversedRun.periodEndsOn());
+        if (latestRunId == null || latestRunId.longValue() != reversedRunId
+                || exists("SELECT id FROM workforce_payroll_run WHERE entity_id = ? AND replacement_for_run_id = ?",
+                entityId, reversedRunId)) {
+            throw new IllegalStateException("Only the latest reversed run without a replacement can be replaced.");
+        }
+        return createPayrollSnapshot(actor, entity, reversedRun.periodStartsOn(), reversedRun.periodEndsOn(),
+                key, null, reversedRunId);
     }
 
     private WorkforcePayrollRun createPayrollSnapshot(Actor actor, LegalEntity entity, LocalDate periodStartsOn,
-                                                       LocalDate periodEndsOn, String key, Long reopenedFromRunId) {
+                                                       LocalDate periodEndsOn, String key, Long reopenedFromRunId,
+                                                       Long replacementForRunId) {
         long entityId = entity.id();
         if (exists("""
                 SELECT id FROM workforce_time_entry WHERE entity_id = ? AND status = 'SUBMITTED'
@@ -1177,10 +1403,11 @@ public class JdbcWorkforceService implements WorkforceService {
         long runId = insert("""
                 INSERT INTO workforce_payroll_run (entity_id, period_starts_on, period_ends_on, gross_amount,
                     illustrative_withholding, net_amount, currency, employee_count, status, idempotency_key,
-                    created_by, created_at, reopened_from_run_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)
+                    created_by, created_at, reopened_from_run_id, replacement_for_run_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)
                 """, entityId, periodStartsOn, periodEndsOn, grossTotal, withholdingTotal, netTotal,
-                entity.currency(), calculations.size(), key, actor.id(), offset(now), reopenedFromRunId);
+                entity.currency(), calculations.size(), key, actor.id(), offset(now), reopenedFromRunId,
+                replacementForRunId);
         for (PayrollCalculation calculation : calculations) {
             PayrollInput input = calculation.input();
             jdbc.update("""
@@ -1199,8 +1426,10 @@ public class JdbcWorkforceService implements WorkforceService {
         if (activated != 1) {
             throw new IllegalStateException("Payroll period lock changed while the preview was being created.");
         }
-        String eventType = reopenedFromRunId == null ? "PAYROLL_PREVIEW_CREATED" : "PAYROLL_PREVIEW_REOPENED";
-        String action = reopenedFromRunId == null ? "created" : "reopened from " + reopenedFromRunId;
+        String eventType = replacementForRunId != null ? "PAYROLL_PREVIEW_REPLACED"
+                : reopenedFromRunId == null ? "PAYROLL_PREVIEW_CREATED" : "PAYROLL_PREVIEW_REOPENED";
+        String action = replacementForRunId != null ? "replaced reversed run " + replacementForRunId
+                : reopenedFromRunId == null ? "created" : "reopened from " + reopenedFromRunId;
         event(actor, entityId, "PAYROLL", runId, eventType,
                 "Non-posting payroll preview " + action + " for " + periodStartsOn + " through " + periodEndsOn + ".",
                 now);
@@ -1265,10 +1494,14 @@ public class JdbcWorkforceService implements WorkforceService {
         if (activeRunId == null || activeRunId.longValue() != payrollRunId) {
             throw new IllegalStateException("Only the active payroll preview can be cancelled.");
         }
+        if (run.status() != WorkforcePayrollStatus.DRAFT && run.status() != WorkforcePayrollStatus.APPROVED) {
+            throw new IllegalStateException("Posted or reversed payroll sources cannot be cancelled.");
+        }
         Instant now = clock.instant();
         int cancelled = jdbc.update("""
                 UPDATE workforce_payroll_run SET cancelled_by = ?, cancellation_reason = ?, cancelled_at = ?
-                WHERE entity_id = ? AND id = ? AND cancelled_at IS NULL
+                WHERE entity_id = ? AND id = ? AND status IN ('DRAFT', 'APPROVED') AND cancelled_at IS NULL
+                    AND posted_journal_id IS NULL AND reversal_journal_id IS NULL
                 """, actor.id(), note, offset(now), entityId, payrollRunId);
         if (cancelled != 1) {
             throw new IllegalStateException("Payroll preview changed while cancellation was being processed.");
@@ -1285,6 +1518,96 @@ public class JdbcWorkforceService implements WorkforceService {
         platform.recordAuditEvent(actor, "Illustrative payroll preview " + payrollRunId + " cancelled for entity "
                 + entityId + "; no journal or payment was reversed");
         return requirePayrollRun(entityId, payrollRunId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforcePayrollRun recordPayrollPosting(
+            Actor actor, long entityId, long payrollRunId, long journalId, LocalDate postedOn) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        WorkforcePayrollRun initial = requirePayrollRun(entityId, payrollRunId);
+        Long activeRunId = lockPayrollPeriod(entityId, initial.periodStartsOn(), initial.periodEndsOn());
+        WorkforcePayrollRun run = requirePayrollRun(entityId, payrollRunId);
+        if (run.status() == WorkforcePayrollStatus.POSTED || run.status() == WorkforcePayrollStatus.REVERSED) {
+            if (!java.util.Objects.equals(run.postedJournalId(), journalId)
+                    || !java.util.Objects.equals(run.postedOn(), postedOn)) {
+                throw new IllegalStateException("Payroll source already has a different posting marker.");
+            }
+            if (run.status() == WorkforcePayrollStatus.REVERSED) {
+                requirePayrollReversal(actor, run, run.reversalJournalId(), run.reversedOn(), run.reversalReason());
+            } else {
+                requirePayrollJournal(actor, run, journalId, postedOn, JournalStatus.POSTED);
+            }
+            return run;
+        }
+        if (run.status() != WorkforcePayrollStatus.APPROVED
+                || activeRunId == null || activeRunId.longValue() != run.id()) {
+            throw new IllegalStateException("Only the active approved payroll source can be posted.");
+        }
+        if (postedOn == null || !postedOn.equals(run.periodEndsOn())) {
+            throw new IllegalArgumentException("Payroll journal date must equal the snapshot's final date.");
+        }
+        requirePayrollJournal(actor, run, journalId, postedOn, JournalStatus.POSTED);
+        int updated = jdbc.update("""
+                UPDATE workforce_payroll_run SET posted_journal_id = ?, posted_on = ?
+                WHERE entity_id = ? AND id = ? AND status = 'APPROVED' AND cancelled_at IS NULL
+                    AND posted_journal_id IS NULL AND reversal_journal_id IS NULL
+                """, journalId, postedOn, entityId, run.id());
+        if (updated != 1) {
+            throw new IllegalStateException("Payroll source changed while posting was being recorded.");
+        }
+        Instant now = clock.instant();
+        event(actor, entityId, "PAYROLL", run.id(), "PAYROLL_POSTED",
+                "Validated journal " + journalId + " recorded for the immutable payroll snapshot.", now);
+        return requirePayrollRun(entityId, run.id());
+    }
+
+    @Override
+    @Transactional
+    public WorkforcePayrollRun recordPayrollReversal(
+            Actor actor, long entityId, long payrollRunId, long reversalJournalId, LocalDate reversedOn, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String reversalReason = text(reason, 240, "Payroll reversal reason");
+        WorkforcePayrollRun initial = requirePayrollRun(entityId, payrollRunId);
+        Long activeRunId = lockPayrollPeriod(entityId, initial.periodStartsOn(), initial.periodEndsOn());
+        WorkforcePayrollRun run = requirePayrollRun(entityId, payrollRunId);
+        if (run.status() == WorkforcePayrollStatus.REVERSED) {
+            if (!java.util.Objects.equals(run.reversalJournalId(), reversalJournalId)
+                    || !java.util.Objects.equals(run.reversedOn(), reversedOn)
+                    || !reversalReason.equals(run.reversalReason())) {
+                throw new IllegalStateException("Payroll source already has a different reversal marker.");
+            }
+            requirePayrollReversal(actor, run, reversalJournalId, reversedOn, reversalReason);
+            return run;
+        }
+        if (run.status() != WorkforcePayrollStatus.POSTED
+                || activeRunId == null || activeRunId.longValue() != run.id()) {
+            throw new IllegalStateException("Only the active posted payroll source can be reversed.");
+        }
+        requirePayrollReversal(actor, run, reversalJournalId, reversedOn, reversalReason);
+        int updated = jdbc.update("""
+                UPDATE workforce_payroll_run
+                SET reversal_journal_id = ?, reversed_on = ?, reversal_reason = ?
+                WHERE entity_id = ? AND id = ? AND status = 'APPROVED'
+                    AND posted_journal_id IS NOT NULL AND reversal_journal_id IS NULL
+                """, reversalJournalId, reversedOn, reversalReason, entityId, run.id());
+        if (updated != 1) {
+            throw new IllegalStateException("Payroll source changed while reversal was being recorded.");
+        }
+        int released = jdbc.update("""
+                UPDATE workforce_payroll_period_lock SET active_run_id = NULL
+                WHERE entity_id = ? AND period_starts_on = ? AND period_ends_on = ? AND active_run_id = ?
+                """, entityId, run.periodStartsOn(), run.periodEndsOn(), run.id());
+        if (released != 1) {
+            throw new IllegalStateException("Payroll period lock changed during reversal.");
+        }
+        Instant now = clock.instant();
+        event(actor, entityId, "PAYROLL", run.id(), "PAYROLL_REVERSED",
+                "Reversal journal " + reversalJournalId + " recorded; original snapshot and posting markers retained.",
+                now);
+        return requirePayrollRun(entityId, run.id());
     }
 
     @Override
@@ -1497,6 +1820,156 @@ public class JdbcWorkforceService implements WorkforceService {
         return key.longValue();
     }
 
+    private List<WorkforceExpenseReimbursementLine> reimbursementSourceLines(
+            long entityId, WorkforceExpenseReimbursementRun run) {
+        return jdbc.query("""
+                SELECT * FROM workforce_expense_reimbursement_line
+                WHERE entity_id = ? AND reimbursement_run_id = ? ORDER BY expense_claim_id
+                """, REIMBURSEMENT_LINE_ROW, entityId, run.id());
+    }
+
+    private List<WorkforceExpenseReimbursementLine> lockUnconsumedReimbursementClaims(
+            long entityId, List<WorkforceExpenseReimbursementLine> lines) {
+        List<WorkforceExpenseReimbursementLine> ordered = orderedClaimLines(lines);
+        for (WorkforceExpenseReimbursementLine line : ordered) {
+            List<Long> claimIds = jdbc.query("""
+                    SELECT id FROM workforce_expense_claim
+                    WHERE entity_id = ? AND id = ? AND status = 'APPROVED' FOR UPDATE
+                    """, (rs, row) -> rs.getLong("id"), entityId, line.expenseClaimId());
+            if (claimIds.isEmpty()) {
+                throw new IllegalStateException("Reimbursement source claim is no longer approved.");
+            }
+            if (exists("""
+                    SELECT expense_claim_id FROM workforce_expense_reimbursement_claim_consumption
+                    WHERE entity_id = ? AND expense_claim_id = ?
+                    """, entityId, line.expenseClaimId())) {
+                throw new IllegalStateException("An expense claim can be consumed by only one reimbursement posting.");
+            }
+        }
+        return ordered;
+    }
+
+    private List<WorkforceExpenseReimbursementLine> orderedClaimLines(
+            List<WorkforceExpenseReimbursementLine> lines) {
+        return lines.stream().sorted(Comparator.comparingLong(WorkforceExpenseReimbursementLine::expenseClaimId))
+                .toList();
+    }
+
+    private void requireClaimConsumptionMatches(WorkforceExpenseReimbursementRun run,
+                                                 List<WorkforceExpenseReimbursementLine> lines) {
+        List<ExpenseClaimConsumption> consumptions = jdbc.query("""
+                SELECT * FROM workforce_expense_reimbursement_claim_consumption
+                WHERE entity_id = ? AND reimbursement_run_id = ? ORDER BY expense_claim_id
+                """, (rs, row) -> new ExpenseClaimConsumption(rs.getLong("expense_claim_id"),
+                rs.getLong("reimbursement_run_id"), rs.getLong("posted_journal_id"),
+                rs.getObject("posted_on", LocalDate.class), rs.getObject("reversal_journal_id", Long.class),
+                rs.getObject("reversed_on", LocalDate.class), rs.getString("reversal_reason")),
+                run.entityId(), run.id());
+        List<WorkforceExpenseReimbursementLine> ordered = orderedClaimLines(lines);
+        if (run.postedJournalId() == null || run.postedOn() == null
+                || consumptions.size() != ordered.size() || ordered.size() != run.claimCount()) {
+            throw new IllegalStateException("Reimbursement claim-consumption evidence is incomplete.");
+        }
+        for (int index = 0; index < ordered.size(); index++) {
+            ExpenseClaimConsumption consumption = consumptions.get(index);
+            if (consumption.expenseClaimId() != ordered.get(index).expenseClaimId()
+                    || consumption.reimbursementRunId() != run.id()
+                    || consumption.postedJournalId() != run.postedJournalId()
+                    || !consumption.postedOn().equals(run.postedOn())) {
+                throw new IllegalStateException("Reimbursement claim-consumption evidence conflicts with its source.");
+            }
+            if (run.status() == WorkforceExpenseReimbursementStatus.REVERSED) {
+                if (!java.util.Objects.equals(consumption.reversalJournalId(), run.reversalJournalId())
+                        || !java.util.Objects.equals(consumption.reversedOn(), run.reversedOn())
+                        || !java.util.Objects.equals(consumption.reversalReason(), run.reversalReason())) {
+                    throw new IllegalStateException("Reversed claim-consumption evidence is incomplete.");
+                }
+            } else if (consumption.reversalJournalId() != null || consumption.reversedOn() != null
+                    || consumption.reversalReason() != null) {
+                throw new IllegalStateException("Unreversed reimbursement source has reversed claim evidence.");
+            }
+        }
+    }
+
+    private void requirePayrollJournal(Actor actor, WorkforcePayrollRun run, long journalId, LocalDate journalDate,
+                                       JournalStatus expectedStatus) {
+        requireAccountingJournal(actor, run.entityId(), journalId,
+                "WP" + Long.toString(run.id(), 36).toUpperCase(Locale.ROOT), "WORKFORCE-PAYROLL",
+                "RUN:" + run.id(), run.periodEndsOn(), run.currency(), expectedStatus);
+        if (!run.periodEndsOn().equals(journalDate)) {
+            throw new IllegalArgumentException("Payroll posting date does not match the payroll source period.");
+        }
+    }
+
+    private void requireReimbursementJournal(Actor actor, WorkforceExpenseReimbursementRun run,
+                                            long journalId, LocalDate journalDate, JournalStatus expectedStatus) {
+        requireAccountingJournal(actor, run.entityId(), journalId,
+                "WR" + Long.toString(run.id(), 36).toUpperCase(Locale.ROOT), "WF-REIMBURSEMENT",
+                "RUN:" + run.id(), run.periodEndsOn(), run.currency(), expectedStatus);
+        if (!run.periodEndsOn().equals(journalDate)) {
+            throw new IllegalArgumentException("Reimbursement posting date does not match its source period.");
+        }
+    }
+
+    private JournalEntry requireAccountingJournal(Actor actor, long entityId, long journalId, String reference,
+                                                   String sourceType, String sourceReference, LocalDate journalDate,
+                                                   String currency, JournalStatus expectedStatus) {
+        if (journalId <= 0 || journalDate == null) {
+            throw new IllegalArgumentException("Accounting journal identifier and date are required.");
+        }
+        JournalEntry journal = accounting.journal(actor, entityId, journalId);
+        if (journal.entityId() != entityId || !journal.reference().equals(reference)
+                || !journal.sourceType().equals(sourceType) || !journal.sourceReference().equals(sourceReference)
+                || !journal.journalDate().equals(journalDate) || !journal.currency().equals(currency)
+                || journal.status() != expectedStatus) {
+            throw new IllegalArgumentException("Accounting journal does not match the expected Workforce source.");
+        }
+        return journal;
+    }
+
+    private void requirePayrollReversal(Actor actor, WorkforcePayrollRun run, long reversalJournalId,
+                                        LocalDate reversedOn, String reason) {
+        if (run.postedJournalId() == null || run.postedOn() == null || reversedOn == null
+                || reversedOn.isBefore(run.postedOn())) {
+            throw new IllegalArgumentException("Payroll reversal must be dated on or after its original journal.");
+        }
+        String originalReference = "WP" + Long.toString(run.id(), 36).toUpperCase(Locale.ROOT);
+        JournalEntry original = requireAccountingJournal(actor, run.entityId(), run.postedJournalId(),
+                originalReference, "WORKFORCE-PAYROLL", "RUN:" + run.id(), run.postedOn(), run.currency(),
+                JournalStatus.REVERSED);
+        requireLinkedReversal(actor, run.entityId(), reversalJournalId, reversedOn, reason, run.currency(), original);
+    }
+
+    private void requireReimbursementReversal(Actor actor, WorkforceExpenseReimbursementRun run,
+                                              long reversalJournalId, LocalDate reversedOn, String reason) {
+        if (run.postedJournalId() == null || run.postedOn() == null || reversedOn == null
+                || reversedOn.isBefore(run.postedOn())) {
+            throw new IllegalArgumentException("Reimbursement reversal must be dated on or after its journal.");
+        }
+        String originalReference = "WR" + Long.toString(run.id(), 36).toUpperCase(Locale.ROOT);
+        JournalEntry original = requireAccountingJournal(actor, run.entityId(), run.postedJournalId(),
+                originalReference, "WF-REIMBURSEMENT", "RUN:" + run.id(), run.postedOn(), run.currency(),
+                JournalStatus.REVERSED);
+        requireLinkedReversal(actor, run.entityId(), reversalJournalId, reversedOn, reason, run.currency(), original);
+    }
+
+    private void requireLinkedReversal(Actor actor, long entityId, long reversalJournalId, LocalDate reversedOn,
+                                       String reason, String currency, JournalEntry original) {
+        if (reversedOn == null || reversedOn.isBefore(original.journalDate())) {
+            throw new IllegalArgumentException("Reversal date must be on or after the original journal date.");
+        }
+        if (!java.util.Objects.equals(original.reversedById(), reversalJournalId)) {
+            throw new IllegalArgumentException("Original Accounting journal is not linked to the supplied reversal.");
+        }
+        String reversalReference = "WX" + Long.toString(original.id(), 36).toUpperCase(Locale.ROOT);
+        JournalEntry reversal = requireAccountingJournal(actor, entityId, reversalJournalId, reversalReference,
+                "REVERSAL", "JOURNAL-" + original.id(), reversedOn, currency, JournalStatus.POSTED);
+        if (!java.util.Objects.equals(reversal.reversalOfId(), original.id())
+                || !reversal.description().equals("Reversal of " + original.reference() + ": " + reason)) {
+            throw new IllegalArgumentException("Accounting reversal does not exactly match the Workforce source.");
+        }
+    }
+
     private void event(Actor actor, long entityId, String recordType, long recordId,
                        String eventType, String description, Instant occurredAt) {
         jdbc.update("""
@@ -1699,4 +2172,8 @@ public class JdbcWorkforceService implements WorkforceService {
     private record PayrollInput(long employeeId, String employeeReference, BigDecimal hourlyRate, BigDecimal hours) {}
 
     private record PayrollCalculation(PayrollInput input, BigDecimal gross, BigDecimal withholding, BigDecimal net) {}
+
+    private record ExpenseClaimConsumption(long expenseClaimId, long reimbursementRunId, long postedJournalId,
+                                           LocalDate postedOn, Long reversalJournalId, LocalDate reversedOn,
+                                           String reversalReason) {}
 }

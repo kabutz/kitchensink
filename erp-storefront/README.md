@@ -25,8 +25,9 @@ to entity and persona; exact retries return the original snapshot, while
 changed cart or payment terms with the same key are rejected. A declined
 checkout is terminal for that key: an exact retry returns the same decline, a
 same-key change to approval is rejected, and a new attempt requires a new key.
-Checkout history is ordered newest-first and retains customer, price-book,
-quote date, coupon, destination, currencies, line amounts and total.
+Checkout history is scoped to the current local persona and entity, ordered
+newest-first, and retains customer, price-book, quote date, coupon, destination,
+currencies, line amounts and total.
 
 The local persona model has only Administrator and Viewer roles. The
 Administrator can change cart, wish-list and checkout state; Viewers can browse
@@ -89,7 +90,7 @@ persists Pricing's result and does not calculate a second price.
 | Persona/entity cart and wish-list ownership, add/remove and quantity boundaries | SF-002, SF-007, SF-010 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.cartAndAuditRollBackTogether` |
 | Server-authoritative quote, coupon, tax, shipping and FX totals | SF-003 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability` |
 | Stale stock rejection, simulated decline/approval, exact retries and historical snapshots | SF-004, SF-005, SF-008 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
-| B2B basket rebuild and checkout history paging | SF-006, SF-009 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild` |
+| Persona-scoped checkout history, per-persona retries, multi-page results and same-persona B2B basket rebuild | SF-005, SF-006, SF-007, SF-009, SF-010 | `StorefrontPersonaCheckoutHistoryTest.personaCheckoutSearchIsScopedPagedAndRebuildsOnlyItsOwner`, `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
 | Named-module HTTP workflow, CSRF, read-only persona and restart persistence | SF-004–SF-010 | `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
 
 Validation errors and authorization failures leave no partial checkout

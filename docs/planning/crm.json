@@ -101,7 +101,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-02-002",
@@ -157,7 +158,9 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-02-003",
@@ -214,7 +217,9 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-02-004",
@@ -226,7 +231,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
-      "assessment": "Actual API implementations and named module tests already cover the broad title. The original blockage was unspecified additional production scope, not a missing upstream capability; convert this to bounded verification/evidence without manufacturing changes. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "The actual Core graph correction from #443 is integrated. Independent review #476 verified its exact head with 48 selected tests, a 25-project reactor and packaged LateMigrationPolicyIT. The packaged CRM case can now be rerun at current master; this transition does not claim that rerun has passed.",
       "requirements": [
         "Verify the existing crmAccountsMergeAndPersistAcrossRestart packaged scenario on an exact current SHA; record every original CRM scenario criterion and remaining gaps. No duplicate journey or global status edit.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -271,7 +276,9 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }

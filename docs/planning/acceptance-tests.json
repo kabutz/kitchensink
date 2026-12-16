@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/26-*.md",
   "epic": {
     "id": "KS-26",
@@ -102,7 +102,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-26-002",
@@ -114,10 +115,9 @@
         "docs/implementation-status.md"
       ],
       "objective": "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
-      "assessment": "Manufacturing actual issue/receipt/genealogy and Quality release/recall are missing; module registration alone cannot satisfy the full journey. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Part consumption #382 is integrated, but full manufacturing WIP/stock-ledger and Service invoicing are still absent. The full journey additionally requires actual stock-cost completion #209 and Service source/invoice #399/#400/#401, not just ticket/RMA/covered-charge calculations.",
       "requirements": [
-        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -151,23 +151,33 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
+        "production": 0,
         "tests": 360,
         "docs": 45
       },
       "depends_on": [],
       "gates": [
-        "Manufacturing actual issue/receipt/genealogy and Quality release/recall are missing; module registration alone cannot satisfy the full journey."
+        "Part consumption #382 is integrated, but full manufacturing WIP/stock-ledger and Service invoicing are still absent. The full journey additionally requires actual stock-cost completion #209 and Service source/invoice #399/#400/#401, not just ticket/RMA/covered-charge calculations."
       ],
-      "kind": "implementation",
+      "kind": "test",
       "external_depends_on": [
-        "KS-REC-017",
         "KS-15-002",
         "KS-15-004",
         "KS-16-002",
-        "KS-16-004"
+        "KS-23-003",
+        "KS-REC-017",
+        "KS-REC-047"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        160,
+        162,
+        168,
+        209,
+        377,
+        401
+      ]
     },
     {
       "id": "KS-26-003",
@@ -179,7 +189,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Test current checkout simulation, imported project snapshots, anchored subscription renewal/cancellation and asset register previews through real public services with exact boundaries and file reload. No active #177 implementation edits. Full paid/refund/proration/capitalization journey remains KS-REC-032.",
-      "assessment": "Existing Storefront/Projects/Subscriptions/Assets APIs support independent non-posting acceptance. Missing financial/proration workflows should not block all investigation. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Commercial/Spring acceptance reads from #389 are now integrated, but Projects/Assets/Storefront/Subscriptions public reads required by this bounded non-posting QA scope still need an explicitly owned harness change. Integration owns that precise POM/JPMS edit and coordinated graph row; future financial workflows are not prerequisites.",
       "requirements": [
         "Test current checkout simulation, imported project snapshots, anchored subscription renewal/cancellation and asset register previews through real public services with exact boundaries and file reload. No active #177 implementation edits. Full paid/refund/proration/capitalization journey remains KS-REC-032.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -223,8 +233,14 @@
       "depends_on": [],
       "gates": [],
       "kind": "test",
-      "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "external_depends_on": [
+        "KS-REC-073"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        479
+      ]
     },
     {
       "id": "KS-26-004",
@@ -236,7 +252,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Independently verify FX settlement, balanced consolidation/elimination and closed-period rejection/open-period reversal through actual public APIs with exact functional currency and entity checks. Missing stock+journal fault-injection remains KS-REC-031.",
-      "assessment": "Accounting consolidation/period close/reversal and Treasury FX settlement exist and have focused module tests. Unrelated unfinished modules are not prerequisites for independent QA. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "The integrated harness from #389 contains Accounting and Spring reads; Treasury remains a missing direct read. Integration owns the bounded harness extension. Statement CSV PR #291 is not a transfer/consolidation API dependency; no duplicate implementation or unauthorized module edit is required.",
       "requirements": [
         "Independently verify FX settlement, balanced consolidation/elimination and closed-period rejection/open-period reversal through actual public APIs with exact functional currency and entity checks. Missing stock+journal fault-injection remains KS-REC-031.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -281,8 +297,14 @@
       "depends_on": [],
       "gates": [],
       "kind": "test",
-      "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "external_depends_on": [
+        "KS-REC-073"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        479
+      ]
     },
     {
       "id": "KS-26-005",
@@ -339,7 +361,8 @@
       "gates": [],
       "kind": "documentation",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     }
   ]
 }

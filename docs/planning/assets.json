@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/19-assets.md; specs/00-architecture.md (ownership, financial contracts, quality); specs/30-ui-design.md (Assets screens)",
   "epic": {
     "id": "KS-19",
@@ -66,7 +66,9 @@
       "exclude": "Bulk recalculation, journal restatements or changing straight-line policy.",
       "priority": "P1",
       "role": "07 Operations",
-      "coordination": "Small isolated correction; serialize with 002/003 in JdbcAssetService. No dependency on Finance."
+      "coordination": "Small isolated correction; serialize with 002/003 in JdbcAssetService. No dependency on Finance.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-002",
@@ -102,7 +104,9 @@
       "exclude": "Asset revaluation gains, editing past estimates or changing the approved depreciation formula.",
       "priority": "P1",
       "role": "07 Operations",
-      "coordination": "Competes with 001/003 for the asset calculation service and tests; not a separate parallel Operations assignment."
+      "coordination": "Competes with 001/003 for the asset calculation service and tests; not a separate parallel Operations assignment.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-003",
@@ -138,7 +142,9 @@
       "exclude": "Derecognition journal, statutory period reopen or generating fictitious zero periods.",
       "priority": "P1",
       "role": "07 Operations",
-      "coordination": "Shares service with 001/002/004; independently verifiable against master."
+      "coordination": "Shares service with 001/002/004; independently verifiable against master.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-004",
@@ -174,7 +180,9 @@
       "exclude": "Intercompany transfers, generic event storage or retroactive cost-center allocations.",
       "priority": "P1",
       "role": "07 Operations",
-      "coordination": "Service and README overlap other Operations leaves. Coordinate additive migration only if required."
+      "coordination": "Service and README overlap other Operations leaves. Coordinate additive migration only if required.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-005",
@@ -220,7 +228,9 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "ready"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-19-006",
@@ -260,7 +270,9 @@
       "collaborators": [
         "02 UI reviews module-owned templates; Core owns Catalog contracts."
       ],
-      "coordination": "Serialize with 005 template/handler changes; no concurrent edits to the shared shell."
+      "coordination": "Serialize with 005 template/handler changes; no concurrent edits to the shared shell.",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-19-007",
@@ -269,10 +281,9 @@
       "title": "Agree the fixed-asset posting map and ownership of acquisition sources",
       "spec_refs": "Prompt 19 balanced journals and reconciliation; spec 00 financial integration; prompts 05/12/23; operations/handoff.md Assets proposal.",
       "objective": "Retain all financial source/dimension/transaction acceptance. Obtain the three bounded owner reviews, then record accepted semantics and separately track implementation availability.",
-      "assessment": "PR #266 is merged (0e3b80a), but the proposal remains PROPOSED and Operations/Integration/Core have not recorded acceptance. The missing work is scoped review, not another draft or merge. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Completed Integration review #348 requires revision of partial AP-line allocation versus consumed-source semantics and aggregate concurrency. Review completion is not acceptance; #395 must incorporate all affected-owner feedback and obtain accepted revised semantics.",
       "requirements": [
-        "Retain all financial source/dimension/transaction acceptance. Obtain the three bounded owner reviews, then record accepted semantics and separately track implementation availability.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Retain all financial source/dimension/transaction acceptance. Obtain the three bounded owner reviews, then record accepted semantics and separately track implementation availability."
       ],
       "loc": {
         "production": 0,
@@ -281,7 +292,7 @@
       },
       "depends_on": [],
       "gates": [
-        "PR #266 is merged (0e3b80a), but the proposal remains PROPOSED and Operations/Integration/Core have not recorded acceptance. The missing work is scoped review, not another draft or merge."
+        "Completed Integration review #348 requires revision of partial AP-line allocation versus consumed-source semantics and aggregate concurrency. Review completion is not acceptance; #395 must incorporate all affected-owner feedback and obtain accepted revised semantics."
       ],
       "modules": [
         "erp-accounting",
@@ -309,11 +320,21 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "external_depends_on": [
-        "KS-REC-003",
-        "KS-REC-004",
-        "KS-REC-005"
+        "KS-REC-041",
+        "KS-REC-093",
+        "KS-REC-094",
+        "KS-REC-095",
+        "KS-REC-096"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        395,
+        508,
+        509,
+        510,
+        511
+      ]
     },
     {
       "id": "KS-19-008",
@@ -321,10 +342,9 @@
       "title": "Resolve asset posting accounts from the selected entity's chart",
       "spec_refs": "Prompt 19 balanced asset journals; prompt 05 role mappings; spec 00 chart ownership.",
       "objective": "Implement the agreed asset account mapping only after #29; #305 must establish upgrade behavior for an additive V05 migration.",
-      "assessment": "AccountRole and V05002 do not include the proposed asset roles; the proposed account-type choices remain unaccepted. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
       "requirements": [
-        "Implement the agreed asset account mapping only after #29; #305 must establish upgrade behavior for an additive V05 migration.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Implement the agreed asset account mapping only after #29; #305 must establish upgrade behavior for an additive V05 migration."
       ],
       "loc": {
         "production": 220,
@@ -335,7 +355,7 @@
         "KS-19-007"
       ],
       "gates": [
-        "AccountRole and V05002 do not include the proposed asset roles; the proposed account-type choices remain unaccepted."
+        "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required."
       ],
       "modules": [
         "erp-accounting"
@@ -359,10 +379,12 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "kind": "implementation",
-      "external_depends_on": [
-        "KS-00-005"
-      ],
-      "reconciliation_status": "blocked"
+      "external_depends_on": [],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        29
+      ]
     },
     {
       "id": "KS-19-009",
@@ -370,10 +392,9 @@
       "title": "Read stable, entity-scoped financial facts for one asset event",
       "spec_refs": "Prompt 19 historical snapshots and financial handoff; prompts 23/26 and AST-002/003/007/009.",
       "objective": "Implement the accepted Assets-owned financial event/evidence read and dimension snapshot after #29; preserve no-journal ownership and require #305 for additive canonical migration.",
-      "assessment": "Assets exposes register/preview histories but no posted event/effective-dimension evidence API; #26 is integrated, #29 semantics remain proposed. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
       "requirements": [
-        "Implement the accepted Assets-owned financial event/evidence read and dimension snapshot after #29; preserve no-journal ownership and require #305 for additive canonical migration.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "Implement the accepted Assets-owned financial event/evidence read and dimension snapshot after #29; preserve no-journal ownership and require #305 for additive canonical migration."
       ],
       "loc": {
         "production": 320,
@@ -384,7 +405,7 @@
         "KS-19-007"
       ],
       "gates": [
-        "Assets exposes register/preview histories but no posted event/effective-dimension evidence API; #26 is integrated, #29 semantics remain proposed."
+        "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required."
       ],
       "modules": [
         "erp-assets"
@@ -411,10 +432,12 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "kind": "implementation",
-      "external_depends_on": [
-        "KS-00-005"
-      ],
-      "reconciliation_status": "blocked"
+      "external_depends_on": [],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        29
+      ]
     },
     {
       "id": "KS-19-010",
@@ -471,7 +494,13 @@
       "external_depends_on": [
         "KS-23-001"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        30,
+        31,
+        207
+      ]
     },
     {
       "id": "KS-19-011",
@@ -523,7 +552,11 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        32
+      ]
     },
     {
       "id": "KS-19-012",
@@ -542,8 +575,8 @@
         "docs": 35
       },
       "depends_on": [
-        "KS-19-010",
-        "KS-19-009"
+        "KS-19-009",
+        "KS-19-010"
       ],
       "gates": [
         "No actual capitalization/posting evidence or confirmed disposal proceeds source exists; #29 is still proposed."
@@ -576,7 +609,12 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        31,
+        32
+      ]
     },
     {
       "id": "KS-19-013",
@@ -630,7 +668,13 @@
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        31,
+        32,
+        33
+      ]
     },
     {
       "id": "KS-19-014",
@@ -675,14 +719,20 @@
       "priority": "P2",
       "role": "08",
       "collaborators": [
-        "03 Junie QA independently reviews evidence; 07 Operations verifies the guide."
+        "03 QA independently reviews evidence; 07 Operations verifies the guide."
       ],
       "coordination": [
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        27,
+        263,
+        264
+      ]
     }
   ]
 }

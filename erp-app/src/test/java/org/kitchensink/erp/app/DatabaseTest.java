@@ -778,7 +778,7 @@ class DatabaseTest {
     }
 
     /**
-     * Configuration snapshots are entity-scoped historical results, audited and transactional.
+     * Configuration snapshots remain entity-scoped, audited and transactional; comparison is read-only.
      */
     @Test
     void configurationSnapshotHistoryAndRollback() {
@@ -818,11 +818,45 @@ class DatabaseTest {
             assertTrue(platform.configurationSnapshots(admin, 1, 0, 10).entries().isEmpty());
             platform.setLocationActive(admin, other, inactiveLocation, true);
             platform.runConfigurationSnapshot(admin, other);
-            assertEquals(2, platform.configurationSnapshots(admin, other, 0, 1).entries().getFirst().activeLocations());
+            var secondSnapshot = platform.configurationSnapshots(admin, other, 0, 1).entries().getFirst();
+            assertEquals(2, secondSnapshot.activeLocations());
             assertTrue(platform.configurationSnapshots(admin, other, 0, 1).hasNext());
             assertEquals(snapshot, platform.configurationSnapshots(admin, other, 1, 1).entries().getFirst());
             assertEquals(false, platform.configurationSnapshots(admin, other, 1, 1).hasNext());
             assertTrue(platform.configurationSnapshots(admin, other, 1000, 100).entries().isEmpty());
+            int auditBeforeComparison = platform.audit(admin).size();
+            var comparison = platform.compareConfigurationSnapshots(admin, other, snapshot.id(), secondSnapshot.id());
+            assertEquals(snapshot, comparison.olderSnapshot());
+            assertEquals(secondSnapshot, comparison.newerSnapshot());
+            assertEquals(0, comparison.openPeriodsDelta());
+            assertEquals(1, comparison.activeLocationsDelta());
+            assertEquals(-1, comparison.inactiveLocationsDelta());
+            assertEquals(0, comparison.activeUnitsDelta());
+            assertEquals(0, comparison.inactiveUnitsDelta());
+            assertEquals(comparison,
+                    platform.compareConfigurationSnapshots(admin, other, snapshot.id(), secondSnapshot.id()));
+            var sameSnapshotComparison = platform.compareConfigurationSnapshots(admin, other,
+                    snapshot.id(), snapshot.id());
+            assertEquals(snapshot, sameSnapshotComparison.olderSnapshot());
+            assertEquals(snapshot, sameSnapshotComparison.newerSnapshot());
+            assertEquals(0, sameSnapshotComparison.openPeriodsDelta());
+            assertEquals(0, sameSnapshotComparison.activeLocationsDelta());
+            assertEquals(0, sameSnapshotComparison.inactiveLocationsDelta());
+            assertEquals(0, sameSnapshotComparison.activeUnitsDelta());
+            assertEquals(0, sameSnapshotComparison.inactiveUnitsDelta());
+            assertEquals(2, platform.configurationSnapshots(admin, other, 0, 10).entries().size());
+            assertEquals(auditBeforeComparison, platform.audit(admin).size());
+            assertThrows(SecurityException.class,
+                    () -> platform.compareConfigurationSnapshots(viewer, other, snapshot.id(), secondSnapshot.id()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> platform.compareConfigurationSnapshots(admin, 1, snapshot.id(), secondSnapshot.id()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> platform.compareConfigurationSnapshots(admin, other, snapshot.id(), Long.MAX_VALUE));
+            assertThrows(IllegalArgumentException.class,
+                    () -> platform.compareConfigurationSnapshots(admin, other, 0, secondSnapshot.id()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> platform.compareConfigurationSnapshots(admin, -1, snapshot.id(), secondSnapshot.id()));
+            assertEquals(auditBeforeComparison, platform.audit(admin).size());
             status.setRollbackOnly();
         });
         assertEquals(auditCount, platform.audit(admin).size());

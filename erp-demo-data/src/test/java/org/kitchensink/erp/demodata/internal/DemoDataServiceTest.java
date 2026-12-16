@@ -61,9 +61,13 @@ class DemoDataServiceTest {
         mvc.perform(get("/demo-data")).andExpect(status().isForbidden());
         mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("NOT SEEDED")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "No completed demo seed is recorded in this database")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Load fictional demo data")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Standard master data")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Large stress data (5× Standard)")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Large stress data (5× Standard)")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("scripts/reset-demo.sh --confirm")));
         int before = platform.legalEntities(ADMIN).size();
         // Force failure after all downstream commands succeeded; outer rollback must undo everything.
         assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).execute(s -> {
@@ -182,17 +186,40 @@ class DemoDataServiceTest {
         assertEquals(run, demo.seed(ADMIN, DemoProfile.SMALL, DATE));
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, DATE.plusDays(1)));
-        mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
-                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Reserved sink demand")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation draft")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation awaiting review")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer sales-order draft")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Sales order awaiting credit review")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer showroom planning project")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Fictional employee directory")));
+        String seededHtml = mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String seededText = visibleText(seededHtml);
+        assertTrue(seededText.contains("COMPLETED"), seededText);
+        assertTrue(seededText.contains(run.version()), seededText);
+        assertTrue(seededText.contains(run.fingerprint()), seededText);
+        assertTrue(seededText.contains(run.entities() + " entities"), seededText);
+        assertTrue(seededText.contains(run.warehouses() + " warehouses"), seededText);
+        assertTrue(seededText.contains(run.storeLocations() + " showroom locations"), seededText);
+        assertTrue(seededText.contains(run.skus() + " SKUs"), seededText);
+        assertTrue(seededText.contains(run.customers() + " customers"), seededText);
+        assertTrue(seededText.contains(run.suppliers() + " suppliers"), seededText);
+        assertTrue(seededText.contains(run.movements() + " physical movements"), seededText);
+        assertTrue(seededText.contains(run.purchaseOrders() + " partially received purchase orders"), seededText);
+        assertTrue(seededText.contains(run.scenarios().size() + " guided scenarios"), seededText);
+        assertTrue(seededText.contains("scripts/reset-demo.sh --confirm"), seededText);
+        assertTrue(seededText.contains("Reserved sink demand"), seededText);
+        assertTrue(seededText.contains("Customer quotation draft"), seededText);
+        assertTrue(seededText.contains("Customer quotation awaiting review"), seededText);
+        assertTrue(seededText.contains("Customer sales-order draft"), seededText);
+        assertTrue(seededText.contains("Sales order awaiting credit review"), seededText);
+        assertTrue(seededText.contains("Customer showroom planning project"), seededText);
+        assertTrue(seededText.contains("Fictional employee directory"), seededText);
+        mvc.perform(get("/demo-data").sessionAttr("persona", "viewer"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/demo-data/reset").sessionAttr("persona", "admin"))
+                .andExpect(status().isNotFound());
         mvc.perform(post("/demo-data").sessionAttr("persona", "admin")
                 .param("profile", "SMALL").param("referenceDate", "2026-01-01"))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/demo-data"));
         assertEquals(run, demo.current(ADMIN).orElseThrow());
+    }
+
+    private static String visibleText(String html) {
+        return html.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
     }
 }

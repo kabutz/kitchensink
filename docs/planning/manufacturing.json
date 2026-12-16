@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/14-*.md",
   "epic": {
     "id": "KS-14",
@@ -55,11 +55,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
-      "assessment": "Manufacturing is still outside root/app; V14001-V14004 exist but canonical history already includes V25001 and #305 is not implemented. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "objective": "The ordering configuration is integrated. Register the current Manufacturing module and its integrated migrations through Core composition; include fresh/licensed-upgrade/schema-equivalence verification. Stale checkpoint history and closure of the broader migration review are not prerequisites.",
+      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The actual configuration prerequisite is available. Register the current integrated module and prove its own fresh/licensed-upgrade/schema-equivalence acceptance; do not wait for closure of the broader review issue.",
       "requirements": [
-        "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
-        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
+        "The ordering configuration is integrated. Register the current Manufacturing module and its integrated migrations through Core composition; include fresh/licensed-upgrade/schema-equivalence verification. Stale checkpoint history and closure of the broader migration review are not prerequisites."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -86,7 +85,7 @@
         "erp-manufacturing/pom.xml"
       ],
       "acceptance": [
-        "Core registration remains blocked only by the actual ordering prerequisite; stale worktree/checkpoint history is not a dependency. Register current integrated migrations without modifying the module.",
+        "The ordering configuration is integrated. Register the current Manufacturing module and its integrated migrations through Core composition; include fresh/licensed-upgrade/schema-equivalence verification. Stale checkpoint history and closure of the broader migration review are not prerequisites.",
         "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
@@ -102,14 +101,11 @@
         "docs": 40
       },
       "depends_on": [],
-      "gates": [
-        "Manufacturing is still outside root/app; V14001-V14004 exist but canonical history already includes V25001 and #305 is not implemented."
-      ],
-      "external_depends_on": [
-        "KS-00-005"
-      ],
+      "gates": [],
+      "external_depends_on": [],
       "kind": "implementation",
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-14-002",
@@ -165,7 +161,9 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-14-003",
@@ -221,7 +219,9 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-14-004",
@@ -280,11 +280,17 @@
       ],
       "kind": "implementation",
       "external_depends_on": [
+        "KS-REC-018",
         "KS-REC-017",
-        "KS-REC-019",
-        "KS-REC-018"
+        "KS-REC-019"
       ],
-      "reconciliation_status": "blocked"
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        361,
+        377,
+        380
+      ]
     },
     {
       "id": "KS-14-005",
@@ -346,7 +352,10 @@
       },
       "depends_on": [],
       "gates": [],
-      "reconciliation_status": "review"
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "external_depends_on": [],
+      "reconciliation_native_dependencies": []
     }
   ]
 }

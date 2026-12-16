@@ -119,6 +119,29 @@ class UiWebTest {
     }
 
     @Test
+    void servicePagesRenderInTheCanonicalApplication() throws Exception {
+        for (String[] page : new String[][] {
+                {"/service/assets", "Installed equipment"},
+                {"/service/tickets", "Service Desk"},
+                {"/service/maintenance", "Preventive maintenance"}
+        }) {
+            Response response = get(page[0]);
+
+            assertEquals(200, response.statusCode(), page[0]);
+            assertTrue(response.body().contains("<h1>" + page[1] + "</h1>"), page[0]);
+        }
+    }
+
+    @Test
+    void sharedNavigationToggleDeclaresItsControlledSidebarAndInitialState() throws Exception {
+        Response response = get("/dashboard");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("aria-controls=\"ks-sidebar\""));
+        assertTrue(response.body().contains("aria-expanded=\"true\""));
+    }
+
+    @Test
     void localThemeAndBrandAssetsAreServed() throws Exception {
         Response css = get("/kitchensink/css/ks-theme.css");
         Response moduleCss = get("/kitchensink/css/ks-module-pages.css");
