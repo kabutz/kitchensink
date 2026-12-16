@@ -11,7 +11,6 @@ AI-generated educational example. Not production software.
 - Workflow is the only allowed future coordinator of Service and Receivables; no Service→Receivables edge or journal path is proposed. Current ticket completion is `COMPLETED_NO_PARTS`; part consumption does not complete work. Finance/Integration must accept price/tax, source type, zero-charge, retry and reversal semantics before #168 can implement or mark billable work ready.
 - The latest owner direction on #168 rejects a ServiceVisitProposal as a substitute for actual technician booking; #168 remains blocked on #398. This billable-work contract does not narrow or replace that scheduling acceptance.
 - The issue cites `docs/planning/reconciliation/2026-12-15.json`, but the path is absent from the audited checkout. No code, tests, migration or application behavior was added; the missing audit record and owner decisions are being reported in GitHub. `git diff --check` passed and `scripts/check-licenses.sh` inspected 1,462 files with 0 errors.
-
 ## Issue #362 checkpoint — 2026-12-15
 
 - Dispatcher assignment is confirmed for `[KS-15-004] Persist receipt-linked inspection plans and findings`; branch: `issue/362-ks-rec-023-persist-receipt-linked-inspection-plans-and-findings`.
