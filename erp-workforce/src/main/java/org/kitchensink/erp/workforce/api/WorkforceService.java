@@ -318,11 +318,12 @@ public interface WorkforceService {
     List<WorkforceExpenseClaim> expenseClaims(Actor actor, long entityId);
 
     /**
-     * Snapshots approved claims for one complete month into a non-posting reimbursement preview. Exact entity,
+     * Snapshots approved, unconsumed claims for one complete month into a reimbursement source preview. Exact entity,
      * period and key retries return the stored run; reusing the key for another period is rejected. A rolled-back
      * generation leaves the key available. After cancellation the same key returns the retained cancelled run, so
      * a replacement snapshot requires a new key. Generation requires all claims resolved and locks the month until
-     * cancellation; no payment or journal is created.
+     * cancellation or reversal; a reversed posting never makes its claims available again. No payment or journal is
+     * created by Workforce.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param periodStartsOn first day of a month
@@ -345,7 +346,8 @@ public interface WorkforceService {
             Actor actor, long entityId, long reimbursementRunId);
 
     /**
-     * Cancels and retains an active reimbursement preview, releasing the period for a fresh snapshot. An exact
+     * Cancels and retains an active draft/approved reimbursement preview, releasing the period for a fresh snapshot.
+     * Externally posted or reversed sources cannot be cancelled. An exact
      * retry by the same administrator and reason returns the cancelled run; original claim lines remain immutable.
      * A replacement snapshot uses a new idempotency key.
      * @param actor administrator
@@ -358,7 +360,42 @@ public interface WorkforceService {
             Actor actor, long entityId, long reimbursementRunId, String reason);
 
     /**
-     * Lists monthly non-posting reimbursement snapshots in descending period order.
+     * Records a same-entity, correctly sourced Accounting journal against an approved reimbursement snapshot.
+     * The journal must be posted on the snapshot's final date. This source-owner command never creates a journal;
+     * its marker and durable claim consumption join the caller's REQUIRED transaction.
+     * @param actor administrator recording the source transition
+     * @param entityId owning legal entity
+     * @param reimbursementRunId approved source snapshot
+     * @param journalId posted Accounting journal with the expected source identity
+     * @param postedOn journal date, required to equal the snapshot's final date
+     * @return the persisted posted source, including for an exact retry
+     * @throws IllegalArgumentException for a missing/foreign/mismatched journal or invalid date
+     * @throws IllegalStateException for an unapproved source or conflicting/consumed claim
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    WorkforceExpenseReimbursementRun recordExpenseReimbursementPosting(
+            Actor actor, long entityId, long reimbursementRunId, long journalId, LocalDate postedOn);
+
+    /**
+     * Records the Accounting reversal linked to a posted reimbursement source without releasing its claims.
+     * The linked original and reversal journals are checked through Accounting's public API.
+     * @param actor administrator recording the source transition
+     * @param entityId owning legal entity
+     * @param reimbursementRunId posted source snapshot
+     * @param reversalJournalId posted reversal linked to the source journal
+     * @param reversedOn reversal journal date
+     * @param reason exact reversal reason retained for retries and history
+     * @return the persisted reversed source, including for an exact retry
+     * @throws IllegalArgumentException for a missing, foreign, or incorrectly linked journal
+     * @throws IllegalStateException for a source that is not posted or a conflicting retry
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    WorkforceExpenseReimbursementRun recordExpenseReimbursementReversal(
+            Actor actor, long entityId, long reimbursementRunId, long reversalJournalId,
+            LocalDate reversedOn, String reason);
+
+    /**
+     * Lists monthly reimbursement source snapshots, including external posting and reversal markers.
      * @param actor administrator because amounts and claim references are sensitive
      * @param entityId owning legal entity
      * @return entity-scoped reimbursement snapshots
@@ -386,9 +423,10 @@ public interface WorkforceService {
             Actor actor, long entityId, long reimbursementRunId);
 
     /**
-     * Creates a unique monthly non-posting payroll snapshot from approved time entries. An exact entity/key/period
+     * Creates a unique monthly payroll source snapshot from approved time entries. An exact entity/key/period
      * retry returns the saved run; reusing the key for another period or generating a second active run is rejected.
-     * The run, calculation lines, active period lock, history and audit commit in one transaction.
+     * A period with a retained source requires its explicit reopen/replacement operation. The run, calculation lines,
+     * active period lock, history and audit commit in one transaction; this method creates no journal or payment.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param periodStartsOn first day of a month
@@ -396,8 +434,8 @@ public interface WorkforceService {
      * @param idempotencyKey stable period replay key
      * @return draft simulation, not a journal or payment
      * @throws IllegalArgumentException for an invalid period/key or changed key payload
-     * @throws IllegalStateException when the period is locked, a cancelled preview must be reopened, submitted time
-     *                                remains, or no approved hours exist
+     * @throws IllegalStateException when the period is locked or has a retained source, submitted time remains,
+     *                                or no approved hours exist
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     WorkforcePayrollRun generatePayrollPreview(Actor actor, long entityId, LocalDate periodStartsOn,
@@ -417,7 +455,8 @@ public interface WorkforceService {
     WorkforcePayrollRun approvePayrollPreview(Actor actor, long entityId, long payrollRunId);
 
     /**
-     * Cancels an active draft or approved simulation and releases its period without deleting the snapshot.
+     * Cancels an active draft or approved simulation and releases its period without deleting the snapshot;
+     * externally posted or reversed sources cannot be cancelled.
      * Exact retries by the same administrator and reason return the cancelled run; status, period lock, history and
      * audit are updated atomically, and no financial reversal is needed.
      * @param actor administrator
@@ -429,6 +468,39 @@ public interface WorkforceService {
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     WorkforcePayrollRun cancelPayrollPreview(Actor actor, long entityId, long payrollRunId, String reason);
+
+    /**
+     * Records the validated external Accounting journal against an approved payroll source snapshot.
+     * Only the snapshot's final date is accepted; this method never creates a journal.
+     * @param actor administrator recording the source transition
+     * @param entityId owning legal entity
+     * @param payrollRunId approved source snapshot
+     * @param journalId posted Accounting journal with the expected source identity
+     * @param postedOn journal date, required to equal the snapshot's final date
+     * @return the persisted posted source, including for an exact retry
+     * @throws IllegalArgumentException for a missing/foreign/mismatched journal or invalid date
+     * @throws IllegalStateException for an unapproved source or conflicting retry
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    WorkforcePayrollRun recordPayrollPosting(
+            Actor actor, long entityId, long payrollRunId, long journalId, LocalDate postedOn);
+
+    /**
+     * Retains a linked Accounting reversal on a posted payroll source without changing the original markers.
+     * @param actor administrator recording the source transition
+     * @param entityId owning legal entity
+     * @param payrollRunId posted source snapshot
+     * @param reversalJournalId posted reversal linked to the source journal
+     * @param reversedOn reversal journal date
+     * @param reason exact reversal reason retained for retries and history
+     * @return the persisted reversed source, including for an exact retry
+     * @throws IllegalArgumentException for a missing, foreign, or incorrectly linked journal
+     * @throws IllegalStateException for a source that is not posted or a conflicting retry
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    WorkforcePayrollRun recordPayrollReversal(
+            Actor actor, long entityId, long payrollRunId, long reversalJournalId,
+            LocalDate reversedOn, String reason);
 
     /**
      * Recalculates a fresh draft from currently approved time after cancelling the latest preview for the period.
@@ -449,7 +521,22 @@ public interface WorkforceService {
                                              String idempotencyKey);
 
     /**
-     * Lists monthly simulated payroll snapshots in descending period order.
+     * Creates a new payroll snapshot linked to an immutable reversed run; it never reopens or edits that source.
+     * An exact entity/key retry returns the saved replacement; a different key cannot create another child.
+     * @param actor administrator creating the replacement snapshot
+     * @param entityId owning legal entity
+     * @param reversedRunId latest reversed source to replace
+     * @param idempotencyKey stable replay key for this replacement
+     * @return a fresh draft linked to the reversed run
+     * @throws IllegalArgumentException for an invalid key or changed key payload
+     * @throws IllegalStateException when the source is not the latest reversed run or the period is locked
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    WorkforcePayrollRun replaceReversedPayrollPreview(
+            Actor actor, long entityId, long reversedRunId, String idempotencyKey);
+
+    /**
+     * Lists monthly payroll source snapshots, including external posting and reversal markers.
      * @param actor administrator because totals are sensitive
      * @param entityId owning legal entity
      * @return entity-scoped payroll snapshots
