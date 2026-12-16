@@ -472,3 +472,87 @@ physical stock and cost; holds do not alter on-hand or FIFO value or create a
 journal. Issues #376 and #160 remain blocked pending affected-owner acceptance and
 actual implementation/integration; this corrected proposal grants no API or
 application behavior.
+
+## Follow-up correction: source for inspection-required receipt marker (#506)
+
+**Status: owner decision requested; not accepted.** This append-only follow-up
+responds to Manufacturing/Quality's #467 **REVISE** on the corrected proposal
+blob `710256b2fe94a0d134761768b7f08bb5ae381842`. The integrated source reviewed
+for this correction is `79da33b94326902f81ed86ed0e7817e370f85fd3`. It preserves
+the earlier proposal and records the remaining policy choice without selecting
+an owner or granting an API.
+
+### Current integrated boundary and evidence
+
+At the reviewed source, Quality is in the root Maven reactor (`pom.xml`), is a
+dependency of `erp-app`, is required by the app's JPMS descriptor, and its
+configuration is imported by `KitchenSinkApplication`; the app also discovers
+Quality migrations through its Flyway locations. Quality has the allowed
+direct Inventory dependency. It still has no Quality-owned HTTP controller.
+This supersedes the earlier statement in the preceding addendum that Quality
+was outside the root reactor and canonical application composition; it does
+not change the remaining receipt-posting boundary.
+
+The current `InventoryService.createReceipt`/`postReceipt` contract has no
+inspection-required field or trusted-policy result. `InventoryController`'s
+`POST /inventory/receipts/{id}/post` calls `InventoryService.postReceipt`
+directly. `QualityInspectionPlanService.openPlan` accepts an already-posted
+receipt line and persists findings only. `specs/07-procurement.md` defines
+receipt rules but no inspection trigger; `specs/15-quality.md` requires
+inspection and quarantine workflows but does not define the authority that
+selects an inbound receipt for inspection. Therefore a UI flag, an omitted
+marker, or opening a plan after posting cannot establish the trusted decision.
+The direct-post bypass identified by #467 remains possible today.
+
+### Trusted-source alternatives for affected-owner decision
+
+No current integrated contract identifies whether the inspection requirement
+comes from the purchase commitment, a Quality policy, or an entity-wide
+receiving rule. The following are alternatives for the affected owners to
+accept, revise or replace; none is selected by this proposal:
+
+1. **Procurement-owned source snapshot:** Procurement determines the requirement
+   from an accepted, versioned supplier/contract or purchase-order-line rule and
+   snapshots its source and result onto the receipt before inventory posting.
+   This fits Procurement's ownership of supplier contracts, purchase orders and
+   receipt records, but no such inspection rule or snapshot currently exists.
+2. **Quality-owned policy decision:** Quality owns a versioned, entity-scoped
+   inspection policy and evaluates the trusted receipt context before posting;
+   the result is persisted with the draft and passed through the approved
+   Quality orchestration. The existing finding-only `openPlan` is not that
+   policy service and cannot determine the requirement after posting.
+3. **Entity receiving policy:** the owners designate an entity-level policy
+   owner and decide whether inspection is required by default, including who
+   may authorize documented exceptions. The default and exception authority
+   must be explicit; neither is implied by current specifications.
+
+The affected owners must identify the authoritative inputs, policy owner and
+revision/effective date, where the decision is persisted, and who may correct
+or override it before posting. Inventory remains the owner of physical stock
+and must not silently become the owner of Quality policy.
+
+### Enforcement invariants required under any selected source
+
+- Every draft must have an authoritative, entity-scoped decision of
+  `REQUIRED` or `NOT_REQUIRED` before it can be posted. Absence, lookup failure
+  or an unrecognized source is not equivalent to `NOT_REQUIRED`; it must fail
+  closed. A caller-supplied boolean, form value, or mutable request field is
+  not authority.
+- The decision and its source/revision are stored immutably with the draft.
+  No direct Inventory API or HTTP caller may omit, clear or downgrade a
+  `REQUIRED` decision. Any permitted correction before posting must use the
+  designated source owner, retain an audit trail, and re-evaluate the gate.
+- Both `InventoryService.postReceipt` and
+  `POST /inventory/receipts/{id}/post` must enforce the same trusted decision.
+  A `REQUIRED` receipt can post only through the accepted Quality-owned
+  orchestration that creates its plan and Inventory holds before commit; a
+  `NOT_REQUIRED` receipt may use the ordinary path only after the authoritative
+  decision is verified. Posting, holds, plans and audit remain one
+  `REQUIRED` transaction as specified above.
+
+Inventory, Procurement, Quality and Integration owners: please record
+**ACCEPT** or **REVISE** against this exact source/document revision and name
+the selected policy owner/source, including any exceptions and enforcement
+mechanism. Until that acceptance and the real producer/gate APIs are available,
+this remains a proposal only; issues #376 and #160 remain blocked. No
+application behavior or public API is changed by this correction.
