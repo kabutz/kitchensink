@@ -218,12 +218,14 @@ aid, not a claim that every end-to-end business workflow is complete.
 
 ## Javadoc and documentation
 
-The root build pins `maven-javadoc-plugin`; run `./mvnw -B javadoc:aggregate`
-for the aggregate output. The previously recorded Risk inline-tag failure is
-absent from the current source, but this documentation issue did not rerun the
-aggregate goal; its current result and warning count are unverified. Route any
-remaining source/doclint findings to their owning modules rather than weakening
-doclint. Keep Javadocs useful: describe parameters,
+The root build pins `maven-javadoc-plugin`; run the
+`./mvnw -B -pl erp-app -am javadoc:aggregate` command for the aggregate output.
+The latest measured run completed with `BUILD SUCCESS`, zero Javadoc errors and
+100 missing-`@param` warnings across 14 `erp-crm` API records. The
+[#245 audit evidence](agents/integration/javadoc-provenance-audit.md) records
+the historical run and full field list; rerun the aggregate goal after source
+changes. Route remaining source/doclint findings to their owning modules rather
+than weakening doclint. Keep Javadocs useful: describe parameters,
 returns, exceptions, units, state invariants, side effects and transaction
 semantics rather than repeating method names. New Java source needs the project
 AI-provenance comment and module-level `package-info.java` where appropriate.
