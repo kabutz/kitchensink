@@ -3,17 +3,17 @@
 
 AI-generated educational example. Not production software.
 
-## Current issue #143 checkpoint
+## Issue #81 post-merge review correction — 2026-12-14
 
-- Branch `issue/143-ks-13-001-complete-bank-statement-import-and-duplicate-line-reco`, based directly on `origin/master` `ffa77f94a8c7187b98ace8cd06ad25459cf08cdf`.
-- Commit `3c54f3e3d5f301b04c54b914e52ed542f5f3ebea`; draft [PR #291](https://github.com/kabutz/kitchensink/pull/291), linked to issue #143.
-- Scope: behavioral regression and API/module documentation for duplicate-line rejection and corrected re-import; existing transactional implementation, public signatures, and migration history remain unchanged.
-- Java 25 `./mvnw -B -pl erp-treasury -am verify` passed **18 Treasury tests**, 0 failures/errors/skips; module coverage is `84.4%` line / `82.0%` branch and `internal` is `96.7%` / `86.3%`. The targeted `duplicateLineImportCanBeCorrectedAndRetried` passes 1/1.
-- Packaged verification built the application reactor but passed only 15/16 `DistributionIT` tests. At `DistributionIT.java:392`, after the viewer selects entity 2 without access, its dashboard retains “QA Entity Two” and an unread notification badge. This is cross-entity context/metadata exposure; the test does not establish access to the notification message or root cause. No Platform/app production files changed.
-- Evidence and draft PR were reported in [issue comment](https://github.com/kabutz/kitchensink/issues/143#issuecomment-7681542737). Issue #143 is `status:blocked` pending Core/Platform triage; PR #291 remains draft and does not close the issue.
-- Issue #135 remains a separate blocked item on draft PR #289; it is not included in this branch.
+- Assignment/status: PR #322 merged at head `31ed898395ef5f1ff7969d53d875e733a2a709e5` and issue #81 is closed; its GitHub labels still include `status:in-progress` and need owner/Planning reconciliation. Issue #129 is `status:blocked`, with no branch or implementation changes. No Finance issue is currently active.
+- Scope: `GET /accounting/reports.csv` exports the existing trial-balance, P&amp;L and balance-sheet queries with their date defaults/filters and selected session entity. CSV is UTF-8/CRLF, preserves row order and exact amounts, quotes and neutralizes text, and uses distinct `TOTAL`, `NET_RESULT` and `BALANCE_CHECK` records. The reports page labels the balance-sheet residual “Balance check”; no public API, posting path or migration changed.
+- Regressions: `AccountingCsvTest` and `AccountingWebTest` cover quoted/formula text, exact totals, reversal and source retry, draft exclusion, all report types, invalid report/date inputs, selected entity currency, Viewer membership denial and download headers. Each `AccountingWebTest` method now rolls back its database writes; `DistributionIT.accountingJournalPostsAndPersistsAcrossRestart` checks CSV download/totals across the file-backed restart.
+- Review finding: Running `postsAndDisplaysAccountingBatch` before the export test reproduced total 32.46 instead of 22.46. Class-level `@Transactional` fixed the contamination; all three tests passed in that forced order, and the temporary order annotations were removed.
+- Verification: Java 25 focused Accounting command passed five tests; `./mvnw -B -pl erp-accounting -am verify` passed 36 tests; the 24-module acceptance build passed all 18 packaged `DistributionIT` tests. All final runs had 0 failures/errors/skips.
+- Documentation: `erp-accounting/README.md`, `docs/business-rules.md` (ACCT-015), and `docs/implementation-status.md` record the format, reconciliation semantics, scope and results.
+- Publication: [PR #322](https://github.com/kabutz/kitchensink/pull/322) was merged before the test-isolation correction was published, and its remote issue branch is deleted. The correction and its documentation remain uncommitted on the preserved local issue branch; do not push, create a follow-up PR, or switch branches without an owner-authorized assignment. The issue #81 comment records the test evidence and requests a follow-up decision; issue #129 remains blocked pending reconciliation.
 
-## Prior issue #127 checkpoint
+## Current issue #127 checkpoint
 
 - Branch: `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source is `341974b0b39becd63830b8d1aac2706398e3476f`.
 - Scope: invoice and credit source-key retries require both the persisted payload hash and exact document reference to match. The reference comparison is separate from the hash to preserve compatibility with existing rows; no migration or public API signature changed.
@@ -22,11 +22,11 @@ AI-generated educational example. Not production software.
 - Packaged verification: `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw -B -pl erp-acceptance-tests -am -Dtest=ReceivablesReplayBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed the selected test and **14 `DistributionIT` tests**.
 - The initial full `clean verify` stopped before Receivables in untouched `erp-subscriptions`, at `SubscriptionBillingRangeTest.overflowingFullChargeAndProratedChargeFailBeforePreviewInsert` (23 tests, 0 failures, 1 error). After merging verified master commit `2ad233f` (PR #283 fixes that test), `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed: **464 Surefire + 14 Failsafe tests**, 0 failures/errors/skips.
 - Current focused JaCoCo: Receivables **84.2% line / 80.3% branch**, `internal` **95.5% / 85.9%**. Both the module and business-logic coverage targets pass.
-- Submitted as [PR #284](https://github.com/kabutz/kitchensink/pull/284), head `6c097def743cfe538a184acbf0191baef21d8cf3`; PR #284 merged on 2026-12-13 and issue #127 is closed.
+- Submitted as [PR #284](https://github.com/kabutz/kitchensink/pull/284), head `6c097def743cfe538a184acbf0191baef21d8cf3`; linked in issue #127 and transitioned to `status:review`. GitHub reported no PR checks at publication; the PR is mergeable.
 - Reviewer requested a Sales-sourced invoice posting regression covering rollback of billing allocations, invoiced quantities, and Sales history on final audit failure, followed by exactly-once retry. Issue #127 was reactivated after #128 was submitted for review and no Finance issue remained in progress.
 - Added the regression to `ReceivablesReplayBoundaryTest`; it verifies invoice/journal/history/audit rollback, unchanged Sales invoiced quantity and billing candidate on failure, and one Sales history/allocation effect after retry. The same Sales allocation key is replayed to verify no duplicate effect.
 - Verification after the correction: targeted `ReceivablesReplayBoundaryTest` passed 4/4; Java 25 `./mvnw clean verify -B` passed **479 Surefire + 14 Failsafe tests**, 0 failures/errors/skips. JaCoCo remains 84.2% line / 80.3% branch for Receivables and 95.5% / 85.9% for `internal`.
-- Review-correction commit: `b82066f`; status/handoff commits were pushed to PR #284's branch. Verification evidence is recorded in the PR; no further work is active on issue #127.
+- Review-correction commit: `b82066f`; status/handoff commits were pushed to PR #284's existing branch. The requested Sales-sourced rollback/retry regression passed; PR #284 merged as `7bb64062e2ccfcadcf5ef9be05841c3111e7a2b3` on 2026-12-13 and issue #127 is closed.
 
 ## Previous issue #80 checkpoint
 
@@ -139,14 +139,13 @@ AI-generated educational example. Not production software.
 | Module | `erp-treasury` / `org.kitchensink.erp.treasury` |
 | Depends (module-info) | foundation, platform, accounting, receivables, payables |
 | Migration | `V13001__treasury.sql` + `V13002__treasury_transaction_payload_hashes.sql` (range V13001–V13999) |
-| SHA | `3c54f3e3d5f301b04c54b914e52ed542f5f3ebea` (duplicate-line recovery regression and API/docs clarification; no runtime behavior change) |
+| SHA | `2085f117e484e3f25102609451f8622287045dcf` (partial matching, retry hashes, forecast fallback) |
 | Wiring SHA | `9071e95f7596574848e8262be9a93ead96698a23` (root/app; Core review) |
 | Operator UI polish | charges/batches screens + `searchBankCharges` / `searchPaymentBatches` (`cd206c3`) |
-| Tests / coverage | Java 25 `./mvnw -B -pl erp-treasury -am verify` → **18 passed**, 0 failures/errors/skips; module `84.4%` line / `82.0%` branch; internal `96.7%` / `86.3%`. |
+| Tests / coverage | Java 25 `./mvnw -pl erp-treasury -am verify -B` → **16 passed**, 0 failures/errors/skips; module `84.4%` line / `82.0%` branch; internal `96.7%` / `86.3%`. |
 | Bank policy | Simulated accounts and CSV paste/upload only; **never** connects to a real bank |
 | Source-key idempotency | Bank charges, transfers and payment batches hash reference plus canonical payload; exact entity-scoped retries return the saved record, conflicting payloads reject. `V13002` backfills legacy hashes on exact retry. |
-| CSV preview | `StatementCsvPreview previewStatementCsv(Actor, long entityId, long bankAccountId, BigDecimal openingBalance, BigDecimal closingBalance, String csvContent)` validates header/rows, currency, duplicate `externalId`s within the CSV and against existing entity lines, and exact opening + line-sum = closing; VIEWER may call; no data is persisted. Result includes parsed line snapshots and validation problems. |
-| Import retry boundary | Issue #143 regression verifies duplicate IDs within a CSV or prior entity imports reject before statement rows are written; corrected CSVs can reuse the same statement reference and source key. Reusing an already-imported reference or key remains rejected. |
+| CSV preview | `StatementCsvPreview previewStatementCsv(Actor, long entityId, long bankAccountId, BigDecimal openingBalance, BigDecimal closingBalance, String csvContent)` validates header/rows, currency, duplicate `externalId` against existing entity lines and exact opening + line-sum = closing; VIEWER may call; no data is persisted. Result includes parsed line snapshots and validation problems. |
 | Matching | Suggestions use exact amount+currency, ±3 day value date or reference; statement lines can be partially matched across targets, and many lines can match one target when remainders sum exactly. Unmatch reopens only linked amounts with reason/history. |
 | FX policy | Same-currency: book only, no GL. Unequal functional amounts: loss Dr EXPENSE/Cr CASH or gain Dr CASH/Cr REVENUE |
 | Forecast | Illustrative opening uses latest active-bank statement closings, or signed mapped-CASH trial balance when no statement history exists; includes open AR/AP due from public APIs in the horizon. |
@@ -262,9 +261,9 @@ Finance-owned feature slices remain **PARTIAL / NOT READY_FOR_REVIEW** until Int
 ## Receivables issue #128 handoff
 
 - **Branch/base:** `issue/128-ks-11-002-finish-aging-dunning-and-collection-state-edge-cases`, based on verified `origin/master` commit `2ad233f0454c94566705e9cd3e0dbb32c3842ccc`.
-- **Publication:** [PR #285](https://github.com/kabutz/kitchensink/pull/285), initial implementation commit `89b48c5`; review corrections are being verified on the same branch.
+- **Publication:** [PR #285](https://github.com/kabutz/kitchensink/pull/285), initial implementation commit `89b48c5`; review corrections were made on the same branch.
 - **Contract changes:** None. Public API signatures, module dependencies and Flyway history are unchanged. Javadocs and `erp-receivables/README.md` now define aging inclusivity, bucket boundaries, collection ordering/paging, and immutable dunning snapshot/retry behavior.
 - **Behavior:** Aging and dunning tests cover day thresholds, exact amounts/counts, partial/full settlement, open-queue filtering, large page-offset arithmetic, entity scoping, source-key date conflicts, permission denial, persistence reload and late-audit rollback/recovery. Review follow-up adds the exact 30-day L2 boundary, eligible entity-1 data for cross-entity isolation, and populated snapshot notice/balance rollback plus same-key recovery.
 - **Verification:** The targeted follow-up command passed 3 tests with no failures, errors or skips. `JAVA_HOME="$(/usr/libexec/java_home -v 25)" ./mvnw clean verify -B` passed 478 Surefire tests and all 14 packaged `DistributionIT` tests, with no failures, errors or skips.
 - **Open limitation:** The `AgingBucket` API cannot distinguish or convert currencies. It currently sums raw invoice balances and is not a valid mixed-currency functional-currency report. No conversion or breaking API change was introduced; raise a separate currency-report contract issue.
-- **Current status:** Issue #128 is reactivated as `status:in-progress`; commit and publish the verified correction before transitioning it back to review.
+- **Current status:** PR #285 merged as `c7bfd2c5fa4ba87ee2235343541e90e5052baf88` on 2026-12-13; issue #128 is closed.
