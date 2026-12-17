@@ -33,6 +33,8 @@ For each successful assignment:
 
 If the dispatcher reports an existing in-progress issue, inspect and resume that issue rather than claiming another. If no ready issue exists, report that the role is idle and end the session; do not busy-poll or invent work. If an issue is blocked, record the reason, preserve all work, notify Planning and use `status:blocked` when safe to release the active slot. If assignment/status updates fail or are uncertain, stop and reconcile them before claiming another issue.
 
+For routine repository, issue, label, comment and pull-request metadata, use GitHub REST through `gh api` when a higher-level CLI command unnecessarily requires broader GraphQL OAuth scopes. Do not request broader credentials for operations supported by REST. Fetch current metadata first, preserve existing text and PATCH only the intended field, then GET-verify the result; record individual failures and continue independent operations.
+
 Report discovered defects, requirements, ambiguity and scope changes via GitHub. Do not implement unsolicited changes. No application edits without a valid assignment. A linked PR review is a bounded task and does not authorize implementation changes.
 
 ## 3. Issue size and complexity

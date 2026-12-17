@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-gh issue list --repo kabutz/kitchensink     --state open     --limit 1000     --json number,labels | jq -r '
-    . as $issues |
+gh api --paginate --slurp 'repos/kabutz/kitchensink/issues?state=open&per_page=100' | jq -r '
+    [.[][] | select(has("pull_request") | not)] as $issues |
     ["AGENT", "READY", "ACTIVE", "BLOCKED", "REVIEW", "TOTAL"],
     (
         ["core", "finance", "logistics", "manufacturing",
@@ -22,4 +22,4 @@ gh issue list --repo kabutz/kitchensink     --state open     --limit 1000     --
             ($owned | length)
         ]
     ) | @tsv
-' | column -t
+'
