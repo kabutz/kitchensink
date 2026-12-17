@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = "kabutz/kitchensink"
-MARKER = re.compile(r"^<!-- kitchensink-work-package: ([A-Z0-9-]+) -->$", re.M)
+MARKER = re.compile(r"^(?:---)?<!-- kitchensink-work-package: ([A-Z0-9-]+) -->$", re.M)
 CATEGORIES = ("production", "tests", "docs")
 KINDS = ("implementation", "test", "documentation", "decision")
 ID = re.compile(r"KS-[A-Z0-9-]+")
@@ -74,6 +74,12 @@ def section(name, value):
     return f"\n\n### {name}\n{value}"
 
 
+def module_label(module):
+    while module.startswith("module:"):
+        module = module.removeprefix("module:")
+    return "module:" + module.removeprefix("erp-")
+
+
 def issues(p):
     epic, shared = p["epic"]["id"], p["shared"]
     leaves = {x["id"]: x for x in p["leaves"]}
@@ -133,7 +139,7 @@ def issues(p):
                            ("Out of scope", "exclusions")]:
             body += section(label, shared[key])
         body += section("Initial publication status", status + "; not assigned. Only the dispatcher authorizes work.")
-        labels = [*("module:" + m.removeprefix("erp-") for m in modules),
+        labels = [*sorted({module_label(m) for m in modules}),
                   "priority:" + priority.lower(), "size:" + size, "type:" + kind, "status:" + status]
         if loc:
             labels.append("agent:" + ROLE_AGENTS[x["role"].split()[0]])

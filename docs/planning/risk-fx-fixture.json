@@ -1,0 +1,95 @@
+{
+  "spdx_identifier": "AGPL-3.0-or-later",
+  "provenance": "AI-generated educational example. Not production software.",
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "ff76aafb5ca59f09a4180293e74ee2343c046ced",
+  "spec": "specs/12-payables.md; specs/22-risk.md; docs/implementation-status.md",
+  "epic": {
+    "id": "KS-QA-FX",
+    "title": "Keep Risk FX regressions consistent with Payables currency policy"
+  },
+  "features": [
+    {
+      "id": "KS-QA-FX-F1",
+      "title": "Verify currency-normalized exposure for legacy foreign balances"
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "At master d92763d, the focused RiskServiceTest.missingFxMarkedExplicitly failed because it attempted a new USD posting in an EUR entity, which the merged #569/#578 functional-currency guard correctly rejects. PR #631 fixes only the historical-data test fixture; it does not change Payables production behavior.",
+    "preserve": [
+      "Payables functional-currency-only posting policy from #569 and the existing no-side-effects rejection assertions",
+      "Risk FX normalization, missing-rate behavior, exact persisted scenario inputs, and all existing expected financial results",
+      "Independent QA ownership: change test setup only; do not silently change Payables, Risk, Accounting, Pricing, or production behavior"
+    ],
+    "completion": [
+      "Make the Risk AP FX scenario use valid Payables APIs to create and post a functional-currency invoice, then seed a pre-existing foreign-currency AP invoice as isolated test data using the established legacy-fixture pattern",
+      "Completed by merged PR #631: the Risk FX regression and four Payables currency-guard tests passed on Java 25; license and diff checks passed. No production code changed."
+    ],
+    "exclusions": [
+      "No new foreign-currency posting, conversion, settlement, revaluation, migration, production API, or journal behavior",
+      "Do not remove, skip, weaken, or change the Risk FX assertions to make the failing test pass"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-QA-FX-001",
+      "feature": "KS-QA-FX-F1",
+      "title": "Seed legacy AP currency in the Risk FX regression fixture",
+      "role": "03",
+      "kind": "test",
+      "objective": "Restore the failing Risk FX regression by modeling historical foreign-currency AP data without bypassing the accepted guard for new Payables postings.",
+      "assessment": "Completed by merged PR #631 (tested head 76accfe1eba6d849e4f39a5782c5dcf431285741; merge ff76aafb5ca59f09a4180293e74ee2343c046ced). PR evidence reports the focused Risk FX test and all four Payables currency-guard tests passed, with 1,616 files licensed and a clean diff. GitHub check-run API returned no workflow runs. The change is test-only: it seeds the legacy foreign AP record without weakening the Payables functional-currency guard.",
+      "spec_refs": [
+        "specs/12-payables.md",
+        "specs/22-risk.md"
+      ],
+      "requirements": [
+        "In RiskServiceTest.missingFxMarkedExplicitly, create and post a valid EUR supplier invoice through the public Payables API, then represent the pre-guard foreign-currency AP invoice using an isolated test-only legacy fixture, following the established fixture pattern in PayablesQaFunctionalCurrencyGuardTest.",
+        "Retain the date-specific USD/EUR FX setup, missing-rate assertions, immutable stress-input assertions, and the expected 43.20 foreign AP functional exposure, 6.48 sensitivity, and 0.6480 risk FX component.",
+        "Keep the production Payables functional-currency guard unchanged; the test must not attempt a new USD posting in an EUR entity, add production code, or alter any journal/posting rule.",
+        "Do not weaken or remove assertions, skip the regression, or change expected results. Document the fixture as historical test data, not a supported new posting workflow."
+      ],
+      "preserve": [
+        "All current Risk FX behavior and exact numeric assertions",
+        "Payables issue #569 functional-currency posting guard and its existing regression coverage",
+        "Entity isolation, deterministic test data, and existing production APIs"
+      ],
+      "exclude": [
+        "Any production source, schema, API, migration, or accounting behavior changes",
+        "Foreign-currency AP acceptance, FX settlement, realized/unrealized gains, or policy changes"
+      ],
+      "coordination": [
+        "QA owns this test-only correction in erp-risk. Use test-only persistence setup solely to model a pre-existing legacy record; do not change Finance-owned production behavior or share the Payables implementation paths in #624."
+      ],
+      "modules": [
+        "erp-risk",
+        "erp-payables"
+      ],
+      "files": [
+        "erp-risk/src/test/java/org/kitchensink/erp/risk/internal/RiskServiceTest.java"
+      ],
+      "acceptance": [
+        "RiskServiceTest.missingFxMarkedExplicitly passes and retains all missing-FX and exact exposure/sensitivity/scoring assertions; test setup models only historical foreign AP state and no production behavior is changed.",
+        "PayablesQaFunctionalCurrencyGuardTest continues to reject new foreign-currency posting in a functional-currency mismatch without any side effects.",
+        "Run the focused Risk test and the Payables currency-guard test on Java 25; report actual results, exact SHA, and `git diff --check`."
+      ],
+      "regressions": [
+        "Before correction, the named Risk test fails at `postInvoice` with the expected functional-currency rejection; after correction, the Risk FX calculations pass without changing policy.",
+        "Retain the existing Payables negative posting test and all current Risk FX tests; no production tests are removed or weakened."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 0,
+        "tests": 35,
+        "docs": 0
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_status": "complete",
+      "reconciliation_observed_at": "2026-12-17T16:29:10Z",
+      "reconciliation_native_dependencies": []
+    }
+  ]
+}

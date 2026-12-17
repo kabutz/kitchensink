@@ -1,0 +1,175 @@
+{
+  "spdx_identifier": "AGPL-3.0-or-later",
+  "provenance": "AI-generated educational example. Not production software.",
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "ff76aafb5ca59f09a4180293e74ee2343c046ced",
+  "spec": "specs/12-payables.md; specs/13-treasury.md; specs/23-workflow.md; docs/agents/finance/payment-batch-lifecycle-compatibility.md",
+  "epic": {
+    "id": "KS-PB",
+    "title": "Execute additive Treasury payment batches safely"
+  },
+  "features": [
+    {
+      "id": "KS-PB-F1",
+      "title": "Payables producer and atomic Workflow orchestration"
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, PR #587 (merge 5588bc635ea3b2d46ce6c5ba7d2690670302b6e8) has corrected the executable payment-batch contract, and Finance/Payables, Core, and Integration accepted the corrected revision on #492. The proposal is an accepted contract, not an available API. Preserve the legacy Treasury reference-batch behavior and implement only the separately scoped producer and Workflow slices.",
+    "preserve": [
+      "Java 25, Spring Boot, Maven/JPMS, H2, existing public APIs, and existing financial behavior",
+      "Treasury createPaymentBatch remains an immediate SETTLED reference-only record; V12001–V12003, V13001, V13002 and their data remain unchanged",
+      "Payables owns supplier payment, allocation, and Accounting journal/reversal effects; Treasury owns executable batch state and results; Workflow owns cross-module transactions"
+    ],
+    "completion": [
+      "Implement and test the Payables producer slice independently against public Payables and Accounting APIs, including migration upgrade compatibility, idempotency, entity isolation, concurrency, rollback, and full reversal evidence",
+      "Implement the separate Workflow slice only after its published producer, Treasury, and Core registration prerequisites are integrated; test atomic rollback across the public APIs"
+    ],
+    "exclusions": [
+      "No real bank transfer, external payment integration, Treasury journal posting, duplicate AP/GL authority, foreign-table access, speculative adapter, or modification of applied migrations",
+      "No UI work in these packages; any operator screens are separate from the public lifecycle and atomicity work"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-PB-001",
+      "feature": "KS-PB-F1",
+      "title": "Add Payables-owned payment proposal reservations and reversal APIs",
+      "role": "04",
+      "kind": "implementation",
+      "objective": "Provide the accepted Payables source authority required by executable Treasury batches: entity-scoped proposal/invoice reservations, guarded payment execution, and immutable full-reversal evidence while preserving existing AP payment and journal ownership.",
+      "assessment": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, Payables exposes proposal create/cancel/execute and reads but no batch reservation, guarded execution, or payment-proposal reversal API. Treasury's accepted contract #492 (corrected by merged PR #587) assigns reservations, AP payment effects, allocation reversal, and Accounting reversal to Payables; no V12004 or implementation API is integrated.",
+      "spec_refs": [
+        "specs/12-payables.md",
+        "specs/13-treasury.md",
+        "docs/agents/finance/payment-batch-lifecycle-compatibility.md"
+      ],
+      "requirements": [
+        "Add V12004 append-only reservation/reversal persistence without modifying V12001–V12003: active proposal reservations unique per entity/proposal, invoice-capacity reservations unique per entity/invoice, reserve/release/consume history, and one-to-one same-entity payment-reversal evidence linked to the retained original payment ID.",
+        "Expose the accepted PayablesService reservation, release, reservation-query, reserved-execution, reversal, and reversal-query behaviors using the exact reviewed contract shapes. Reservation tokens are opaque to Payables and have no Treasury foreign key.",
+        "Reserve only a valid DRAFT proposal and its posted invoice capacity; enforce entity, supplier, currency, amount, authorization, duplicate-source, reservation-token, and invoice-capacity rules. Exact retries are idempotent; conflicting payloads or competing active reservations reject.",
+        "Execute only under the matching active reservation, through the existing Payables payment/allocation/journal path, using deterministic Payables-owned payment reference/source key. Consume the reservation atomically and never create a second AP or GL posting.",
+        "Reverse only the matching consumed reservation and original payment. Payables calls AccountingService.reverseJournal, appends exact allocation-reversal evidence, reopens invoice balances, and records the one-to-one reversal row; it never edits or deletes the original payment, allocation, journal, proposal status, or payment_id.",
+        "Derive public PaymentProposalStatus.REVERSED from committed reversal evidence while persisted proposal status remains EXECUTED and payment_id remains the original payment. All reads and lifecycle commands honor the effective reversed state; allocation of a reversed payment rejects.",
+        "Keep service transactions REQUIRED so the future Workflow outer transaction can atomically compose Payables, Treasury, and audit effects. Do not add Treasury or Workflow dependencies or cross-module table access."
+      ],
+      "preserve": [
+        "Existing proposal create/cancel/execute behavior and payment identity",
+        "Existing AP allocation and Accounting journal ownership; immutable posted records",
+        "All applied migrations and source compatibility"
+      ],
+      "exclude": [
+        "Treasury batch lifecycle/result persistence (existing #144)",
+        "Workflow orchestration, Core module registration, UI, and external bank behavior",
+        "Any change to V12001–V12003, clearing/replacing the original payment_id, or a Treasury/Workflow implementation of AP effects"
+      ],
+      "coordination": [
+        "Finance owns Payables APIs, V12004, and module tests. Integration consumes only the published public contract; #144 remains blocked until this producer is integrated. Preserve exact accepted shapes and report the tested SHA and migration upgrade evidence."
+      ],
+      "modules": [
+        "erp-payables",
+        "erp-accounting"
+      ],
+      "files": [
+        "erp-payables/src/main/java/org/kitchensink/erp/payables/api",
+        "erp-payables/src/main/java/org/kitchensink/erp/payables/internal",
+        "erp-payables/src/main/resources/META-INF/kitchensink/payables/db/migration/V12004__payables_payment_proposal_reservations_and_reversals.sql",
+        "erp-payables/src/test/java",
+        "erp-payables/README.md"
+      ],
+      "acceptance": [
+        "Fresh and upgrade databases apply V12004 while V12001–V12003 and their existing checks remain unchanged; same-entity composite linkage rejects missing, foreign, or mismatched proposal/payment IDs.",
+        "Reservation/release/consume validates proposal and invoice availability; same-token exact retries return the saved reservation, changed payloads and active reuse under another token reject, and concurrent attempts cannot reserve the same invoice twice.",
+        "Reserved execution creates exactly one existing Payables payment, allocation set, and balanced journal, persists deterministic identifiers, and exact retries create no duplicate effects; failures roll back payment, allocation, journal, and reservation state together.",
+        "Full reversal persists exact one-to-one evidence and allocation reversals, reverses the original journal, reopens the invoice balance, and exposes effective REVERSED status without changing the stored EXECUTED proposal or original payment_id.",
+        "Exact reversal retries return saved evidence; conflicting retries, repeated/foreign/mismatched reversals, execution/cancellation/reservation after reversal, allocation of reversed payments, and partial evidence after failure all reject or roll back as specified.",
+        "Public APIs, Javadoc, JPMS exports, migration documentation, and focused Java 25 Payables reactor verification pass; report actual test counts and results."
+      ],
+      "regressions": [
+        "Cover fresh and populated upgrade schemas, existing V12002 constraints, same-entity composite keys, malformed/foreign IDs, authorization, idempotency conflicts, deterministic reference limits, concurrency, rollback after journal creation, and exact invoice/accounting balances.",
+        "Retain all existing Payables tests; add deterministic controlled-time tests for reservation and reversal timestamps where needed."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 420,
+        "tests": 500,
+        "docs": 90
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": []
+    },
+    {
+      "id": "KS-PB-002",
+      "feature": "KS-PB-F1",
+      "title": "Orchestrate executable payment batches through Workflow atomically",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "Expose the accepted payment-batch lifecycle through Workflow and atomically coordinate Treasury-owned state/results with Payables-owned reservations, payments, allocations, reversals, and Accounting effects.",
+      "assessment": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, Treasury has only the legacy immediate SETTLED reference batch; the Workflow registration/module is pending in #207. The accepted corrected #492 contract supplies the exact separate lifecycle and public API boundaries, but neither Payables producer APIs nor Treasury executable-batch APIs are implemented. Existing #144 owns the Treasury component and this issue owns only cross-module orchestration.",
+      "spec_refs": [
+        "specs/12-payables.md",
+        "specs/13-treasury.md",
+        "specs/23-workflow.md",
+        "docs/agents/finance/payment-batch-lifecycle-compatibility.md"
+      ],
+      "requirements": [
+        "Implement the accepted WorkflowService create, approve, cancel, execute, and full-reversal commands after Payables producer #KS-PB-001, Treasury lifecycle #144, and Core Workflow registration #207 are integrated.",
+        "Use Workflow as the single REQUIRED cross-module transaction owner. Compose only public Treasury, Payables, Accounting-as-owned-by-Payables, and Platform audit APIs; do not write foreign tables or introduce a second journal/posting authority.",
+        "On create, resolve exact source-key retry before reserving; derive the opaque reservation reference, reserve each proposal/invoice, verify the complete reservation set through Payables, and persist the Treasury draft in the same transaction.",
+        "On approval and cancellation, coordinate Treasury transitions with Payables state; cancellation releases every active reservation and records history atomically. Exact retries are no-ops only for identical saved decisions/reasons.",
+        "On execution, lock the batch and sorted proposal/invoice identities, execute every reserved proposal through Payables, and persist all payment/journal results in Treasury only after every source succeeds. Any failure rolls back every participant and leaves the batch APPROVED with reservations intact.",
+        "On full reversal, reject if any payment has an active statement match; coordinate every Payables reversal with Treasury result/state in the same transaction. Any failure rolls back all evidence and leaves the batch EXECUTED.",
+        "Serialize same-entity commands and use expected state/version checks; no external bank call, partial batch execution/reversal, REQUIRES_NEW transaction, or Workflow-owned batch result table."
+      ],
+      "preserve": [
+        "The existing legacy SETTLED reference-batch contract and all V12001–V12004/V13001–V13003 schema ownership boundaries",
+        "Payables ownership of payment/allocation/journal effects and Treasury ownership of batch state/results",
+        "Workflow registration and transaction semantics owned by Core/Integration per existing #207 and the accepted #492 contract"
+      ],
+      "exclude": [
+        "Payables producer implementation (#KS-PB-001), Treasury lifecycle/persistence (#144), and Core registration (#207)",
+        "Direct foreign-table access, AP/GL reposting, external payment/bank integration, and unrelated purchase-to-pay or quote-to-cash workflows"
+      ],
+      "coordination": [
+        "Integration owns Workflow orchestration and transaction/fault-injection tests only. Do not begin until the listed dependencies are integrated in master; preserve separate module ownership and do not duplicate #208's broader commercial workflows."
+      ],
+      "modules": [
+        "erp-workflow",
+        "erp-payables",
+        "erp-treasury"
+      ],
+      "files": [
+        "erp-workflow/src/main/java/org/kitchensink/erp/workflow",
+        "erp-workflow/src/test/java/org/kitchensink/erp/workflow",
+        "erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/ExecutablePaymentBatchWorkflowIT.java"
+      ],
+      "acceptance": [
+        "The public WorkflowService commands match the accepted #492 shapes and call only integrated public APIs; the legacy Treasury batch path and existing proposal behavior are unchanged.",
+        "Create/approve/cancel/execute/reverse use one REQUIRED transaction, exact result identity and entity-scoped idempotency; no partial source effects, orphan reservations, duplicate payments/journals, or partial reversals remain after any injected participant/audit failure.",
+        "Concurrent identical requests return the same persisted state/results; conflicting payloads, stale versions, foreign entities, invalid state transitions, mixed suppliers/currencies, and statement-matched reversal requests reject without partial effects.",
+        "Verify durable Treasury results/history and Payables reservation/payment/reversal evidence after reload, plus exact invoice balances and journal/reversal links through public APIs.",
+        "Focused Java 25 Workflow/module verification and relevant packaged acceptance tests pass; report exact tested SHA, test counts, and any unrelated baseline failures."
+      ],
+      "regressions": [
+        "Inject failures after reservation, Treasury draft, each Payables execution/reversal, Treasury result persistence, and audit; verify atomic rollback and retry recovery.",
+        "Cover exact/conflicting create, approve, cancel, execute and reversal retries; concurrent reservation/execution; authorization/entity isolation; all-or-nothing multi-proposal behavior; matched-payment reversal rejection; restart persistence."
+      ],
+      "priority": "P1",
+      "loc": {
+        "production": 400,
+        "tests": 500,
+        "docs": 70
+      },
+      "depends_on": [
+        "KS-PB-001"
+      ],
+      "external_depends_on": [
+        "KS-13-002",
+        "KS-23-001"
+      ],
+      "gates": []
+    }
+  ]
+}
