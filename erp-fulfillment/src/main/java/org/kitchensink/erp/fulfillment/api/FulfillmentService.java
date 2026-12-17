@@ -220,6 +220,25 @@ public interface FulfillmentService {
      */
     void confirmShipment(Actor actor, long entityId, long shipmentId);
 
+    /**
+     * Confirms a packed shipment using its explicit physical shipment date. A first transition from PACKED
+     * reports {@link ShipmentConfirmation#newlyConfirmed()} as true; exact retries and already-confirmed
+     * shipments report false and return the original Inventory movement identifiers. Date-aware retries must
+     * match the persisted movement date. This operation and its Sales/Inventory effects join the caller's
+     * REQUIRED transaction; a false result must not be treated as a new confirmation for atomic orchestration.
+     * The legacy overload remains available with its existing reservation-date behavior.
+     *
+     * @param actor current local persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param shippedOn explicit physical shipment business date
+     * @return whether this call performed the PACKED-to-CONFIRMED transition and its Inventory movement IDs
+     * @throws IllegalArgumentException if the shipment is not PACKED or already confirmed with a different date
+     * @throws IllegalStateException if persisted Sales, Fulfillment and Inventory evidence is inconsistent
+     * @throws SecurityException if the actor cannot change Fulfillment, Sales and Inventory in this entity
+     */
+    ShipmentConfirmation confirmShipment(Actor actor, long entityId, long shipmentId, LocalDate shippedOn);
+
     /** Hands a confirmed shipment to its locally simulated carrier.
      * @param actor current persona
      * @param entityId owning legal entity
