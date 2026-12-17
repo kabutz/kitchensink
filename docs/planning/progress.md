@@ -165,3 +165,11 @@ The first five ready issues per role are live in GitHub and can be selected with
 - [Complete latest results and bottlenecks](reconciliation-audit.md); [current machine snapshot](reconciliation/2026-12-16-final.json). Earlier count snapshots remain historical. No application implementation or master merge by Planning.
 
 - Final delivery validation: 38 tests (22 planning + 16 synchronization), Bash syntax, graph and diff checks pass. License check: 1,470 files, zero errors.
+
+### Targeted reconciliation — 2026-12-17
+
+- Integrated source `855dfe3e98f243794d7256a1f988b8f1bd055e26`; 96 open issues, no open PRs. Observed after changes: ready 5 (logistics 1, manufacturing 1, integration 2) / active 3 / blocked 45 / review 3 across owned leaves.
+- All 45 blocked leaves re-read against native edges: no obsolete blocker remains. Open native predecessors are real (#372 → #207 Workflow registration gates ten leaves; #144 gates #625; #361 gates #490/#377/#154).
+- Published bounded exact-blob reviews #638/#639/#640 (Logistics, Manufacturing, Integration) for merged PR #614 (blob `56597bd6…`), which had none; #596–#598 apply to the earlier revision only. Linked under #343 and noted on #361.
+- Remaining gates without open native edges are owner decisions or capability: #355, #371, #369, #506 (policy source), #29 (approval table/proceeds), #218 (no first report specified), #254 (browser-capable fixture; see its 2026-12-17 comment), #531 (PAT lacks `workflow` scope), #396 (correction branch pushed; GitHub `POST /pulls` failed three times).
+- Planning changes only; no application code or master change.
