@@ -18,15 +18,14 @@ AI-generated educational example. Not production software.
   `git diff --check` passed; reactor Javadoc generation succeeded with warnings.
 - PR: [#620](https://github.com/kabutz/kitchensink/pull/620) targets `master`
   and closes #485. Implementation commit `750548f28d565fbb08ce6ddbe561def5ec91d578`
-  is pushed; the PR head will include this handoff/status update. GitHub
+  is pushed; handoff/status updates are included on the PR branch. GitHub
   reported no checks at initial publication.
-- Status: implementation and regression coverage are complete; issue remains
-  `status:in-progress` until this documentation update is pushed, the final PR
-  head is verified and the issue transitions to review. Checkout settlement
-  and acceptance #381/#406 remain gated.
-- Next: push the handoff/status update, record the exact final PR head on #485,
-  transition it to review, then park on `feature/finance` and use the dispatcher
-  for another independent issue.
+- Status policy: #485 remained `status:in-progress` through implementation and
+  PR publication; the dispatcher advances it to `status:review` only after the
+  pushed handoff and final PR head are verified. Checkout settlement and
+  acceptance #381/#406 remain gated.
+- Checkpoint: verify the pushed head, record it on #485 and transition to review;
+  then park on `feature/finance` and use the dispatcher for another independent issue.
 
 ## Previous issue #29 checkpoint
 
