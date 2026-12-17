@@ -39,8 +39,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Exercises Sales order, credit, conversion, stock, return and billing rules against H2/Flyway. */
 @SpringBootTest(classes = SalesTestApplication.class, properties = {
@@ -72,6 +74,7 @@ class SalesServiceTest {
     @Autowired private InventoryService inventory;
     @Autowired private QuotationService quotations;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     private String suffix;
     private long accountId;
@@ -234,6 +237,114 @@ class SalesServiceTest {
         assertTrue(sales.searchOrders(VIEWER, 1, "SA-QUOTE-ORDER", null, 0, 1).hasNext());
     }
 
+    /** SA-REC-056: dated Sales fulfillment preserves shipment evidence and exact retry identity. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void datedReservationFulfillmentUsesPhysicalDateAndRejectsConflictingRetries() {
+        long bin = stockBin();
+        receive(bin, "5");
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-DATED-ORDER-" + suffix, accountId, priceBookId,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, new BigDecimal("3"), null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-DATED-RSV-" + suffix,
+                new BigDecimal("1.25"), DATE, null, null);
+        var reservation = sales.reservations(VIEWER, 1, orderId).getFirst();
+        var inventoryReservation = inventory.reservation(VIEWER, 1, reservation.inventoryReservationId());
+        String otherEntityCode = "SA-DATED-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Sales dated other " + suffix, "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode))
+                .findFirst().orElseThrow().id();
+        String fulfillmentKey = "SA-DATED-FUL-" + suffix;
+        LocalDate shippedOn = DATE.plusDays(4);
+        int auditBefore = platform.audit(ADMIN).size();
+
+        assertThrows(SecurityException.class,
+                () -> sales.fulfillReservation(VIEWER, 1, reservationId, fulfillmentKey, shippedOn));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.fulfillReservation(ADMIN, otherEntityId, reservationId, fulfillmentKey, shippedOn));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, null));
+        assertEquals("ACTIVE", sales.reservations(VIEWER, 1, orderId).getFirst().status());
+        assertEquals("ACTIVE", inventory.reservation(VIEWER, 1, reservation.inventoryReservationId()).status());
+        assertTrue(inventory.searchMovements(VIEWER, 1, inventoryReservation.reference(), 0, 10)
+                .entries().isEmpty());
+        assertEquals(new BigDecimal("0.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+
+        long movementId = sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, shippedOn);
+        assertTrue(movementId > 0);
+        assertEquals(movementId, sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, shippedOn));
+        assertThrows(IllegalArgumentException.class, () -> sales.fulfillReservation(ADMIN, 1, reservationId,
+                fulfillmentKey, shippedOn.plusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> sales.fulfillReservation(ADMIN, 1, reservationId,
+                fulfillmentKey + "-OTHER", shippedOn));
+
+        var movement = inventory.movement(VIEWER, 1, movementId);
+        assertEquals(shippedOn, movement.movementDate());
+        assertEquals(1, movement.lines().size());
+        assertEquals(new BigDecimal("1.250000"), movement.lines().getFirst().quantity());
+        var fulfilledOrder = sales.order(VIEWER, 1, orderId);
+        assertEquals(new BigDecimal("1.250000"), fulfilledOrder.lines().getFirst().shippedQuantity());
+        assertEquals(new BigDecimal("0.000000"), fulfilledOrder.lines().getFirst().reservedQuantity());
+        var fulfilledReservation = sales.reservations(VIEWER, 1, orderId).getFirst();
+        assertEquals("FULFILLED", fulfilledReservation.status());
+        assertEquals(movementId, fulfilledReservation.inventoryMovementId());
+        int historyAfterFulfillment = sales.history(VIEWER, 1, orderId).size();
+        int auditAfterFulfillment = platform.audit(ADMIN).size();
+        assertEquals(1, inventory.searchMovements(VIEWER, 1, inventoryReservation.reference(), 0, 10)
+                .entries().size());
+        assertEquals(movementId, sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, shippedOn));
+        assertThrows(IllegalArgumentException.class, () -> sales.fulfillReservation(ADMIN, 1, reservationId,
+                fulfillmentKey, shippedOn.plusDays(1)));
+        assertEquals(historyAfterFulfillment, sales.history(VIEWER, 1, orderId).size());
+        assertEquals(auditAfterFulfillment, platform.audit(ADMIN).size());
+    }
+
+    /** SA-REC-056: Sales and Inventory fulfillment writes join and roll back with the caller transaction. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void datedReservationFulfillmentRollsBackWithCallerTransaction() {
+        long bin = stockBin();
+        receive(bin, "2");
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-DATED-ROLLBACK-" + suffix, accountId, priceBookId,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-DATED-ROLLBACK-RSV-" + suffix,
+                BigDecimal.ONE, DATE, null, null);
+        var salesReservation = sales.reservations(VIEWER, 1, orderId).getFirst();
+        var inventoryReservation = inventory.reservation(VIEWER, 1, salesReservation.inventoryReservationId());
+        String fulfillmentKey = "SA-DATED-ROLLBACK-FUL-" + suffix;
+        LocalDate shippedOn = DATE.plusDays(2);
+        int historyBefore = sales.history(VIEWER, 1, orderId).size();
+        int auditBefore = platform.audit(ADMIN).size();
+
+        var transaction = new TransactionTemplate(transactionManager);
+        assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
+            sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, shippedOn);
+            throw new IllegalStateException("Abort the enclosing shipment transaction.");
+        }));
+
+        assertEquals(new BigDecimal("0.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().reservedQuantity());
+        assertEquals("ACTIVE", sales.reservations(VIEWER, 1, orderId).getFirst().status());
+        assertEquals("ACTIVE", inventory.reservation(VIEWER, 1, inventoryReservation.id()).status());
+        assertTrue(inventory.searchMovements(VIEWER, 1, inventoryReservation.reference(), 0, 10)
+                .entries().isEmpty());
+        assertEquals(historyBefore, sales.history(VIEWER, 1, orderId).size());
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+
+        long movementId = sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, shippedOn);
+        assertEquals(shippedOn, inventory.movement(VIEWER, 1, movementId).movementDate());
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+    }
+
     /** Checks split reservations and committed billing retries through shipped/cancelled reconciliation. */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -267,14 +378,14 @@ class SalesServiceTest {
                 new BigDecimal("4"), new BigDecimal("120"), "Cannot change shipped price."));
         assertThrows(IllegalArgumentException.class, () -> sales.amendLine(ADMIN, 1, orderId, 1,
                 new BigDecimal("1"), null, "Cannot remove shipped units."));
-        assertEquals(new BigDecimal("2.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
+        assertEquals(new BigDecimal("2.000000"), sales.billingCandidates(VIEWER, 1, "SA-STOCK-" + suffix, 0, 10)
                 .entries().getFirst().billableQuantity());
         sales.recordInvoicedQuantity(ADMIN, 1, "SA-INVOICE-1-" + suffix, orderId, 1, BigDecimal.ONE);
         sales.recordInvoicedQuantity(ADMIN, 1, "SA-INVOICE-1-" + suffix, orderId, 1,
                 new BigDecimal("1.000000"));
         assertThrows(IllegalArgumentException.class, () -> sales.recordInvoicedQuantity(ADMIN, 1,
                 "SA-INVOICE-1-" + suffix, orderId, 1, new BigDecimal("2")));
-        assertEquals(new BigDecimal("1.000000"), sales.billingCandidates(VIEWER, 1, "", 0, 10)
+        assertEquals(new BigDecimal("1.000000"), sales.billingCandidates(VIEWER, 1, "SA-STOCK-" + suffix, 0, 10)
                 .entries().getFirst().billableQuantity());
         var recoveryKey = "SA-INVOICE-OVER-" + suffix;
         var historyBeforeRecovery = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
@@ -314,7 +425,7 @@ class SalesServiceTest {
         assertEquals(historyAfterRecovery, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
         assertEquals(auditAfterRecovery, platform.audit(ADMIN).size());
-        assertEquals(0, sales.billingCandidates(VIEWER, 1, "", 0, 10).total());
+        assertEquals(0, sales.billingCandidates(VIEWER, 1, "SA-STOCK-" + suffix, 0, 10).total());
         sales.releaseReservation(ADMIN, 1, secondReservation, "Customer deferred the balance.");
         sales.cancelRemaining(ADMIN, 1, orderId, "Customer cancelled remaining units.");
         var closed = sales.order(ADMIN, 1, orderId);
@@ -326,7 +437,12 @@ class SalesServiceTest {
         assertThrows(IllegalArgumentException.class, () -> sales.cancelRemaining(ADMIN, 1, orderId, "Again"));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
-        assertEquals(1, inventory.searchMovements(VIEWER, 1, "RSV-SO-", 0, 100).entries().size());
+        var fulfilledSalesReservation = sales.reservations(VIEWER, 1, orderId).stream()
+                .filter(row -> row.id() == firstReservation).findFirst().orElseThrow();
+        var fulfilledInventoryReservation = inventory.reservation(VIEWER, 1,
+                fulfilledSalesReservation.inventoryReservationId());
+        assertEquals(1, inventory.searchMovements(VIEWER, 1, fulfilledInventoryReservation.reference(), 0, 10)
+                .entries().size());
     }
 
     /** SA-004/SA-010: Exact quantity floor and shipped billing remainder preserve atomic retry semantics. */

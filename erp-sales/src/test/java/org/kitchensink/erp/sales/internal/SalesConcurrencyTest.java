@@ -283,6 +283,7 @@ class SalesConcurrencyTest {
         sales.submitOrder(ADMIN, 1, orderId);
         long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-BILL-RACE-RESERVATION",
                 BigDecimal.ONE, date, null, null);
+        LocalDate shippedOn = date.plusDays(2);
         int fulfillmentHistoryBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
         int fulfillmentAuditBefore = platform.audit(ADMIN).size();
@@ -291,15 +292,16 @@ class SalesConcurrencyTest {
         long movementId;
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> fulfillAfterRelease(fulfillmentReady, fulfill, reservationId,
-                    "SA-BILL-RACE-FULFILLMENT"));
+                    "SA-BILL-RACE-FULFILLMENT", shippedOn));
             var second = executor.submit(() -> fulfillAfterRelease(fulfillmentReady, fulfill, reservationId,
-                    "SA-BILL-RACE-FULFILLMENT"));
+                    "SA-BILL-RACE-FULFILLMENT", shippedOn));
             boolean bothReady = fulfillmentReady.await(5, TimeUnit.SECONDS);
             fulfill.countDown();
             assertTrue(bothReady);
             movementId = first.get(10, TimeUnit.SECONDS);
             assertEquals(movementId, second.get(10, TimeUnit.SECONDS));
         }
+        assertEquals(shippedOn, inventory.movement(ADMIN, 1, movementId).movementDate());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement "
                 + "WHERE entity_id = 1 AND source_type = 'RESERVATION' AND source_reference = ?",
                 Integer.class, Long.toString(reservationId)));
@@ -374,16 +376,18 @@ class SalesConcurrencyTest {
      * @param start latch releasing the workers
      * @param reservationId reservation to fulfill
      * @param fulfillmentKey idempotency key shared by both calls
+     * @param shippedOn explicit physical shipment date shared by both calls
      * @return the Inventory movement identifier
      * @throws InterruptedException if waiting for the start gate is interrupted
      */
     private long fulfillAfterRelease(CountDownLatch ready, CountDownLatch start,
-                                     long reservationId, String fulfillmentKey) throws InterruptedException {
+                                     long reservationId, String fulfillmentKey, LocalDate shippedOn)
+            throws InterruptedException {
         ready.countDown();
         if (!start.await(5, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Concurrent Sales fulfillment retry was not released.");
         }
-        return sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey);
+        return sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, shippedOn);
     }
 
     /**

@@ -61,6 +61,24 @@ public interface SalesService {
      */
     long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey);
 
+    /** Fulfills an active reservation through Inventory using the explicit physical shipment date.
+     * The date is persisted on the Inventory movement. An exact retry with the same fulfillment key and date
+     * returns the original movement; a changed date or reservation is rejected. This operation joins the
+     * caller's REQUIRED transaction so the Sales and Inventory effects roll back together.
+     *
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param reservationId immutable Sales reservation identifier within that entity
+     * @param fulfillmentKey stable retry key for this fulfillment
+     * @param shippedOn explicit physical shipment business date
+     * @return stable Inventory movement identifier, including on exact same-date retries
+     * @throws IllegalArgumentException if the reservation/key is invalid, the date is null, or a retry changes
+     *         its reservation or date
+     * @throws SecurityException if the actor cannot change Sales or Inventory in this entity
+     */
+    long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey,
+                            LocalDate shippedOn);
+
     /** Cancels all remaining order quantity, releasing active reservations and never cancelling shipped units. */
     void cancelRemaining(Actor actor, long entityId, long orderId, String reason);
 
