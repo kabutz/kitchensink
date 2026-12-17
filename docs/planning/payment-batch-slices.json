@@ -3,7 +3,7 @@
   "provenance": "AI-generated educational example. Not production software.",
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "74abd326cd12d237f05413fb51793508dba796e3",
+  "baseline": "ff76aafb5ca59f09a4180293e74ee2343c046ced",
   "spec": "specs/12-payables.md; specs/13-treasury.md; specs/23-workflow.md; docs/agents/finance/payment-batch-lifecycle-compatibility.md",
   "epic": {
     "id": "KS-PB",
@@ -16,7 +16,7 @@
     }
   ],
   "shared": {
-    "baseline_dependencies": "At audited integrated master 74abd326cd12d237f05413fb51793508dba796e3, PR #587 (merge 5588bc635ea3b2d46ce6c5ba7d2690670302b6e8) has corrected the executable payment-batch contract, and Finance/Payables, Core, and Integration accepted the corrected revision on #492. The proposal is an accepted contract, not an available API. Preserve the legacy Treasury reference-batch behavior and implement only the separately scoped producer and Workflow slices.",
+    "baseline_dependencies": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, PR #587 (merge 5588bc635ea3b2d46ce6c5ba7d2690670302b6e8) has corrected the executable payment-batch contract, and Finance/Payables, Core, and Integration accepted the corrected revision on #492. The proposal is an accepted contract, not an available API. Preserve the legacy Treasury reference-batch behavior and implement only the separately scoped producer and Workflow slices.",
     "preserve": [
       "Java 25, Spring Boot, Maven/JPMS, H2, existing public APIs, and existing financial behavior",
       "Treasury createPaymentBatch remains an immediate SETTLED reference-only record; V12001–V12003, V13001, V13002 and their data remain unchanged",
@@ -39,7 +39,7 @@
       "role": "04",
       "kind": "implementation",
       "objective": "Provide the accepted Payables source authority required by executable Treasury batches: entity-scoped proposal/invoice reservations, guarded payment execution, and immutable full-reversal evidence while preserving existing AP payment and journal ownership.",
-      "assessment": "At integrated master 74abd326cd12d237f05413fb51793508dba796e3, Payables exposes proposal create/cancel/execute and reads but no batch reservation, guarded execution, or payment-proposal reversal API. Treasury's accepted contract #492 (corrected by merged PR #587) assigns reservations, AP payment effects, allocation reversal, and Accounting reversal to Payables; no V12004 or implementation API is integrated.",
+      "assessment": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, Payables exposes proposal create/cancel/execute and reads but no batch reservation, guarded execution, or payment-proposal reversal API. Treasury's accepted contract #492 (corrected by merged PR #587) assigns reservations, AP payment effects, allocation reversal, and Accounting reversal to Payables; no V12004 or implementation API is integrated.",
       "spec_refs": [
         "specs/12-payables.md",
         "specs/13-treasury.md",
@@ -107,7 +107,7 @@
       "role": "08",
       "kind": "implementation",
       "objective": "Expose the accepted payment-batch lifecycle through Workflow and atomically coordinate Treasury-owned state/results with Payables-owned reservations, payments, allocations, reversals, and Accounting effects.",
-      "assessment": "At integrated master 74abd326cd12d237f05413fb51793508dba796e3, Treasury has only the legacy immediate SETTLED reference batch; the Workflow registration/module is pending in #207. The accepted corrected #492 contract supplies the exact separate lifecycle and public API boundaries, but neither Payables producer APIs nor Treasury executable-batch APIs are implemented. Existing #144 owns the Treasury component and this issue owns only cross-module orchestration.",
+      "assessment": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, Treasury has only the legacy immediate SETTLED reference batch; the Workflow registration/module is pending in #207. The accepted corrected #492 contract supplies the exact separate lifecycle and public API boundaries, but neither Payables producer APIs nor Treasury executable-batch APIs are implemented. Existing #144 owns the Treasury component and this issue owns only cross-module orchestration.",
       "spec_refs": [
         "specs/12-payables.md",
         "specs/13-treasury.md",
