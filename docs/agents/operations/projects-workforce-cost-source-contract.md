@@ -5,16 +5,14 @@ AI-generated educational example. Not production software.
 
 **Status: PROPOSED — no cross-module import is available.** This is the
 corrected Operations proposal for #364, based on integrated source
-`4ae0f91f480ca9c62412d8ce610c9fed229f8d7d`. The reviewed Projects service
-and the relevant Workforce source DTOs are unchanged from the original audit
-at `3a77b5b2c754cdfad08219c9b207a9f0065ed41f`.
-
-Core #503 ACCEPTs the source identity/approval mapping and the limited
-administrator/Workflow ownership boundary. Integration #504 REVISEs the
-original proposal; its accepted identity subset does not accept the remaining
-cost, reversal, target, or orchestration gates. Request new affected-owner
-decisions on this exact revision; neither review is treated as acceptance of
-its new requirements.
+`c1f4f541ac0cf8abb8db1cb2f090198af559df22`. Core #591 ACCEPTed the previous
+document blob `f1d4cb4ba7088c96668719427d87090461152c60` at
+`da322b95a298a3b22bebc2bc5fd9f1908d1220ab` within its stated scope;
+Integration #592 REVISEd that same revision because Projects source uniqueness
+does not distinguish overlapping Workforce time-entry and expense-claim IDs.
+This correction addresses that finding; neither prior decision accepts this
+exact revision. Request fresh exact-revision decisions from Core, Integration,
+Projects, and Workforce before treating this contract as accepted.
 
 ## Ownership and verified API boundary
 
@@ -40,25 +38,56 @@ for source and cost writes; pass the authenticated administrator through both
 public APIs. There is no accepted synthetic integration principal or
 separation-of-duties guarantee.
 
-## Accepted one-line identity and approval evidence
+## Source kind, identity, and approval evidence
 
-Each current Workforce source has one line. For an entity-scoped source ID,
-pass that same actual ID as both the Projects source document and source line
-ID. Preserve the actual Workforce `reference` as both the Projects source
+Each current Workforce time entry and expense claim has one line. Their tables
+generate IDs independently, so an entity can validly have a time entry and an
+expense claim with the same numeric ID. Passing that actual ID as both the
+Projects source document and source line ID preserves the source ID but does
+not distinguish the two source kinds.
+
+At the reviewed baseline, `ProjectsService.recordApprovedTimeSnapshot` and
+`recordApprovedExpenseSnapshot` accept source document/line IDs but no explicit
+source kind, and `ProjectCostSnapshot` does not expose one. Migration
+`V17003__projects_approved_cost_snapshots.sql` constrains `source_module` to
+`WORKFORCE` and uniquely keys `(entity_id, source_module, source_document_id,
+source_line_id)`; `cost_type` is not part of that key. The current service also
+hardcodes `WORKFORCE` in its lookup and insert. Thus two same-entity sources
+with the same numeric document/line IDs collide even when their source DTOs
+and references differ. A Workflow key containing source kind alone does not
+fix the Projects-side collision.
+
+The proposed future contract requires a stable, explicit source-kind
+discriminator for each import, at least `TIME_ENTRY` and `EXPENSE_CLAIM` under
+the `WORKFORCE` source module. The discriminator must be present in the public
+Projects command and returned snapshot identity, participate in replay
+comparison, and be persisted in the durable source key
+`(entityId, sourceModule, sourceKind, sourceDocumentId, sourceLineId)`. The
+exact Java representation belongs to the Projects owner; this proposal adds
+no API. Do not infer the persisted source kind solely from the method name,
+`cost_type`, source reference, or a Workflow-only relationship. A same-entity
+time entry and expense claim with equal numeric IDs are distinct sources; an
+exact replay of either returns its own snapshot, while a changed payload or a
+same-kind duplicate submitted under a second key is a conflict. Any future
+schema change must use a new migration and preserve existing snapshots;
+applied `V17003` is immutable.
+
+Preserve the actual Workforce `reference` as both the Projects source
 reference and `approvalReference`; obtain `approvedBy` from the matched source's
 `decidedBy` only after verifying `entityId` and `status == APPROVED` through
 Workforce APIs.
 
-| Source DTO | Projects document ID / line ID | Source reference / approval reference | Approver |
+| Source DTO | Proposed source kind | Projects document ID / line ID | Source reference / approval reference | Approver |
 | --- | --- | --- | --- |
-| `WorkforceTimeEntry` | `entry.id()` / `entry.id()` | `entry.reference()` / `entry.reference()` | `entry.decidedBy()` |
-| `WorkforceExpenseClaim` | `claim.id()` / `claim.id()` | `claim.reference()` / `claim.reference()` | `claim.decidedBy()` |
+| `WorkforceTimeEntry` | `TIME_ENTRY` | `entry.id()` / `entry.id()` | `entry.reference()` / `entry.reference()` | `entry.decidedBy()` |
+| `WorkforceExpenseClaim` | `EXPENSE_CLAIM` | `claim.id()` / `claim.id()` | `claim.reference()` / `claim.reference()` | `claim.decidedBy()` |
 
-Core accepts the source ID, verified approval status, actual decider, and
-available Workforce decision note as sufficient evidence for this limited
-contract; it does not require a separate approval-event ID. The current DTOs
-have no durable approval-event ID or `decidedAt`, and Projects has no decision
-note field. The Workforce source remains the authority for its decision note.
+Core #591's prior, limited decision accepted the source ID, verified approval
+status, actual decider, and available Workforce decision note without requiring
+a separate approval-event ID. That decision does not accept the new source-kind
+key. The current DTOs have no durable approval-event ID or `decidedAt`, and
+Projects has no decision note field. The Workforce source remains the authority
+for its decision note.
 If an affected owner requires a distinct event ID, timestamp, or copied note,
 stop and obtain that real producer/consumer contract before import. Never
 invent a `WF-APP-*` token, caller-supplied approver, approval timestamp, or
@@ -90,16 +119,18 @@ mapping or currency mismatch rejects the import without writes.
 ### Worked examples
 
 - A fictional approved time entry `id=441`, `reference=WT-441`, `hours=2.25`
-  maps to `timesheetId=441`, `timesheetLineId=441`,
+  maps to `sourceKind=TIME_ENTRY`, `timesheetId=441`, `timesheetLineId=441`,
   `timesheetReference=WT-441`, `approvalReference=WT-441`, and the actual
-  `decidedBy`. **It still cannot be imported:** the entry has no immutable
-  per-entry cost amount, and its project/task references alone do not provide
-  one.
-- A fictional approved claim `id=442`, `reference=EXP-442`, `amount=42.35 EUR`
-  maps to `claimId=442`, `claimLineId=442`, `claimReference=EXP-442`,
-  `approvalReference=EXP-442`, and its actual `decidedBy`. It is eligible for
-  a future snapshot only after an administrator explicitly selects a matching
-  same-entity project/task and Workflow persists that target choice and audit.
+  `decidedBy`. A fictional approved claim in the same entity may also have
+  `id=441`; it maps to `sourceKind=EXPENSE_CLAIM`, `claimId=441`,
+  `claimLineId=441`, and its own reference/approver. They are distinct sources
+  only when the source kind participates in the Projects public and persisted
+  identity; the current document/line key would collide. **The time entry
+  still cannot be imported:** it has no immutable per-entry cost amount, and
+  its project/task references alone do not provide one.
+- The claim remains eligible for a future snapshot only after an administrator
+  explicitly selects a matching same-entity project/task and Workflow persists
+  that target choice and audit.
 
 ## Cost and correction gates
 
@@ -146,9 +177,13 @@ target path, and Workflow registration are residual gates for `#378`.
 
 Workflow keys each original import by `(entityId, sourceKind, sourceId)`. An
 exact replay of the same key and full payload returns the same Projects
-snapshot and Workflow link. Reuse with changed source, target, date, quantity,
-amount, currency, reference, or approver fails; a second key for the same
-Projects source document/line pair also fails. A correction/reversal, once
+snapshot and Workflow link. Projects must independently persist and enforce
+the typed source key `(entityId, WORKFORCE, sourceKind, sourceDocumentId,
+sourceLineId)`; a Workflow key cannot replace this Projects-owned uniqueness.
+Reuse with changed source kind, source, target, date, quantity, amount,
+currency, reference, or approver fails. A second idempotency key for the same
+typed Projects source key also fails, while different source kinds with the
+same numeric document/line IDs remain distinct. A correction/reversal, once
 supported, has its own source ID and key and links to the original snapshot;
 it never edits or deletes that snapshot.
 
@@ -165,19 +200,29 @@ exists to establish this cross-module behavior.
 
 ## Evidence and required future tests
 
-Reviewed at current baseline `4ae0f91f480ca9c62412d8ce610c9fed229f8d7d`:
+Reviewed at current baseline `c1f4f541ac0cf8abb8db1cb2f090198af559df22`:
+`V18001__workforce_core.sql` gives time entries and expense claims independent
+identity columns. `V17003__projects_approved_cost_snapshots.sql` and
+`JdbcProjectsService` omit source kind from the source key. The existing
 `ProjectsCostSnapshotRegressionTest` covers local exact/conflicting replay,
-duplicate source pairs, currency rejection, and rollback; its synthetic
-`WF-APP-*` approval strings do not prove source identity. `WorkforceRecoveryRegressionTest`
-covers local full-reversal retry/rollback and confirms the approved source is
-retained. These tests do not establish cross-module verification, target
-mapping, time cost, reversal import, or transaction rollback. No tests/builds
-were run for this documentation-only correction.
+duplicate source pairs, currency rejection, and rollback, but uses different
+IDs for its same-entity time and expense rows; it does not cover the collision
+or typed replay. Its synthetic `WF-APP-*` approval strings do not prove source
+identity. `WorkforceRecoveryRegressionTest` covers local full-reversal
+retry/rollback and confirms the approved source is retained. These tests do
+not establish cross-module verification, target mapping, time cost, reversal
+import, or transaction rollback.
 
 Before enabling an import, add real integrated tests for unapproved/foreign
 sources and actors; exact identity/approval mapping; absent/mismatched project,
 task, employee and expense target; changed replay and duplicate source pair;
-exact scale/date/currency boundaries; missing time cost basis; pre-existing
+exact scale/date/currency boundaries; and the source-kind collision case: for
+one entity, a time entry and an expense claim with the same numeric ID and line
+ID are both stored as distinct typed sources, each exact replay returns its
+own snapshot, and changed or same-kind duplicate replays fail. Verify the kind
+persists after reload, changed payloads fail, and a duplicate same-kind source
+under another idempotency key is rejected. Add any schema upgrade coverage in
+a new migration, never by editing `V17003`. Also cover missing time cost basis; pre-existing
 and concurrent reversal; unsupported expense correction; and injected failure
 after source validation, Projects snapshot, Workflow link, and audit. Verify
 the source remains unchanged, all local writes roll back, exact retry succeeds,
