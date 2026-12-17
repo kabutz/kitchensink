@@ -467,3 +467,113 @@ this proposed Inventory enforcement boundary. Finance, Logistics/Inventory,
 Manufacturing, and Integration/Workflow must record decisions against this
 correction's exact revision. Until then, the shared disposition design and
 all WIP producer behavior remain **PROPOSED**, and #361/#377 remain gated.
+
+## Append-only correction: Workflow authorization before Inventory retries (#361)
+
+This section responds to the exact-revision reviews of PR #585 head
+`4a59de9b652adc82c95a4a51081fc52876c802fb` (merged as
+`da322b95a298a3b22bebc2bc5fd9f1908d1220ab`; proposal blob
+`60e204895f6673a3e7f28bfec62cd473f2ff00c3`). Logistics (#596), Manufacturing
+(#597), and Integration (#598) **REVISE** decisions apply to that earlier
+revision only. The current integrated proposal blob at `c12edfa` is the same;
+this append-only correction does not rewrite the prior review history or make
+an API available.
+
+### Proposed authorization and API boundary — exact owner acceptance required
+
+At integrated source `c12edfa`, `InventoryService.receiveReturn` is public and
+the `/inventory/returns` controller calls it directly. The implementation
+looks up an existing `(entityId, reference)` return and returns its movement
+before it loads the issue line. A Workflow-only check after that public call
+cannot enforce the mixed-use restriction or protect an exact retry.
+
+Workflow owns the authoritative, persisted WIP source event and its link to
+the exact Inventory line. Inventory owns the physical issue line, public
+return operation, and one shared durable disposition state. To avoid an
+Inventory-to-Workflow JPMS edge or foreign-table query, this contract proposes
+a narrow public `InventoryWipSourceVerifier` interface in Inventory's API;
+Workflow implements it, and the application composition root supplies that
+implementation when WIP workflows are enabled. The verifier resolves and
+authorizes from Workflow-owned persisted source events in the same transaction.
+It returns a canonical link only when the entity, issue movement ID, line
+number, stable Workflow event ID, disposition operation, and command payload
+match an eligible persisted event. Caller-supplied `sourceType`, movement
+reference, memo, or other display text is never proof of a WIP link or
+authorization. A missing verifier makes WIP operations unavailable; a link
+that cannot be resolved or authorized fails closed. Existing returns for
+verified, unlinked source lines retain their return-only behavior.
+
+The candidate verifier operations are `resolveWipSourceLink` (exact entity,
+issue movement, and line to a canonical link or no-link result) and
+`authorizeWipDisposition` (exact source key, stable Workflow event ID, mode,
+and canonical request hash to an authorized link or rejection). The candidate
+Inventory commands are `recordWipProductionDisposition` and
+`receiveWipLinkedReturn`; both carry the stable Workflow event identity and
+exact source-line identity, and both call the same Inventory-owned
+disposition gate. Workflow must persist the source event and invoke the
+selected Inventory command in the same cross-module transaction.
+Manufacturing supplies accepted run/allocation snapshots; it does not write
+Inventory state. The verifier is a read/authorize boundary, not a second
+counter or a private table-write path. The current public `receiveReturn`
+remains the ordinary return-only command and cannot be used for a WIP-linked
+line.
+
+For `receiveReturn`, Inventory must resolve the actual source line and ask the
+verifier whether that exact line is WIP-linked **before querying the saved
+return by reference**. If linked, the ordinary public service call and HTTP
+route reject before returning even an exact previously saved WIP-return
+movement. A verified unlinked line then follows the existing ordinary
+return-only retry and mutation path. The WIP-specific return command first
+validates the Workflow event through the verifier, then uses the same source
+line lock, mode/quantity/cents state, and saved-result lookup as a production
+allocation. An exact authorized retry returns its saved result without
+advancing disposition; an unknown event, changed payload, wrong source line,
+or opposite mode rejects before any new physical, WIP, journal, or audit
+effect. The idempotency key and payload hash must bind the stable Workflow
+event, entity, source line, mode, quantity, and all operation-specific values.
+
+The Inventory disposition row remains keyed by
+`(entityId, issueMovementId, issueLineNumber)`, with only one `PRODUCTION` or
+`RETURN` mode, cumulative quantity/cents, and stable event results. The
+existing `A(q) = HALF_UP(extendedCost × q ÷ sourceLineQuantity, 2)` formula,
+same-mode serialized order, non-restockable return quantity, and source-cost
+conservation remain unchanged. The authorization check, Inventory state,
+physical effects, Manufacturing snapshot, Workflow journal/provenance, and
+Accounting-owned journal must commit or roll back together. The public HTTP
+return route must never expose or synthesize the Workflow authorization.
+
+### Exact source examples and required regressions
+
+In the existing partial-production example, the illustrative source key is
+`entityId=7`, `InventoryMovement.id=7101`, line `1`, for `5 EA / EUR 50.00`;
+the accepted `productionRunId=8101` allocates `4 EA / EUR 40.00` and leaves
+`1 EA / EUR 10.00` in WIP. A Workflow event for that run must resolve to this
+exact source key before the Inventory production command can claim
+`PRODUCTION`; a supplied run ID or movement reference alone is insufficient.
+These IDs remain illustrative fixtures, not integrated records.
+
+For a separate illustrative WIP-linked line `entityId=7`,
+`issueMovementId=7102`, line `1`, `2 EA / EUR 0.01`, either a verified
+production allocation or verified return claims its mode and allocates
+`A(1)=EUR 0.01`; the opposite mode has only `1 EA / EUR 0.00` remaining and
+rejects. If `RETURN` wins, an exact retry through the verified WIP-return
+command returns the saved result, while the same request replayed through
+public `receiveReturn` or `/inventory/returns` rejects before the saved-result
+lookup. If `PRODUCTION` wins, direct service and HTTP returns reject before
+any return row or movement is created. These examples do not assert any
+currently available API or posting behavior.
+
+Future tests must exercise the public Inventory service and HTTP entry point;
+both first-use orders and concurrent opposite modes; the verifier's valid,
+missing, foreign, stale, and mismatched-event cases; authorized exact retries,
+unauthorized exact replays, and changed retries; restockable and
+non-restockable returns; and rollback after a disposition claim. Rejections
+must leave no return row, movement, stock/layer change, WIP update, journal, or
+audit event. Also preserve ordinary return behavior for verified unlinked
+source lines, including its existing cumulative-cent and retry tests. These
+are proposed acceptance criteria, not tests run. Finance, Logistics/Inventory,
+Manufacturing, Integration/Workflow, and Core (for composition/JPMS wiring)
+must record decisions against this correction's exact revision. Until those
+decisions and the required producer/runtime integrations are complete, the
+WIP disposition contract remains **PROPOSED**, not `AVAILABLE`, and #361/#377
+remain gated.
