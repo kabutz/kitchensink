@@ -11,9 +11,12 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
+import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
+import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -145,6 +148,58 @@ public class ReportingController {
         }
     }
 
+    /** Shows one administrator-authorized page of Projects margin estimates. */
+    @GetMapping("/reporting/project-margin")
+    public String projectMargin(@RequestParam(required = false) ProjectStatus status,
+                                @RequestParam(defaultValue = "0") int page,
+                                HttpSession session, Model model) {
+        try {
+            model.addAttribute("projectMarginReport", queryProjectMargin(session, status, page));
+            model.addAttribute("projectStatuses", ProjectStatus.values());
+            return "reporting/project-margin";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same current page of Projects estimates shown by the report. */
+    @GetMapping("/reporting/project-margin.csv")
+    public ResponseEntity<String> exportProjectMargin(@RequestParam(required = false) ProjectStatus status,
+                                                       @RequestParam(defaultValue = "0") int page,
+                                                       HttpSession session) {
+        try {
+            ProjectMarginReport report = queryProjectMargin(session, status, page);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("project-margin.csv").build().toString())
+                    .body(ProjectMarginCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly rendering of the same Projects page and currency totals. */
+    @GetMapping("/reporting/project-margin/print")
+    public String printProjectMargin(@RequestParam(required = false) ProjectStatus status,
+                                     @RequestParam(defaultValue = "0") int page,
+                                     HttpSession session, Model model) {
+        try {
+            model.addAttribute("projectMarginReport", queryProjectMargin(session, status, page));
+            model.addAttribute("projectStatuses", ProjectStatus.values());
+            return "reporting/project-margin-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     private FinancialDashboard query(HttpSession session, LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         Actor actor = actor(session);
         long entityId = entityId(session);
@@ -162,6 +217,12 @@ public class ReportingController {
         LocalDate reportAsOf = asOf == null
                 ? LocalDate.now(ZoneId.of(platform.entityTimeZone(actor, entityId))) : asOf;
         return reporting.inventoryAging(actor, entityId, reportAsOf, daysSinceLastMovement);
+    }
+
+    private ProjectMarginReport queryProjectMargin(HttpSession session, ProjectStatus status, int page) {
+        Actor actor = actor(session);
+        long entityId = entityId(session);
+        return reporting.projectMargin(actor, entityId, status, page);
     }
 
     private static void addDashboardModel(FinancialDashboard dashboard, Model model) {

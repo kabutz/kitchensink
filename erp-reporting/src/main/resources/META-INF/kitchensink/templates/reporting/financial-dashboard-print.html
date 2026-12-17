@@ -21,6 +21,7 @@
   <main id="page-main" tabindex="-1" class="container py-4">
     <nav class="mb-3 no-print">
       <a th:href="@{/reporting/financial-dashboard(startsOn=${dashboard.startsOn()},endsOn=${dashboard.endsOn()},asOf=${dashboard.asOf()})}">Back to report</a>
+      · <a th:href="@{/reporting/project-margin}">Project margin</a>
       · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
     </nav>
     <h1>Financial dashboard statements</h1>

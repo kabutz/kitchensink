@@ -3,12 +3,19 @@
 package org.kitchensink.erp.reporting.internal;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.projects.api.Project;
+import org.kitchensink.erp.projects.api.ProjectStatus;
+import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.ProjectMarginReport;
+import org.kitchensink.erp.reporting.api.ProjectMarginRow;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -16,15 +23,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Delegates authorized reports to their owning modules within one read snapshot. */
 public class ReportingServiceImpl implements ReportingService {
+    private static final int PROJECT_MARGIN_PAGE_SIZE = 100;
     private final PlatformService platform;
     private final AccountingService accounting;
     private final RiskService risk;
+    private final ProjectsService projects;
 
-    /** Creates the service from the public owning-module contracts. */
-    public ReportingServiceImpl(PlatformService platform, AccountingService accounting, RiskService risk) {
+    /** Creates the service from the public owning-module contracts.
+     * @param platform entity authorization and metadata
+     * @param accounting financial reports
+     * @param risk inventory aging reports
+     * @param projects project searches and cost summaries
+     */
+    public ReportingServiceImpl(PlatformService platform, AccountingService accounting,
+                                RiskService risk, ProjectsService projects) {
         this.platform = platform;
         this.accounting = accounting;
         this.risk = risk;
+        this.projects = projects;
     }
 
     @Override
@@ -49,6 +65,28 @@ public class ReportingServiceImpl implements ReportingService {
         var entity = platform.legalEntity(actor, entityId);
         var assessment = risk.obsoleteInventory(actor, entityId, asOf, daysSinceLastMovement);
         return new InventoryAgingReport(entity, assessment);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public ProjectMarginReport projectMargin(Actor actor, long entityId, ProjectStatus status, int page) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view project cost and margin estimates.");
+        }
+        if (entityId < 1 || page < 0 || page > 1000) {
+            throw new IllegalArgumentException("Choose a legal entity and a project page from 0 to 1000.");
+        }
+        var entity = platform.legalEntity(actor, entityId);
+        var projectPage = projects.searchProjects(actor, entityId, "", status,
+                page, PROJECT_MARGIN_PAGE_SIZE);
+        List<ProjectMarginRow> rows = new ArrayList<>();
+        for (Project project : projectPage.entries()) {
+            rows.add(new ProjectMarginRow(project, projects.costSummary(actor, entityId, project.id())));
+        }
+        return new ProjectMarginReport(entity, status, page, PROJECT_MARGIN_PAGE_SIZE,
+                projectPage.hasNext() && page < 1000, rows);
     }
 
     private static void validateDates(LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {

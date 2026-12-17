@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
-/** Read-only reporting queries composed from owned public module contracts. */
+/** Read-only financial, inventory, and project reports composed from public owner-module APIs. */
 module org.kitchensink.erp.reporting {
     requires transitive org.kitchensink.erp.foundation;
     requires transitive org.kitchensink.erp.platform;
     requires transitive org.kitchensink.erp.accounting;
     requires transitive org.kitchensink.erp.risk;
+    requires transitive org.kitchensink.erp.projects;
     requires spring.boot.autoconfigure;
     requires spring.beans;
     requires spring.context;
