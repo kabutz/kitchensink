@@ -71,6 +71,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Rollback
 class TreasuryServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final AtomicInteger RUN = new AtomicInteger();
@@ -96,6 +97,7 @@ class TreasuryServiceTest {
     /** Creates bank, customer, supplier, tax and fiscal fixtures. */
     @BeforeEach
     void setUp() {
+        ensureProcurementApprover();
         suffix = Integer.toString(RUN.incrementAndGet());
         if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1),
@@ -126,6 +128,14 @@ class TreasuryServiceTest {
         procurement.configure(ADMIN, 1, new BigDecimal("10000.00"), new BigDecimal("5.00"));
         payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10000.00"));
         receivables.configurePaymentTerms(ADMIN, 1, 30);
+    }
+
+    private void ensureProcurementApprover() {
+        try {
+            platform.localActor(APPROVER.id());
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
+        }
     }
 
     /** Import validates balance; rejects duplicate externalId and sourceKey. */
@@ -1093,7 +1103,7 @@ class TreasuryServiceTest {
                 DATE, List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         new BigDecimal("50.00"), "TR line")));
         procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "ok");
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "ok");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "ACK-" + suffix, DATE);
         procurement.recordReceipt(ADMIN, 1, orderId, "TR-RCV-" + suffix, "TR-RCV-REF-" + suffix, DATE,
                 List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));

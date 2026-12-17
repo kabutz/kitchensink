@@ -50,6 +50,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 })
 class PayablesQaMatchAllocationBoundaryTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final AtomicInteger RUN = new AtomicInteger();
@@ -70,6 +71,7 @@ class PayablesQaMatchAllocationBoundaryTest {
     /** Creates entity-owned supplier, SKU, tax and fiscal-period fixtures. */
     @BeforeEach
     void setUp() {
+        ensureProcurementApprover();
         suffix = Integer.toString(RUN.incrementAndGet());
         if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1),
@@ -94,6 +96,14 @@ class PayablesQaMatchAllocationBoundaryTest {
                 LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
         procurement.configure(ADMIN, 1, new BigDecimal("10000.00"), new BigDecimal("5.00"));
         payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10000.00"));
+    }
+
+    private void ensureProcurementApprover() {
+        try {
+            platform.localActor(APPROVER.id());
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
+        }
     }
 
     /** Exact tolerance limits match; a later receipt can resolve and rematch an earlier exception. */
@@ -213,7 +223,7 @@ class PayablesQaMatchAllocationBoundaryTest {
                 supplierId, "EUR", DATE,
                 List.of(new PurchaseOrderLineRequest(skuId, quantity, "EA", unitPrice, "QA match boundary")));
         procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Within limit");
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Within limit");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId,
                 "AP-QA-ACK-" + suffix + "-" + token, DATE);
         return orderId;

@@ -43,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Verifies legacy upgrade, atomic recovery and immutable input metadata across file DB restarts. */
 class RiskSnapshotPersistenceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     @TempDir Path directory;
@@ -125,6 +126,7 @@ class RiskSnapshotPersistenceTest {
         try (var context = open()) {
             var platform = context.getBean(PlatformService.class);
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
             var crm = context.getBean(CrmService.class);
             supplierId = crm.createAccount(ADMIN, 1, "PERSIST-SUP", "Persisted supplier",
                     org.kitchensink.erp.crm.api.AccountType.ORGANIZATION, null, null, "PERSIST-VENDOR");
@@ -146,7 +148,7 @@ class RiskSnapshotPersistenceTest {
                     java.util.List.of(new org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest(
                             skuId, new BigDecimal("10"), "RKE", new BigDecimal("50"), null)));
             procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-            procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Approved");
+            procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Approved");
             procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "PERSIST-ACK", DATE);
             var ap = context.getBean(PayablesService.class);
             invoiceId = ap.createSupplierInvoice(ADMIN, 1, "PERSIST-AP", "PERSIST-AP-KEY", supplierId,

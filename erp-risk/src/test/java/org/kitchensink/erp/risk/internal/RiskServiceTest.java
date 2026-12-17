@@ -76,6 +76,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Rollback
 class RiskServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final AtomicInteger RUN = new AtomicInteger();
@@ -102,6 +103,7 @@ class RiskServiceTest {
     /** Creates customer, supplier, tax, price book and fiscal fixtures. */
     @BeforeEach
     void setUp() {
+        ensureProcurementApprover();
         suffix = Integer.toString(RUN.incrementAndGet());
         if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1),
@@ -134,6 +136,14 @@ class RiskServiceTest {
         procurement.configure(ADMIN, 1, new BigDecimal("10000.00"), new BigDecimal("5.00"));
         payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10000.00"));
         receivables.configurePaymentTerms(ADMIN, 1, 30);
+    }
+
+    private void ensureProcurementApprover() {
+        try {
+            platform.localActor(APPROVER.id());
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
+        }
     }
 
     /** Partial invoice: exposure = open AR + remaining uninvoiced only (no double count). */
@@ -507,7 +517,7 @@ class RiskServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         new BigDecimal("40.00"), "EUR supplier line")));
         procurement.submitPurchaseOrder(ADMIN, 1, eurOrder);
-        procurement.approvePurchaseOrder(ADMIN, 1, eurOrder, "Within supplier limit");
+        procurement.approvePurchaseOrder(APPROVER, 1, eurOrder, "Within supplier limit");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, eurOrder, "RK-EUR-ACK-" + suffix, DATE);
         procurement.recordReceipt(ADMIN, 1, eurOrder, "RK-EUR-REC-" + suffix,
                 "RK-EUR-REC-KEY-" + suffix, DATE,
@@ -590,7 +600,7 @@ class RiskServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         new BigDecimal("25.00"), "Foreign open commitment")));
         procurement.submitPurchaseOrder(ADMIN, 1, foreignOrder);
-        procurement.approvePurchaseOrder(ADMIN, 1, foreignOrder, "Within limit");
+        procurement.approvePurchaseOrder(APPROVER, 1, foreignOrder, "Within limit");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, foreignOrder, "RK-CONC-USD-ACK-" + suffix, DATE);
         long supplier2 = crm.createAccount(ADMIN, 1, "RK-SUP2-" + suffix, "RK Supplier2 " + suffix,
                 AccountType.ORGANIZATION, null, null, "RK-VENDOR2-" + suffix);
@@ -672,7 +682,7 @@ class RiskServiceTest {
                         new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA", new BigDecimal("50"), null),
                         new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA", new BigDecimal("20"), null)));
         procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Approved");
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Approved");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "RK-MULTI-ACK-" + suffix, DATE);
         for (String quantity : List.of("3", "4")) {
             String ref = "RK-MULTI-" + quantity + "-" + suffix;
@@ -1095,7 +1105,7 @@ class RiskServiceTest {
                 supplier, "EUR", DATE,
                 List.of(new PurchaseOrderLineRequest(skuId, qty, "EA", price, null)));
         procurement.submitPurchaseOrder(ADMIN, 1, po);
-        procurement.approvePurchaseOrder(ADMIN, 1, po, "ok");
+        procurement.approvePurchaseOrder(APPROVER, 1, po, "ok");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, po, "ACK-" + suffix, DATE);
         return po;
     }

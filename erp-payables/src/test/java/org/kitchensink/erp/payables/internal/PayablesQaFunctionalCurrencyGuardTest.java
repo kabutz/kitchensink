@@ -53,6 +53,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 })
 class PayablesQaFunctionalCurrencyGuardTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final AtomicInteger RUN = new AtomicInteger();
@@ -74,6 +75,7 @@ class PayablesQaFunctionalCurrencyGuardTest {
     /** Creates the EUR supplier, catalog, tax, and open-period fixtures. */
     @BeforeEach
     void setUp() {
+        ensureProcurementApprover();
         suffix = Integer.toString(RUN.incrementAndGet());
         ensureOpenPeriod(1, "FY30");
         supplierId = createSupplier(1, "BASE");
@@ -94,6 +96,14 @@ class PayablesQaFunctionalCurrencyGuardTest {
                 LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
         procurement.configure(ADMIN, 1, new BigDecimal("10000.00"), new BigDecimal("5.00"));
         payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10000.00"));
+    }
+
+    private void ensureProcurementApprover() {
+        try {
+            platform.localActor(APPROVER.id());
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
+        }
     }
 
     /** A foreign expense draft remains available but cannot post to the EUR ledger. */
@@ -229,7 +239,7 @@ class PayablesQaFunctionalCurrencyGuardTest {
                 currency, DATE, List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         unitPrice, "Foreign-currency Payables test item")));
         procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Within supplier limit");
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Within supplier limit");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "AP-FX-ACK-" + token, DATE);
         procurement.recordReceipt(ADMIN, 1, orderId, "AP-FX-RECEIPT-" + token,
                 "AP-FX-RECEIPT-KEY-" + token, DATE,
