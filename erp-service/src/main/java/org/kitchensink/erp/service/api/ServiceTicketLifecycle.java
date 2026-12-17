@@ -4,12 +4,12 @@ package org.kitchensink.erp.service.api;
 
 import java.util.Objects;
 
-/** Pure allowed-transition rules for diagnostic-only service tickets.
+/** Pure allowed-transition rules for Service tickets.
  *
  * <p>Allowed transitions are {@code OPEN -> IN_PROGRESS/CANCELLED},
- * {@code IN_PROGRESS -> WAITING_FOR_PARTS/COMPLETED_NO_PARTS},
+ * {@code IN_PROGRESS -> WAITING_FOR_PARTS/COMPLETED_NO_PARTS/COMPLETED_WITH_PARTS},
  * {@code WAITING_FOR_PARTS -> IN_PROGRESS}, and
- * {@code COMPLETED_NO_PARTS -> OPEN}. Parts-based completion is deliberately absent.</p>
+ * {@code COMPLETED_NO_PARTS -> OPEN}. Parts completion is guarded by persisted billable evidence.</p>
  */
 public final class ServiceTicketLifecycle {
     /** Creates a stateless transition calculator. */
@@ -32,6 +32,8 @@ public final class ServiceTicketLifecycle {
                     ? ServiceTicketState.IN_PROGRESS : null;
             case COMPLETE_NO_PARTS -> state == ServiceTicketState.IN_PROGRESS
                     ? ServiceTicketState.COMPLETED_NO_PARTS : null;
+            case COMPLETE_WITH_PARTS -> state == ServiceTicketState.IN_PROGRESS
+                    ? ServiceTicketState.COMPLETED_WITH_PARTS : null;
             case REOPEN -> state == ServiceTicketState.COMPLETED_NO_PARTS ? ServiceTicketState.OPEN : null;
             case CANCEL -> state == ServiceTicketState.OPEN ? ServiceTicketState.CANCELLED : null;
         };

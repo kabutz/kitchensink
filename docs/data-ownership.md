@@ -386,15 +386,16 @@ committed in one local database transaction; Workflow prompt 23 is the future
 boundary for coordinated return receipts, receivables and financial postings.
 
 Service owns the `service_*` installed-asset, diagnostic-ticket, maintenance,
-RMA and ticket-to-Inventory link tables introduced by V16001–V16006; V16007
-adds a compact Inventory-reference sequence. Installed assets and tickets
-retain immutable same-entity customer, Catalog, Sales, shipment and warranty
-references validated through public APIs. `service_rma` references its
-Service-owned ticket by `(entity_id, ticket_id)`; RMA part-estimate lines and
-append-only command events belong only to Service. Exact candidate amounts use
-the ticket's warranty snapshot and operator-provided evidence-backed prices;
-they do not authorize warranty coverage or customer liability. RMA receipt
-records Service custody only.
+RMA, ticket-to-Inventory link, charge-authorization and billable-work tables
+introduced by V16001–V16006 and V16008; V16007 adds a compact
+Inventory-reference sequence. Installed assets and tickets retain immutable
+same-entity customer, Catalog, Sales, shipment and warranty references
+validated through public APIs. `service_rma` references its Service-owned
+ticket by `(entity_id, ticket_id)`; RMA part-estimate lines and append-only
+command events belong only to Service. Exact candidate amounts use the ticket's
+warranty snapshot and operator-provided evidence-backed prices; they do not
+authorize warranty coverage or customer liability. RMA receipt records Service
+custody only.
 
 `ServicePartConsumptionService` validates ticket/Catalog identity through
 public APIs, then delegates the physical issue and FIFO valuation to
@@ -405,9 +406,22 @@ movement through `InventoryService.movement`. Failed inventory, ticket or audit
 steps roll back the whole issue transaction. This does not create an Inventory
 return, replacement receipt, customer charge or ledger posting. Service state
 and RMA writes do not directly modify Fulfillment returns, Sales orders,
-Receivables invoices or Accounting journals. `V16005`–`V16007` remain
+Receivables invoices or Accounting journals. `V16005`–`V16008` remain
 module-local and outside canonical Flyway discovery pending an approved
 upgrade path for databases whose history already contains V25001.
+
+`service_charge_authorization` and its line table store immutable customer
+approval, effective rate/coverage evidence, functional currency and a
+revisioned CRM billing-address snapshot. `service_billable_work` and its line
+table bind actual completed quantities to that authorization, the ticket and
+ticket-linked Service/Inventory issue evidence. `V16008` adds these entity-
+scoped tables and the guarded `COMPLETED_WITH_PARTS` state. Service validates
+CRM, Catalog and Inventory references through public APIs and stores local
+snapshots; it does not write those modules' tables. Completion and audit share
+the Service transaction. The source key `SERVICE:<id>` is a future handoff
+identifier only: Service does not create an invoice, select or calculate tax,
+post a payment/journal, or link a receivable. Finance/Workflow retains those
+financial and cross-module responsibilities.
 
 Storefront owns its `storefront_*` carts, wish lists, checkout simulations and
 line snapshots, introduced by V21001 and extended by V21002. Rows are scoped

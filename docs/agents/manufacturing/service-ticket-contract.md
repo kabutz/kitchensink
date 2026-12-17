@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Service diagnostic-ticket contract proposal
+# Service ticket and billable-work contract
 
 AI-generated educational example. Not production software.
 
-Status: PROPOSED for owner review. This `ServiceTicketService` slice builds on the installed-asset API in `d17efae` and the public SLA/warranty rule values already present in the module. It includes a non-persisting estimate preview; ticket commands themselves do not claim technician dispatch, parts consumption, manufacturing work orders, repair returns, persisted quotes/customer approval, or billing.
+Status: The Service ticket and Service-local charge-authorization/work-source APIs are implemented in this slice. The end-to-end Finance/Workflow invoice boundary was accepted under #399 after PR #525 and Finance/Integration acceptance; its Receivables/Workflow implementation remains outstanding. Generic ticket commands do not claim technician dispatch, parts consumption, manufacturing work orders, repair returns, or invoicing; the separate billable-work operation records only Service-owned evidence.
 
-## Proposed public API
+## Service public API
 
 Named module: `org.kitchensink.erp.service`; package: `org.kitchensink.erp.service.api`.
 
@@ -17,6 +17,8 @@ ServiceTicketService.searchTickets(
     Actor actor, long entityId, String text, String state, int page, int size) -> ServiceTicketPage
 ServiceTicketService.transition(
     Actor actor, long entityId, long ticketId, ServiceTicketTransitionRequest request) -> ServiceTicket
+ServiceTicketService.completeWithParts(
+    Actor actor, long entityId, long ticketId, long billableWorkId) -> ServiceTicket
 ServiceTicketService.addWorkNote(
     Actor actor, long entityId, long ticketId, ServiceTicketWorkNoteRequest request) -> ServiceTicket
 ServiceTicketService.slaStatus(
@@ -27,9 +29,9 @@ ServiceTicketService.slaStatus(
 
 ## State and effect boundary
 
-Initial state is `OPEN`. Allowed commands: `OPEN -> IN_PROGRESS` (`START_WORK`); `OPEN -> CANCELLED` (`CANCEL`); `IN_PROGRESS -> WAITING_FOR_PARTS` (`WAIT_FOR_PARTS`); `WAITING_FOR_PARTS -> IN_PROGRESS` (`RESUME_WORK`); `IN_PROGRESS -> COMPLETED_NO_PARTS` (`COMPLETE_NO_PARTS`); `COMPLETED_NO_PARTS -> OPEN` (`REOPEN`). `CANCELLED` is terminal. Exact transition-command-key retries return the current ticket without another event/audit; changed content with the same key fails. Work notes are append-only and independently idempotent. The ticket state machine does not itself issue parts or claim a parts-based repair is complete.
+Initial state is `OPEN`. Allowed commands: `OPEN -> IN_PROGRESS` (`START_WORK`); `OPEN -> CANCELLED` (`CANCEL`); `IN_PROGRESS -> WAITING_FOR_PARTS` (`WAIT_FOR_PARTS`); `WAITING_FOR_PARTS -> IN_PROGRESS` (`RESUME_WORK`); `IN_PROGRESS -> COMPLETED_NO_PARTS` (`COMPLETE_NO_PARTS`); `COMPLETED_NO_PARTS -> OPEN` (`REOPEN`). A separate `COMPLETE_WITH_PARTS` operation transitions `IN_PROGRESS -> COMPLETED_WITH_PARTS` only when a persisted billable-work source for the ticket includes a posted Service-linked Inventory issue line; the generic `transition` command rejects it. `COMPLETED_WITH_PARTS` and `CANCELLED` are terminal. Exact transition-command-key retries return the current ticket without another event/audit; changed content with the same key fails. Work notes are append-only and independently idempotent.
 
-`COMPLETE_NO_PARTS` is for diagnosis or labour-only work and has no Inventory, Fulfillment, Manufacturing, or accounting effect. `WAITING_FOR_PARTS` records only the Service ticket state; it does not reserve or promise stock. Warranty eligibility is a snapshot, not an authorization to bill or guarantee payment. SLA checks use the per-ticket policy/calendar supplied from the cited agreement and `Clock`; a query takes an explicit measurement instant for deterministic results. Inclusive business-hour boundaries retain the existing calculator semantics.
+`COMPLETE_NO_PARTS` is for diagnosis or labour-only work and has no Inventory, Fulfillment, Manufacturing, or accounting effect. `WAITING_FOR_PARTS` records only the Service ticket state; it does not reserve or promise stock. Warranty eligibility is a snapshot, not an authorization to bill or guarantee payment. The Service-local authorization/work-source APIs record customer-approved rates or coverage, actual completed quantities and issue lineage, but do not create an invoice or calculate tax. SLA checks use the per-ticket policy/calendar supplied from the cited agreement and `Clock`; a query takes an explicit measurement instant for deterministic results. Inclusive business-hour boundaries retain the existing calculator semantics.
 
 ## Non-persisting estimate preview
 
@@ -51,17 +53,17 @@ Rule evidence: `ServiceDispatchPlannerTest` covers deterministic selection, all-
 
 All records are scoped to one `entityId`; the owning customer and equipment are derived from `InstalledAssetService`. Writes require `ADMIN`; reads require successful `PlatformService.legalEntity` authorization. Denied writes throw `SecurityException`; invalid inputs, foreign/missing asset/ticket references, changed idempotency retries, and forbidden transitions throw `IllegalArgumentException`. Inconsistent stored rows throw `IllegalStateException`.
 
-Service owns the ticket, SLA snapshot, immutable event/note, and Platform audit transaction. It uses a Service-owned entity write lock before idempotency and state checks, at `READ_COMMITTED`, so same-entity ticket commands serialize; public InstalledAsset reads are read-only and no foreign tables are written. Request keys are unique within the entity for ticket creation and within one ticket for transition/note events.
+Service owns the ticket, SLA snapshot, charge authorization, billable-work source, immutable event/note, and Platform audit transaction. It uses a Service-owned entity write lock before idempotency and state checks, at `READ_COMMITTED`, so same-entity ticket commands serialize; public CRM, Catalog and Inventory reads are read-only and no foreign tables are written. Request keys are unique within the entity for ticket, authorization and work-source creation and within one ticket for transition/note events. Authorization and work-source writes are administrator-only; entity-scoped reads require Platform authorization.
 
-Example: an administrator opens ticket key `T-44` for Service asset `81` with issue `LEAK`, a cited SLA agreement, an eight-business-hour target, and the customer's evidenced weekday calendar. Service derives the customer's serial and source shipment, evaluates warranty on the opening date in the calendar zone, and stores an `OPEN` snapshot. Starting, waiting for parts, resuming, completing a no-parts diagnostic, reopening, or cancelling creates ordered history; no operation changes stock or invoices.
+Example: an administrator opens ticket key `T-44` for Service asset `81` with issue `LEAK`, a cited SLA agreement, an eight-business-hour target, and the customer's evidenced weekday calendar. Service derives the customer's serial and source shipment, evaluates warranty on the opening date in the calendar zone, and stores an `OPEN` snapshot. Starting, waiting for parts, resuming, completing a no-parts diagnostic, reopening, or cancelling creates ordered history. Separate part consumption delegates stock issues to Inventory; recording a billable-work source changes ticket state and Service evidence only, not receivables or invoices.
 
 ## Migration, pages, and verification
 
-- Append migration `V16003` for tickets, SLA calendar snapshots, event history and notes; keep `V16001` and `V16002` immutable.
+- Append migration `V16003` for tickets, SLA calendar snapshots, event history and notes; keep `V16001` and `V16002` immutable. `V16008` adds Service-owned charge-authorization/work-source evidence and the parts-completion state.
 - Provide `/service/tickets` list/open and `/service/tickets/{id}` detail/work-note/state operations with visible transition errors and role checks.
 - Verify exact retry, changed retry, ticket history reload, reopen history, duplicate completion, invalid transitions, warranty expiry/exclusion at opening, SLA exact boundary/time-zone/holiday behavior, foreign entity/asset rejection, paging/search, audit rollback and same-entity concurrent command idempotency.
 - Core must register the module, expose navigation/security/CSRF, and coordinate migration ordering; do not modify owner-owned root/app wiring here.
-- Remain PROPOSED until owner review. Technician skills/overlap scheduling, actual parts rollback/consumption, work orders, return outcomes, persisted estimate/customer-approval workflows and Finance/Workflow billing remain separate slices; the preview above does not implement these effects.
+- The Service ticket and source-evidence slice is implemented in the module. Technician skills/overlap scheduling, repair work orders, return outcomes, persisted estimates, end-to-end approval workflow and Finance/Workflow invoice conversion remain separate slices; the previews above do not implement those effects.
 
 ## Technician scheduling ownership decision — issue #357
 
@@ -178,9 +180,12 @@ preview. No production API, migration or test is added by #357.
 
 ## Verified Service billable-work source and Receivables handoff — issue #399
 
-Status: **PROPOSED** for Service, Finance and Integration acceptance. This
-contract review adds no application code, API, migration, Receivables edge or
-journal path. Audit/source SHA named by #399 is
+Status: The Service-only authorization/work-source slice is implemented by
+#400. The end-to-end Service/Finance/Integration contract was accepted on #399
+after PR #525 and Finance (#552)/Integration (#554) acceptance; implementation
+of its Receivables/Workflow handoff remains outstanding. The #399 contract
+review itself added no application code, Receivables edge or journal path.
+Audit/source SHA named by #399 is
 `772bd1a4362bd20c0939d1e8b13c287d708f0564`. Integration reviewed the merged
 proposal at `3a77b5b2c754cdfad08219c9b207a9f0065ed41f` (PR #421, merge
 `a8799053c9b7bbba86c3abeea0d2bbc617bb17ab`) and requested the revisions below.
@@ -191,55 +196,56 @@ checkout, so no unprovided reconciliation evidence is claimed.
 
 | Source | Available evidence | Not an invoice source because |
 | --- | --- | --- |
-| `ServiceTicketService.ticket(Actor, long, long)` | Immutable ticket, customer-account ID/reference/name, installed-asset/SKU/serial, Sales order/shipment IDs, issue code, warranty-at-opening and SLA snapshots. | Current terminal completion is `COMPLETED_NO_PARTS`; there is no completed-with-parts outcome, actual labor record, customer approval, charge decision or billable-work ID. |
+| `ServiceTicketService.ticket(Actor, long, long)` | Immutable ticket, customer-account ID/reference/name, installed-asset/SKU/serial, Sales order/shipment IDs, issue code, warranty-at-opening and SLA snapshots; terminal states include `COMPLETED_NO_PARTS` and guarded `COMPLETED_WITH_PARTS`. | Ticket state alone is not billable evidence. Separate Service authorization/work-source APIs exist, but there is no Service-to-Receivables invoice link. |
 | `ServicePartConsumptionService.consumption/history` | Service link to a posted `InventoryMovement`; actual SKU, quantity, unit, lot/serial, movement ID/line and Inventory FIFO cost. | FIFO cost is Inventory valuation, not a customer selling price. An issue is not proof that repair work was completed or billable. |
-| `ServiceEstimateCalculator` / `ServiceCoveredChargeCalculator` | Exact pre-tax amount from operator-entered price evidence and the ticket's immutable warranty-eligibility snapshot; candidate allocation is conserved. | `priceEvidenceReference` is an opaque caller string. `WARRANTY_REVIEW_REQUIRED` and `CUSTOMER_CHARGE_REVIEW_REQUIRED` are not coverage, customer-liability, tax or invoice decisions. No rate source is validated and no quote/approval is persisted. |
+| `ServiceEstimateCalculator` / `ServiceCoveredChargeCalculator` | Exact pre-tax amount from operator-entered price evidence and the ticket's immutable warranty-eligibility snapshot; candidate allocation is conserved. | `priceEvidenceReference` is an opaque caller string. `WARRANTY_REVIEW_REQUIRED` and `CUSTOMER_CHARGE_REVIEW_REQUIRED` are not coverage, customer-liability, tax or invoice decisions. The separate authorization persists caller-supplied rate/coverage evidence but does not verify external price records or turn an estimate into approval. |
 | `PricingService.contractPriceRecord(...)` / `contractPrice(...)` | Entity-, customer-, Catalog-SKU- and date-scoped negotiated part selling price, with an immutable record ID and effective dates. | This is not a labor-rate source and must be tied to the same ticket customer, SKU and approved effective date. It does not authorize work or customer charges by itself. |
-| `CrmService.addresses(...)` / `CrmAddress` | Current entity/account address rows include address type, full postal fields, country and revision. | `ServiceTicket` snapshots customer identity but no billing address; a live CRM read alone is not an immutable invoice bill-to snapshot. |
+| `CrmService.addresses(...)` / `CrmAddress` | Current entity/account address rows include address type, full postal fields, country and revision; `ServiceChargeAuthorization` snapshots the selected current billing-address revision. | The authorization snapshot is Service evidence only; no invoice consumes it until the Finance/Workflow handoff is implemented. |
 | `ReceivablesService.createSalesInvoice(...)` | Draft invoice source keyed to Sales order line/shipment quantities. | A Service ticket is not a Sales order and must not be passed as one; posting reconciles Sales invoiced quantities. |
 | `ReceivablesService.createManualInvoice(...)` / `postInvoice(...)` | Manual invoice accepts CRM account, currency, invoice date, country and lines; Pricing resolves the effective tax rule by invoice date. Invoice lines preserve category, rate, inclusive flag and exact net/tax/gross; entity + `sourceKey` is idempotent. | `ReceivableInvoiceSourceType` is only `SALES`/`MANUAL`; the manual path lacks Service work and approval evidence. Its line snapshot does not expose a tax-rule ID, and posting does not convert transaction currency to entity functional currency. It is not an accepted Service source; Service must not create invoices or journals directly. |
 
-### Proposed Service authorization and billable source
+### Implemented Service authorization and billable-work source
 
-The proposal is an immutable
-`org.kitchensink.erp.service.api.ServiceBillableWork`, created only from a
-verified terminal work-completion command and a separately recorded,
-entity-scoped `ServiceChargeAuthorization`. The authorization is the commercial
-approval, not an estimate: it binds the ticket's snapshotted customer to an
-immutable customer-approved agreement/work-authorization reference and
-revision, the exact approved labor/part rates and currency, customer acceptance
-evidence, the approving Service actor and approval instant. A free-text
-`priceEvidenceReference`, caller-entered estimate amount or Inventory cost is
-not sufficient evidence. The completed source also records the completion
-outcome/time, actual labor quantities, and each actual consumed part's
-`ServicePartConsumption` ID plus Inventory movement and line identity. It
-retains the ticket's customer, asset, serial and warranty snapshots; later
-source changes are represented by a new linked event, never by editing this
-record.
+Issue #400 adds immutable `ServiceChargeAuthorization` and `ServiceBillableWork`
+records through `ServiceChargeAuthorizationService` and
+`ServiceBillableWorkService`. `authorize` stores the ticket/customer binding,
+caller-supplied approval source type/reference/revision, effective date and
+evidence, administrator/time, functional currency, and the current same-entity
+CRM `BILLING` address ID/revision and full postal snapshot. Chargeable lines
+preserve labor/part unit rates, net/gross basis, rate-source metadata, effective
+date and tax category; covered/waived lines require explicit evidence and zero
+rate. The request is not an estimate, and the persisted source is not an
+invoice.
 
-For Catalog part lines, the proposed preferred selling-price evidence is the
-matching `PricingContractPrice` record for the same entity, ticket customer,
-SKU and approved effective date. If an explicit customer-approved work
-authorization supplies a different part price, its immutable ID/revision and
-approval must be captured instead; the estimate and Inventory FIFO cost are
-never fallbacks. Labor requires an approved per-hour rate on the cited
-customer agreement/work authorization, plus actual recorded hours. The current
-Service agreement evidence is SLA-only and there is no persisted commercial
-rate/authorization API. That new evidence contract is a prerequisite to
-chargeable implementation; until it is available and accepted, missing or
-unverifiable labor/part authorization rejects the billable source rather than
-creating a provisional invoice.
+`recordCompletion` persists actual labor/part quantities, approved-rate
+extensions, completion evidence/date and each part's Service consumption ID
+plus Inventory movement and line identity. It creates the work source and
+ticket completion event atomically. `COMPLETE_WITH_PARTS` is a distinct state
+and can only be reached through the guarded operation with persisted work
+evidence containing an actual posted issue line. The source includes the
+ticket/customer/asset/warranty snapshot and derives `CHARGEABLE`, `MIXED` or
+`NO_CHARGE` from its actual lines. Exact retries return the saved evidence;
+changed payload reuse fails.
+
+For Catalog part lines, the preferred upstream selling-price evidence remains
+the matching `PricingContractPrice` for the same entity, ticket customer, SKU
+and effective date. Workflow must resolve that record and pass an immutable
+reference and approved snapshot to Service; the Service request's reference is
+caller-supplied metadata and is not independently checked against Pricing.
+Labor similarly requires a customer-approved hourly rate and actual hours.
+Service validates functional currency, Catalog SKU/unit and effective-date
+bounds, but does not validate an external labor/part agreement or price
+record. Missing approval evidence is rejected; estimate input and Inventory
+FIFO cost are never fallbacks.
 
 `ServiceBillableWork` lines preserve exact actual quantity and base unit,
-approved unit price/rate basis, currency, tax category and rate-source
-type/ID/revision. Final net/tax/gross values and the selected tax-rule snapshot
-are retained by the linked invoice line. Part quantities must reconcile to
-posted Service-linked Inventory issue lines; a movement proves physical issue
-only, not completion, customer selling price or billability. A parts-based
-terminal outcome must be separate from the current `COMPLETE_NO_PARTS`; current
-ticket status, estimate and covered-charge candidate remain non-authoritative.
-The source is not created until the work completion and its authorization
-evidence are both valid.
+approved unit rate/basis, extended amount, currency, tax category and
+rate-source metadata through the referenced authorization. The current source
+does not select a tax rule or retain calculated net/tax/gross invoice values.
+Part quantities cannot exceed their same-SKU/unit posted Service-linked
+Inventory issue line; a movement proves physical issue only, not completion,
+customer selling price or billability. Warranty eligibility and estimate
+candidates remain non-authoritative.
 
 For a tax-exclusive line, net is actual quantity (or actual labor hours)
 multiplied by its approved unit price/rate; source net is the exact sum of
@@ -254,15 +260,15 @@ must belong to the same legal entity. Writes are administrator-only; missing,
 foreign, stale or conflicting evidence rejects the request without a partial
 source or audit entry.
 
-### Proposed bill-to, currency and tax snapshots
+### Implemented bill-to/currency snapshots; proposed tax handoff
 
-Workflow must bind the invoice customer to the immutable CRM account ID on the
-ticket. The customer authorization names one same-entity `BILLING` address ID
-and revision from `CrmService.addresses(...)`; the source snapshots that
-revision's full postal fields and country at the authorization instant. A
-later CRM address edit cannot change the approved work or invoice. Missing,
-foreign, non-billing or unapproved address evidence is rejected; neither the
-shipment destination nor a later live CRM lookup is a fallback.
+The authorization binds its billing customer to the immutable CRM account ID
+on the ticket. It requires one current same-entity `BILLING` address ID and
+revision from `CrmService.addresses(...)`, then snapshots the full postal
+fields and country at authorization time. A later CRM address edit cannot
+change the saved authorization. Missing, foreign, non-billing or stale address
+evidence is rejected; neither the shipment destination nor a later live CRM
+lookup is a fallback.
 
 The proposal requires transaction currency to equal
 `PlatformService.legalEntity(actor, entityId).currency` for this first Service
@@ -289,29 +295,32 @@ country evidence is a blocking error, never an assumed zero-tax result.
 ### Proposed zero-charge decision
 
 `WARRANTY_COVERED` eligibility at ticket opening is not a coverage decision.
-`NO_CHARGE` is recorded only with a persisted, authorized coverage decision
-linked to the ticket snapshot and supporting evidence, or an explicit
-authorized waiver with reason and evidence. The immutable decision records the
-approver, time, customer authorization reference and covered/waived lines. It
-has exactly zero customer net, tax and gross and creates no AR invoice,
-payment or journal. Chargeable and mixed outcomes require customer-approved
-prices and current tax evidence for every charged line; covered lines cannot
-be smuggled into a manual invoice.
+`NO_CHARGE` is recorded only with a persisted coverage decision linked to the
+ticket snapshot and supporting evidence, or an explicit waiver with evidence.
+The immutable authorization records the approver, time, customer approval
+reference and covered/waived lines; the work-source extension for each such
+line is exactly zero. Service creates no AR invoice, payment or journal.
+Chargeable and mixed outcomes still require the future Workflow/Finance path to
+validate customer-approved prices and current tax evidence for every charged
+line; covered lines cannot be smuggled into a manual invoice.
 
-Proposed future public commands (not available). Service APIs belong to
-`org.kitchensink.erp.service.api`; the invoice command belongs to
+Current Service commands and proposed cross-module commands. The Service APIs
+belong to `org.kitchensink.erp.service.api`; the invoice command belongs to
 `org.kitchensink.erp.receivables.api`; orchestration belongs to
-`org.kitchensink.erp.workflow.api`. These are contracts only, not current
-classes:
+`org.kitchensink.erp.workflow.api`. Only the Service methods shown below are
+implemented; Receivables and Workflow entries remain proposals:
 
 ```java
 ServiceChargeAuthorizationService.authorize(
-    Actor actor, long entityId, long ticketId, String requestKey,
-    ServiceChargeAuthorizationRequest request) -> ServiceChargeAuthorization
+    Actor actor, long entityId, long ticketId, ServiceChargeAuthorizationRequest request)
+    -> ServiceChargeAuthorization
+ServiceChargeAuthorizationService.authorization(
+    Actor actor, long entityId, long authorizationId) -> ServiceChargeAuthorization
 
 ServiceBillableWorkService.recordCompletion(
-    Actor actor, long entityId, long ticketId, String requestKey,
-    ServiceBillableWorkRequest request) -> ServiceBillableWork
+    Actor actor, long entityId, long ticketId, ServiceBillableWorkRequest request) -> ServiceBillableWork
+ServiceBillableWorkService.billableWork(
+    Actor actor, long entityId, long billableWorkId) -> ServiceBillableWork
 
 ReceivablesService.createServiceInvoice(
     Actor actor, long entityId, String reference, String sourceKey,
@@ -329,20 +338,18 @@ ServiceBillingWorkflowService.completeAndBillServiceWork(
     ServiceBillableWorkRequest request) -> ServiceBillingResult
 ```
 
-`ServiceChargeAuthorizationRequest` identifies the same-entity ticket and
-customer-approved price/coverage source type, immutable source ID/revision,
-effective date, exact line rates/currency and customer acceptance evidence.
-The persisted authorization adds its Service approver and approval instant.
-`ServiceBillableWorkRequest` includes the validated completion evidence,
-authorization ID, actual labor and consumed-part lines, selected bill-to
-address revision, approved currency, invoice date and tax categories. The
-invoice line DTO carries a stable Service line reference, description,
-quantity/unit, approved unit price and tax category; it contains no Service
-implementation type. Exact entity/request-key retries return the same
-immutable authorization/source; changed reuse fails. A correction appends a
-new source event referring to the prior billable-work ID and reason. The
-invoice key is derived from the immutable source ID, not ticket ID or caller
-request key: `SERVICE:<billableWorkId>`.
+`ServiceChargeAuthorizationRequest` carries the same-entity ticket's
+caller-supplied approval source type/reference/revision, effective date, line
+rates/dispositions, currency, customer acceptance evidence and selected CRM
+address ID/revision. The persisted authorization adds its Service approver,
+approval instant and full address snapshot. `ServiceBillableWorkRequest`
+contains its idempotency key, authorization ID, completion evidence/date and
+actual labor/part lines; it does not select another address or currency. Its
+result preserves quantity/unit, approved-rate extension and issue lineage.
+Exact entity/request-key retries return the same immutable authorization or
+source; changed reuse fails. A correction API is not implemented. The stable
+handoff key is derived from the source ID, not the ticket ID:
+`SERVICE:<billableWorkId>`.
 
 Receivables must add a Service-specific public draft command and
 `ReceivableInvoiceSourceType.SERVICE`, without importing Service types or
@@ -384,39 +391,43 @@ transaction and retry rules.
 
 ### Owner decision and remaining gates
 
-The proposed ownership is Service for verified completion, approval evidence
-and the immutable billable source; Receivables for invoice/credit/debit
-documents and tax/GL snapshots; and Workflow for conversion, posting and
-atomic cross-module transactions. Finance must accept the commercial price
+The implemented ownership is Service for its authorization, ticket completion
+and immutable billable source; Receivables owns invoice/credit/debit documents
+and tax/GL snapshots; Workflow owns conversion, posting and atomic cross-module
+transactions. Finance and Integration accepted the contract through PR #525;
+the implementation must still demonstrate the commercial price
 authorities, explicit bill-to revision/effective instant, functional-currency
 rule, invoice-date tax authority, `SERVICE` source type/key, rule-ID snapshot,
-zero-charge evidence and correction examples. Integration must accept the
-single `PROPAGATION_REQUIRED` boundary, persisted link, idempotency and failure
+zero-charge evidence and correction examples. The accepted boundary requires
+one `PROPAGATION_REQUIRED` workflow, persisted link, idempotency and failure
 recovery semantics. The review tasks #465 (Finance) and #466 (Integration)
-record those owner decisions; this proposal remains **PROPOSED** until both
-accept the revised contract. The cited reconciliation artifact remains absent
-and is not replaced by an invented source.
+record the acceptance; the cited reconciliation artifact remains absent and is
+not replaced by an invented source.
 
-No source type, API, service rate schedule, address snapshot, transaction or
-tax behavior is marked AVAILABLE. Until the proposed contract is accepted and
-implemented, #168 remains blocked on the billable-work criterion.
+This slice adds the Service authorization/work-source APIs, functional-currency
+check and revisioned billing-address snapshot. No Receivables `SERVICE` source
+type, invoice link, tax-rule snapshot, correction API or coordinated
+transaction is available; #168 remains blocked on those end-to-end
+billable-work criteria.
 
-### Acceptance matrix for the proposed source (future implementation)
+### Acceptance matrix for the remaining invoice handoff
 
 | Case | Required observable result |
 | --- | --- |
-| Completed parts-based repair | A new parts-based completion outcome is required; the current `COMPLETE_NO_PARTS` is not reused. Every billed part line matches an actual posted Service-linked Inventory movement line and every labor line records actual hours. |
-| Approved rates | Each line cites a durable customer-approved agreement/work authorization ID, revision, effective date and approval evidence; Catalog part rates may cite the matching same-entity/customer/SKU `PricingContractPrice`. Missing rate authority cannot fall back to estimate input or FIFO cost. |
-| Bill-to and currency | The selected CRM `BILLING` address ID/revision and full snapshot are tied to the ticket's customer at the authorization instant. A foreign/missing address fails. Invoice currency must equal the entity functional currency until an accepted FX path exists. |
-| Tax and exact example | For 1.25 labor hours × EUR 80.00 and 2 EA × EUR 12.50, net is EUR 125.00. Under an illustrative 20% exclusive rule effective on the recorded invoice date, tax is EUR 25.00 and gross is EUR 150.00. The source key is `SERVICE:<billableWorkId>`; the linked invoice's category, rule ID, rate, inclusive mode and amounts match exactly. This is an illustrative proposed case, not an implemented result. |
-| Covered work | Eligibility alone is insufficient. An authorized coverage decision or waiver and evidence are required; fully covered work persists `NO_CHARGE` with zero net/tax/gross and no Receivables invoice, payment or journal. |
-| Missing/foreign evidence | Missing ticket/customer/address, mismatched entity, absent completion, movement, rate/coverage approval, tax rule or unsupported currency is rejected without a billable source or invoice; Viewer cannot create/approve it. |
-| Retry/conflict | Exact entity/request-key replay returns the same immutable source and source-to-invoice link without another invoice; changed ticket, amount, evidence, address revision or line conflicts. Concurrent exact calls produce one source/invoice. |
-| Failure/recovery | Failure during Workflow completion, invoice creation/posting or link persistence rolls back the transaction's Service source, invoice, journal and link; an earlier committed parts movement remains. Exact retry after recovery posts once. |
-| Correction/reversal | A correction uses a new immutable work-source ID/key. Draft invoice cancellation and posted credit/debit notes use Receivables; the original posted invoice and links are never edited. Duplicate correction/reversal keys have no second financial effect. |
+| Completed parts-based repair | `COMPLETED_WITH_PARTS` and the guarded Service source are implemented. The future invoice must preserve every actual part's posted movement line and each labor quantity. |
+| Approved rates | Service persists caller-provided source reference/revision, effective date, approved rate and evidence, and validates Catalog SKU/unit. The future Workflow path must validate that the source is a real same-customer agreement or `PricingContractPrice`; no estimate/FIFO fallback is allowed. |
+| Bill-to and currency | The current CRM `BILLING` address ID/revision and full snapshot are persisted for the ticket customer; different functional currency is rejected. Finance must accept the eventual invoice handoff rule. |
+| Tax and exact example | Service currently does not calculate tax or retain a tax-rule ID. The EUR 125.00 net / EUR 25.00 tax / EUR 150.00 gross example remains a future Receivables/Workflow acceptance case. |
+| Covered work | Authorized coverage/waiver evidence and `NO_CHARGE` extensions are implemented; Service creates no invoice, payment or journal. Future integration must preserve the no-invoice outcome. |
+| Missing/foreign evidence | Service rejects missing/foreign ticket, customer, address, Catalog and movement evidence and non-functional currency. External price-record and tax-rule validation remain future Workflow/Finance responsibilities. |
+| Retry/conflict | Exact entity/request-key retries and concurrent Service source creation are tested. Source-to-invoice idempotency and link remain unimplemented. |
+| Failure/recovery | Service authorization/work source, completion event and audit roll back together. The cross-module invoice/journal/link rollback remains unimplemented; an earlier committed parts movement remains historical. |
+| Correction/reversal | Corrections and draft cancellation/credit/debit-note flows remain unimplemented and must be owned by Receivables/Workflow. |
 
-These are proposed acceptance cases, not executable claims for #399. Finance
-and Integration must accept the price-source, bill-to, currency, tax, source
-type and transaction boundaries. `ReceivableInvoiceSourceType` currently lacks
-a Service value, the current invoice line lacks a tax-rule ID, and the manual
-invoice API must not be silently relabeled as a Service source.
+These invoice-handoff cases are contractually accepted but not implemented;
+the Service-only behavior above is covered by issue #400 regression tests.
+Finance (#552) and Integration (#554) accepted the price-source, bill-to,
+currency, tax, source type and transaction boundaries.
+`ReceivableInvoiceSourceType` currently lacks a Service value, the current
+invoice line lacks a tax-rule ID, and the manual invoice API must not be
+silently relabeled as a Service source.

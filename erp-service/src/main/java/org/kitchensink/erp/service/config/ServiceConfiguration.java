@@ -16,6 +16,7 @@ import org.kitchensink.erp.service.api.ServicePartConsumptionService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
 import org.kitchensink.erp.service.internal.JdbcMaintenancePlanService;
+import org.kitchensink.erp.service.internal.JdbcServiceBillingEvidenceService;
 import org.kitchensink.erp.service.internal.JdbcServicePartConsumptionService;
 import org.kitchensink.erp.service.internal.JdbcServiceRmaService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
@@ -155,5 +156,25 @@ public class ServiceConfiguration {
                                                                        @Qualifier("serviceClock") Clock clock) {
         return new JdbcServicePartConsumptionService(jdbc, entityWriteLock, platform, catalog, inventory, tickets,
                 clock);
+    }
+
+    /** Creates Service-owned customer authorization and immutable completed-work evidence.
+     * @param jdbc transaction-aware Service persistence
+     * @param entityWriteLock same-entity Service write serialization
+     * @param platform entity access, functional currency and shared audit
+     * @param crm public customer billing-address snapshots
+     * @param catalog public Catalog SKU identity and units
+     * @param tickets public ticket snapshots and guarded completion
+     * @param parts public Service-to-Inventory issue evidence
+     * @param clock deterministic approval/completion time source
+     * @return both Service billing-evidence contracts
+     */
+    @Bean
+    public JdbcServiceBillingEvidenceService serviceBillingEvidenceService(
+            JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock, PlatformService platform, CrmService crm,
+            CatalogService catalog, ServiceTicketService tickets, ServicePartConsumptionService parts,
+            @Qualifier("serviceClock") Clock clock) {
+        return new JdbcServiceBillingEvidenceService(jdbc, entityWriteLock, platform, crm, catalog, tickets,
+                parts, clock);
     }
 }

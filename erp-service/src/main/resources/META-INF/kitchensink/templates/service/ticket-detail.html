@@ -80,7 +80,9 @@
       <a th:href="@{/service/rmas(ticketId=${ticket.id()})}">Open an RMA for this ticket</a>
     </p>
 
-    <section th:if="${actor.role().name() == 'ADMIN' and ticket.state().name() != 'CANCELLED' and ticket.state().name() != 'COMPLETED_NO_PARTS'}"
+    <section th:if="${actor.role().name() == 'ADMIN' and ticket.state().name() != 'CANCELLED'
+                    and ticket.state().name() != 'COMPLETED_NO_PARTS'
+                    and ticket.state().name() != 'COMPLETED_WITH_PARTS'}"
              aria-labelledby="estimate-preview-heading" class="mb-4">
       <h2 id="estimate-preview-heading">Non-posting estimate preview</h2>
       <p>Enter labor and part charges from the cited price evidence. Values are operator-supplied and their source is

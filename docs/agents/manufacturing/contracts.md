@@ -208,14 +208,14 @@ The preview is flash-only: it creates no estimate document/history, customer app
 ## Service RMA and covered-charge candidates — issue #169
 
 Status: implemented as a standalone Service API and module-local persistence
-slice. Cross-module Service contracts and canonical app registration remain
-PROPOSED; `V16005` is not in application Flyway discovery because the prior
-integrated migration head is `V25001` and no deterministic upgrade path is
-approved.
+slice. The Service billable-source contract is accepted; canonical app
+registration remains outstanding. `V16005` is not in application Flyway
+discovery because the prior integrated migration head is `V25001` and no
+deterministic upgrade path is approved.
 
 `ServiceRmaService.openRma` accepts a same-entity non-cancelled Service ticket,
-including `COMPLETED_NO_PARTS`, and preserves that ticket as the source of
-customer, asset, serial, Sales/shipment and warranty snapshots. It validates
+including `COMPLETED_NO_PARTS` and `COMPLETED_WITH_PARTS`, and preserves that
+ticket as the source of customer, asset, serial, Sales/shipment and warranty snapshots. It validates
 the exact ticket warranty snapshot and same-entity active Catalog SKUs/base
 units; operator-provided prices cite a price-evidence reference and remain in
 functional currency. `ServiceRmaService.rma`, `searchRmas` and `transition`
@@ -269,9 +269,10 @@ skip values on rollback; it is not itself a business identifier.
 
 Only `OPEN` tickets transition to `IN_PROGRESS` after a successful issue;
 `WAITING_FOR_PARTS` resumes after successful issue; an `IN_PROGRESS` ticket
-remains in progress. Cancelled or `COMPLETED_NO_PARTS` tickets reject new
-issues. Exact historical retries return before current-state checks. The
-Inventory issue, ticket command, Service link and Platform audit share one
+remains in progress. Cancelled, `COMPLETED_NO_PARTS` and
+`COMPLETED_WITH_PARTS` tickets reject new issues. Exact historical retries
+return before current-state checks. The Inventory issue, ticket command,
+Service link and Platform audit share one
 Service entity-locked transaction; insufficient stock, invalid ticket state,
 or audit failure rolls back the movement and link. This command does not create
 a return, repair work order, customer charge, invoice or journal.
@@ -360,12 +361,12 @@ Manufacturing cannot safely turn the current public inventory/procurement reads 
 
 ## Quality and Service integration boundaries
 
-Current public APIs still do not support safe general Quality inspection/quarantine or Service parts effects:
+Current public APIs still do not support general Quality inspection/quarantine; Service has a bounded ticket-linked part issue but no authoritative dispatch, repair work order or financial posting:
 
 - Quality: `InventoryService.receipt` and `searchStock` do not expose a general quarantine/inspection gate. Fulfillment's `inspectReturnLine` and `postReturnDisposition` safely cover its own returned-goods quarantine, but that contract must not be copied or treated as an incoming/in-process/final inspection API. `WorkOrderService` persists only `DRAFT`/`CANCELLED`; it produces no released manufacturing batch, output serial or consumption genealogy.
-- Service: the current public `FulfillmentService.shipmentStockEffects` provides exact shipment/Sales-line/SKU/serial/Inventory-movement identity, and `InventoryService.traceBatch` verifies whether that issue remains the latest physical trace. The installed-asset slice in `erp-service` uses these APIs and derives the buyer from the Sales order/CRM account. `CatalogSku` still has no warranty term; Service therefore requires operator-entered inclusive warranty dates/exclusions and a cited evidence reference rather than inferring a term. Persisted diagnostic tickets snapshot coverage and evidenced SLA/calendar terms; they do not assign technicians or mutate stock.
-- No further serial-to-customer data API is requested for this first Service slice. Inventory/Logistics must still define the entity-scoped reservation/partial-consumption/rollback boundary before Service can reserve or consume repair parts. Catalog may publish approved warranty terms later, but their absence does not prevent evidence-backed manual coverage snapshots.
-- Quality requires a general owner-approved receipt/production/shipment source identity plus an atomic hold/release boundary that makes quarantined quantities unavailable to Inventory, Fulfillment and MRP. Keep Fulfillment's returned-goods quarantine authoritative for returns. Owner tests must cover quarantined-stock exclusion, actual source lineage, immutable inspection history, entity scope, retry/rollback, serial-to-customer shipment proof, warranty expiry boundary and parts consumption rollback. Finance/Workflow owns any chargeable service billing; no Service invoice generator is proposed.
+- Service: the current public `FulfillmentService.shipmentStockEffects` provides exact shipment/Sales-line/SKU/serial/Inventory-movement identity, and `InventoryService.traceBatch` verifies whether that issue remains the latest physical trace. The installed-asset slice in `erp-service` uses these APIs and derives the buyer from the Sales order/CRM account. `CatalogSku` still has no warranty term; Service therefore requires operator-entered inclusive warranty dates/exclusions and a cited evidence reference rather than inferring a term. Persisted tickets snapshot coverage and SLA/calendar terms; `ServicePartConsumptionService` delegates ticket-linked issues to Inventory. Neither operation assigns technicians or creates a repair work order.
+- No further serial-to-customer data API is requested for this Service slice. The existing ticket issue is an Inventory-owned posted movement and does not reserve stock; returns and broader repair-work-order rollback remain separate. Catalog may publish approved warranty terms later, but their absence does not prevent evidence-backed manual coverage snapshots.
+- Quality requires a general owner-approved receipt/production/shipment source identity plus an atomic hold/release boundary that makes quarantined quantities unavailable to Inventory, Fulfillment and MRP. Keep Fulfillment's returned-goods quarantine authoritative for returns. Owner tests must cover quarantined-stock exclusion, actual source lineage, immutable inspection history, entity scope, retry/rollback, serial-to-customer shipment proof, warranty expiry boundary and parts consumption rollback. Service now owns authorization and completed-work evidence; Finance/Workflow owns invoice/tax conversion, and Service has no invoice generator.
 
 ## Expected verification when expanded
 
