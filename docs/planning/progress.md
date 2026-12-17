@@ -262,3 +262,27 @@ The first five ready issues per role are live in GitHub and can be selected with
 - [Complete latest results and bottlenecks](reconciliation-audit.md); [current machine snapshot](reconciliation/2026-12-16-final.json). Earlier count snapshots remain historical. No application implementation or master merge by Planning.
 
 - Final delivery validation: 38 tests (22 planning + 16 synchronization), Bash syntax, graph and diff checks pass. License check: 1,470 files, zero errors.
+
+## Incremental lifecycle reconciliation — 2026-12-17
+
+- Integrated baseline: `2f767636994a709d1ceee66742eedf11662bdeea`. This is a delta from the 2026-12-16 audit, not a replay of the feature-tracker/epic audit. Two PRs are open: #611 (dated Inventory reservation consumption, implementation review) and #574 (draft planning checkpoint).
+- Live GitHub snapshot: **113 open issues**, **26 feature trackers**, **18 epics**; 8 ready / 1 active / 52 blocked / 8 review across labeled open issues. By type, **36 implementation issues are blocked, 0 are ready or active, and #463 is the sole implementation issue in review**. `scripts/look-for-issues.sh` reports:
+
+  | Agent | Ready | Active | Blocked | Review | Total |
+  |---|---:|---:|---:|---:|---:|
+  | Core | 1 | 0 | 8 | 0 | 9 |
+  | Finance | 1 | 0 | 5 | 1 | 7 |
+  | Logistics | 0 | 0 | 5 | 3 | 8 |
+  | Manufacturing | 1 | 0 | 5 | 1 | 7 |
+  | Operations | 2 | 0 | 2 | 1 | 5 |
+  | Integration | 3 | 1 | 22 | 2 | 28 |
+  | QA | 0 | 0 | 4 | 0 | 4 |
+  | UI | 0 | 0 | 1 | 0 | 1 |
+
+- Verified #548 already uses non-closing `Refs #394`; #394 is closed, so no PR edit/retry was needed. Core #588 accepted #463's exact contract; its stale blocked/no-code issue paragraph now records open PR #611 and `status:review`. The implementation is not integrated, so the dated shipment chain remains gated on that merge and downstream Sales/Fulfillment/Workflow work.
+- Closed #395 and completed exact-review assignments #589–#590 and #596–#599. Owner/reviewer tasks #591, #594, #601, #606 and #609 also closed with their recorded ACCEPT/REVISE evidence. #483 was reopened as Core-ready for one stale status-line correction: the merged contract still says Finance/Integration acceptance is pending despite #589/#590; #404/#484/#485 remain blocked until the correction is merged. No APIs are claimed available.
+- #361 is ready for Finance to revise the WIP contract after Logistics/Manufacturing/Integration REVISE decisions; #490 is blocked on #361. #356 is blocked on #506’s unresolved trusted inspection-marker authority, and #376 retains #506 after its stale closed #467 edge was removed. #29 remains blocked on #607/#608. #396 is ready after Core REVISE; Integration #610 and Service/Manufacturing #612 remain review tasks. #98/#492 remain in review with #600/#602 pending; prior completed owner reviews are closed.
+- No implementation issues were created. Eighteen bounded exact-revision review tasks were published under existing features; nine are closed with recorded owner decisions and nine remain open/active. No complete feature tracker or epic was closed in this delta.
+- The 37 open implementation estimates total 14,735 production / 13,450 test / 1,918 documentation LOC. Excluding the 300/250/45 estimated package LOC already implemented in open PR #611 leaves about **14,435 production / 13,200 test / 1,873 documentation LOC** still to integrate or write. Of that, repository recovery tooling #531 accounts for 400/600/350 LOC; the application-feature-only remainder is about **14,035 production / 12,600 test / 1,523 documentation LOC**. A rough **70–110 contributor-day** equivalent assumes 250–400 aggregate changed LOC/day; this is not measured throughput and excludes review, integration and decision wait time. The portfolio is not yet a coherent runnable baseline: there are no ready implementation leaves and substantial real producer, finance, inventory, Workflow and acceptance work remains.
+- No percentage-of-completion claim is made. The 31-spec completion matrix remains a follow-up: this incremental pass did not re-audit unchanged original specifications, and the 2026-12-16 audit remains the broad evidence baseline. Genuine owner/architecture gates include #355/#369/#371, #218/#531, the WIP authorization/source-line rule (#361/#506), the fixed-asset source map (#29), and outstanding settlement/refund and Workflow contracts.
+- Validation: publisher check-all passes with 32 manifests / 269 leaves and an acyclic combined graph; offline reconciliation validates all 82 audited blockers and 207 reconciled nodes acyclic; 28 planning tests pass; `scripts/check-licenses.sh` inspects 1,577 files with zero errors; `git diff --check` passes.

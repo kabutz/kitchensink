@@ -5,6 +5,9 @@
 AI-generated educational example. Not production software. Offline by default.
 The publisher creates new work packages; this tool reconciles existing issues and
 native dependencies under the same local serialization lock as the dispatcher.
+That lock is local to this checkout, not distributed; re-read GitHub state before
+each mutation and use owner-controlled coordination when another container may
+be changing the same issue.
 """
 import argparse
 from contextlib import contextmanager
