@@ -22,4 +22,4 @@ gh api --paginate --slurp 'repos/kabutz/kitchensink/issues?state=open&per_page=1
             ($owned | length)
         ]
     ) | @tsv
-'
+' | column -t
