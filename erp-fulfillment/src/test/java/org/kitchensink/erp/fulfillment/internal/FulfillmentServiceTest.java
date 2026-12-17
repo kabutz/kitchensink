@@ -22,6 +22,11 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -248,6 +253,116 @@ class FulfillmentServiceTest {
         assertEquals(new BigDecimal("2.000000"), sales.order(VIEWER, 1, orderId)
                 .lines().getFirst().shippedQuantity());
         assertEquals(0, fulfillment.searchShipments(VIEWER, 1, "", ShipmentStatus.DELIVERED, 1, 1).entries().size());
+    }
+
+    @Test
+    void datedConfirmationPersistsPhysicalDateAndRejectsConflictingRetry() {
+        long shipmentId = createTraceShipment(orderId, firstReservationId, "FF-DATED-SHIP-" + suffix);
+        LocalDate shippedOn = DATE.plusDays(2);
+
+        long packingWave = fulfillment.createPickWave(ADMIN, 1, "FF-DATED-PACKING-WAVE-" + suffix,
+                orderId, List.of(secondReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, packingWave);
+        fulfillment.recordPick(ADMIN, 1, packingWave, 1, BigDecimal.ONE);
+        long packingShipment = fulfillment.createShipment(ADMIN, 1, "FF-DATED-PACKING-SHIP-" + suffix,
+                packingWave, "Receiving desk", "10 Example Street", "Bonn", "53111", "DE");
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.confirmShipment(ADMIN, 1, packingShipment, shippedOn));
+        assertEquals("PACKING", fulfillment.shipment(VIEWER, 1, packingShipment).status());
+
+        assertThrows(SecurityException.class,
+                () -> fulfillment.confirmShipment(VIEWER, 1, shipmentId, shippedOn));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.confirmShipment(ADMIN, 1, shipmentId, null));
+
+        String otherCode = "FF-DATED-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other dated shipment books", "GBP");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class,
+                () -> fulfillment.confirmShipment(VIEWER, otherEntity, shipmentId, shippedOn));
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.confirmShipment(ADMIN, otherEntity, shipmentId, shippedOn));
+
+        var first = fulfillment.confirmShipment(ADMIN, 1, shipmentId, shippedOn);
+        assertTrue(first.newlyConfirmed());
+        assertEquals(1, first.inventoryMovementIds().size());
+        long movementId = first.inventoryMovementIds().getFirst();
+        assertEquals(shippedOn, inventory.movement(VIEWER, 1, movementId).movementDate());
+        assertEquals(new BigDecimal("1.000000"), inventory.movement(VIEWER, 1, movementId)
+                .lines().stream().map(line -> line.quantity()).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+
+        var retry = fulfillment.confirmShipment(ADMIN, 1, shipmentId, shippedOn);
+        assertFalse(retry.newlyConfirmed());
+        assertEquals(first.inventoryMovementIds(), retry.inventoryMovementIds());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.confirmShipment(ADMIN, 1, shipmentId, shippedOn.plusDays(1)));
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+        assertEquals("CONFIRMED", fulfillment.shipment(VIEWER, 1, shipmentId).status());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement "
+                + "WHERE entity_id = 1 AND source_type = 'RESERVATION'", Integer.class));
+    }
+
+    @Test
+    void datedConfirmationReportsLegacyConfirmationWithoutReissuing() {
+        long shipmentId = createTraceShipment(orderId, firstReservationId, "FF-LEGACY-SHIP-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipmentId);
+        long movementId = sales.reservations(ADMIN, 1, orderId).stream()
+                .filter(row -> row.id() == firstReservationId).findFirst().orElseThrow()
+                .inventoryMovementId();
+
+        var recovered = fulfillment.confirmShipment(ADMIN, 1, shipmentId, DATE);
+        assertFalse(recovered.newlyConfirmed());
+        assertEquals(List.of(movementId), recovered.inventoryMovementIds());
+        assertEquals(DATE, inventory.movement(VIEWER, 1, movementId).movementDate());
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.confirmShipment(ADMIN, 1, shipmentId, DATE.plusDays(1)));
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                .lines().getFirst().shippedQuantity());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement "
+                + "WHERE entity_id = 1 AND source_type = 'RESERVATION'", Integer.class));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void concurrentDatedConfirmationHasOneWinnerAndOneMovement() throws Exception {
+        long shipmentId = createTraceShipment(orderId, firstReservationId, "FF-CONCURRENT-SHIP-" + suffix);
+        LocalDate shippedOn = DATE.plusDays(3);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = CompletableFuture.supplyAsync(() -> {
+                awaitConfirmationStart(ready, start);
+                return fulfillment.confirmShipment(ADMIN, 1, shipmentId, shippedOn);
+            }, executor);
+            var second = CompletableFuture.supplyAsync(() -> {
+                awaitConfirmationStart(ready, start);
+                return fulfillment.confirmShipment(ADMIN, 1, shipmentId, shippedOn);
+            }, executor);
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            var firstResult = first.get(10, TimeUnit.SECONDS);
+            var secondResult = second.get(10, TimeUnit.SECONDS);
+            assertNotEquals(firstResult.newlyConfirmed(), secondResult.newlyConfirmed());
+            assertEquals(firstResult.inventoryMovementIds(), secondResult.inventoryMovementIds());
+            assertEquals(shippedOn, inventory.movement(VIEWER, 1,
+                    firstResult.inventoryMovementIds().getFirst()).movementDate());
+            assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId)
+                    .lines().getFirst().shippedQuantity());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement "
+                    + "WHERE entity_id = 1 AND source_type = 'RESERVATION'", Integer.class));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        }
     }
 
     /** FUL-FREIGHT-01/FUL-TRACK-02: split shipments retain selected freight and remain searchable off-page. */
@@ -721,6 +836,8 @@ class FulfillmentServiceTest {
                 Integer.class, shipmentId);
         int auditBeforeFailure = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
         var shipmentHistoryBeforeFailure = fulfillment.shipment(VIEWER, 1, shipmentId).history();
+        assertThrows(IllegalArgumentException.class,
+                () -> fulfillment.confirmShipment(ADMIN, 1, shipmentId, DATE.plusDays(2)));
         assertThrows(IllegalArgumentException.class,
                 () -> fulfillment.confirmShipment(ADMIN, 1, shipmentId));
 
@@ -1397,6 +1514,19 @@ class FulfillmentServiceTest {
         fulfillment.releasePickWave(ADMIN, 1, wave);
         fulfillment.recordPick(ADMIN, 1, wave, 1, BigDecimal.ONE);
         return openPackedShipment(wave, reference);
+    }
+
+    /** Waits until both confirmation callers are ready before releasing their shared start gate. */
+    private static void awaitConfirmationStart(CountDownLatch ready, CountDownLatch start) {
+        ready.countDown();
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting to start concurrent shipment confirmations.");
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting to start shipment confirmation.", ex);
+        }
     }
 
     private long fulfillAndDeliver(long shipmentId, String eventKey, String proofReference, Instant deliveredAt) {

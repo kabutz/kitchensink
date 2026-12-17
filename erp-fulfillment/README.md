@@ -55,10 +55,16 @@ ID directly, so unrelated higher-dated text matches cannot hide the event behind
 search pagination. The regression exercises 11 such matches, partial restock/scrap,
 immutable rereads, role/entity checks, changed retries and both rendered pages.
 
-Issue effect dates currently follow Inventory's reservation-date policy; return
-values use the submitted disposition date. These reads preserve actual recorded
-dates. Workflow must agree dated consumption and fiscal-period guards before
-accounting orchestration; shipment confirmation time is not substituted silently.
+The legacy `confirmShipment(actor, entityId, shipmentId)` overload retains
+Inventory's reservation-date policy. The additive
+`confirmShipment(actor, entityId, shipmentId, shippedOn)` overload records the
+explicit physical date through Sales and Inventory. Its `ShipmentConfirmation`
+returns movement IDs in shipment-line order and reports `newlyConfirmed` only
+for a transition from PACKED; exact retries and legacy-confirmed shipments
+return false, and a conflicting date is rejected. Callers must require a true
+result before treating confirmation as a new atomic Workflow operation. Return
+values continue to use the submitted disposition date. These reads preserve
+actual recorded dates; shipment confirmation time is not substituted silently.
 
 ## Split shipments, freight snapshots and tracking
 

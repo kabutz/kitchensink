@@ -46,6 +46,7 @@ import org.kitchensink.erp.fulfillment.api.PickWaveStatus;
 import org.kitchensink.erp.fulfillment.api.ReturnCondition;
 import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
 import org.kitchensink.erp.fulfillment.api.Shipment;
+import org.kitchensink.erp.fulfillment.api.ShipmentConfirmation;
 import org.kitchensink.erp.fulfillment.api.ShipmentException;
 import org.kitchensink.erp.fulfillment.api.ShipmentStatus;
 import org.kitchensink.erp.fulfillment.api.ShippingRate;
@@ -554,31 +555,44 @@ public class JdbcFulfillmentService implements FulfillmentService {
     @Override
     @Transactional
     public void confirmShipment(Actor actor, long entityId, long shipmentId) {
+        confirmShipment(actor, entityId, shipmentId, null, false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional
+    public ShipmentConfirmation confirmShipment(Actor actor, long entityId, long shipmentId, LocalDate shippedOn) {
+        return confirmShipment(actor, entityId, shipmentId, shippedOn, true);
+    }
+
+    private ShipmentConfirmation confirmShipment(Actor actor, long entityId, long shipmentId,
+                                                  LocalDate shippedOn, boolean dateAware) {
         authorizeWrite(actor, entityId);
+        if (dateAware && shippedOn == null) {
+            throw new IllegalArgumentException("Shipment date is required.");
+        }
         lockEntity(entityId);
         ShipmentHeader shipment = shipmentHeader(entityId, shipmentId);
         if (Set.of("CONFIRMED", "IN_TRANSIT", "EXCEPTION", "DELIVERED").contains(shipment.status())) {
-            return;
+            if (!dateAware) {
+                return new ShipmentConfirmation(false, List.of());
+            }
+            return confirmedShipmentRetry(actor, entityId, shipment, shippedOn);
         }
         requireStatus(shipment.status(), "PACKED", "Only a fully packed shipment can be confirmed.");
         List<ShipmentLineRow> lines = shipmentLines(entityId, shipmentId);
         if (lines.isEmpty()) {
             throw new IllegalArgumentException("Shipment has no reserved order lines.");
         }
+        List<Long> movementIds = new ArrayList<>();
         for (ShipmentLineRow line : lines) {
             SalesReservation reservation = findSalesReservation(actor, entityId,
                     shipment.salesOrderId(), line.salesReservationId());
             if (!"ACTIVE".equals(reservation.status())) {
                 throw new IllegalArgumentException("Shipment line no longer has an active Sales reservation.");
             }
-            String fulfillmentKey = "FUL-" + shipment.reference() + "-" + line.waveLineNumber();
-            long movementId = sales.fulfillReservation(actor, entityId, reservation.id(), fulfillmentKey);
-            InventoryMovement movement = inventory.movement(actor, entityId, movementId);
-            BigDecimal issued = movement.lines().stream().map(row -> row.quantity())
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            if (issued.compareTo(line.quantity()) != 0) {
-                throw new IllegalStateException("Inventory issue quantity does not match the packed reservation.");
-            }
+            InventoryMovement movement = fulfillShipmentLine(actor, entityId, shipment, line, reservation,
+                    shippedOn, dateAware);
             for (var movementLine : movement.lines()) {
                 jdbc.update("INSERT INTO fulfillment_shipment_issue_allocation "
                                 + "(entity_id, shipment_id, wave_line_number, inventory_movement_id, "
@@ -589,7 +603,8 @@ public class JdbcFulfillmentService implements FulfillmentService {
             }
             jdbc.update("UPDATE fulfillment_shipment_line SET inventory_movement_id = ? "
                             + "WHERE entity_id = ? AND shipment_id = ? AND wave_line_number = ?",
-                    movementId, entityId, shipmentId, line.waveLineNumber());
+                    movement.id(), entityId, shipmentId, line.waveLineNumber());
+            movementIds.add(movement.id());
         }
         jdbc.update("UPDATE fulfillment_shipment SET status = 'CONFIRMED', confirmed_at = ? "
                         + "WHERE entity_id = ? AND id = ?",
@@ -597,6 +612,50 @@ public class JdbcFulfillmentService implements FulfillmentService {
         history(actor, entityId, "SHIPMENT", shipmentId, "PACKED", "CONFIRMED",
                 "Inventory was issued and Sales quantities reconciled atomically.");
         audit(actor, "Fulfillment shipment confirmed: " + shipment.reference());
+        return new ShipmentConfirmation(true, movementIds);
+    }
+
+    private ShipmentConfirmation confirmedShipmentRetry(Actor actor, long entityId, ShipmentHeader shipment,
+                                                         LocalDate shippedOn) {
+        List<ShipmentLineRow> lines = shipmentLines(entityId, shipment.id());
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("Confirmed shipment has no reserved order lines.");
+        }
+        List<Long> movementIds = new ArrayList<>();
+        for (ShipmentLineRow line : lines) {
+            SalesReservation reservation = findSalesReservation(actor, entityId,
+                    shipment.salesOrderId(), line.salesReservationId());
+            if (!"FULFILLED".equals(reservation.status()) || reservation.inventoryMovementId() == null
+                    || line.movementId() == null) {
+                throw new IllegalStateException("Confirmed shipment line has no fulfilled Inventory movement.");
+            }
+            InventoryMovement movement = fulfillShipmentLine(actor, entityId, shipment, line, reservation,
+                    shippedOn, true);
+            if (movement.id() != line.movementId() || movement.id() != reservation.inventoryMovementId()) {
+                throw new IllegalStateException("Confirmed shipment does not match its Sales and Inventory movements.");
+            }
+            movementIds.add(movement.id());
+        }
+        return new ShipmentConfirmation(false, movementIds);
+    }
+
+    private InventoryMovement fulfillShipmentLine(Actor actor, long entityId, ShipmentHeader shipment,
+                                                  ShipmentLineRow line, SalesReservation reservation,
+                                                  LocalDate shippedOn, boolean dateAware) {
+        String fulfillmentKey = "FUL-" + shipment.reference() + "-" + line.waveLineNumber();
+        long movementId = dateAware
+                ? sales.fulfillReservation(actor, entityId, reservation.id(), fulfillmentKey, shippedOn)
+                : sales.fulfillReservation(actor, entityId, reservation.id(), fulfillmentKey);
+        InventoryMovement movement = inventory.movement(actor, entityId, movementId);
+        if (dateAware && !shippedOn.equals(movement.movementDate())) {
+            throw new IllegalStateException("Inventory movement date does not match the physical shipment date.");
+        }
+        BigDecimal issued = movement.lines().stream().map(row -> row.quantity())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (issued.compareTo(line.quantity()) != 0) {
+            throw new IllegalStateException("Inventory issue quantity does not match the packed reservation.");
+        }
+        return movement;
     }
 
     /** {@inheritDoc} */
