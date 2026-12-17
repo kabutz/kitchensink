@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +61,7 @@ class QuotationServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate TODAY = LocalDate.of(2025, 6, 15);
+    private static final MutableTestClock TEST_CLOCK = new MutableTestClock();
 
     @Autowired private QuotationService quotations;
     @Autowired private PlatformService platform;
@@ -76,6 +78,7 @@ class QuotationServiceTest {
     /** Creates active customer, product and price-book snapshots in the test transaction. */
     @BeforeEach
     void setUp() {
+        TEST_CLOCK.setDate(TODAY);
         customerId = crm.createAccount(ADMIN, 1, "QUOTE-CUSTOMER", "Quotation Customer",
                 AccountType.ORGANIZATION, null, "QUOTE-CUSTOMER-1", null);
         catalog.createFamily(ADMIN, 1, "QUOTE-FAMILY", "Quotation products");
@@ -307,6 +310,161 @@ class QuotationServiceTest {
                 QuotationStatus.DRAFT, 0, 10).entries().getFirst().reference());
     }
 
+    /** QT-012: Cancels every eligible current state, with exact retries and failures leaving one event. */
+    @Test
+    void cancellationWithdrawsEveryEligibleCurrentStateAndExactRetryIsAtomic() {
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        for (QuotationStatus initialStatus : List.of(QuotationStatus.DRAFT, QuotationStatus.SUBMITTED,
+                QuotationStatus.APPROVED, QuotationStatus.REJECTED, QuotationStatus.EXPIRED)) {
+            long quoteId = quotations.createQuote(ADMIN, 1, "QT-CANCEL-" + initialStatus, customerId,
+                    TODAY, priceBookId, "DE", "BASE",
+                    List.of(line("BASE", "Cancellation", firstSku, "1", false, "30")));
+            if (initialStatus != QuotationStatus.DRAFT) {
+                quotations.submitRevision(ADMIN, 1, quoteId, 1);
+            }
+            if (initialStatus == QuotationStatus.APPROVED || initialStatus == QuotationStatus.EXPIRED) {
+                quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+            } else if (initialStatus == QuotationStatus.REJECTED) {
+                quotations.rejectRevision(ADMIN, 1, quoteId, 1, "Customer requested changes.");
+            }
+            if (initialStatus == QuotationStatus.EXPIRED) {
+                quotations.expireRevision(ADMIN, 1, quoteId, 1, TODAY.plusDays(1));
+            }
+
+            String reason = "Customer withdrawal from " + initialStatus;
+            int historyBefore = quotations.history(ADMIN, 1, quoteId).size();
+            int auditBefore = platform.audit(ADMIN).size();
+            if (initialStatus == QuotationStatus.DRAFT) {
+                assertThrows(SecurityException.class,
+                        () -> quotations.cancelQuote(VIEWER, 1, quoteId, reason));
+                assertThrows(IllegalArgumentException.class,
+                        () -> quotations.cancelQuote(ADMIN, 999_999, quoteId, reason));
+            }
+
+            quotations.cancelQuote(ADMIN, 1, quoteId, reason);
+
+            assertEquals(QuotationStatus.CANCELLED, quotations.quote(ADMIN, 1, quoteId).status());
+            assertEquals(QuotationStatus.CANCELLED, quotations.revision(ADMIN, 1, quoteId, 1).status());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM quotation_cancellation "
+                    + "WHERE entity_id = 1 AND quote_id = ?", Integer.class, quoteId));
+            assertEquals(TODAY, jdbc.queryForObject("SELECT cancelled_on FROM quotation_cancellation "
+                    + "WHERE entity_id = 1 AND quote_id = ?", LocalDate.class, quoteId));
+            assertEquals(historyBefore + 1, quotations.history(ADMIN, 1, quoteId).size());
+            assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
+            var unfiltered = quotations.searchQuotes(VIEWER, 1, "QT-CANCEL-" + initialStatus,
+                    null, 0, 10);
+            var cancelled = quotations.searchQuotes(VIEWER, 1, "QT-CANCEL-" + initialStatus,
+                    QuotationStatus.CANCELLED, 0, 10);
+            assertEquals(QuotationStatus.CANCELLED, unfiltered.entries().getFirst().status());
+            assertEquals(1, cancelled.total());
+            assertEquals(QuotationStatus.CANCELLED, cancelled.entries().getFirst().status());
+            assertThrows(IllegalArgumentException.class, () -> quotations.reviseQuote(ADMIN, 1, quoteId,
+                    TODAY.plusDays(2), priceBookId, "DE", "BASE",
+                    List.of(line("BASE", "Cancellation", firstSku, "1", false, "30"))));
+
+            quotations.cancelQuote(ADMIN, 1, quoteId, reason);
+            assertThrows(IllegalArgumentException.class,
+                    () -> quotations.cancelQuote(ADMIN, 1, quoteId, reason + " changed"));
+            assertEquals(historyBefore + 1, quotations.history(ADMIN, 1, quoteId).size());
+            assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
+        }
+    }
+
+    /** Cancellation on the inclusive validity boundary prevents later acceptance without side effects. */
+    @Test
+    void cancellationOnValidThroughDateWinsBeforeAcceptance() {
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        long quoteId = quotations.createQuote(ADMIN, 1, "QT-CANCEL-BOUNDARY", customerId, TODAY,
+                priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Boundary cancellation", firstSku, "5", false, "30")));
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        int historyAfterCancellation = quotations.history(ADMIN, 1, quoteId).size() + 1;
+        int auditAfterCancellation = platform.audit(ADMIN).size() + 1;
+
+        quotations.cancelQuote(ADMIN, 1, quoteId, "Withdrawn before acceptance");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> quotations.acceptRevision(ADMIN, 1, quoteId, 1, "BASE", List.of()));
+        assertEquals(QuotationStatus.CANCELLED, quotations.quote(ADMIN, 1, quoteId).status());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM quotation_acceptance "
+                + "WHERE entity_id = 1 AND quote_id = ?", Integer.class, quoteId));
+        assertEquals(historyAfterCancellation, quotations.history(ADMIN, 1, quoteId).size());
+        assertEquals(auditAfterCancellation, platform.audit(ADMIN).size());
+    }
+
+    /** QT-012: Acceptance remains immutable and cancellation never changes conversion eligibility. */
+    @Test
+    void acceptedQuotesCannotBeCancelledBeforeOrAfterConversions() {
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        for (int convertedQuantity : List.of(0, 2, 5)) {
+            long quoteId = quotations.createQuote(ADMIN, 1, "QT-CANCEL-ACCEPTED-" + convertedQuantity,
+                    customerId, TODAY, priceBookId, "DE", "BASE",
+                    List.of(line("BASE", "Accepted cancellation", firstSku, "5", false, "30")));
+            quotations.submitRevision(ADMIN, 1, quoteId, 1);
+            quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+            quotations.acceptRevision(ADMIN, 1, quoteId, 1, "BASE", List.of());
+            if (convertedQuantity > 0) {
+                quotations.recordConversion(ADMIN, 1, quoteId, "QT-CANCEL-CONVERSION-" + convertedQuantity,
+                        List.of(new QuotationConversionLineRequest(1, BigDecimal.valueOf(convertedQuantity))));
+            }
+            var acceptedLines = quotations.acceptedLines(ADMIN, 1, quoteId);
+            var conversions = quotations.conversions(ADMIN, 1, quoteId);
+            var history = quotations.history(ADMIN, 1, quoteId);
+            int auditCount = platform.audit(ADMIN).size();
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> quotations.cancelQuote(ADMIN, 1, quoteId, "Withdraw accepted quote"));
+
+            assertEquals(QuotationStatus.ACCEPTED, quotations.quote(ADMIN, 1, quoteId).status());
+            assertEquals(acceptedLines, quotations.acceptedLines(ADMIN, 1, quoteId));
+            assertEquals(conversions, quotations.conversions(ADMIN, 1, quoteId));
+            assertEquals(history, quotations.history(ADMIN, 1, quoteId));
+            assertEquals(auditCount, platform.audit(ADMIN).size());
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM quotation_cancellation "
+                    + "WHERE entity_id = 1 AND quote_id = ?", Integer.class, quoteId));
+            assertEquals(0, jdbc.queryForObject("SELECT COALESCE(SUM(l.quantity), 0) "
+                    + "FROM quotation_conversion_line l JOIN quotation_conversion c "
+                    + "ON c.entity_id = l.entity_id AND c.id = l.conversion_id "
+                    + "WHERE c.entity_id = 1 AND c.quote_id = ?", BigDecimal.class, quoteId)
+                    .compareTo(BigDecimal.valueOf(convertedQuantity)));
+        }
+    }
+
+    /** An approved but expired revision must pass through EXPIRED before cancellation. */
+    @Test
+    void staleApprovedRevisionMustExpireBeforeCancellation() {
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        long quoteId = quotations.createQuote(ADMIN, 1, "QT-CANCEL-STALE-APPROVED", customerId,
+                TODAY, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Stale approved", firstSku, "1", false, "30")));
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        int historyBefore = quotations.history(ADMIN, 1, quoteId).size();
+        int auditBefore = platform.audit(ADMIN).size();
+        TEST_CLOCK.setDate(TODAY.plusDays(1));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> quotations.cancelQuote(ADMIN, 1, quoteId, "Expire before withdrawal"));
+
+        assertEquals(QuotationStatus.APPROVED, quotations.quote(ADMIN, 1, quoteId).status());
+        assertEquals(historyBefore, quotations.history(ADMIN, 1, quoteId).size());
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        quotations.expireRevision(ADMIN, 1, quoteId, 1, TODAY.plusDays(1));
+        quotations.cancelQuote(ADMIN, 1, quoteId, "Expire before withdrawal");
+        assertEquals(QuotationStatus.CANCELLED, quotations.quote(ADMIN, 1, quoteId).status());
+        int historyAfterCancellation = quotations.history(ADMIN, 1, quoteId).size();
+        int auditAfterCancellation = platform.audit(ADMIN).size();
+
+        TEST_CLOCK.setDate(TODAY.plusDays(2));
+        quotations.cancelQuote(ADMIN, 1, quoteId, "Expire before withdrawal");
+
+        assertEquals(historyAfterCancellation, quotations.history(ADMIN, 1, quoteId).size());
+        assertEquals(auditAfterCancellation, platform.audit(ADMIN).size());
+        assertThrows(IllegalArgumentException.class,
+                () -> quotations.cancelQuote(ADMIN, 1, quoteId, "Changed reason"));
+    }
+
     private long activeSku(String code) {
         long id = catalog.createProduct(ADMIN, 1, code, code + " product", "QUOTE-FAMILY",
                 "QUOTE-CATEGORY", "EA", TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO,
@@ -330,15 +488,37 @@ class QuotationServiceTest {
                 14, new BigDecimal(cost));
     }
 
-    /** Supplies a fixed business date to keep approval and expiration tests repeatable. */
     /** Replaces the system clock with a stable business date for lifecycle tests. */
     @TestConfiguration(proxyBeanMethods = false)
     static class FixedClockConfiguration {
-        /** Provides the fixed quotation clock under the production bean name. */
+        /** Provides the controllable quotation clock under the production bean name. */
         @Bean
         @Primary
         public Clock quotationClock() {
-            return Clock.fixed(Instant.parse("2025-06-15T12:00:00Z"), ZoneOffset.UTC);
+            return TEST_CLOCK;
+        }
+    }
+
+    private static final class MutableTestClock extends Clock {
+        private volatile Instant instant = Instant.parse("2025-06-15T12:00:00Z");
+
+        private void setDate(LocalDate date) {
+            instant = date.atStartOfDay(ZoneOffset.UTC).toInstant();
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
         }
     }
 }

@@ -14,6 +14,8 @@ public enum QuotationStatus {
     REJECTED,
     /** Approved revision past its valid-through date. */
     EXPIRED,
+    /** Current unaccepted revision withdrawn by cancellation. */
+    CANCELLED,
     /** Customer accepted an immutable alternative and optional-line selection. */
     ACCEPTED,
     /** Replaced by a later revision. */

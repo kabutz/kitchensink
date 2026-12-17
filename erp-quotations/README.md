@@ -59,6 +59,14 @@ optional-line selection is rejected. The detail page compares adjacent
 persisted revisions by line number, showing previous and current SKU, quantity
 and gross values without changing either snapshot.
 
+The current DRAFT, SUBMITTED, APPROVED, REJECTED or EXPIRED revision can be
+cancelled immediately with a required reason. An APPROVED revision remains
+cancellable through its inclusive valid-through date; if that date has passed,
+expiration must be recorded first. ACCEPTED and SUPERSEDED revisions cannot be
+cancelled. Cancellation is a quote-level terminal state, and an exact reason
+retry adds no history or audit effects. It never changes an accepted snapshot
+or conversion-eligibility record.
+
 Conversion previews require an accepted quote and can cover partial line
 quantities. Quantities cannot cumulatively exceed accepted amounts. The
 entity-scoped reference makes an exact retry idempotent and rejects a changed
@@ -72,9 +80,10 @@ authentication. No external service or network call is made.
 
 ## Documentation and tests
 
-Migration V08001 creates all quotation-owned tables. Rule IDs QT-001 through
-QT-011 in `docs/business-rules.md` link behaviors to service, MVC and packaged
-tests. Schema details and boundaries are recorded in
+Migration V08001 creates the original quotation tables; V08002 adds quote-level
+cancellation records without modifying the applied baseline. Rule IDs QT-001
+through QT-012 in `docs/business-rules.md` link behaviors to service, MVC and
+packaged tests. Schema details and boundaries are recorded in
 `docs/data-dictionary.md`, `docs/data-ownership.md`,
 `docs/module-dependencies.md`, `docs/financial-postings.md` and the local
 [demo guide](../docs/user-guide.md).
