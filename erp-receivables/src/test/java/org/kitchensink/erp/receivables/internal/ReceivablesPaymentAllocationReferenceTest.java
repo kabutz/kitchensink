@@ -208,8 +208,9 @@ class ReceivablesPaymentAllocationReferenceTest {
         long otherCustomerInvoiceId = createPostedInvoice(1, otherCustomerId, taxCategory,
                 "AR-ALLOC-REF-OTHER-CUSTOMER-INV-" + suffix, "EUR",
                 BigDecimal.ONE, new BigDecimal("125.00"));
-        long foreignCurrencyInvoiceId = createPostedInvoice(1, customerId, taxCategory,
-                "AR-ALLOC-REF-USD-" + suffix, "USD", BigDecimal.ONE, new BigDecimal("125.00"));
+        long foreignCurrencyInvoiceId = createLegacyForeignCurrencyPostedInvoice(1, customerId,
+                taxCategory, "AR-ALLOC-REF-USD-" + suffix, "USD", BigDecimal.ONE,
+                new BigDecimal("125.00"));
         String otherEntityCode = "AR-REF-" + suffix;
         platform.createLegalEntity(ADMIN, otherEntityCode, "Allocation reference entity " + suffix, "EUR");
         long otherEntityId = platform.legalEntities(ADMIN).stream()
@@ -386,6 +387,17 @@ class ReceivablesPaymentAllocationReferenceTest {
         long invoiceId = receivables.createManualInvoice(ADMIN, entityId, reference, reference + "-KEY",
                 accountId, currency, DATE, "NL", invoiceLines(category, quantity, unitPrice));
         receivables.postInvoice(ADMIN, entityId, invoiceId);
+        return invoiceId;
+    }
+
+    /** Models an already-posted foreign-currency invoice from before the posting guard. */
+    private long createLegacyForeignCurrencyPostedInvoice(long entityId, long accountId, String category,
+                                                          String reference, String currency,
+                                                          BigDecimal quantity, BigDecimal unitPrice) {
+        long invoiceId = createPostedInvoice(entityId, accountId, category, reference, "EUR",
+                quantity, unitPrice);
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = ? AND id = ?",
+                currency, entityId, invoiceId);
         return invoiceId;
     }
 
