@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Platform, CRM, Catalog, Pricing, Accounting, Inventory and Procurement data dictionary
+# Platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations, Sales and Storefront data dictionary
 
 AI-generated educational example. Not production software.
 
 This describes the schema after platform migrations V01001–V01025, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
 Accounting migration V05001, Inventory migration V06001 and Procurement
-migrations V07001–V07002, and Storefront migrations V21001–V21002. Each module owns and writes its listed tables;
+migrations V07001–V07002, Quotations migration V08001, Sales migrations
+V09001–V09002 and Storefront migrations V21001–V21002. Each module owns and writes its listed tables;
 other modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
@@ -226,12 +227,14 @@ Quotations writes only its owned tables and uses public Platform, CRM,
 Catalog and Pricing contracts. It does not write Inventory, Accounting or
 Sales tables; conversion eligibility is a safe intermediate workflow.
 
-Sales tables are created by V09001 and owned by `erp-sales`:
+Sales tables are created by V09001 and extended by V09002; they are owned by
+`erp-sales`. V09002 adds the `CHECKOUT` source type and persisted source
+snapshots; it does not change or rewrite V09001.
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
 | `sales_settings` | `entity_id`, `commission_rate DECIMAL(7,3)`, updater and time | One entity row; estimate rate is 0–30% and defaults to 5%. |
-| `sales_order` | `id`, `entity_id`, `reference`, payload hash, account ID/reference/name snapshot, status, currency, date, price book ID, source type, optional quote/revision/conversion IDs, credit status/hold reason, representative, commission rate/estimate, creator and time | Reference is entity-unique; quote conversion can be used once; all foreign business records are read through public APIs. Status is derived from credit and line quantities. |
+| `sales_order` | `id`, `entity_id`, `reference`, payload hash, account ID/reference/name snapshot, status, currency, date, price book ID, source type (`DIRECT`, `QUOTE` or `CHECKOUT`), optional quote/revision/conversion IDs, credit status/hold reason, representative, commission rate/estimate, creator and time | Reference is entity-unique; quote conversion can be used once; a `CHECKOUT` order has no quotation identity and has one linked `sales_order_checkout_source` row. Foreign business records are read through public APIs. Status is derived from credit and line quantities. |
 | `sales_order_line` | entity/order/line key, SKU ID/code/description/unit snapshot, original and current ordered quantities, reserved/shipped/cancelled/returned/invoiced quantities, unit price, subtotal/discount/net/tax/gross, tax category/rate/inclusive flag, price source/reason and optional quote-line number | Quantity checks enforce reserved + shipped + cancelled ≤ ordered, returned ≤ shipped, invoiced ≤ shipped. Values are order-time commercial snapshots. |
 | `sales_order_amendment` | `id`, entity/order/line, prior/new quantity, unit price, net and tax snapshots, reason, actor and time | Append-only history of permitted pre-shipment amendments. |
 | `sales_order_reservation` | `id`, entity/order/line, request key/hash, Inventory reservation ID, quantity, status, fulfillment key/movement ID and time | Entity/request and Inventory reservation are unique. Hash binds retry to order, line, quantity, date, lot and serial. Fulfilled rows require a unique key and Inventory movement ID. |
@@ -240,9 +243,13 @@ Sales tables are created by V09001 and owned by `erp-sales`:
 | `sales_order_history` | `id`, entity/order, from/to status, note, actor and time | Append-only order lifecycle and amendment event log, indexed by entity/order/ID. |
 | `sales_return_history` | `id`, entity/return, from/to status, note, actor and time | Append-only return lifecycle event log, indexed by entity/return/ID. |
 | `sales_invoice_allocation` | `id`, entity, Receivables source key, order/line, quantity, allocator and time | Entity/source/order/line unique; allocated quantity cannot exceed shipped less already invoiced through the service. It is an allocation record, not an invoice. |
+| `sales_order_checkout_source` | entity/order key, unique `source_checkout_id`, `source_actor_id`, version, CRM account/reference/name, price-book/date, source/target/functional currencies, captured FX rate/date, bill-to/ship-to identity/revision/value snapshots, shipping option and source/target amounts/tax evidence, source/target merchandise totals and total | Composite order FK and unique `(entity_id, source_checkout_id)` make one immutable checkout source produce at most one Sales order. A check requires target currency to equal functional currency and consistent same-/foreign-currency FX evidence. CRM/Storefront tables are not referenced. |
+| `sales_order_checkout_source_line` | entity/order/line key, source SKU/code/description/unit/quantity, source base/effective price, subtotal, promotion/coupon/combined discounts, source net/tax/gross, target base/effective price, subtotal/discount, captured tax category/rule/rate/inclusive flag and applied codes | Composite FK to the same-entity Sales order line. The order line retains target net/tax/gross and unit price; this extension preserves the complete source's additional commercial evidence. |
 
 Sales writes only its owned tables. Customer, Catalog SKU, Pricing and accepted
-quotation snapshots are obtained through public module APIs. Inventory owns
+quotation snapshots are obtained through public module APIs; checkout snapshots
+arrive through the public source DTO and are never loaded from Storefront
+tables. Inventory owns
 reservations and stock movements; Sales persists the cross-reference and
 reconciles order quantities in the same local transaction. No Sales table
 posts to Accounting or replaces a Receivables invoice.

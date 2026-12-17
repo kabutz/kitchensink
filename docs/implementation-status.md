@@ -36,7 +36,7 @@ is not a production security boundary or an ERP feature baseline.
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
 | procurement | PARTIAL: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit are implemented. Purchasing receipts/returns still do not create Inventory or Accounting effects; see Logistics handoff for current tests and coverage. |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; seven service/database tests, two MVC tests and one revision/replay HTTP+service regression, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 454/491 lines (92.5%) and 157/224 branches (70.1%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
-| sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
+| sales | Prompt 09 baseline: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Issue #484 adds versioned checkout-source order persistence without Storefront or Workflow dependencies. The pre-#484 `JdbcSalesService` coverage was 736/803 lines (91.7%) and 249/384 branches (64.8%); no module-specific coverage gate is defined. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain deferred to their owners and Workflow prompt 23. |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Seven service/database tests, three concurrency tests, one MVC test and packaged module-path/restart acceptance; billing failure recovery verifies rejected allocations leave source keys reusable and exact retries create no duplicate history or audit. `JdbcSalesService` coverage is 746/803 lines (92.9%) and 258/384 branches (67.2%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
@@ -984,6 +984,40 @@ or Accounting posting. Return approval is not a stock receipt. Those effects
 are intentionally registered for Workflow prompt 23 and remain pending;
 synthetic integrated demo fixtures remain in prompt 25. Mutation testing,
 dependency-license review and Windows distribution validation are outstanding.
+
+## Accepted checkout-source order import — issue #484
+
+After the accepted KS-REC-081 source contract, Sales exposes
+`SalesService.createOrderFromCheckout` and persists the captured version-1
+source in Sales-owned V09002 tables. The command preserves source/target amount,
+currency, FX, tax, shipping, discount, address-revision and source-identity
+snapshots; it does not call Pricing to reprice or reconvert. It validates the
+original source persona, entity functional currency, current customer/credit,
+price-book source currency and current SKU code/unit, then creates the ordinary
+Sales order and reserves every line through Inventory in the same transaction.
+Exact same-source/reference retries return the original order; conflicting
+payloads, unapproved credit, insufficient stock or caller rollback leave no
+partial order, source snapshot, reservation, history or audit. Legacy direct
+and quote order creation retain their existing behavior. Sales adds no
+Storefront, Workflow or Receivables dependency and creates no payment, invoice,
+refund or posting. The Workflow source mapping and complete paid/refunded
+acceptance #381/#406 remain separate work and are not implemented here.
+
+`./mvnw -B -pl erp-sales -am verify javadoc:javadoc` passed all nine reactor
+modules, including all 17 Sales tests, with zero failures, errors or skips;
+Javadocs generated successfully. The app
+`ManufacturingFlywayRegistrationTest` passed (1/1 across 27 modules) with V09002
+discovered by Flyway. `scripts/check-licenses.sh` passed (1,600 files, zero
+errors). The targeted packaged
+`DistributionIT.salesOrderPersistsAcrossRestart` test also passed (1/1) in a
+28-module reactor build; no other Failsafe tests were selected.
+
+Root `./mvnw -B verify` stops in unchanged `erp-risk` before app and packaged
+acceptance tests: `RiskServiceTest.missingFxMarkedExplicitly` errors because
+`JdbcPayablesService.requireFunctionalCurrency` rejects the test's USD invoice
+for the EUR entity. The other 32/33 Risk tests pass; `erp-risk` and
+`erp-payables` match `origin/master` exactly. This unrelated failure was not
+changed or masked; the full packaged paid/refunded scenario remains unverified.
 
 ## Prompt 02 completion and integration boundary
 
