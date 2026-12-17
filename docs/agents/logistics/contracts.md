@@ -17,7 +17,8 @@ The interface source is the authoritative full parameter list.
 |---|---|---|
 | Reserve | `long reserve(Actor, long entityId, String reference, long skuId, BigDecimal quantity, String unitCode, LocalDate date, String lotCode, String serialCode)` | ACTIVE reservation ID; exact base-unit allocations; FEFO dated lots then FIFO |
 | Release | `void releaseReservation(Actor, long entityId, long reservationId, String reason)` | ACTIVE to RELEASED; same-reason terminal retry has no further effect |
-| Consume | `long fulfillReservation(Actor, long entityId, long reservationId)` | ACTIVE to FULFILLED; whole allocations; terminal retry returns original movement ID |
+| Consume (legacy) | `long fulfillReservation(Actor, long entityId, long reservationId)` | ACTIVE to FULFILLED; whole allocations; movement and serial dates remain `reservedOn`; terminal retry returns original movement ID |
+| Consume (dated) | `long fulfillReservation(Actor, long entityId, long reservationId, LocalDate movementDate)` | ACTIVE to FULFILLED; whole allocations; required physical date is stored on the movement and serial state; exact-date retry returns original ID, changed-date retry rejects |
 | Receive draft | `long createReceipt(Actor, long entityId, String reference, long binId, LocalDate date, String description, List<StockItemRequest> lines)` | DRAFT ID; no quantity effect |
 | Receive effect | `long postReceipt(Actor, long entityId, long receiptId)` | POSTED receipt and movement ID; retry fix in this branch returns original ID |
 | Transfer | `long dispatchTransfer(Actor, long entityId, long transferId)` / `long receiveTransfer(Actor, long entityId, long transferId)` | DRAFT to DISPATCHED to RECEIVED; all lines; successful stage retries return original IDs |

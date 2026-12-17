@@ -542,13 +542,29 @@ public class JdbcInventoryService implements InventoryService {
     @Override
     @Transactional
     public long fulfillReservation(Actor actor, long entityId, long reservationId) {
+        return fulfillReservation(actor, entityId, reservationId, null, false);
+    }
+
+    @Override
+    @Transactional
+    public long fulfillReservation(Actor actor, long entityId, long reservationId, LocalDate movementDate) {
+        return fulfillReservation(actor, entityId, reservationId, movementDate, true);
+    }
+
+    private long fulfillReservation(Actor actor, long entityId, long reservationId,
+                                    LocalDate requestedMovementDate, boolean dateAware) {
         authorizeWrite(actor, entityId);
+        LocalDate movementDate = dateAware ? requiredDate(requestedMovementDate, "movement date") : null;
         lockEntity(entityId);
         InventoryReservation reservation = reservation(actor, entityId, reservationId);
+        LocalDate effectiveMovementDate = dateAware ? movementDate : reservation.reservedOn();
         if ("FULFILLED".equals(reservation.status())) {
             InventoryMovement prior = findMovement(entityId, "RESERVATION", Long.toString(reservationId));
             if (prior == null) {
                 throw new IllegalStateException("Fulfilled reservation has no issue movement.");
+            }
+            if (dateAware && !effectiveMovementDate.equals(prior.movementDate())) {
+                throw new IllegalArgumentException("Reservation was already fulfilled on a different movement date.");
             }
             return prior.id();
         }
@@ -557,7 +573,8 @@ public class JdbcInventoryService implements InventoryService {
         }
         String movementReference = "RSV-" + reservation.reference();
         long movementId = createMovement(actor, entityId, movementReference, "RESERVATION",
-                Long.toString(reservationId), reservation.reservedOn(), "Fulfil reservation " + reservation.reference());
+                Long.toString(reservationId), effectiveMovementDate,
+                "Fulfil reservation " + reservation.reference());
         CatalogSku sku = catalog.sku(actor, entityId, reservation.skuId());
         int lineNumber = 0;
         for (InventoryReservationAllocation allocation : reservation.allocations()) {
@@ -568,7 +585,7 @@ public class JdbcInventoryService implements InventoryService {
                     allocation.binId(), null, batchId, allocation.batchCode(), allocation.serialCode(),
                     allocation.quantity(), cost.unitCost(), cost.value(), "Reservation fulfilled", null, null);
             setSerialState(entityId, sku.id(), batchId, allocation.serialCode(),
-                    "ISSUED", null, reservation.reservedOn(), movementReference);
+                    "ISSUED", null, effectiveMovementDate, movementReference);
         }
         jdbc.update("UPDATE inventory_reservation SET status = 'FULFILLED' WHERE entity_id = ? AND id = ?",
                 entityId, reservationId);

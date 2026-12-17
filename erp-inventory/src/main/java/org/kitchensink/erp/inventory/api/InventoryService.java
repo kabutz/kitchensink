@@ -71,9 +71,32 @@ public interface InventoryService {
     /** Releases active stock; a RELEASED retry with the same normalized reason has no further effect.
      * A changed release reason or a FULFILLED reservation is rejected. */
     void releaseReservation(Actor actor, long entityId, long reservationId, String reason);
-    /** Issues the exact reserved allocations; FULFILLED retries return the original movement ID.
-     * A RELEASED reservation cannot be fulfilled. No accounting journal is written. */
+    /** Issues the exact reserved allocations using the reservation date as the movement date.
+     * FULFILLED retries return the original movement ID. A RELEASED reservation cannot be fulfilled;
+     * no accounting journal is written.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param reservationId immutable reservation identifier within that entity
+     * @return stable Inventory movement identifier, including on retries
+     * @throws IllegalArgumentException if the reservation is missing or not ACTIVE/FULFILLED
+     * @throws SecurityException if the actor cannot change inventory
+     */
     long fulfillReservation(Actor actor, long entityId, long reservationId);
+    /** Issues the exact reserved allocations on the explicit physical movement date.
+     * The date is persisted on the movement and any serialized item state. An exact same-date retry
+     * of a FULFILLED reservation returns its original movement ID; a changed-date retry is rejected.
+     * This operation joins the caller's REQUIRED transaction and writes no accounting journal.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param reservationId immutable reservation identifier within that entity
+     * @param movementDate required physical Inventory movement date
+     * @return stable Inventory movement identifier, including on exact same-date retries
+     * @throws IllegalArgumentException if the reservation is missing, not ACTIVE/FULFILLED, the date is null,
+     *         or a FULFILLED retry supplies a different movement date
+     * @throws SecurityException if the actor cannot change inventory
+     * @throws IllegalStateException if a fulfilled reservation has no issue movement
+     */
+    long fulfillReservation(Actor actor, long entityId, long reservationId, LocalDate movementDate);
 
     /** Creates a draft transfer between distinct active bins. */
     long createTransfer(Actor actor, long entityId, String reference, long sourceBinId,
