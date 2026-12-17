@@ -3,7 +3,27 @@
 
 AI-generated educational example. Not production software.
 
-## Current issue checkpoint
+## Current issue #485 checkpoint
+
+- Dispatcher assignment: #485 / KS-REC-080, based on `origin/master` at
+  `1e8f1fca3b17b9ad1810816ab894580adf40f9b8` after accepted checkout contract
+  #483. Finance #589 and Integration #590 accepted that contract.
+- Branch: `issue/485-ks-rec-080-implement-accepted-allocated-receipt-refund-capabilit`.
+- Scope: add an AR-owned allocated-receipt refund service path, immutable
+  allocation/return/credit/refund links and `V11007`; do not implement
+  Storefront/Workflow behavior, external payments or shipping proration.
+- Verification: `./mvnw -B -pl erp-receivables -am test` passed all 12 reactor
+  modules, including **49 Receivables tests** with 0 failures, errors or skips.
+  `scripts/check-licenses.sh` inspected 1,598 files with 0 errors;
+  `git diff --check` passed; reactor Javadoc generation succeeded with warnings.
+- Status: implementation and regression coverage are complete on the assigned
+  branch; PR publication and `status:review` transition are pending. Full
+  checkout settlement and acceptance #381/#406 remain gated.
+- Next: finish the final diff review, publish only this issue branch, record
+  its PR/head in the Finance handoff, transition #485 to review, then park on
+  `feature/finance` and use the dispatcher for another independent issue.
+
+## Previous issue #29 checkpoint
 
 | Field | Value |
 | --- | --- |
@@ -42,7 +62,7 @@ AI-generated educational example. Not production software.
 | HTTP port | `8083` assigned; no standalone server launched during this continuation (distribution tests use ephemeral ports) |
 | DB path | Default is `jdbc:h2:file:./data/kitchensink` relative to launch working directory; acceptance tests used temporary databases; standalone path resolution was not rechecked |
 
-## Current assignment: issue #127
+## Previous assignment: issue #127
 
 - **State:** Reviewer-requested correction implemented, verified and pushed to [PR #284](https://github.com/kabutz/kitchensink/pull/284); issue #127 has been returned to `status:review`.
 - **Branch/base:** `issue/127-ks-11-001-complete-invoice-and-credit-replay-rollback-boundaries`, based on `origin/master` at `59503df0821c4013e55b0d3502b9f872593cf0b9`, synchronized with `origin/master` at `2ad233f`; verified source `341974b0b39becd63830b8d1aac2706398e3476f`.

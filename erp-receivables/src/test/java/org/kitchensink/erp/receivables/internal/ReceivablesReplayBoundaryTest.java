@@ -32,6 +32,9 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.ReturnCondition;
+import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
@@ -40,6 +43,8 @@ import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedPaymentRefund;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedRefundRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
@@ -48,6 +53,7 @@ import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesBillingLine;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -86,6 +92,7 @@ class ReceivablesReplayBoundaryTest {
     @Autowired private InventoryService inventory;
     @Autowired private PricingService pricing;
     @Autowired private SalesService sales;
+    @Autowired private FulfillmentService fulfillment;
     @Autowired private JdbcTemplate jdbc;
 
     private String suffix;
@@ -437,6 +444,81 @@ class ReceivablesReplayBoundaryTest {
     }
 
     @Test
+    void allocatedRefundLateAuditFailureRollsBackCreditAllocationAndRefundBeforeRetry() {
+        AllocatedRefundFixture fixture = allocatedRefundFixture();
+        int journalCount = count("accounting_journal", 1);
+        int journalLineCount = count("accounting_journal_line", 1);
+        int refundCount = count("receivables_payment_refund", 1);
+        int allocatedRefundCount = count("receivables_allocated_payment_refund", 1);
+        int creditCount = count("receivables_credit_note", 1);
+        int historyCount = receivables.paymentHistory(VIEWER, 1, fixture.paymentId()).size();
+        int auditCountBeforeFailure = auditCount();
+        String paymentReference = receivables.payment(VIEWER, 1, fixture.paymentId()).reference();
+        failNextAudit("Receivables allocated payment refund: " + paymentReference + " / "
+                + fixture.refundReference());
+
+        assertThrows(DataIntegrityViolationException.class,
+                () -> receivables.refundAllocatedPayment(ADMIN, 1,
+                        fixture.refundReference(), fixture.request()));
+
+        assertEquals(journalCount, count("accounting_journal", 1));
+        assertEquals(journalLineCount, count("accounting_journal_line", 1));
+        assertEquals(refundCount, count("receivables_payment_refund", 1));
+        assertEquals(allocatedRefundCount, count("receivables_allocated_payment_refund", 1));
+        assertEquals(creditCount, count("receivables_credit_note", 1));
+        assertEquals(historyCount, receivables.paymentHistory(VIEWER, 1, fixture.paymentId()).size());
+        assertEquals(auditCountBeforeFailure, auditCount());
+        assertEquals(new BigDecimal("240.00"), receivables.payment(VIEWER, 1, fixture.paymentId())
+                .allocatedAmount());
+        assertEquals(BigDecimal.ZERO.setScale(2), receivables.payment(VIEWER, 1, fixture.paymentId())
+                .refundedAmount());
+        assertEquals(BigDecimal.ZERO.setScale(2), receivables.invoice(VIEWER, 1, fixture.invoiceId())
+                .openBalance());
+
+        var refund = receivables.refundAllocatedPayment(ADMIN, 1,
+                fixture.refundReference(), fixture.request());
+        assertEquals(new BigDecimal("120.00"), refund.amount());
+        assertEquals(journalCount + 2, count("accounting_journal", 1));
+        assertEquals(journalLineCount + 5, count("accounting_journal_line", 1));
+        assertEquals(refundCount + 1, count("receivables_payment_refund", 1));
+        assertEquals(allocatedRefundCount + 1, count("receivables_allocated_payment_refund", 1));
+        assertEquals(creditCount + 1, count("receivables_credit_note", 1));
+        assertEquals(new BigDecimal("120.00"), receivables.payment(VIEWER, 1, fixture.paymentId())
+                .refundedAmount());
+        assertEquals(new BigDecimal("120.00"), receivables.payment(VIEWER, 1, fixture.paymentId())
+                .allocatedAmount());
+        assertEquals(BigDecimal.ZERO.setScale(2), receivables.invoice(VIEWER, 1, fixture.invoiceId())
+                .openBalance());
+        assertJournalBalanced(refund.creditJournalId(), new BigDecimal("120.00"));
+        assertJournalBalanced(refund.refundJournalId(), new BigDecimal("120.00"));
+    }
+
+    @Test
+    void concurrentAllocatedRefundRetriesCommitOneCreditAndCashJournal() throws Exception {
+        AllocatedRefundFixture fixture = allocatedRefundFixture();
+        int journalCount = count("accounting_journal", 1);
+        int refundCount = count("receivables_payment_refund", 1);
+        List<ReceivableAllocatedPaymentRefund> results = concurrently(
+                () -> receivables.refundAllocatedPayment(ADMIN, 1,
+                        fixture.refundReference(), fixture.request()),
+                () -> receivables.refundAllocatedPayment(ADMIN, 1,
+                        fixture.refundReference(), fixture.request()));
+
+        assertEquals(results.getFirst(), results.getLast());
+        assertEquals(new BigDecimal("120.00"), results.getFirst().amount());
+        assertEquals(journalCount + 2, count("accounting_journal", 1));
+        assertEquals(refundCount + 1, count("receivables_payment_refund", 1));
+        assertEquals(1, count("receivables_allocated_payment_refund", 1));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM receivables_credit_note "
+                + "WHERE entity_id = ? AND source_key = ?", Integer.class, 1,
+                "ALLOCATED-REFUND-" + fixture.refundReference()));
+        var payment = receivables.payment(VIEWER, 1, fixture.paymentId());
+        assertEquals(new BigDecimal("120.00"), payment.allocatedAmount());
+        assertEquals(new BigDecimal("120.00"), payment.refundedAmount());
+        assertEquals(3, receivables.paymentHistory(VIEWER, 1, fixture.paymentId()).size());
+    }
+
+    @Test
     void salesInvoicePostingRollsBackSalesBillingAndRetriesExactlyOnce() {
         BigDecimal quantity = new BigDecimal("2");
         long orderId = createShippedSalesOrder(quantity);
@@ -641,6 +723,81 @@ class ReceivablesReplayBoundaryTest {
         return orderId;
     }
 
+    private AllocatedRefundFixture allocatedRefundFixture() {
+        String token = "AR-RPL-ALLOC-" + suffix + "-" + RUN.incrementAndGet();
+        ReturnableOrder shipped = createReturnableSalesOrder(token, new BigDecimal("2"));
+        long orderId = shipped.orderId();
+        long shipmentId = shipped.shipmentId();
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, token + "-INVOICE",
+                token + "-INVOICE-KEY", orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("2"), shipmentId)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long paymentId = receivables.recordPayment(ADMIN, 1, token + "-PAYMENT",
+                token + "-PAYMENT-KEY", accountId, new BigDecimal("240.00"), "EUR", DATE);
+        String allocationReference = token + "-ALLOCATION";
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, allocationReference,
+                new BigDecimal("240.00"));
+        long salesReturnId = sales.requestReturn(ADMIN, 1, orderId, token + "-SALES-RETURN",
+                token + "-SALES-RETURN-KEY", "Damaged customer return",
+                List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, salesReturnId, true, "Return approved.");
+        long fulfillmentReturnId = fulfillment.receiveReturn(ADMIN, 1, token + "-FULFILLMENT-RETURN",
+                salesReturnId, List.of(new ReturnLineRequest(1, BigDecimal.ONE)));
+        fulfillment.inspectReturnLine(ADMIN, 1, fulfillmentReturnId, 1,
+                ReturnCondition.DAMAGED, "Damaged on arrival.");
+        String refundReference = token + "-REFUND";
+        var request = new ReceivableAllocatedRefundRequest(paymentId, invoiceId, allocationReference,
+                salesReturnId, fulfillmentReturnId, token + "-CREDIT", DATE.plusDays(1),
+                "Refund damaged returned unit", List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        return new AllocatedRefundFixture(paymentId, invoiceId, refundReference, request);
+    }
+
+    private ReturnableOrder createReturnableSalesOrder(String token, BigDecimal quantity) {
+        String family = token + "-FAMILY";
+        String category = token + "-CATEGORY";
+        catalog.createFamily(ADMIN, 1, family, family);
+        catalog.createCategory(ADMIN, 1, category, category, null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long skuId = catalog.createProduct(ADMIN, 1, token + "-SKU", token + " product",
+                family, category, "EA", TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, token + "-BOOK", token + " book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("100.00"), taxCategory);
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        pricing.setShippingRule(ADMIN, 1, PricingChannel.B2C, "NL", "EUR",
+                BigDecimal.ZERO, BigDecimal.ZERO, null, taxCategory);
+        long warehouseId = inventory.createWarehouse(ADMIN, 1, token + "-WH", token + " warehouse", null);
+        long binId = inventory.createBin(ADMIN, 1, warehouseId, "MAIN", "Main bin");
+        long receiptId = inventory.createReceipt(ADMIN, 1, "RRCV-" + suffix + "-" + RUN.get(), binId, DATE,
+                "Allocated refund test stock", List.of(new StockItemRequest(skuId,
+                        quantity.add(BigDecimal.ONE), "EA", new BigDecimal("20.00"),
+                        null, null, List.of(), "Allocated refund test stock")));
+        inventory.postReceipt(ADMIN, 1, receiptId);
+        long orderId = sales.createOrder(ADMIN, 1, token + "-ORDER", accountId, priceBookId,
+                DATE, "NL", List.of(new SalesOrderLineRequest(skuId, quantity, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, token + "-RESERVATION",
+                quantity, DATE, null, null);
+        long waveId = fulfillment.createPickWave(ADMIN, 1, token + "-WAVE", orderId,
+                List.of(reservationId));
+        fulfillment.releasePickWave(ADMIN, 1, waveId);
+        fulfillment.recordPick(ADMIN, 1, waveId, 1, quantity);
+        long shipmentId = fulfillment.createShipment(ADMIN, 1, token + "-SHIPMENT", waveId,
+                "Receiving desk", "10 Example Street", "Amsterdam", "1011AA", "NL");
+        long parcelId = fulfillment.createParcel(ADMIN, 1, shipmentId, token + "-PARCEL",
+                "Carton", BigDecimal.ONE, new BigDecimal("30"), new BigDecimal("20"), new BigDecimal("15"));
+        fulfillment.addParcelLine(ADMIN, 1, shipmentId, parcelId, 1, quantity);
+        var rate = fulfillment.simulateRates(ADMIN, 1, shipmentId, token + "-RATE").getFirst();
+        fulfillment.selectRate(ADMIN, 1, shipmentId, rate.id());
+        fulfillment.markPacked(ADMIN, 1, shipmentId);
+        fulfillment.confirmShipment(ADMIN, 1, shipmentId);
+        return new ReturnableOrder(orderId, shipmentId);
+    }
+
     private SalesBillingLine billingLine(long orderId) {
         return sales.billingCandidates(VIEWER, 1, "", 0, 100).entries().stream()
                 .filter(line -> line.orderId() == orderId)
@@ -675,6 +832,11 @@ class ReceivablesReplayBoundaryTest {
                 .when(platform)
                 .recordAuditEvent(ADMIN, description);
     }
+
+    private record AllocatedRefundFixture(long paymentId, long invoiceId, String refundReference,
+                                          ReceivableAllocatedRefundRequest request) {}
+
+    private record ReturnableOrder(long orderId, long shipmentId) {}
 
     /** Executes a valid refund and returns success for concurrent outcome assertions. */
     private boolean refundAndSucceed(long paymentId, String reference, BigDecimal amount, String reason) {

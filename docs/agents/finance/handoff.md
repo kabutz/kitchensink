@@ -101,7 +101,7 @@ AI-generated educational example. Not production software.
 | --- | --- |
 | Module | `erp-receivables` / `org.kitchensink.erp.receivables` |
 | Depends (module-info) | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
-| Migration | `V11001__receivables_ar.sql` + `V11002__receivables_writeoff_dunning_debit.sql` + `V11003__receivables_pro_forma.sql` + `V11004__receivables_payment_refunds.sql` + `V11005__receivables_refund_idempotency.sql` (range V11001–V11999) |
+| Migration | Integrated: `V11001__receivables_ar.sql` through `V11006__receivables_payment_allocation_references.sql`; issue #485 adds `V11007__receivables_allocated_payment_refunds.sql` on its pending review branch (range V11001–V11999). |
 | SHA | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b` (refund-reference idempotency) |
 | Latest verified source | `8413ac5d47a9e73515d9c75dc096a95bcb4dc21b`; `erp-receivables -am verify` and packaged acceptance passed. |
 | Wiring SHA | `ecb2fcc9485886345950d1cda303e8d4aebce495` (root/app; Core review) |
@@ -114,6 +114,32 @@ AI-generated educational example. Not production software.
 | States | Invoice DRAFT → POSTED / CANCELLED; debit/credit DRAFT → POSTED / CANCELLED; payments UNALLOCATED → PARTIALLY_ALLOCATED / ALLOCATED / REFUNDED; immutable after post; write-off leaves invoice POSTED. |
 | Refund idempotency | `refundUnallocated(Actor, long, long, String refundReference, BigDecimal, String)` records an entity-unique refund reference; exact amount/reason retries are no-ops, changed payloads reject. Refunds preserve original `amount`; `allocatedAmount + remainingAmount + refundedAmount = amount`. `CUSTOMER-REFUND.sourceReference` is the refund reference. |
 | Invoice/credit replay boundary | Entity + source key identifies the retry; both exact reference and the existing normalized payload hash must match. Reference is checked separately so existing persisted hash values remain compatible; changed references reject without a migration. |
+
+### Issue #485 allocated-return refund extension — pending review
+
+- `ReceivablesService.refundAllocatedPayment(...)` requires a posted Sales invoice,
+  same-entity payment and exact `V11006` allocation reference, approved Sales
+  return, inspected/posted Fulfillment receipt and invoice-line quantities. It
+  resolves Sales and Fulfillment records through their public APIs only.
+- Credit net/tax cents are allocated cumulatively from the posted Receivables
+  invoice line's saved net/tax/gross snapshots; current Pricing is not queried.
+  Unreconciled prior credits and draft or posted credits without allocated-return
+  lineage for the same Sales line fail closed. Shipping is not represented by
+  this command and is neither accepted nor prorated.
+- One Receivables transaction posts the credit note and simulated `Dr AR / Cr
+  CASH` refund, reduces only the selected referenced allocation, and records the
+  return/allocation/credit/refund links. Exact retries return saved evidence;
+  changed payloads reject. No external payment or Storefront/Workflow behavior
+  is implemented.
+- `V11007__receivables_allocated_payment_refunds.sql` adds the entity-scoped
+  append-only link. `./mvnw -B -pl erp-receivables -am test` passed 49
+  Receivables tests with no failures, errors or skips across 12 reactor modules.
+  `./scripts/check-licenses.sh` inspected 1,598 files with 0 errors;
+  `git diff --check` passed. `./mvnw -B -pl erp-receivables -am package javadoc:javadoc`
+  succeeded with non-blocking documentation warnings.
+- The extension is implemented on issue #485's branch and remains unavailable
+  in the integrated baseline pending review/owner merge. Checkout settlement,
+  shipping refund evidence and end-to-end acceptance #381/#406 remain gated.
 
 ### Payables public contract — AVAILABLE
 

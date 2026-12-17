@@ -24,6 +24,8 @@ import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.ReturnCondition;
+import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
@@ -34,6 +36,7 @@ import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.DunningLevel;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedRefundRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
 import org.kitchensink.erp.receivables.api.ReceivableDebitLineRequest;
@@ -43,6 +46,7 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -547,6 +551,198 @@ class ReceivablesServiceTest {
                 () -> receivables.searchPayments(VIEWER, 1, "", null, -1, 10));
         assertThrows(IllegalArgumentException.class,
                 () -> receivables.searchPayments(VIEWER, 1, "", null, 0, 101));
+    }
+
+    /** A damaged received return credits its invoice snapshot and reverses only the named allocation event. */
+    @Test
+    void allocatedReturnRefundPostsExactCreditAndRefundWithRetryEvidence() {
+        var shipped = shippedOrder(new BigDecimal("2"));
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-ALLOC-REFUND-INV-" + suffix,
+                "AR-ALLOC-REFUND-INV-KEY-" + suffix, shipped.orderId(), DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("2"), null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-ALLOC-REFUND-PAY-" + suffix,
+                "AR-ALLOC-REFUND-PAY-KEY-" + suffix, accountId, new BigDecimal("168.00"), "EUR", DATE);
+        String allocationReference = "AR-ALLOC-EVENT-" + suffix;
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, allocationReference,
+                new BigDecimal("168.00"));
+        long salesReturnId = sales.requestReturn(ADMIN, 1, shipped.orderId(), "AR-ALLOC-SALES-RETURN-" + suffix,
+                "AR-ALLOC-SALES-RETURN-KEY-" + suffix, "Damaged customer return",
+                List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, salesReturnId, true, "Return approved.");
+        long fulfillmentReturnId = fulfillment.receiveReturn(ADMIN, 1,
+                "AR-ALLOC-FULFILLMENT-RETURN-" + suffix, salesReturnId,
+                List.of(new ReturnLineRequest(1, BigDecimal.ONE)));
+        fulfillment.inspectReturnLine(ADMIN, 1, fulfillmentReturnId, 1,
+                ReturnCondition.DAMAGED, "Damaged on arrival.");
+
+        String refundReference = "AR-ALLOC-REFUND-" + suffix;
+        var request = new ReceivableAllocatedRefundRequest(paymentId, invoiceId, allocationReference,
+                salesReturnId, fulfillmentReturnId, "AR-ALLOC-CREDIT-" + suffix,
+                DATE.plusDays(1), "Refund damaged returned unit",
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        int journalsBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, 1);
+        int refundsBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM receivables_payment_refund WHERE entity_id = ?", Integer.class, 1);
+
+        var refund = receivables.refundAllocatedPayment(ADMIN, 1, refundReference, request);
+        assertEquals(refund, receivables.refundAllocatedPayment(ADMIN, 1, refundReference, request));
+        assertEquals(refund, receivables.allocatedPaymentRefund(VIEWER, 1, refundReference));
+        assertEquals(new BigDecimal("84.00"), refund.amount());
+        assertEquals("EUR", refund.currency());
+        assertEquals(DATE.plusDays(1), refund.refundDate());
+        assertEquals(paymentId, refund.paymentId());
+        assertEquals(invoiceId, refund.invoiceId());
+        assertEquals(allocationReference, refund.allocationReference());
+        assertEquals(salesReturnId, refund.salesReturnId());
+        assertEquals(fulfillmentReturnId, refund.fulfillmentReturnId());
+
+        var credit = receivables.creditNote(VIEWER, 1, refund.creditNoteId());
+        assertEquals(ReceivableCreditStatus.POSTED, credit.status());
+        assertEquals(new BigDecimal("70.00"), credit.netAmount());
+        assertEquals(new BigDecimal("14.00"), credit.taxAmount());
+        assertEquals(new BigDecimal("84.00"), credit.grossAmount());
+        assertEquals(refund.creditJournalId(), credit.journalId());
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+
+        var payment = receivables.payment(VIEWER, 1, paymentId);
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, payment.status());
+        assertEquals(new BigDecimal("168.00"), payment.amount());
+        assertEquals(new BigDecimal("84.00"), payment.allocatedAmount());
+        assertEquals(new BigDecimal("84.00"), payment.refundedAmount());
+        assertEquals(new BigDecimal("0.00"), payment.remainingAmount());
+        assertEquals(new BigDecimal("84.00"), payment.allocations().getFirst().amount());
+        assertEquals(new BigDecimal("168.00"), jdbc.queryForObject(
+                "SELECT amount FROM receivables_payment_allocation_event WHERE entity_id = ? "
+                        + "AND allocation_reference = ?", BigDecimal.class, 1, allocationReference));
+        assertEquals(refund.amount(), jdbc.queryForObject(
+                "SELECT amount FROM receivables_payment_refund WHERE entity_id = ? AND reference = ?",
+                BigDecimal.class, 1, refundReference));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM receivables_allocated_payment_refund WHERE entity_id = ? "
+                        + "AND refund_reference = ?", Integer.class, 1, refundReference));
+        assertEquals(journalsBefore + 2, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, 1));
+        assertEquals(refundsBefore + 1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM receivables_payment_refund WHERE entity_id = ?", Integer.class, 1));
+        assertEquals(3, receivables.paymentHistory(VIEWER, 1, paymentId).size());
+        assertEquals(2, receivables.creditHistory(VIEWER, 1, credit.id()).size());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                        + "AND source_type = 'CUSTOMER-CREDIT' AND source_reference = ?",
+                Integer.class, 1, credit.reference()));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                        + "AND source_type = 'CUSTOMER-REFUND' AND source_reference = ?",
+                Integer.class, 1, refundReference));
+        assertThrows(IllegalArgumentException.class, () -> receivables.refundAllocatedPayment(ADMIN, 1,
+                refundReference, new ReceivableAllocatedRefundRequest(paymentId, invoiceId, allocationReference,
+                        salesReturnId, fulfillmentReturnId, request.creditNoteReference(), DATE.plusDays(1),
+                        "Changed retry", request.creditLines())));
+    }
+
+    /** Cumulative source-cent allocation preserves invoice net/tax totals across partial refunds. */
+    @Test
+    void allocatedReturnRefundConservesPersistedInvoiceCentsAcrossPartialCredits() {
+        var shipped = shippedOrder(new BigDecimal("3"), new BigDecimal("70.005"));
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-ALLOC-CENTS-INV-" + suffix,
+                "AR-ALLOC-CENTS-INV-KEY-" + suffix, shipped.orderId(), DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("3"), shipped.shipmentId())));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        var invoiceLine = receivables.invoice(VIEWER, 1, invoiceId).lines().getFirst();
+        assertEquals(new BigDecimal("210.02"), invoiceLine.netAmount());
+        assertEquals(new BigDecimal("42.00"), invoiceLine.taxAmount());
+        assertEquals(new BigDecimal("252.02"), invoiceLine.grossAmount());
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-ALLOC-CENTS-PAY-" + suffix,
+                "AR-ALLOC-CENTS-PAY-KEY-" + suffix, accountId, invoiceLine.grossAmount(), "EUR", DATE);
+        String allocationReference = "AR-ALLOC-CENTS-EVENT-" + suffix;
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, allocationReference,
+                invoiceLine.grossAmount());
+        long salesReturnId = sales.requestReturn(ADMIN, 1, shipped.orderId(), "AR-ALLOC-CENTS-SALES-" + suffix,
+                "AR-ALLOC-CENTS-SALES-KEY-" + suffix, "Two-unit partial return",
+                List.of(new SalesReturnLineRequest(1, new BigDecimal("2"))));
+        sales.decideReturn(ADMIN, 1, salesReturnId, true, "Return approved.");
+        long fulfillmentReturnId = fulfillment.receiveReturn(ADMIN, 1,
+                "AR-ALLOC-CENTS-FULFILLMENT-" + suffix, salesReturnId,
+                List.of(new ReturnLineRequest(1, new BigDecimal("2"))));
+        fulfillment.inspectReturnLine(ADMIN, 1, fulfillmentReturnId, 1,
+                ReturnCondition.DAMAGED, "Both units are damaged.");
+
+        var firstRequest = new ReceivableAllocatedRefundRequest(paymentId, invoiceId, allocationReference,
+                salesReturnId, fulfillmentReturnId, "AR-ALLOC-CENTS-CREDIT-1-" + suffix,
+                DATE.plusDays(1), "First returned unit", List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        var firstRefund = receivables.refundAllocatedPayment(ADMIN, 1,
+                "AR-ALLOC-CENTS-REFUND-1-" + suffix, firstRequest);
+        var firstCredit = receivables.creditNote(VIEWER, 1, firstRefund.creditNoteId());
+        assertEquals(new BigDecimal("70.01"), firstCredit.netAmount());
+        assertEquals(new BigDecimal("14.00"), firstCredit.taxAmount());
+        assertEquals(new BigDecimal("84.01"), firstCredit.grossAmount());
+
+        var secondRequest = new ReceivableAllocatedRefundRequest(paymentId, invoiceId, allocationReference,
+                salesReturnId, fulfillmentReturnId, "AR-ALLOC-CENTS-CREDIT-2-" + suffix,
+                DATE.plusDays(1), "Second returned unit", List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        var secondRefund = receivables.refundAllocatedPayment(ADMIN, 1,
+                "AR-ALLOC-CENTS-REFUND-2-" + suffix, secondRequest);
+        var secondCredit = receivables.creditNote(VIEWER, 1, secondRefund.creditNoteId());
+        assertEquals(new BigDecimal("70.00"), secondCredit.netAmount());
+        assertEquals(new BigDecimal("14.00"), secondCredit.taxAmount());
+        assertEquals(new BigDecimal("84.00"), secondCredit.grossAmount());
+        assertEquals(new BigDecimal("140.01"), firstCredit.netAmount().add(secondCredit.netAmount()));
+        assertEquals(new BigDecimal("28.00"), firstCredit.taxAmount().add(secondCredit.taxAmount()));
+        assertEquals(new BigDecimal("168.01"), firstCredit.grossAmount().add(secondCredit.grossAmount()));
+        assertEquals(new BigDecimal("168.01"), receivables.payment(VIEWER, 1, paymentId).refundedAmount());
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+    }
+
+    /** Uninspected and over-received credit quantities reject without consuming a retry key or allocation. */
+    @Test
+    void allocatedReturnRefundRequiresInspectedReceivedQuantities() {
+        var shipped = shippedOrder(new BigDecimal("2"));
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-ALLOC-BOUNDARY-INV-" + suffix,
+                "AR-ALLOC-BOUNDARY-INV-KEY-" + suffix, shipped.orderId(), DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("2"), null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-ALLOC-BOUNDARY-PAY-" + suffix,
+                "AR-ALLOC-BOUNDARY-PAY-KEY-" + suffix, accountId, new BigDecimal("168.00"), "EUR", DATE);
+        String allocationReference = "AR-ALLOC-BOUNDARY-EVENT-" + suffix;
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, allocationReference,
+                new BigDecimal("168.00"));
+        long salesReturnId = sales.requestReturn(ADMIN, 1, shipped.orderId(), "AR-ALLOC-BOUNDARY-SALES-" + suffix,
+                "AR-ALLOC-BOUNDARY-SALES-KEY-" + suffix, "Partial return",
+                List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, salesReturnId, true, "Return approved.");
+        long fulfillmentReturnId = fulfillment.receiveReturn(ADMIN, 1,
+                "AR-ALLOC-BOUNDARY-FULFILLMENT-" + suffix, salesReturnId,
+                List.of(new ReturnLineRequest(1, BigDecimal.ONE)));
+        String refundReference = "AR-ALLOC-BOUNDARY-REFUND-" + suffix;
+        var overQuantity = new ReceivableAllocatedRefundRequest(paymentId, invoiceId, allocationReference,
+                salesReturnId, fulfillmentReturnId, "AR-ALLOC-BOUNDARY-CREDIT-" + suffix,
+                DATE.plusDays(1), "Refund return", List.of(new ReceivableCreditLineRequest(1,
+                new BigDecimal("2"))));
+        int journalsBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, 1);
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.refundAllocatedPayment(ADMIN, 1, refundReference, overQuantity));
+        fulfillment.inspectReturnLine(ADMIN, 1, fulfillmentReturnId, 1,
+                ReturnCondition.RESTOCKABLE, "Inspected and resalable.");
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.refundAllocatedPayment(ADMIN, 1, refundReference, overQuantity));
+        assertEquals(journalsBefore, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, 1));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM receivables_allocated_payment_refund WHERE entity_id = ? "
+                        + "AND refund_reference = ?", Integer.class, 1, refundReference));
+        assertEquals(new BigDecimal("168.00"), receivables.payment(VIEWER, 1, paymentId).allocatedAmount());
+
+        var accepted = new ReceivableAllocatedRefundRequest(paymentId, invoiceId, allocationReference,
+                salesReturnId, fulfillmentReturnId, "AR-ALLOC-BOUNDARY-CREDIT-" + suffix,
+                DATE.plusDays(1), "Refund return", List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        var refund = receivables.refundAllocatedPayment(ADMIN, 1, refundReference, accepted);
+        assertEquals(new BigDecimal("84.00"), refund.amount());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM receivables_allocated_payment_refund WHERE entity_id = ? "
+                        + "AND refund_reference = ?", Integer.class, 1, refundReference));
     }
 
     /** Partial invoice is allowed; over-billing billable quantity is rejected. */
@@ -1182,12 +1378,17 @@ class ReceivablesServiceTest {
     }
 
     private ShippedOrder shippedOrder(BigDecimal quantity) {
+        return shippedOrder(quantity, null);
+    }
+
+    private ShippedOrder shippedOrder(BigDecimal quantity, BigDecimal negotiatedUnitPrice) {
         String token = suffix + "-SHIP-" + RUN.incrementAndGet();
         long bin = stockBin(token);
         receive(bin, quantity.add(BigDecimal.ONE).toPlainString(), token);
         long orderId = sales.createOrder(ADMIN, 1, "AR-SHIP-ORDER-" + token,
                 accountId, priceBookId, DATE, "DE",
-                List.of(new SalesOrderLineRequest(skuId, quantity, null, null)));
+                List.of(new SalesOrderLineRequest(skuId, quantity, negotiatedUnitPrice,
+                        negotiatedUnitPrice == null ? null : "Cent-allocation test price")));
         sales.submitOrder(ADMIN, 1, orderId);
         long reservation = sales.reserveLine(ADMIN, 1, orderId, 1, "AR-SHIP-RESERVATION-" + token,
                 quantity, DATE, null, null);
