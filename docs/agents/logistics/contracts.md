@@ -557,3 +557,73 @@ the selected policy owner/source, including any exceptions and enforcement
 mechanism. Until that acceptance and the real producer/gate APIs are available,
 this remains a proposal only; issues #376 and #160 remain blocked. No
 application behavior or public API is changed by this correction.
+
+## Append-only owner-decision correction: trusted inspection policy (#506)
+
+**Status: CORRECTED PROPOSAL, pending exact-revision affected-owner acceptance.**
+This addendum records the owner decision in #506 comment `7815979737` against the
+integrated source `245ab3ab90f11316fc06f56b472faa12124c22c3` and preceding
+document blob `8f5da517cac24c9c8aae44a6c9dfff2fb316a362`. It preserves both earlier
+addenda, does not convert the proposal into an accepted API, and does not change
+application behavior.
+
+### Selected source and immutable receipt snapshot
+
+Quality owns the effective-dated inspection-required policy. Its lookup is scoped
+by legal entity and item, with supplier as an optional policy key, and evaluates
+the policy in effect on the receipt date. In a future accepted implementation,
+Inventory obtains the authoritative `REQUIRED` or `NOT_REQUIRED` result when it
+creates a receipt draft and persists the decision with its policy identity/revision
+as an immutable snapshot. A later policy change does not recalculate an existing
+receipt's snapshot. A caller, request body, or HTTP form cannot set, omit,
+downgrade, or replace this decision.
+
+If the verifier is unavailable, the policy result is absent or unrecognized, or
+the source cannot establish an authoritative decision, receipt creation/posting
+fails closed; none of those conditions means `NOT_REQUIRED`. This selected source
+replaces the preceding addendum's unselected Procurement-owned snapshot and
+entity-wide receiving-policy alternatives. Policy precedence when both
+supplier-specific and item-only rules match, and treatment of a receipt-date
+amendment or pre-existing draft without a snapshot, remain unresolved and require
+affected-owner agreement before implementation.
+
+### Dependency direction and posting enforcement
+
+At source `245ab3ab`, the integrated `erp-quality/pom.xml` depends on Inventory,
+`erp-app` imports `QualityConfiguration`, and `specs/00-architecture.md` permits
+`quality → inventory` but no reverse edge. The current `InventoryController` route
+calls `InventoryService.postReceipt` directly, while the current
+`QualityInspectionPlanService.openPlan` accepts an already-posted receipt and
+records findings only; neither supplies the selected policy or marker. These are
+current-state facts, not an implemented inspection gate.
+
+The future Inventory API defines a small public verifier contract; Quality
+implements it, and application composition supplies that implementation. Inventory
+must not depend on Quality or read Quality-owned tables. If the verifier cannot
+return an authoritative result, Inventory fails closed.
+
+The future implementation must make both `InventoryService.postReceipt` and
+`POST /inventory/receipts/{id}/post` enforce the persisted snapshot, so neither the
+direct service call nor HTTP route can bypass inspection. Only the future accepted
+Quality orchestration may post a `REQUIRED` receipt while creating its inspection
+plan and Inventory holds in the same `REQUIRED` transaction. An ordinary post is
+available only for a receipt with a verified `NOT_REQUIRED` snapshot. The existing
+atomicity, entity-scope, exact-retry, held-availability and rollback requirements
+in the preceding proposal remain unchanged.
+
+### Quality-only exceptions and review gate
+
+Only a Quality-authorized operation may override or waive a `REQUIRED` decision;
+it must record the authorized actor, a reason and an audit event. Procurement and
+Inventory cannot clear or downgrade the decision. The original source snapshot
+remains immutable; an override is a separate auditable decision, not an edit to
+the captured policy result. Exact authorization rules and which circumstances
+permit an override remain subject to affected-owner review.
+
+Inventory, Procurement, Quality and Integration owners: record **ACCEPT** or
+**REVISE** against the exact corrected document revision, including any resolution
+of the remaining policy questions above. The owner's source selection is not
+affected-owner acceptance. Until those reviews and the actual producer/verifier
+gate are accepted and integrated, this remains a proposal only; issues #376 and
+#160 stay blocked. No interface signature, schema, service, route or implementation
+is authorized by this addendum.
