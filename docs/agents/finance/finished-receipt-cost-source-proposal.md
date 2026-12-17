@@ -380,3 +380,90 @@ The eventual producer/Workflow tests should prove that:
 
 These are proposed regression expectations, not tests run; no WIP-posting
 behavior is available at the current integrated source cited above.
+
+## Append-only correction: shared WIP source-line disposition (#490)
+
+This section is an append-only correction to the merged proposal; it does not
+rewrite PR #543 or make any API available. It supersedes the earlier claims
+that a Workflow-owned guard alone protects every WIP-linked return and that a
+direct Inventory return cannot bypass that guard. The current public
+`InventoryService.receiveReturn` is callable directly, including through
+`POST /inventory/returns`, so checking only in a Workflow caller is not an
+enforceable source-line boundary.
+
+### Proposed enforcement boundary — owner acceptance required
+
+Inventory owns the physical issue line, its cost, and the public return
+operation. The mixed-use restriction therefore requires one durable,
+Inventory-enforced disposition state keyed by
+`(entityId, issueMovementId, issueLineNumber)`. It records the source-line
+disposition mode (`PRODUCTION` or `RETURN`), committed quantity and source
+cost cents, and stable event identities/results. There must not be separate,
+independently spendable production and return counters. The selected mode's
+cumulative formula remains
+`A(q) = HALF_UP(extendedCost × q ÷ sourceLineQuantity, 2)`; each event receives
+`A(cumulativeQuantityAfter) - A(cumulativeQuantityBefore)`, and total
+disposition cannot exceed either the issued quantity or original extended
+cost.
+
+Workflow must establish an explicit, trusted WIP link for the exact Inventory
+source line as part of the same transaction that creates the source event.
+Inventory must not infer that link from a caller-controlled movement
+reference, `sourceType`, or other display text. A WIP-linked return initiated
+through the public `receiveReturn` API without the authorized Workflow
+transaction must fail before inserting a return, movement, stock layer, or
+audit event. The API path used by Workflow must call the same Inventory-owned
+disposition gate; it cannot use a second guard or a private table write.
+Ordinary returns for source lines with no WIP link retain the existing
+Inventory return-only behavior.
+
+The first successful WIP disposition claims the line's mode while holding the
+same entity-scoped source-line lock used for its quantity and cents update.
+Every production allocation must claim/update this state through an
+owner-approved public Inventory contract, and every WIP-linked return must
+reach it inside `InventoryService` itself. Exact retries return their saved
+result without advancing the state; a changed retry or opposite mode fails
+closed. Multiple same-mode events serialize in a persisted order, including
+non-restockable returns: those returns advance `RETURN` quantity and source
+cost cents even though their physical return movement has zero stock value.
+Acquire multiple source-line locks in ascending identity order. The Inventory
+state update, physical effects, Manufacturing snapshot, Workflow journal and
+provenance linkage, and audit event must commit or roll back together.
+
+Manufacturing continues to own accepted production-run and allocation
+snapshots; Inventory owns the source-line disposition gate and physical
+returns; Workflow owns the cross-module transaction and trusted WIP linkage;
+Accounting alone writes journals. The precise public API and how Inventory
+records the trusted WIP link require explicit Inventory, Manufacturing and
+Integration acceptance before implementation. If that shared boundary cannot
+be accepted and implemented, WIP-linked production allocation and return
+remain unavailable; do not expose either as posted or final. No application
+change or API availability is claimed by this documentation correction.
+
+### Required boundary examples and verification
+
+For a WIP-linked `2 EA / EUR 0.01` issue line, a first one-unit production
+allocation claims `PRODUCTION` and assigns EUR 0.01; both a direct call to
+`InventoryService.receiveReturn` and the `/inventory/returns` path must reject
+a later return before any physical or audit effect. If a Workflow-authorized
+one-unit return claims `RETURN` first, a production allocation must reject.
+Concurrent opposite-mode requests must produce exactly one committed mode
+and at most EUR 0.01 of total source disposition. Preserve the existing
+return-only rounding sequence for multiple restockable and non-restockable
+returns, and conserve original source cents across production, return/scrap,
+and residual WIP.
+
+Future tests must exercise the public Inventory service and HTTP entry point,
+both first-use orders, concurrent opposite-mode requests, same-mode exact and
+changed retries, and rollback after a claimed disposition. Verify rejection
+leaves no return row, movement, stock/layer change, journal, WIP update, or
+audit event. Also verify a source line without a WIP link retains ordinary
+return behavior. These are acceptance criteria for future implementation,
+not tests run here.
+
+The prior Logistics (#556) and Manufacturing (#567) **REVISE** decisions apply
+to PR #543 head `ae12372d326a85d8ab2b1e9d3211c752fba280a0`; they do not accept
+this proposed Inventory enforcement boundary. Finance, Logistics/Inventory,
+Manufacturing, and Integration/Workflow must record decisions against this
+correction's exact revision. Until then, the shared disposition design and
+all WIP producer behavior remain **PROPOSED**, and #361/#377 remain gated.
