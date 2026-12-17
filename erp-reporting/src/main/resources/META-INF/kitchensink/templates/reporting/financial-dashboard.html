@@ -14,7 +14,8 @@
 <body>
   <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
   <main id="page-main" tabindex="-1" class="container py-4">
-    <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a></nav>
+    <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a>
+      · <a th:href="@{/reporting/inventory-aging}">Inventory aging</a></nav>
     <h1>Financial dashboard statements</h1>
     <p>
       <strong>Entity:</strong>
