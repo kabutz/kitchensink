@@ -40,4 +40,17 @@ public interface ReportingService {
      */
     InventoryAgingReport inventoryAging(Actor actor, long entityId, LocalDate asOf,
                                         int daysSinceLastMovement);
+
+    /**
+     * Reads overdue receivables and payables from Risk for one accessible legal entity.
+     * Source bucket values are retained without conversion or AR/AP netting.
+     *
+     * @param actor selected persona requesting the report
+     * @param entityId accessible legal entity
+     * @param asOf inclusive aging date
+     * @return the exact Risk bucket rows, entity currency context, and separate ledger totals
+     * @throws IllegalArgumentException if the as-of date is missing
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    OverdueBalancesReport overdueBalances(Actor actor, long entityId, LocalDate asOf);
 }

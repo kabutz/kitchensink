@@ -9,6 +9,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -16,6 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Delegates authorized reports to their owning modules within one read snapshot. */
 public class ReportingServiceImpl implements ReportingService {
+    private static final String OVERDUE_LIMITATION_NOTE = "Amounts are producer-reported open balances with no "
+            + "currency conversion. Legacy foreign-currency invoices may exist; AR and AP are shown separately "
+            + "and are not netted.";
     private final PlatformService platform;
     private final AccountingService accounting;
     private final RiskService risk;
@@ -49,6 +53,21 @@ public class ReportingServiceImpl implements ReportingService {
         var entity = platform.legalEntity(actor, entityId);
         var assessment = risk.obsoleteInventory(actor, entityId, asOf, daysSinceLastMovement);
         return new InventoryAgingReport(entity, assessment);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public OverdueBalancesReport overdueBalances(Actor actor, long entityId, LocalDate asOf) {
+        if (asOf == null) {
+            throw new IllegalArgumentException("Choose an inclusive aging as-of date.");
+        }
+        var entity = platform.legalEntity(actor, entityId);
+        var balances = risk.overdue(actor, entityId, asOf);
+        if (balances == null) {
+            throw new IllegalStateException("Risk returned no overdue balance rows.");
+        }
+        return new OverdueBalancesReport(entity, asOf, balances, OVERDUE_LIMITATION_NOTE);
     }
 
     private static void validateDates(LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
