@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-Cross-module status: PROPOSED pending Core, Catalog, Quality, Logistics and Integration review. The persisted BOM, routing and draft work-order services, schemas and module-owned BOM/work-order pages described below are implemented in this module, but remain unregistered APIs pending owner review; no Inventory, Procurement, Quality or Accounting adapter is implemented.
+Cross-module production, genealogy and recall contracts remain PROPOSED pending the applicable domain-owner and Integration decisions. Manufacturing and Quality are registered in the current root Maven/JPMS application and canonical Flyway locations; that registration does not accept any proposed consumer API. The persisted Manufacturing BOM, routing and draft work-order services are implemented, but no production Inventory/Accounting adapter or authoritative genealogy/recall workflow is available.
 
 ## Pure BOM calculation API
 
@@ -104,8 +104,10 @@ These are illustrative deterministic sample rules, not a statistical/industry sa
 
 ## Persisted nonconformance, CAPA and supplier complaint history — issue #161
 
-Status: implemented as a standalone Quality case-history slice. Core
-application/UI registration and explicit Flyway discovery remain pending.
+Status: implemented as a standalone Quality case-history slice and registered
+in the root Maven/JPMS application and canonical Flyway locations. The module
+has no Quality HTTP route; its case/inspection APIs do not create stock
+disposition or recall behavior.
 Issue #362 adds a separate finding-only receipt-inspection API in `V15003`–`V15004`;
 neither slice is a stock-disposition or recall workflow.
 
@@ -122,8 +124,10 @@ Allowed lifecycle paths are documented with rule IDs `QLT-HISTORY-01`–`08` in
 initial status event; permitted transitions append immutable history and share
 the Platform audit transaction. Entity-row locking serializes creation and
 state changes. Literal bounded search and typed detail/history reads are
-entity-scoped. Case/inspection migrations `V15001`–`V15004` remain module-local; the app
-does not yet register Quality or add its explicit Flyway path.
+entity-scoped. Case/inspection migrations `V15001`–`V15004` remain Quality-owned;
+the root app registers Quality and its explicit Flyway path. The existing
+`QualityFlywayRegistrationTest` checks fresh and licensed prior-`V25001` schema
+equivalence. There is still no Quality HTTP route.
 
 `QualityServiceTest` covers case creation/state, retries, concurrency,
 entity/role checks, audit rollback, schema constraints and file restart.
@@ -142,47 +146,61 @@ counts, same-entity authorization and transactional Platform audit.
 `QualityInspectionPlanServiceTest` covers posted/draft/foreign/fractional
 sources, partial/accepted/rejected results, evidence, retries, role/entity
 checks, audit rollback, concurrency, paging, stock invariance and file restart.
-The configured out-of-order migration policy is available, but Quality is not
-in the root module composition or explicit Flyway path; Core must register it
-and verify fresh and previous-`V25001` schema equivalence. There is no Quality
-HTTP route. Findings never release stock or create quarantine; authoritative
-genealogy, trace-to-customer and recall remain unclaimed.
+Quality is registered in the root module composition and Flyway locations.
+`spring.flyway.out-of-order=true` and validation are configured; the existing
+registration test checks fresh and licensed prior-`V25001` histories and
+schema equivalence. Findings never release stock or create quarantine;
+authoritative genealogy, trace-to-customer and recall remain unclaimed.
 
 ## Evidence-backed production genealogy and delivered-lot recall — issue #336
 
 Status: PROPOSED. `docs/agents/manufacturing/quality-recall-contract.md`
 defines future public Manufacturing producer/read contracts and Quality's
-immutable report consumer; the existing `QualityRecallTraceCalculator` remains
-a caller-snapshot preview and is not authoritative. This documentation issue
+immutable report consumer; `QualityRecallTraceCalculator` remains a
+caller-snapshot preview, not authoritative evidence. This documentation issue
 adds no API, migration, adapter, UI or stock behavior.
 
-Manufacturing owns links from actual Inventory component-issue movement lines
-to actual finished-receipt movement lines, keyed by entity/SKU/canonical
-batch-or-serial identity and carrying exact base-unit allocation quantities,
-work-order/run IDs and immutable source events. `WorkOrderMaterial` is only a
-planned BOM snapshot. `WorkOrderService` currently persists drafts/cancellation
-only; Inventory/Fulfillment evidence requirements and the missing Fulfillment
-customer-account lookup are recorded in the proposal. Quality may consume
-public Manufacturing, Inventory and Fulfillment APIs; no reverse edge or
-foreign-table read/write is proposed.
+Manufacturing would own immutable links from actual Inventory component-issue
+lines to actual finished-receipt lines. `WorkOrderMaterial` remains planned BOM
+data; the current `WorkOrderService` persists drafts/cancellation only. The
+Inventory trace snapshot API (#373) and Fulfillment delivered-evidence APIs
+(#374) are already implemented and registered, but no Quality consumer or
+persisted recall report is available. Fulfillment still lacks a return/reversal
+lookup by known production serial, and Inventory's public `issue` Javadoc still
+needs its exact retry/conflict semantics documented.
 
-Reports must prove a same-entity source-to-output trace and a delivered
-Fulfillment event with its local recipient/proof, capture source IDs and
-evidence time, and reject incomplete/unavailable pages rather than presenting
-partial evidence as a complete empty result. Exact report retries and immutable
-historical snapshots are proposed; later returns/reversals do not rewrite an
-earlier report. The worked example, partial-production/converging-path rules,
-owner-labelled Inventory/Fulfillment follow-ups and acceptance tests are
-listed in `quality-recall-contract.md`.
+A future Quality report must retain the separate source snapshot tokens and
+completeness values. Inventory and Fulfillment open their snapshots under
+separate owner locks; a common `asOf` does not prove a global consistent cut.
+Do not claim one cross-module snapshot unless a future Workflow/Core contract
+proves common transaction/isolation semantics and tests source commits between
+token creation and report persistence. The report's exact retry, immutable
+history, partial-production/converging-path examples and future rollback,
+concurrency and idempotency tests are detailed in
+`quality-recall-contract.md`.
 
-Planning must re-audit and split #154 into bounded producer-execution,
-genealogy and cost work if its agreed production scope exceeds 1,000
-production LOC, then attach the merged producer/evidence/migration leaves as
-prerequisites of #162 before readiness. Core/Integration must approve the
-fresh-database and previous-`V25001` migration path before proposed
-`V14005`/`V15005` work is ready. This contract remains PROPOSED until
-Manufacturing, Quality, Logistics and Integration record acceptance in GitHub
-and the implementation leaves are merged.
+Workflow, not Manufacturing, must own the outer cross-module production
+transaction and retry boundary. Manufacturing owns genealogy persistence and
+Inventory owns physical issue/receipt commands. Workflow is not currently
+available in the integrated application; no producer adapter is claimed.
+Quality currently has no direct Maven/JPMS edge to Manufacturing or
+Fulfillment; add both direct public-API dependencies only with an accepted
+Quality consumer implementation.
+
+The current app already registers Manufacturing and Quality and sets
+`spring.flyway.out-of-order=true` with migration validation. Existing module
+registration tests cover Manufacturing `V14001`–`V14004` and Quality
+`V15001`–`V15004` on fresh and licensed prior-`V25001` databases and compare
+the resulting schemas. Do not describe out-of-order discovery as disabled.
+Candidate `V14005`/`V15005` migrations do not exist; Core/Integration must
+verify the exact migration and fresh/upgrade path when implementation is
+assigned. No migration version is approved by this proposal.
+
+Planning must keep #154/#162 blocked until their producer, evidence, cost,
+consumer and migration prerequisites are integrated and reviewed; split the
+producer scope if it exceeds 1,000 production LOC. This contract remains
+PROPOSED until the applicable owners record acceptance and implementation
+leaves are merged.
 
 ## Service warranty, SLA and diagnostic-ticket integration status
 
