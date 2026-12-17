@@ -190,3 +190,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Surveyed integrated public producers at `855dfe3`. Reporting depends only on foundation/platform/accounting/risk; producers exist for overdue AR/AP aging (`RiskService.overdue`), project margin (`ProjectsService.costSummary`, administrator-only, "not accounting profit"), supplier exposure (`RiskService.concentration`, open AP + unreceived PO, not spend), per-ticket service SLA, and unaggregated subscription/quotation data. No public producer exists for sales by channel, inventory turns, OTIF, manufacturing yield, quality defects or workforce utilisation.
 - Owner approved the first two. Published #644 [KS-24-007] overdue AR/AP aging (no new module edge; limitation note for producers' no-FX open balances) and #645 [KS-24-008] project margin (new erp-projects edge, admin-only, per-currency totals), both Integration/ready under #214. They touch the same Reporting registration files additively and must each start from latest master. #218 remains blocked for the other spec-24 reports.
+
+### Release check after #372 merge — 2026-12-17
+
+- Master `245ab3a` (PR #642) integrates the standalone Workflow shipment COGS slice; #372 is closed. Re-read native edges for all blocked leaves: only #207 (Core, Workflow module/app registration) had its last open prerequisite satisfied, and the root `pom.xml`/`erp-app` still do not reference `erp-workflow`, so #207 is promoted to ready.
+- Ten-plus dependents (#208–#211, #375, #379, #398, #401, #378, #406, #625, #32) stay blocked until the registration is merged; several also have other open prerequisites (#361/#377 contract and producer, #364, #397, #144, #30/#31).
+- No other blocked issue has a satisfied native edge. Remaining non-native gates: #254, #218, #531, #396.
