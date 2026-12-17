@@ -4,8 +4,8 @@ gh api --paginate --slurp 'repos/kabutz/kitchensink/issues?state=open&per_page=1
     [.[][] | select(has("pull_request") | not)] as $issues |
     ["AGENT", "READY", "ACTIVE", "BLOCKED", "REVIEW", "TOTAL"],
     (
-        ["core", "finance", "logistics", "manufacturing",
-         "operations", "integration", "qa", "ui"][] as $agent |
+        ["core", "ui", "qa", "finance", "logistics", "manufacturing",
+         "operations", "integration"][] as $agent |
         [$issues[] |
             select(any(.labels[]; .name == ("agent:" + $agent)))
         ] as $owned |
