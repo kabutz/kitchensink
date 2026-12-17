@@ -10,24 +10,40 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.payables.api.PayableInvoice;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayablePayment;
+import org.kitchensink.erp.payables.api.PayablePaymentAllocation;
+import org.kitchensink.erp.payables.api.PayablePaymentReversal;
+import org.kitchensink.erp.payables.api.PayablePaymentStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.payables.api.PaymentProposal;
+import org.kitchensink.erp.payables.api.PaymentProposalLine;
+import org.kitchensink.erp.payables.api.PaymentProposalReservation;
+import org.kitchensink.erp.payables.api.PaymentProposalReservationStatus;
+import org.kitchensink.erp.payables.api.PaymentProposalStatus;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
@@ -42,6 +58,10 @@ import org.kitchensink.erp.treasury.api.BankStatement;
 import org.kitchensink.erp.treasury.api.BankTransfer;
 import org.kitchensink.erp.treasury.api.CashForecast;
 import org.kitchensink.erp.treasury.api.CashForecastLine;
+import org.kitchensink.erp.treasury.api.ExecutablePaymentBatch;
+import org.kitchensink.erp.treasury.api.ExecutablePaymentBatchHistory;
+import org.kitchensink.erp.treasury.api.ExecutablePaymentBatchLine;
+import org.kitchensink.erp.treasury.api.ExecutablePaymentBatchStatus;
 import org.kitchensink.erp.treasury.api.MatchSuggestion;
 import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
@@ -1033,6 +1053,285 @@ public final class JdbcTreasuryService implements TreasuryService {
         return new TreasuryPage<>(batches, page, pageSize, hasNext);
     }
 
+    @Override
+    @Transactional
+    public ExecutablePaymentBatch createExecutablePaymentBatchDraft(
+            Actor actor, long entityId, String reference, String sourceKey, LocalDate paymentDate,
+            List<Long> paymentProposalIds) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = executableCode(reference, 40, "executable batch reference");
+        String key = executableCode(sourceKey, 60, "executable batch source key");
+        LocalDate date = requiredDate(paymentDate, "payment date");
+        List<Long> proposalIds = executableProposalIds(paymentProposalIds);
+
+        ExecutablePaymentBatch existing = findExecutablePaymentBatchBySourceKey(entityId, key);
+        if (existing != null) {
+            if (!sameExecutableBatchPayload(existing, ref, date, proposalIds)) {
+                throw new IllegalArgumentException(
+                        "Executable batch source key already used with a different payload.");
+            }
+            return existing;
+        }
+        if (hasExecutableBatchReference(entityId, ref)) {
+            throw new IllegalArgumentException("Executable batch reference already exists.");
+        }
+
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        String reservationReference = executableReservationReference(key);
+        List<ExecutablePaymentBatchLine> lines = new ArrayList<>();
+        Set<Long> invoiceIds = new HashSet<>();
+        BigDecimal total = ZERO;
+        for (Long proposalId : proposalIds) {
+            ExecutablePaymentBatchLine line = reservedProposalSnapshot(actor, entityId, proposalId,
+                    entity.currency(), reservationReference);
+            for (Long invoiceId : line.invoiceIds()) {
+                if (!invoiceIds.add(invoiceId)) {
+                    throw new IllegalArgumentException(
+                            "An invoice cannot appear in more than one batch proposal.");
+                }
+            }
+            total = moneyExact(total.add(line.amount()), "executable batch total");
+            lines.add(line);
+        }
+        if (total.signum() <= 0) {
+            throw new IllegalArgumentException("Executable batch total must be positive.");
+        }
+
+        long batchId = insertId("INSERT INTO treasury_executable_payment_batch (entity_id, reference, "
+                        + "source_key, payment_date, currency, total_amount, status, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?)",
+                entityId, ref, key, date, entity.currency(), total, actor.id());
+        for (ExecutablePaymentBatchLine line : lines) {
+            jdbc.update("INSERT INTO treasury_executable_payment_batch_line (entity_id, batch_id, "
+                            + "payment_proposal_id, supplier_id, amount, currency) VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, batchId, line.paymentProposalId(), line.supplierId(), line.amount(), line.currency());
+            for (Long invoiceId : line.invoiceIds()) {
+                jdbc.update("INSERT INTO treasury_executable_payment_batch_invoice (entity_id, batch_id, "
+                                + "payment_proposal_id, invoice_id) VALUES (?, ?, ?, ?)",
+                        entityId, batchId, line.paymentProposalId(), invoiceId);
+            }
+        }
+        appendExecutableBatchHistory(entityId, batchId, null, ExecutablePaymentBatchStatus.DRAFT,
+                actor, "Executable payment batch drafted");
+        return loadExecutablePaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional
+    public ExecutablePaymentBatch approveExecutablePaymentBatch(Actor actor, long entityId, long batchId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        ExecutablePaymentBatch batch = lockExecutablePaymentBatch(entityId, batchId);
+        if (batch.status() == ExecutablePaymentBatchStatus.APPROVED) {
+            return batch;
+        }
+        if (batch.status() != ExecutablePaymentBatchStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft executable batch can be approved.");
+        }
+        validateExecutableBatchSources(actor, batch);
+        int changed = jdbc.update("UPDATE treasury_executable_payment_batch SET status = 'APPROVED', "
+                        + "approved_by = ?, approved_at = CURRENT_TIMESTAMP, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'DRAFT' AND version = ?",
+                actor.id(), entityId, batchId, batch.version());
+        requireOneExecutableBatchChange(changed, "Executable batch changed before approval.");
+        appendExecutableBatchHistory(entityId, batchId, batch.status(),
+                ExecutablePaymentBatchStatus.APPROVED, actor, "Executable payment batch approved");
+        return loadExecutablePaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional
+    public ExecutablePaymentBatch cancelExecutablePaymentBatch(Actor actor, long entityId, long batchId,
+                                                                String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String note = text(reason, 240, "cancellation reason");
+        ExecutablePaymentBatch batch = lockExecutablePaymentBatch(entityId, batchId);
+        if (batch.status() == ExecutablePaymentBatchStatus.CANCELLED) {
+            if (!note.equals(batch.cancellationReason())) {
+                throw new IllegalArgumentException(
+                        "Executable batch cancellation already has a different reason.");
+            }
+            return batch;
+        }
+        if (batch.status() != ExecutablePaymentBatchStatus.DRAFT
+                && batch.status() != ExecutablePaymentBatchStatus.APPROVED) {
+            throw new IllegalArgumentException("Only an unexecuted executable batch can be cancelled.");
+        }
+        int changed = jdbc.update("UPDATE treasury_executable_payment_batch SET status = 'CANCELLED', "
+                        + "cancelled_by = ?, cancelled_at = CURRENT_TIMESTAMP, cancellation_reason = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = ? AND version = ?",
+                actor.id(), note, entityId, batchId, batch.status().name(), batch.version());
+        requireOneExecutableBatchChange(changed, "Executable batch changed before cancellation.");
+        appendExecutableBatchHistory(entityId, batchId, batch.status(),
+                ExecutablePaymentBatchStatus.CANCELLED, actor, note);
+        return loadExecutablePaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional
+    public ExecutablePaymentBatch recordExecutablePaymentBatchExecution(
+            Actor actor, long entityId, long batchId, List<ExecutablePaymentBatchLine> results) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        ExecutablePaymentBatch batch = lockExecutablePaymentBatch(entityId, batchId);
+        List<ExecutablePaymentBatchLine> verifiedResults = executableResultLines(results, batch.lines(), false);
+        if (batch.status() == ExecutablePaymentBatchStatus.EXECUTED) {
+            if (!sameExecutableResults(batch.lines(), verifiedResults, false)) {
+                throw new IllegalArgumentException("Executable batch already has different payment results.");
+            }
+            return batch;
+        }
+        if (batch.status() != ExecutablePaymentBatchStatus.APPROVED) {
+            throw new IllegalArgumentException("Only an approved executable batch can record execution.");
+        }
+        for (ExecutablePaymentBatchLine line : verifiedResults) {
+            verifyExecutedBatchLine(actor, entityId, batch, line);
+        }
+        for (ExecutablePaymentBatchLine line : verifiedResults) {
+            int changed = jdbc.update("UPDATE treasury_executable_payment_batch_line SET "
+                            + "payable_payment_id = ?, payment_journal_id = ? WHERE entity_id = ? "
+                            + "AND batch_id = ? AND payment_proposal_id = ? AND payable_payment_id IS NULL",
+                    line.payablePaymentId(), line.paymentJournalId(), entityId, batchId,
+                    line.paymentProposalId());
+            if (changed != 1) {
+                throw new IllegalArgumentException("Executable batch payment result conflicts with saved state.");
+            }
+        }
+        int changed = jdbc.update("UPDATE treasury_executable_payment_batch SET status = 'EXECUTED', "
+                        + "executed_by = ?, executed_at = CURRENT_TIMESTAMP, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'APPROVED' AND version = ?",
+                actor.id(), entityId, batchId, batch.version());
+        requireOneExecutableBatchChange(changed, "Executable batch changed before execution was recorded.");
+        appendExecutableBatchHistory(entityId, batchId, batch.status(),
+                ExecutablePaymentBatchStatus.EXECUTED, actor, "Payables execution results recorded");
+        return loadExecutablePaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional
+    public ExecutablePaymentBatch recordExecutablePaymentBatchReversal(
+            Actor actor, long entityId, long batchId, String reversalReference, LocalDate reversalDate,
+            String reason, List<ExecutablePaymentBatchLine> results) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String reference = executableCode(reversalReference, 40, "reversal reference");
+        LocalDate date = requiredDate(reversalDate, "reversal date");
+        String note = text(reason, 240, "reversal reason");
+        ExecutablePaymentBatch batch = lockExecutablePaymentBatch(entityId, batchId);
+        List<ExecutablePaymentBatchLine> verifiedResults = executableResultLines(results, batch.lines(), true);
+        if (batch.status() == ExecutablePaymentBatchStatus.REVERSED) {
+            if (!reference.equals(batch.reversalReference()) || !date.equals(batch.reversalDate())
+                    || !note.equals(batch.reversalReason())
+                    || !sameExecutableResults(batch.lines(), verifiedResults, true)) {
+                throw new IllegalArgumentException("Executable batch already has different reversal results.");
+            }
+            return batch;
+        }
+        if (batch.status() != ExecutablePaymentBatchStatus.EXECUTED) {
+            throw new IllegalArgumentException("Only an executed executable batch can record reversal.");
+        }
+        if (hasReversalReference(entityId, reference)) {
+            throw new IllegalArgumentException("Executable batch reversal reference already exists.");
+        }
+        for (ExecutablePaymentBatchLine line : verifiedResults) {
+            if (hasActivePaymentMatch(entityId, line.payablePaymentId())) {
+                throw new IllegalArgumentException(
+                        "A payment matched to a bank statement cannot be reversed by this batch.");
+            }
+            verifyReversedBatchLine(actor, entityId, batch, line, date, note);
+        }
+        for (ExecutablePaymentBatchLine line : verifiedResults) {
+            int changed = jdbc.update("UPDATE treasury_executable_payment_batch_line SET "
+                            + "reversal_journal_id = ? WHERE entity_id = ? AND batch_id = ? "
+                            + "AND payment_proposal_id = ? AND payable_payment_id = ? "
+                            + "AND reversal_journal_id IS NULL",
+                    line.reversalJournalId(), entityId, batchId, line.paymentProposalId(),
+                    line.payablePaymentId());
+            if (changed != 1) {
+                throw new IllegalArgumentException("Executable batch reversal result conflicts with saved state.");
+            }
+        }
+        int changed = jdbc.update("UPDATE treasury_executable_payment_batch SET status = 'REVERSED', "
+                        + "reversed_by = ?, reversed_at = CURRENT_TIMESTAMP, reversal_date = ?, "
+                        + "reversal_reference = ?, reversal_reason = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'EXECUTED' AND version = ?",
+                actor.id(), date, reference, note, entityId, batchId, batch.version());
+        requireOneExecutableBatchChange(changed, "Executable batch changed before reversal was recorded.");
+        appendExecutableBatchHistory(entityId, batchId, batch.status(),
+                ExecutablePaymentBatchStatus.REVERSED, actor, note);
+        return loadExecutablePaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ExecutablePaymentBatch executablePaymentBatch(Actor actor, long entityId, long batchId) {
+        authorizeRead(actor, entityId);
+        return loadExecutablePaymentBatch(entityId, batchId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ExecutablePaymentBatch> executablePaymentBatchBySourceKey(
+            Actor actor, long entityId, String sourceKey) {
+        authorizeRead(actor, entityId);
+        String key = executableCode(sourceKey, 60, "executable batch source key");
+        return Optional.ofNullable(findExecutablePaymentBatchBySourceKey(entityId, key));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TreasuryPage<ExecutablePaymentBatch> searchExecutablePaymentBatches(
+            Actor actor, long entityId, String text, ExecutablePaymentBatchStatus status,
+            int page, int size) {
+        authorizeRead(actor, entityId);
+        int pageSize = boundSize(size);
+        int offset = boundPage(page) * pageSize;
+        String needle = like(text);
+        StringBuilder sql = new StringBuilder(
+                "SELECT id FROM treasury_executable_payment_batch WHERE entity_id = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(entityId);
+        if (!needle.isEmpty()) {
+            sql.append("AND (LOWER(reference) LIKE ? OR LOWER(source_key) LIKE ?) ");
+            args.add(needle);
+            args.add(needle);
+        }
+        if (status != null) {
+            sql.append("AND status = ? ");
+            args.add(status.name());
+        }
+        sql.append("ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?");
+        args.add(pageSize + 1);
+        args.add(offset);
+        List<Long> ids = jdbc.query(sql.toString(), (rs, row) -> rs.getLong(1), args.toArray());
+        boolean hasNext = ids.size() > pageSize;
+        if (hasNext) {
+            ids = ids.subList(0, pageSize);
+        }
+        List<ExecutablePaymentBatch> batches = ids.stream()
+                .map(id -> loadExecutablePaymentBatch(entityId, id)).toList();
+        return new TreasuryPage<>(batches, page, pageSize, hasNext);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ExecutablePaymentBatchHistory> executablePaymentBatchHistory(
+            Actor actor, long entityId, long batchId) {
+        authorizeRead(actor, entityId);
+        loadExecutablePaymentBatch(entityId, batchId);
+        return List.copyOf(jdbc.query("SELECT * FROM treasury_executable_payment_batch_history "
+                        + "WHERE entity_id = ? AND batch_id = ? ORDER BY id",
+                (rs, row) -> new ExecutablePaymentBatchHistory(rs.getLong("id"),
+                        rs.getLong("entity_id"), rs.getLong("batch_id"),
+                        rs.getString("from_status") == null ? null
+                                : ExecutablePaymentBatchStatus.valueOf(rs.getString("from_status")),
+                        ExecutablePaymentBatchStatus.valueOf(rs.getString("to_status")),
+                        rs.getString("changed_by"), rs.getTimestamp("changed_at").toInstant(),
+                        rs.getString("reason")), entityId, batchId));
+    }
+
     private PaymentBatch loadPaymentBatch(long entityId, long batchId) {
         List<PaymentBatch> batches = jdbc.query(
                 "SELECT * FROM treasury_payment_batch WHERE entity_id = ? AND id = ?",
@@ -1050,6 +1349,479 @@ public final class JdbcTreasuryService implements TreasuryService {
         PaymentBatch header = batches.getFirst();
         return new PaymentBatch(header.id(), header.entityId(), header.reference(), header.sourceKey(),
                 header.status(), header.createdAt(), paymentIds);
+    }
+
+    private ExecutablePaymentBatch lockExecutablePaymentBatch(long entityId, long batchId) {
+        List<Long> ids = jdbc.query("SELECT id FROM treasury_executable_payment_batch "
+                        + "WHERE entity_id = ? AND id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, batchId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Executable payment batch not found.");
+        }
+        return loadExecutablePaymentBatch(entityId, batchId);
+    }
+
+    private ExecutablePaymentBatch loadExecutablePaymentBatch(long entityId, long batchId) {
+        List<ExecutablePaymentBatch> batches = jdbc.query(
+                "SELECT * FROM treasury_executable_payment_batch WHERE entity_id = ? AND id = ?",
+                (rs, row) -> mapExecutablePaymentBatch(rs), entityId, batchId);
+        if (batches.isEmpty()) {
+            throw new IllegalArgumentException("Executable payment batch not found.");
+        }
+        ExecutablePaymentBatch header = batches.getFirst();
+        List<ExecutablePaymentBatchLine> savedLines = jdbc.query(
+                "SELECT * FROM treasury_executable_payment_batch_line "
+                        + "WHERE entity_id = ? AND batch_id = ? ORDER BY payment_proposal_id",
+                (rs, row) -> new ExecutablePaymentBatchLine(rs.getLong("payment_proposal_id"),
+                        rs.getLong("supplier_id"), List.of(), rs.getBigDecimal("amount"),
+                        rs.getString("currency"), nullableLong(rs, "payable_payment_id"),
+                        nullableLong(rs, "payment_journal_id"), nullableLong(rs, "reversal_journal_id")),
+                entityId, batchId);
+        List<ExecutablePaymentBatchLine> lines = new ArrayList<>();
+        for (ExecutablePaymentBatchLine line : savedLines) {
+            List<Long> invoiceIds = jdbc.query("SELECT invoice_id "
+                            + "FROM treasury_executable_payment_batch_invoice "
+                            + "WHERE entity_id = ? AND batch_id = ? AND payment_proposal_id = ? "
+                            + "ORDER BY invoice_id",
+                    (rs, row) -> rs.getLong(1), entityId, batchId, line.paymentProposalId());
+            lines.add(new ExecutablePaymentBatchLine(line.paymentProposalId(), line.supplierId(), invoiceIds,
+                    line.amount(), line.currency(), line.payablePaymentId(), line.paymentJournalId(),
+                    line.reversalJournalId()));
+        }
+        return new ExecutablePaymentBatch(header.id(), header.entityId(), header.reference(),
+                header.sourceKey(), header.status(), header.paymentDate(), header.currency(),
+                header.totalAmount(), header.createdBy(), header.createdAt(), header.approvedBy(),
+                header.approvedAt(), header.cancelledBy(), header.cancelledAt(), header.cancellationReason(),
+                header.executedBy(), header.executedAt(), header.reversedBy(), header.reversedAt(),
+                header.reversalDate(), header.reversalReference(), header.reversalReason(), header.version(),
+                lines);
+    }
+
+    private ExecutablePaymentBatch mapExecutablePaymentBatch(ResultSet rs) throws SQLException {
+        java.sql.Date reversalDate = rs.getDate("reversal_date");
+        return new ExecutablePaymentBatch(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getString("reference"), rs.getString("source_key"),
+                ExecutablePaymentBatchStatus.valueOf(rs.getString("status")),
+                rs.getDate("payment_date").toLocalDate(), rs.getString("currency"),
+                money(rs.getBigDecimal("total_amount")), rs.getString("created_by"),
+                rs.getTimestamp("created_at").toInstant(), rs.getString("approved_by"),
+                instantOrNull(rs, "approved_at"), rs.getString("cancelled_by"),
+                instantOrNull(rs, "cancelled_at"), rs.getString("cancellation_reason"),
+                rs.getString("executed_by"), instantOrNull(rs, "executed_at"), rs.getString("reversed_by"),
+                instantOrNull(rs, "reversed_at"), reversalDate == null ? null : reversalDate.toLocalDate(),
+                rs.getString("reversal_reference"), rs.getString("reversal_reason"),
+                rs.getLong("version"), List.of());
+    }
+
+    private ExecutablePaymentBatchLine reservedProposalSnapshot(Actor actor, long entityId,
+                                                                 long proposalId, String functionalCurrency,
+                                                                 String reservationReference) {
+        PaymentProposal proposal = payables.paymentProposal(actor, entityId, proposalId);
+        if (proposal.status() != PaymentProposalStatus.DRAFT
+                || !functionalCurrency.equals(proposal.currency()) || proposal.lines().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Executable batches require a draft proposal in the entity's functional currency.");
+        }
+        Map<Long, BigDecimal> invoiceAmounts = new TreeMap<>();
+        Set<Long> suppliers = new HashSet<>();
+        BigDecimal total = ZERO;
+        for (PaymentProposalLine proposalLine : proposal.lines()) {
+            BigDecimal amount = positiveMoney(proposalLine.amount(), "proposal invoice amount");
+            if (invoiceAmounts.putIfAbsent(proposalLine.invoiceId(), amount) != null) {
+                throw new IllegalArgumentException("Payment proposal contains a duplicate invoice.");
+            }
+            suppliers.add(proposalLine.supplierId());
+            total = moneyExact(total.add(amount), "proposal total");
+            PayableInvoice invoice = payables.invoice(actor, entityId, proposalLine.invoiceId());
+            if (invoice.status() != PayableInvoiceStatus.POSTED || invoice.disputed()
+                    || !functionalCurrency.equals(invoice.currency())
+                    || invoice.supplierId() != proposalLine.supplierId()
+                    || invoice.openBalance().compareTo(amount) != 0) {
+                throw new IllegalArgumentException(
+                        "Payment proposal invoice is disputed, stale, unposted, or outside the batch currency.");
+            }
+        }
+        if (suppliers.size() != 1 || (proposal.supplierId() != null
+                && !suppliers.contains(proposal.supplierId()))) {
+            throw new IllegalArgumentException("Executable batches require single-supplier proposals.");
+        }
+        BigDecimal proposalTotal = positiveMoney(proposal.totalAmount(), "proposal total");
+        if (proposalTotal.compareTo(total) != 0) {
+            throw new IllegalArgumentException("Payment proposal total does not match its invoice lines.");
+        }
+        PaymentProposalReservation reservation = payables.paymentProposalReservation(actor, entityId, proposalId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment proposal has no batch reservation."));
+        List<Long> invoiceIds = List.copyOf(invoiceAmounts.keySet());
+        if (reservation.status() != PaymentProposalReservationStatus.RESERVED
+                || !reservationReference.equals(reservation.reservationReference())
+                || !sortedIds(reservation.invoiceIds()).equals(invoiceIds)) {
+            throw new IllegalArgumentException("Payment proposal reservation does not match this batch.");
+        }
+        return new ExecutablePaymentBatchLine(proposalId, suppliers.iterator().next(), invoiceIds,
+                proposalTotal, proposal.currency(), null, null, null);
+    }
+
+    private void validateExecutableBatchSources(Actor actor, ExecutablePaymentBatch batch) {
+        LegalEntity entity = platform.legalEntity(actor, batch.entityId());
+        if (!entity.currency().equals(batch.currency())) {
+            throw new IllegalArgumentException("Executable batch currency differs from the entity currency.");
+        }
+        String reservationReference = executableReservationReference(batch.sourceKey());
+        Set<Long> invoiceIds = new HashSet<>();
+        BigDecimal total = ZERO;
+        for (ExecutablePaymentBatchLine line : batch.lines()) {
+            ExecutablePaymentBatchLine current = reservedProposalSnapshot(actor, batch.entityId(),
+                    line.paymentProposalId(), batch.currency(), reservationReference);
+            if (!sameSourceLine(line, current)) {
+                throw new IllegalArgumentException("Payment proposal source changed after batch creation.");
+            }
+            for (Long invoiceId : current.invoiceIds()) {
+                if (!invoiceIds.add(invoiceId)) {
+                    throw new IllegalArgumentException(
+                            "An invoice cannot appear in more than one batch proposal.");
+                }
+            }
+            total = moneyExact(total.add(current.amount()), "executable batch total");
+        }
+        if (total.compareTo(batch.totalAmount()) != 0) {
+            throw new IllegalArgumentException("Executable batch total differs from its source proposals.");
+        }
+    }
+
+    private boolean sameExecutableBatchPayload(ExecutablePaymentBatch batch, String reference,
+                                                LocalDate paymentDate, List<Long> proposalIds) {
+        return batch.reference().equals(reference) && batch.paymentDate().equals(paymentDate)
+                && batch.lines().stream().map(ExecutablePaymentBatchLine::paymentProposalId)
+                .toList().equals(proposalIds);
+    }
+
+    private List<Long> executableProposalIds(List<Long> proposalIds) {
+        if (proposalIds == null || proposalIds.isEmpty() || proposalIds.size() > 50) {
+            throw new IllegalArgumentException("An executable batch must contain 1–50 proposals.");
+        }
+        Set<Long> unique = new HashSet<>();
+        for (Long proposalId : proposalIds) {
+            if (proposalId == null || proposalId < 1 || !unique.add(proposalId)) {
+                throw new IllegalArgumentException("Executable batch proposal IDs must be positive and distinct.");
+            }
+        }
+        return unique.stream().sorted().toList();
+    }
+
+    private List<Long> sortedIds(List<Long> ids) {
+        if (ids == null || ids.stream().anyMatch(id -> id == null || id < 1)) {
+            throw new IllegalArgumentException("Identifiers must be positive.");
+        }
+        return ids.stream().sorted().toList();
+    }
+
+    private boolean sameSourceLine(ExecutablePaymentBatchLine left, ExecutablePaymentBatchLine right) {
+        return left.paymentProposalId() == right.paymentProposalId()
+                && left.supplierId() == right.supplierId()
+                && sortedIds(left.invoiceIds()).equals(sortedIds(right.invoiceIds()))
+                && left.amount().compareTo(right.amount()) == 0
+                && left.currency().equals(right.currency());
+    }
+
+    private String executableReservationReference(String sourceKey) {
+        return "TREASURY-PB-" + sourceKey;
+    }
+
+    private String executableCode(String value, int max, String label) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(label + " is required.");
+        }
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        if (normalized.length() > max || !normalized.matches("[A-Z0-9][A-Z0-9_-]*")) {
+            throw new IllegalArgumentException(label + " must use a valid code of at most " + max + " characters.");
+        }
+        return normalized;
+    }
+
+    private List<ExecutablePaymentBatchLine> executableResultLines(
+            List<ExecutablePaymentBatchLine> results, List<ExecutablePaymentBatchLine> sourceLines,
+            boolean reversal) {
+        if (results == null || results.size() != sourceLines.size()) {
+            throw new IllegalArgumentException("Every executable batch proposal requires exactly one result.");
+        }
+        Map<Long, ExecutablePaymentBatchLine> byProposal = new HashMap<>();
+        for (ExecutablePaymentBatchLine result : results) {
+            if (result == null || result.paymentProposalId() < 1
+                    || byProposal.putIfAbsent(result.paymentProposalId(), result) != null) {
+                throw new IllegalArgumentException("Executable batch result proposal IDs must be distinct.");
+            }
+        }
+        List<ExecutablePaymentBatchLine> ordered = new ArrayList<>();
+        for (ExecutablePaymentBatchLine source : sourceLines) {
+            ExecutablePaymentBatchLine result = byProposal.remove(source.paymentProposalId());
+            if (result == null || !sameSourceLine(source, result)
+                    || result.payablePaymentId() == null || result.payablePaymentId() < 1
+                    || result.paymentJournalId() == null || result.paymentJournalId() < 1) {
+                throw new IllegalArgumentException("Executable batch result does not match its proposal snapshot.");
+            }
+            if (reversal) {
+                if (!Objects.equals(source.payablePaymentId(), result.payablePaymentId())
+                        || !Objects.equals(source.paymentJournalId(), result.paymentJournalId())
+                        || result.reversalJournalId() == null || result.reversalJournalId() < 1) {
+                    throw new IllegalArgumentException("Executable batch reversal result does not match payment.");
+                }
+            } else if (result.reversalJournalId() != null) {
+                throw new IllegalArgumentException("Execution results cannot contain reversal journals.");
+            }
+            ordered.add(result);
+        }
+        if (!byProposal.isEmpty()) {
+            throw new IllegalArgumentException("Executable batch result contains an unknown proposal.");
+        }
+        return List.copyOf(ordered);
+    }
+
+    private boolean sameExecutableResults(List<ExecutablePaymentBatchLine> saved,
+                                          List<ExecutablePaymentBatchLine> requested,
+                                          boolean reversal) {
+        if (saved.size() != requested.size()) {
+            return false;
+        }
+        for (int index = 0; index < saved.size(); index++) {
+            ExecutablePaymentBatchLine left = saved.get(index);
+            ExecutablePaymentBatchLine right = requested.get(index);
+            if (!sameSourceLine(left, right)
+                    || !Objects.equals(left.payablePaymentId(), right.payablePaymentId())
+                    || !Objects.equals(left.paymentJournalId(), right.paymentJournalId())
+                    || (reversal && !Objects.equals(left.reversalJournalId(), right.reversalJournalId()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void verifyExecutedBatchLine(Actor actor, long entityId, ExecutablePaymentBatch batch,
+                                         ExecutablePaymentBatchLine result) {
+        PaymentProposal proposal = payables.paymentProposal(actor, entityId, result.paymentProposalId());
+        if (proposal.status() != PaymentProposalStatus.EXECUTED
+                || !Objects.equals(proposal.paymentId(), result.payablePaymentId())) {
+            throw new IllegalArgumentException("Payables has no matching executed proposal result.");
+        }
+        Map<Long, BigDecimal> invoiceAmounts = proposalInvoiceAmounts(entityId, proposal, result);
+        verifyReservation(actor, entityId, batch, result, PaymentProposalReservationStatus.CONSUMED);
+        verifyInvoices(actor, entityId, result, invoiceAmounts, false);
+
+        PayablePayment payment = payables.payment(actor, entityId, result.payablePaymentId());
+        if (payment.supplierId() != result.supplierId()
+                || payment.entityId() != entityId || payment.id() != result.payablePaymentId()
+                || payment.status() != PayablePaymentStatus.ALLOCATED
+                || payment.amount().compareTo(result.amount()) != 0
+                || payment.allocatedAmount().compareTo(result.amount()) != 0
+                || payment.remainingAmount().signum() != 0
+                || !payment.currency().equals(result.currency())
+                || !payment.paymentDate().equals(batch.paymentDate())
+                || !Objects.equals(payment.journalId(), result.paymentJournalId())
+                || !sameAmounts(invoiceAmounts, paymentAllocationAmounts(payment.allocations()))) {
+            throw new IllegalArgumentException("Payables payment or allocations do not match the proposal result.");
+        }
+        JournalEntry journal = accounting.journal(actor, entityId, result.paymentJournalId());
+        if (journal.entityId() != entityId || journal.status() != JournalStatus.POSTED
+                || journal.id() != result.paymentJournalId()
+                || !journal.journalDate().equals(batch.paymentDate())
+                || !"SUPPLIER-PAYMENT".equals(journal.sourceType())
+                || !payment.reference().equals(journal.sourceReference())) {
+            throw new IllegalArgumentException("Payables payment journal is not a matching posted entry.");
+        }
+    }
+
+    private void verifyReversedBatchLine(Actor actor, long entityId, ExecutablePaymentBatch batch,
+                                         ExecutablePaymentBatchLine result, LocalDate reversalDate,
+                                         String reason) {
+        PaymentProposal proposal = payables.paymentProposal(actor, entityId, result.paymentProposalId());
+        if (proposal.status() != PaymentProposalStatus.REVERSED
+                || !Objects.equals(proposal.paymentId(), result.payablePaymentId())) {
+            throw new IllegalArgumentException("Payables has no matching reversed proposal result.");
+        }
+        Map<Long, BigDecimal> invoiceAmounts = proposalInvoiceAmounts(entityId, proposal, result);
+        verifyReservation(actor, entityId, batch, result, PaymentProposalReservationStatus.CONSUMED);
+        verifyInvoices(actor, entityId, result, invoiceAmounts, true);
+
+        PayablePayment payment = payables.payment(actor, entityId, result.payablePaymentId());
+        if (payment.supplierId() != result.supplierId()
+                || payment.entityId() != entityId || payment.id() != result.payablePaymentId()
+                || payment.status() != PayablePaymentStatus.ALLOCATED
+                || payment.amount().compareTo(result.amount()) != 0
+                || !payment.currency().equals(result.currency())
+                || !payment.paymentDate().equals(batch.paymentDate())
+                || !Objects.equals(payment.journalId(), result.paymentJournalId())
+                || !sameAmounts(invoiceAmounts, paymentAllocationAmounts(payment.allocations()))) {
+            throw new IllegalArgumentException("Reversed Payables payment does not match the batch snapshot.");
+        }
+        PayablePaymentReversal reversal = payables.paymentProposalReversal(actor, entityId,
+                        result.paymentProposalId())
+                .orElseThrow(() -> new IllegalArgumentException("Payables reversal evidence is missing."));
+        String payablesReference = "PB-REV-" + result.paymentProposalId();
+        if (reversal.payablePaymentId() != result.payablePaymentId()
+                || reversal.originalJournalId() != result.paymentJournalId()
+                || reversal.reversalJournalId() != result.reversalJournalId()
+                || !reversal.reversalDate().equals(reversalDate)
+                || !reversal.reference().equals(payablesReference)
+                || reversal.entityId() != entityId || reversal.proposalId() != result.paymentProposalId()
+                || !reversal.reason().equals(reason)
+                || !sameAmounts(invoiceAmounts, allocationReversalAmounts(reversal))) {
+            throw new IllegalArgumentException("Payables reversal evidence does not match the batch request.");
+        }
+        JournalEntry originalJournal = accounting.journal(actor, entityId, result.paymentJournalId());
+        JournalEntry reversalJournal = accounting.journal(actor, entityId, result.reversalJournalId());
+        if (originalJournal.id() != result.paymentJournalId() || originalJournal.entityId() != entityId
+                || originalJournal.status() != JournalStatus.REVERSED
+                || !Objects.equals(originalJournal.reversedById(), result.reversalJournalId())
+                || reversalJournal.entityId() != entityId
+                || reversalJournal.id() != result.reversalJournalId()
+                || reversalJournal.status() != JournalStatus.POSTED
+                || !Objects.equals(reversalJournal.reversalOfId(), result.paymentJournalId())
+                || !reversalJournal.journalDate().equals(reversalDate)
+                || !reversalJournal.reference().equals(payablesReference)
+                || !"REVERSAL".equals(reversalJournal.sourceType())
+                || !("JOURNAL-" + result.paymentJournalId()).equals(reversalJournal.sourceReference())) {
+            throw new IllegalArgumentException("Accounting reversal journal does not match Payables evidence.");
+        }
+    }
+
+    private Map<Long, BigDecimal> proposalInvoiceAmounts(long entityId, PaymentProposal proposal,
+                                                         ExecutablePaymentBatchLine source) {
+        if (proposal.entityId() != entityId || !proposal.currency().equals(source.currency())) {
+            throw new IllegalArgumentException("Payment proposal does not match the batch entity or currency.");
+        }
+        Map<Long, BigDecimal> amounts = new TreeMap<>();
+        Set<Long> suppliers = new HashSet<>();
+        BigDecimal total = ZERO;
+        for (PaymentProposalLine line : proposal.lines()) {
+            BigDecimal amount = positiveMoney(line.amount(), "proposal invoice amount");
+            if (amounts.putIfAbsent(line.invoiceId(), amount) != null) {
+                throw new IllegalArgumentException("Payment proposal contains a duplicate invoice.");
+            }
+            suppliers.add(line.supplierId());
+            total = moneyExact(total.add(amount), "proposal total");
+        }
+        if (proposal.lines().isEmpty() || suppliers.size() != 1
+                || suppliers.iterator().next() != source.supplierId()
+                || (proposal.supplierId() != null && proposal.supplierId() != source.supplierId())
+                || !List.copyOf(amounts.keySet()).equals(sortedIds(source.invoiceIds()))
+                || total.compareTo(source.amount()) != 0
+                || positiveMoney(proposal.totalAmount(), "proposal total").compareTo(source.amount()) != 0) {
+            throw new IllegalArgumentException("Payment proposal lines differ from the batch source snapshot.");
+        }
+        return amounts;
+    }
+
+    private void verifyReservation(Actor actor, long entityId, ExecutablePaymentBatch batch,
+                                   ExecutablePaymentBatchLine source,
+                                   PaymentProposalReservationStatus expectedStatus) {
+        PaymentProposalReservation reservation = payables.paymentProposalReservation(actor, entityId,
+                        source.paymentProposalId())
+                .orElseThrow(() -> new IllegalArgumentException("Payables proposal reservation is missing."));
+        if (reservation.entityId() != entityId || reservation.proposalId() != source.paymentProposalId()
+                || reservation.status() != expectedStatus
+                || !reservation.reservationReference().equals(executableReservationReference(batch.sourceKey()))
+                || !sortedIds(reservation.invoiceIds()).equals(sortedIds(source.invoiceIds()))) {
+            throw new IllegalArgumentException("Payables reservation does not match the batch result.");
+        }
+    }
+
+    private void verifyInvoices(Actor actor, long entityId, ExecutablePaymentBatchLine source,
+                                Map<Long, BigDecimal> invoiceAmounts, boolean reopenedAfterReversal) {
+        for (Map.Entry<Long, BigDecimal> entry : invoiceAmounts.entrySet()) {
+            PayableInvoice invoice = payables.invoice(actor, entityId, entry.getKey());
+            BigDecimal expectedBalance = reopenedAfterReversal ? entry.getValue() : ZERO;
+            if (invoice.status() != PayableInvoiceStatus.POSTED || invoice.disputed()
+                    || invoice.supplierId() != source.supplierId()
+                    || !invoice.currency().equals(source.currency())
+                    || invoice.openBalance().compareTo(expectedBalance) != 0) {
+                throw new IllegalArgumentException("Payables invoice state does not match the payment result.");
+            }
+        }
+    }
+
+    private Map<Long, BigDecimal> paymentAllocationAmounts(List<PayablePaymentAllocation> allocations) {
+        Map<Long, BigDecimal> amounts = new TreeMap<>();
+        for (PayablePaymentAllocation allocation : allocations) {
+            BigDecimal amount = positiveMoney(allocation.amount(), "payment allocation amount");
+            if (amounts.putIfAbsent(allocation.invoiceId(), amount) != null) {
+                throw new IllegalArgumentException("Payables payment contains duplicate invoice allocations.");
+            }
+        }
+        return amounts;
+    }
+
+    private Map<Long, BigDecimal> allocationReversalAmounts(PayablePaymentReversal reversal) {
+        Map<Long, BigDecimal> amounts = new TreeMap<>();
+        for (var allocation : reversal.allocationReversals()) {
+            BigDecimal amount = positiveMoney(allocation.amount(), "payment allocation reversal amount");
+            if (amounts.putIfAbsent(allocation.invoiceId(), amount) != null) {
+                throw new IllegalArgumentException("Payables reversal contains duplicate invoice allocations.");
+            }
+        }
+        return amounts;
+    }
+
+    private boolean sameAmounts(Map<Long, BigDecimal> left, Map<Long, BigDecimal> right) {
+        if (!left.keySet().equals(right.keySet())) {
+            return false;
+        }
+        for (Long key : left.keySet()) {
+            if (left.get(key).compareTo(right.get(key)) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean hasActivePaymentMatch(long entityId, long paymentId) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM treasury_match_link l "
+                + "JOIN treasury_match_group g ON g.entity_id = l.entity_id AND g.id = l.match_group_id "
+                + "WHERE l.entity_id = ? AND l.target_type = 'PAYABLE_PAYMENT' AND l.target_id = ? "
+                + "AND g.status = 'ACTIVE'", Integer.class, entityId, paymentId);
+        return count != null && count > 0;
+    }
+
+    private Long nullableLong(ResultSet rs, String column) throws SQLException {
+        return rs.getObject(column) == null ? null : rs.getLong(column);
+    }
+
+    private Instant instantOrNull(ResultSet rs, String column) throws SQLException {
+        java.sql.Timestamp timestamp = rs.getTimestamp(column);
+        return timestamp == null ? null : timestamp.toInstant();
+    }
+
+    private ExecutablePaymentBatch findExecutablePaymentBatchBySourceKey(long entityId, String sourceKey) {
+        List<Long> ids = jdbc.query("SELECT id FROM treasury_executable_payment_batch "
+                        + "WHERE entity_id = ? AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, sourceKey);
+        return ids.isEmpty() ? null : loadExecutablePaymentBatch(entityId, ids.getFirst());
+    }
+
+    private boolean hasExecutableBatchReference(long entityId, String reference) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM treasury_executable_payment_batch "
+                + "WHERE entity_id = ? AND reference = ?", Integer.class, entityId, reference);
+        return count != null && count > 0;
+    }
+
+    private boolean hasReversalReference(long entityId, String reference) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM treasury_executable_payment_batch "
+                + "WHERE entity_id = ? AND reversal_reference = ?", Integer.class, entityId, reference);
+        return count != null && count > 0;
+    }
+
+    private void appendExecutableBatchHistory(long entityId, long batchId,
+                                              ExecutablePaymentBatchStatus fromStatus,
+                                              ExecutablePaymentBatchStatus toStatus,
+                                              Actor actor, String reason) {
+        jdbc.update("INSERT INTO treasury_executable_payment_batch_history (entity_id, batch_id, "
+                        + "from_status, to_status, changed_by, reason) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, batchId, fromStatus == null ? null : fromStatus.name(), toStatus.name(),
+                actor.id(), reason);
+    }
+
+    private void requireOneExecutableBatchChange(int changed, String message) {
+        if (changed != 1) {
+            throw new IllegalArgumentException(message);
+        }
     }
 
     private List<ParsedLine> parseCsv(String csvContent, String bankCurrency) {

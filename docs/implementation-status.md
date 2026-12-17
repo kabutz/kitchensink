@@ -44,7 +44,7 @@ is not a production security boundary or an ERP feature baseline.
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary. Issue #569 adds a fail-closed functional-currency check for new invoice and payment journals while retaining foreign draft visibility and exact payment retries; all 46 selected Payables tests and the module package pass. No FX conversion is implemented, historical foreign-currency corrections remain separate, and no Payables-specific packaged/restart test exists; see Finance handoff. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Issue #557 rejects new invoice/payment journals outside the entity's functional currency while preserving drafts and exact retries; all 44 Receivables tests and the targeted packaged Sales restart pass. Risk FX tests use explicit legacy-record fixtures; no Risk production code changed. JaCoCo baseline remains 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. No FX conversion or historical correction was added; shared Workflow and Treasury statement reconciliation remain open. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
-| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
+| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #144 adds an additive Treasury-owned executable payment-batch lifecycle through V13003 while preserving legacy immediate-`SETTLED` reference batches; Payables continues to own reservation/payment/reversal effects and Workflow owns orchestration. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. 24 Risk tests pass; module coverage is 83.16% line / 83.61% branch; internal is 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. Issue #201 adds opt-in mitigation approval history and ordered, idempotent scenario comparison history through V22003; 27 focused Risk tests, file-backed restart, and all 19 packaged `DistributionIT` tests pass. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
@@ -60,6 +60,29 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting now has an accepted read-only ledger dashboard contract and a standalone first-service implementation, but remains outside root/app registration pending Core issue #360. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Treasury executable payment-batch lifecycle — issue #144 — 2026-12-17
+
+Treasury now persists an additive executable-batch lifecycle, immutable proposal
+and invoice snapshots, entity-scoped source keys, transition history, and verified
+payment/reversal result identifiers through `V13003`. Drafts require matching
+Payables reservations; Treasury does not reserve proposals or create Payables or
+Accounting effects. Workflow retains transaction ownership for reservation and
+execution/reversal orchestration. The legacy immediate-`SETTLED` reference-batch
+API remains unchanged.
+
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 21 tests with 0 failures,
+errors, or skips. `scripts/check-licenses.sh` inspected 1,634 files with 0 errors;
+`git diff --check` passed. Packaged `DistributionIT` ran all 23 tests, including
+`treasuryPartialTransferReconciliationPersistsAcrossPackagedRestart`, with no
+behavioral assertion failures; its `@AfterAll` coverage check failed at 79.83%
+line coverage against the 80% floor because only Treasury unit tests were selected.
+A standard reactor run stopped earlier in untouched `erp-app` tests:
+`ModuleRegistrationConsistencyTest` found an undocumented `erp-reporting` →
+`erp-risk` dependency, and `ServiceFlywayRegistrationTest` found migration
+`V16008` beyond its expected range. No passing full packaged coverage result is
+claimed.
 
 ### Payables functional-currency posting guard — issue #569 — 2026-12-16
 

@@ -24,6 +24,7 @@ import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.payables.api.ExpenseLineRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -36,6 +37,8 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.treasury.api.BankChargeStatus;
 import org.kitchensink.erp.treasury.api.BankTransfer;
 import org.kitchensink.erp.treasury.api.CashForecast;
+import org.kitchensink.erp.treasury.api.ExecutablePaymentBatchLine;
+import org.kitchensink.erp.treasury.api.ExecutablePaymentBatchStatus;
 import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
 import org.kitchensink.erp.treasury.api.StatementCsvPreview;
@@ -1167,6 +1170,167 @@ class TreasuryServiceTest {
         assertThrows(IllegalArgumentException.class, () -> treasury.forecast(VIEWER, 1, DATE, 366));
     }
 
+    /** New executable batches require the exact reservation and retain source-key idempotency. */
+    @Test
+    void executablePaymentBatchDraftIsReservationBoundAndIdempotent() {
+        String sourceKey = "TR-PB-DRAFT-" + suffix;
+        long proposalId = createPostedExpenseProposal("DRAFT", supplierId);
+        assertThrows(IllegalArgumentException.class, () -> treasury.createExecutablePaymentBatchDraft(
+                ADMIN, 1, "TR-PB-REF-" + suffix, sourceKey, DATE, List.of(proposalId)));
+
+        payables.reservePaymentProposalForBatch(ADMIN, 1, proposalId, "TREASURY-PB-" + sourceKey);
+        var draft = treasury.createExecutablePaymentBatchDraft(ADMIN, 1, "TR-PB-REF-" + suffix,
+                sourceKey, DATE, List.of(proposalId));
+        assertEquals(ExecutablePaymentBatchStatus.DRAFT, draft.status());
+        assertEquals(new BigDecimal("120.00"), draft.totalAmount());
+        assertEquals(List.of(proposalId), draft.lines().stream()
+                .map(ExecutablePaymentBatchLine::paymentProposalId).toList());
+        assertEquals(draft, treasury.createExecutablePaymentBatchDraft(ADMIN, 1,
+                "TR-PB-REF-" + suffix, sourceKey, DATE, List.of(proposalId)));
+        assertEquals(draft, treasury.executablePaymentBatchBySourceKey(VIEWER, 1, sourceKey).orElseThrow());
+        assertEquals(1, treasury.searchExecutablePaymentBatches(VIEWER, 1, "draft",
+                ExecutablePaymentBatchStatus.DRAFT, 0, 10).entries().size());
+        assertEquals(ExecutablePaymentBatchStatus.DRAFT,
+                treasury.executablePaymentBatchHistory(VIEWER, 1, draft.id()).getFirst().toStatus());
+        assertThrows(IllegalArgumentException.class, () -> treasury.createExecutablePaymentBatchDraft(
+                ADMIN, 1, "TR-PB-REF-" + suffix, sourceKey, DATE.plusDays(1), List.of(proposalId)));
+        assertThrows(SecurityException.class, () -> treasury.createExecutablePaymentBatchDraft(
+                VIEWER, 1, "TR-PB-VIEWER-" + suffix, "TR-PB-VIEWER-" + suffix, DATE, List.of(proposalId)));
+
+        platform.createLegalEntity(ADMIN, "TR-PB-OTHER-" + suffix, "Treasury batch other entity", "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("TR-PB-OTHER-" + suffix)).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.executablePaymentBatch(ADMIN, otherEntityId, draft.id()));
+    }
+
+    /** Cancellation is terminal, keeps a reason, and leaves reservation release to Workflow. */
+    @Test
+    void executablePaymentBatchCancellationIsTerminalAndRecordsHistory() {
+        String sourceKey = "TR-PB-CANCEL-" + suffix;
+        long proposalId = createReservedExpenseProposal("CANCEL", supplierId, sourceKey);
+        var draft = treasury.createExecutablePaymentBatchDraft(ADMIN, 1,
+                "TR-PB-CANCEL-REF-" + suffix, sourceKey, DATE, List.of(proposalId));
+
+        var cancelled = treasury.cancelExecutablePaymentBatch(ADMIN, 1, draft.id(), "Payment withdrawn");
+        assertEquals(ExecutablePaymentBatchStatus.CANCELLED, cancelled.status());
+        assertEquals(cancelled, treasury.cancelExecutablePaymentBatch(
+                ADMIN, 1, draft.id(), "Payment withdrawn"));
+        assertEquals("RESERVED", payables.paymentProposalReservation(ADMIN, 1, proposalId)
+                .orElseThrow().status().name());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.cancelExecutablePaymentBatch(ADMIN, 1, draft.id(), "Different reason"));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.approveExecutablePaymentBatch(ADMIN, 1, draft.id()));
+        assertEquals(cancelled, treasury.createExecutablePaymentBatchDraft(ADMIN, 1,
+                "TR-PB-CANCEL-REF-" + suffix, sourceKey, DATE, List.of(proposalId)));
+        payables.releasePaymentProposalReservation(ADMIN, 1, proposalId,
+                "TREASURY-PB-" + sourceKey, "Workflow cancellation cleanup");
+        assertEquals(List.of(ExecutablePaymentBatchStatus.DRAFT, ExecutablePaymentBatchStatus.CANCELLED),
+                treasury.executablePaymentBatchHistory(VIEWER, 1, draft.id()).stream()
+                        .map(event -> event.toStatus()).toList());
+    }
+
+    /** Treasury records only complete verified Payables results and exact retries are no-ops. */
+    @Test
+    void executablePaymentBatchRecordsExecutionAndReversal() {
+        String sourceKey = "TR-PB-EXEC-" + suffix;
+        long firstProposalId = createReservedExpenseProposal("EXEC-A", supplierId, sourceKey);
+        long secondProposalId = createReservedExpenseProposal("EXEC-B", supplierId, sourceKey);
+        var draft = treasury.createExecutablePaymentBatchDraft(ADMIN, 1,
+                "TR-PB-EXEC-REF-" + suffix, sourceKey, DATE, List.of(secondProposalId, firstProposalId));
+        var approved = treasury.approveExecutablePaymentBatch(ADMIN, 1, draft.id());
+        assertEquals(approved, treasury.approveExecutablePaymentBatch(ADMIN, 1, draft.id()));
+        List<ExecutablePaymentBatchLine> executionResults = draft.lines().stream().map(line -> {
+            var payment = payables.executeReservedPaymentProposal(ADMIN, 1, line.paymentProposalId(),
+                    "TREASURY-PB-" + sourceKey, DATE);
+            return new ExecutablePaymentBatchLine(line.paymentProposalId(), line.supplierId(),
+                    line.invoiceIds(), line.amount(), line.currency(), payment.id(), payment.journalId(), null);
+        }).toList();
+        ExecutablePaymentBatchLine lastResult = executionResults.getLast();
+        var invalidLastResult = new ExecutablePaymentBatchLine(lastResult.paymentProposalId(),
+                lastResult.supplierId(), lastResult.invoiceIds(), lastResult.amount(), lastResult.currency(),
+                lastResult.payablePaymentId(), lastResult.paymentJournalId() + 1, null);
+        List<ExecutablePaymentBatchLine> incompleteResults = executionResults.size() == 1
+                ? List.of(invalidLastResult)
+                : List.of(executionResults.getFirst(), invalidLastResult);
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordExecutablePaymentBatchExecution(
+                ADMIN, 1, draft.id(), incompleteResults));
+        var unchanged = treasury.executablePaymentBatch(VIEWER, 1, draft.id());
+        assertEquals(ExecutablePaymentBatchStatus.APPROVED, unchanged.status());
+        assertTrue(unchanged.lines().stream().allMatch(line -> line.payablePaymentId() == null));
+        var executed = treasury.recordExecutablePaymentBatchExecution(ADMIN, 1, draft.id(), executionResults);
+        assertEquals(ExecutablePaymentBatchStatus.EXECUTED, executed.status());
+        assertEquals(executed, treasury.recordExecutablePaymentBatchExecution(
+                ADMIN, 1, draft.id(), executionResults));
+        ExecutablePaymentBatchLine firstResult = executionResults.getFirst();
+        var alteredResult = new ExecutablePaymentBatchLine(firstResult.paymentProposalId(),
+                firstResult.supplierId(), firstResult.invoiceIds(), firstResult.amount(), firstResult.currency(),
+                firstResult.payablePaymentId() + 1, firstResult.paymentJournalId(), null);
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordExecutablePaymentBatchExecution(
+                ADMIN, 1, draft.id(), List.of(alteredResult, executionResults.get(1))));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.cancelExecutablePaymentBatch(ADMIN, 1, draft.id(), "Too late"));
+
+        String reversalReference = "TR-PB-REV-" + suffix;
+        String reversalReason = "Correct supplier payment";
+        List<ExecutablePaymentBatchLine> reversalResults = executed.lines().stream().map(line -> {
+            var reversal = payables.reverseExecutedPaymentProposal(ADMIN, 1, line.paymentProposalId(),
+                    line.payablePaymentId(), "TREASURY-PB-" + sourceKey, DATE, reversalReason);
+            return new ExecutablePaymentBatchLine(line.paymentProposalId(), line.supplierId(),
+                    line.invoiceIds(), line.amount(), line.currency(), line.payablePaymentId(),
+                    line.paymentJournalId(), reversal.reversalJournalId());
+        }).toList();
+        var reversed = treasury.recordExecutablePaymentBatchReversal(ADMIN, 1, draft.id(),
+                reversalReference, DATE, reversalReason, reversalResults);
+        assertEquals(ExecutablePaymentBatchStatus.REVERSED, reversed.status());
+        assertEquals(reversed, treasury.recordExecutablePaymentBatchReversal(ADMIN, 1, draft.id(),
+                reversalReference, DATE, reversalReason, reversalResults));
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordExecutablePaymentBatchReversal(
+                ADMIN, 1, draft.id(), reversalReference, DATE, "Different reason", reversalResults));
+        assertTrue(reversed.lines().stream().allMatch(line -> line.reversalJournalId() != null));
+        assertEquals(new BigDecimal("120.00"), payables.invoice(VIEWER, 1,
+                reversed.lines().getFirst().invoiceIds().getFirst()).openBalance());
+        assertEquals(List.of(ExecutablePaymentBatchStatus.DRAFT, ExecutablePaymentBatchStatus.APPROVED,
+                        ExecutablePaymentBatchStatus.EXECUTED, ExecutablePaymentBatchStatus.REVERSED),
+                treasury.executablePaymentBatchHistory(VIEWER, 1, draft.id()).stream()
+                        .map(event -> event.toStatus()).toList());
+    }
+
+    /** An active statement match blocks batch reversal before Payables or Accounting effects occur. */
+    @Test
+    void executablePaymentBatchCannotReverseMatchedPayment() {
+        String sourceKey = "TR-PB-MATCH-" + suffix;
+        long proposalId = createReservedExpenseProposal("MATCH", supplierId, sourceKey);
+        var draft = treasury.createExecutablePaymentBatchDraft(ADMIN, 1,
+                "TR-PB-MATCH-REF-" + suffix, sourceKey, DATE, List.of(proposalId));
+        treasury.approveExecutablePaymentBatch(ADMIN, 1, draft.id());
+        var source = draft.lines().getFirst();
+        var payment = payables.executeReservedPaymentProposal(ADMIN, 1, proposalId,
+                "TREASURY-PB-" + sourceKey, DATE);
+        var execution = new ExecutablePaymentBatchLine(proposalId, source.supplierId(), source.invoiceIds(),
+                source.amount(), source.currency(), payment.id(), payment.journalId(), null);
+        var executed = treasury.recordExecutablePaymentBatchExecution(ADMIN, 1, draft.id(), List.of(execution));
+        String csv = """
+                bookingDate,valueDate,amount,currency,counterparty,reference,externalId
+                %s,%s,-120.00,EUR,Supplier,%s,EXT-PB-MATCH-%s
+                """.formatted(DATE, DATE, payment.reference(), suffix);
+        long statementId = treasury.importStatement(ADMIN, 1, bankId, "TR-PB-STMT-" + suffix, DATE,
+                new BigDecimal("1000.00"), new BigDecimal("880.00"), csv, "TR-PB-STMT-KEY-" + suffix);
+        long statementLineId = treasury.statement(VIEWER, 1, statementId).lines().getFirst().id();
+        treasury.matchLines(ADMIN, 1, statementLineId,
+                List.of(new MatchTarget(MatchTargetType.PAYABLE_PAYMENT, payment.id(), new BigDecimal("120.00"))));
+        var impossibleReversal = new ExecutablePaymentBatchLine(proposalId, source.supplierId(),
+                source.invoiceIds(), source.amount(), source.currency(), payment.id(), payment.journalId(),
+                Long.MAX_VALUE);
+        assertThrows(IllegalArgumentException.class, () -> treasury.recordExecutablePaymentBatchReversal(
+                ADMIN, 1, draft.id(), "TR-PB-MATCH-REV-" + suffix, DATE, "Matched payment",
+                List.of(impossibleReversal)));
+        assertEquals(ExecutablePaymentBatchStatus.EXECUTED,
+                treasury.executablePaymentBatch(VIEWER, 1, executed.id()).status());
+        assertTrue(payables.paymentProposalReversal(VIEWER, 1, proposalId).isEmpty());
+    }
+
     /** VIEWER cannot import; foreign entity access fails. */
     @Test
     void entityIsolationAndViewerCannotImport() {
@@ -1180,6 +1344,27 @@ class TreasuryServiceTest {
                 "TR-V-" + suffix, "No", "EUR", "SIMVIEW" + suffix));
         assertThrows(IllegalArgumentException.class,
                 () -> treasury.bankAccount(VIEWER, 99999, bankId));
+    }
+
+    private long createReservedExpenseProposal(String scenario, long proposalSupplierId,
+                                               String batchSourceKey) {
+        long proposalId = createPostedExpenseProposal(scenario, proposalSupplierId);
+        payables.reservePaymentProposalForBatch(ADMIN, 1, proposalId,
+                "TREASURY-PB-" + batchSourceKey);
+        return proposalId;
+    }
+
+    private long createPostedExpenseProposal(String scenario, long proposalSupplierId) {
+        String invoiceReference = "TR-PB-INV-" + suffix + "-" + scenario;
+        long invoiceId = payables.createExpenseInvoice(ADMIN, 1, invoiceReference,
+                invoiceReference + "-KEY", proposalSupplierId, DATE, invoiceReference + "-SUP", "EUR",
+                "Treasury executable batch test",
+                List.of(new ExpenseLineRequest("Office supplies", new BigDecimal("100.00"), taxCategory)));
+        payables.submitForApproval(ADMIN, 1, invoiceId, null);
+        payables.approve(ADMIN, 1, invoiceId, "Approve executable batch fixture");
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        return payables.createPaymentProposal(ADMIN, 1, "TR-PB-PROP-" + suffix + "-" + scenario,
+                "TR-PB-PROP-KEY-" + suffix + "-" + scenario, DATE, proposalSupplierId, List.of(invoiceId));
     }
 
     private long importSingleLine(String reference, LocalDate valueDate, BigDecimal amount,

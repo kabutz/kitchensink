@@ -147,4 +147,104 @@ public interface TreasuryService {
     /** Searches payment batches by reference or source key. */
     TreasuryPage<PaymentBatch> searchPaymentBatches(Actor actor, long entityId, String text,
                                                     int page, int size);
+
+    /**
+     * Creates or returns a separate executable batch for proposals already reserved in Payables.
+     * The reservation reference must be {@code TREASURY-PB-<normalized source key>}; this method
+     * verifies the matching public Payables reservation but does not reserve sources or post money.
+     * An exact source-key retry returns the saved batch, including a terminal batch.
+     * Workflow owns the transaction that creates reservations and calls this operation.
+     * @param actor administrator creating the draft
+     * @param entityId owning legal entity
+     * @param reference entity-unique batch reference
+     * @param sourceKey entity-unique idempotency key
+     * @param paymentDate frozen effective date for every proposal payment
+     * @param paymentProposalIds 1–50 distinct, single-supplier proposal identifiers
+     * @return the persisted draft or matching prior batch
+     * @throws IllegalArgumentException when inputs, proposal snapshots or reservations conflict
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    ExecutablePaymentBatch createExecutablePaymentBatchDraft(Actor actor, long entityId,
+                                                              String reference, String sourceKey,
+                                                              LocalDate paymentDate,
+                                                              List<Long> paymentProposalIds);
+
+    /**
+     * Approves a draft after revalidating its reserved proposals and current invoice balances.
+     * @param actor administrator approving the batch
+     * @param entityId owning legal entity
+     * @param batchId batch to approve
+     * @return the approved batch, or the same batch for an exact retry
+     * @throws IllegalArgumentException when the state or source snapshot is invalid
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    ExecutablePaymentBatch approveExecutablePaymentBatch(Actor actor, long entityId, long batchId);
+
+    /**
+     * Cancels a draft or approved batch before execution. Workflow must release all Payables
+     * reservations in the same transaction; this Treasury operation only records its own state.
+     * @param actor administrator cancelling the batch
+     * @param entityId owning legal entity
+     * @param batchId batch to cancel
+     * @param reason required cancellation explanation
+     * @return the cancelled batch, or the same batch for an exact reason retry
+     * @throws IllegalArgumentException when the state or retry reason conflicts
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    ExecutablePaymentBatch cancelExecutablePaymentBatch(Actor actor, long entityId,
+                                                          long batchId, String reason);
+
+    /**
+     * Records a complete set of Payables payment results after Workflow executes every proposal.
+     * Verifies each proposal, consumed reservation, payment, allocation and posted journal through
+     * public APIs; this method creates no Payables or Accounting effects.
+     * @param actor administrator recording verified results
+     * @param entityId owning legal entity
+     * @param batchId approved batch
+     * @param results exactly one verified result per source proposal
+     * @return the executed batch, or the saved batch for an exact retry
+     * @throws IllegalArgumentException when state, source or public result evidence conflicts
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    ExecutablePaymentBatch recordExecutablePaymentBatchExecution(Actor actor, long entityId,
+                                                                  long batchId,
+                                                                  List<ExecutablePaymentBatchLine> results);
+
+    /**
+     * Records a complete set of Payables reversal results after Workflow reverses every proposal.
+     * Rejects reversal while any generated payment has an active statement match. This method
+     * writes no Payables or Accounting effects.
+     * @param actor administrator recording verified results
+     * @param entityId owning legal entity
+     * @param batchId executed batch
+     * @param reversalReference normalized entity-unique Treasury reference
+     * @param reversalDate effective date frozen for every proposal reversal
+     * @param reason required reversal explanation
+     * @param results exactly one verified result per source proposal
+     * @return the reversed batch, or the saved batch for an exact retry
+     * @throws IllegalArgumentException when state, source or public result evidence conflicts
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    ExecutablePaymentBatch recordExecutablePaymentBatchReversal(Actor actor, long entityId,
+                                                                 long batchId,
+                                                                 String reversalReference,
+                                                                 LocalDate reversalDate,
+                                                                 String reason,
+                                                                 List<ExecutablePaymentBatchLine> results);
+
+    /** Reads one executable batch, resolved only within the requested entity. */
+    ExecutablePaymentBatch executablePaymentBatch(Actor actor, long entityId, long batchId);
+
+    /** Reads an executable batch by its entity-scoped idempotency key. */
+    java.util.Optional<ExecutablePaymentBatch> executablePaymentBatchBySourceKey(
+            Actor actor, long entityId, String sourceKey);
+
+    /** Searches executable batches by reference/source key and optional state with bounded paging. */
+    TreasuryPage<ExecutablePaymentBatch> searchExecutablePaymentBatches(
+            Actor actor, long entityId, String text, ExecutablePaymentBatchStatus status,
+            int page, int size);
+
+    /** Reads append-only executable-batch state history in persisted order. */
+    List<ExecutablePaymentBatchHistory> executablePaymentBatchHistory(
+            Actor actor, long entityId, long batchId);
 }
