@@ -25,5 +25,7 @@ the COGS expense and inventory asset accounts. Journal references are `S` plus u
 `movementId * 2^31 + movementLineNumber`; Accounting source references are `movementId:lineNumber`.
 
 Migration `V23001__shipment_cost_posting.sql` is owned by Workflow under
-`META-INF/kitchensink/workflow/db/migration/`. This issue intentionally does not register the artifact in the root
-reactor or application composition; Core owns that separate integration change.
+`META-INF/kitchensink/workflow/db/migration/`. Core issue #207 registers the
+module in the root reactor and canonical application, including discovery of
+this migration and the module's auto-configuration. No additional Workflow
+screens or cross-module orchestration are implied by registration.

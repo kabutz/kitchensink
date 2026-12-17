@@ -37,6 +37,7 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
+import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.config.ServiceConfiguration;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
@@ -124,7 +125,8 @@ public class KitchenSinkApplication {
                     AssetService.class,
                     InventoryService.class, ProcurementService.class,
                     QuotationService.class, SalesService.class, FulfillmentService.class,
-                    InstalledAssetService.class, SubscriptionService.class, ReceivablesService.class, PayablesService.class,
+                    ShipmentPostingWorkflowService.class, InstalledAssetService.class, SubscriptionService.class,
+                    ReceivablesService.class, PayablesService.class,
                     TreasuryService.class, RiskService.class, StorefrontService.class}) {
                 if (!type.getModule().isNamed()) {
                     throw new IllegalStateException("Expected a named module for " + type.getName());
@@ -145,6 +147,7 @@ public class KitchenSinkApplication {
                 Module quotations = QuotationService.class.getModule();
                 Module sales = SalesService.class.getModule();
                 Module fulfillment = FulfillmentService.class.getModule();
+                Module workflow = ShipmentPostingWorkflowService.class.getModule();
                 Module service = InstalledAssetService.class.getModule();
                 Module subscriptions = SubscriptionService.class.getModule();
                 Module receivables = ReceivablesService.class.getModule();
@@ -248,6 +251,13 @@ public class KitchenSinkApplication {
                         || fulfillment.canRead(AccountingService.class.getModule())
                         || fulfillment.canRead(QuotationService.class.getModule())
                         || fulfillment.canRead(KitchenSinkApplication.class.getModule())
+                        || !workflow.canRead(PlatformService.class.getModule())
+                        || !workflow.canRead(FulfillmentService.class.getModule())
+                        || !workflow.canRead(AccountingService.class.getModule())
+                        || !workflow.canRead(Actor.class.getModule())
+                        || workflow.canRead(CrmService.class.getModule())
+                        || workflow.canRead(SalesService.class.getModule())
+                        || workflow.canRead(KitchenSinkApplication.class.getModule())
                         || !service.canRead(PlatformService.class.getModule())
                         || !service.canRead(CrmService.class.getModule())
                         || !service.canRead(CatalogService.class.getModule())

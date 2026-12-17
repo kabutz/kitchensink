@@ -7,8 +7,8 @@ AI-generated educational example. Not production software.
 
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
 Manufacturing, Quality, Pricing, Projects, Accounting, Reporting, Workforce, Assets, Inventory,
-Procurement, Quotations, Sales, Fulfillment, Service, Subscriptions, Storefront,
-Receivables, Payables, Treasury, Risk, Demo Data, app and acceptance-tests.
+Procurement, Quotations, Sales, Fulfillment, Workflow, Service, Subscriptions,
+Storefront, Receivables, Payables, Treasury, Risk, Demo Data, app and acceptance-tests.
 Its direct first-party JPMS edges are:
 
 | Module | Direct first-party dependencies |
@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting |
+| reporting | foundation, platform, accounting, risk |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -30,6 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
+| workflow | foundation, platform, fulfillment, accounting |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
@@ -38,7 +39,7 @@ Its direct first-party JPMS edges are:
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
 | demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
-| app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
+| app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury |
 
 Maven tests run `ModuleRegistrationConsistencyTest` in `erp-app` to verify every
@@ -52,8 +53,10 @@ excluded.
 These are direct dependencies declared in module descriptors, not transitive
 permission to access another module's internal packages or tables. The current
 feature modules use public APIs and keep their own persistence. Procurement's
-Inventory dependency is reserved for Workflow prompt 23; its receipts and
-returns do not currently create stock movements. Quotations' Inventory
+Inventory dependency remains reserved for future Workflow procurement
+integration; its receipts and returns do not currently create stock movements.
+The registered Workflow slice posts shipment stock-cost effects only.
+Quotations' Inventory
 dependency is likewise reserved for future orchestration; quote acceptance
 does not reserve stock. Inventory owns physical quantities and cost layers.
 Sales records order and reservation references through Inventory's public
@@ -65,7 +68,9 @@ from Accounting, Receivables and Payables; Risk consumes public read APIs only.
 Finance module implementation and ownership evidence is recorded in
 `docs/agents/finance/handoff.md`. Demo Data is registered as an opt-in,
 fictional seed module; it writes through public module commands in a shared
-transaction and owns only its seed manifest. Workflow is not registered.
+transaction and owns only its seed manifest. Workflow coordinates the accepted
+shipment-confirmation and stock-cost posting slice through Fulfillment and
+Accounting.
 Reporting is registered as a read-only consumer of public Foundation, Platform
 and Accounting APIs. Projects owns its project/task and cost-snapshot records;
 Workforce owns workforce operations and illustrative non-posting payroll;
@@ -102,18 +107,16 @@ Spring Boot auto-configuration metadata exposes the actual `ReportingService`
 from the named module; the read-only dashboard composes Platform and Accounting
 queries without owning migrations or depending on Workflow.
 
-## Proposed modules not yet registered
+## Registered Workflow module
 
-Integration has proposed a shipment-posting Workflow contract in
-`docs/agents/integration/workflow-shipment-posting-contract.md`, but it is not
-accepted or registered. Spec 00 labels its module map as the direct allowed
-dependency graph, so a phased Workflow implementation may declare only the
-allowed edges it actually uses; it need not declare unused edges merely to
-match the eventual full orchestrator. The current proposed Foundation,
-Platform, Fulfillment and Accounting edges are all in that graph. Registration
-still waits for Finance/Logistics contract acceptance, the Fulfillment UI route
-handoff, available module source and a verified migration plan. Workflow's
-reserved migration range is V23001–V23999; no Workflow migration exists.
+Core registers the standalone Workflow module and application composition for
+the implemented shipment-posting slice. Its configuration is discovered from
+`AutoConfiguration.imports`; the public API is exported by the named module,
+and the app includes the Workflow JPMS dependency and `V23001` Flyway location.
+The direct edges are Foundation, Platform, Fulfillment and Accounting only.
+The accepted contract and current slice are recorded in
+`docs/agents/integration/workflow-shipment-posting-contract.md`; other
+cross-module workflows remain separate, unimplemented work packages.
 
 ## Shared public contracts
 
