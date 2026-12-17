@@ -5,10 +5,10 @@ AI-generated educational example. Not production software.
 
 - **Work package:** KS-REC-081 / issue #483
 - **Status:** **PROPOSED — pending exact-revision Finance and Integration acceptance. NOT AVAILABLE.**
-- **Source review:** issue #403 comment 7752114226, reviewed at `8532fe172531cb61cbc5079e4691a8e99114764e`. Finance's REVISE is recorded in #403 comment 7763179063 and #481; Integration's REVISE is recorded in #482 comments 7760949476 and 7760953978.
-- **Integrated code checked:** `cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2`; the affected Storefront, Sales and Receivables production sources were unchanged from the `3a77b5b2c754cdfad08219c9b207a9f0065ed41f` review baseline.
+- **Source review:** issue #403 comment 7752114226, reviewed at `8532fe172531cb61cbc5079e4691a8e99114764e`. PR #520's corrected head `81728e04423d927cffb2620ae63fbb946f4db056` was merged as `5454613b02ca34c4d1b3f9d959670675dbff28fc`; Finance #558 issued REVISE on that exact revision, while Integration #559 accepted only its Integration-owned boundary. This correction requires exact-revision review by both owners.
+- **Integrated code checked for this correction:** `4d389963fa7057126ac525de37c9bb259b250e2f`. `LegalEntity.currency` is the entity's functional currency, `JournalLineRequest` accepts functional-currency amounts, and `ReceivablesService.postInvoice` rejects a non-functional invoice currency without implicit FX conversion.
 
-This document corrects the bounded Storefront-to-Sales/Receivables/Workflow contract after the Finance and Integration reviews. It does not implement APIs, migrations, Workflow registration, settlement or refunds. The earlier source investigation remains valid evidence, but neither it nor its prior acceptance makes this corrected revision available to consumers. Do not copy its proposals into `docs/financial-postings.md` as accepted policy until the approval gate below is satisfied.
+This document records the Core author correction to the bounded Storefront-to-Sales/Receivables/Workflow contract after the Finance and Integration reviews. Finance #558 requires the first consumer path to use the legal entity's functional currency; Integration #559 accepted its own boundary only. This correction does not implement APIs, migrations, Workflow registration, settlement or refunds. The earlier source investigation remains valid evidence, but neither it nor prior partial acceptance makes this revision available to consumers. Do not copy its proposals into `docs/financial-postings.md` as accepted policy until the approval gate below is satisfied.
 
 ## Scope and preserved acceptance
 
@@ -19,6 +19,12 @@ This document corrects the bounded Storefront-to-Sales/Receivables/Workflow cont
 - `specs/00-architecture.md`, `specs/09-sales.md`, `specs/11-receivables.md`, `specs/21-storefront.md`, `specs/23-workflow.md` and `specs/26-end-to-end.md` remain authoritative. In particular, keep the direct-dependency graph acyclic, keep cross-module writes in one transaction where required, and preserve the Storefront simulation and full end-to-end refund requirements.
 
 ## Current contract and gaps
+
+### Functional-currency constraint
+
+`PlatformService.legalEntity(actor, entityId).currency` is the legal entity's functional currency. Accounting journal lines are denominated in that currency, and the current Receivables invoice-posting API rejects an invoice in another currency without implicit conversion. Therefore this first checkout-consumption path is limited to target amounts in the entity's functional currency: the requested `targetCurrency` and captured target `currency` must equal the entity's functional currency when the source is created, and the source records that value as `functionalCurrency`. The consumer must revalidate both captured values against the entity before any Sales order, Inventory reservation or Workflow consumption write. A mismatch fails closed; it must not be repaired or converted downstream.
+
+A price book may use a foreign `sourceCurrency` and still be quoted into the entity's functional `targetCurrency`. In that case, persist Pricing's exact source-to-target rate and date and the resulting source and functional-currency amounts; Workflow, Sales and Receivables consume the captured functional-currency amounts unchanged. A future path whose target differs from functional currency requires a separate accepted dual-currency posting contract covering target-to-functional rates and dates, per-line and shipping functional amounts, rounding/reconciliation, and invoice/refund posting. Do not infer such a path or convert again in a consumer.
 
 ### Storefront source
 
@@ -33,7 +39,7 @@ Current header and line fields are not a complete consumer source:
 | `accountId` | Optional CRM account ID | Required same-entity customer reference/name and frozen billing and shipping address values/revisions. A null account is a guest and is ineligible for this first consumer contract. |
 | `countryCode` | Destination country only | Full selected ship-to address, bill-to address and shipping method/option. |
 | `shippingGross` | One target-currency total | Shipping net, tax, gross, tax category/rule and the selected local shipping option; a gross total alone is not a Sales line or tax snapshot. |
-| `sourceCurrency`, `currency` | Price-book and target ISO currencies | The exact FX observation/rate and date when they differ, plus source and target discount components. `V21002` does not persist the rate. |
+| `sourceCurrency`, `currency` | Price-book and target ISO currencies | An explicit `functionalCurrency` snapshot and proof that `currency == functionalCurrency == legalEntity.currency`; the exact FX observation/rate and date when the source and functional currencies differ, plus source and target discount components. `V21002` does not persist the rate. |
 | `merchandiseNet`, `merchandiseTax`, `total` | Target-currency totals | Merchandise gross and a line/shipping reconciliation that proves the total. |
 | `StorefrontCheckoutLine.discount` | Source price-book currency | Separate promotion/coupon amounts, the converted target line discount and FX evidence. The current line DTO has no unit code, tax rule ID/rate or promotion/coupon split. |
 | `status` | Local simulated `DECLINED` or `APPROVED_PENDING_WORKFLOW` | A completeness/version marker for the future source schema. Do not add a Storefront `CONSUMED` status; Workflow owns consumption state. |
@@ -85,6 +91,7 @@ public record StorefrontCheckoutSource(
         int snapshotVersion, StorefrontCheckoutStatus status, Instant createdAt,
         LocalDate pricedOn, long accountId, String accountReference, String accountName,
         long priceBookId, String couponCode, String sourceCurrency, String currency,
+        String functionalCurrency,
         BigDecimal fxRate, LocalDate fxAsOf,
         StorefrontAddressSnapshot billTo, StorefrontAddressSnapshot shipTo,
         StorefrontShippingSnapshot shipping,
@@ -127,7 +134,7 @@ Field and amount semantics:
 
 - `Actor.id()` is the stable local persona ID (`String`), not the CRM account ID. Capture it as `sourceActorId`; `entityId` and `checkoutId` together identify the source. The current role model is local `ADMIN`/`VIEWER`, not a real shopper identity.
 - `accountId` is mandatory for this initial financial consumer path. Snapshot its same-entity CRM reference/name and both selected address values and CRM revisions. `billTo` and `shipTo` are immutable values, not live address lookups. The first path is delivery-only; guest, accountless and pickup sources are rejected until separately specified and accepted.
-- `sourceCurrency` is the price-book currency; `currency` is the transaction/target ISO currency. Every `source*` amount is in `sourceCurrency`; every `target*`, `netAmount`, `taxAmount`, `grossAmount`, total and shipping target amount is in `currency`. Capture target subtotal/discount by converting their source line totals and capture target net/tax/gross exactly as returned by the quote. Persist the exact Pricing FX pair, rate and `fxAsOf` when currencies differ. If they match, preserve the quote's same-currency result. Workflow, Sales and Receivables use stored target values unchanged and never convert or round them again.
+- `sourceCurrency` is the price-book currency; `currency` is the transaction/target ISO currency; `functionalCurrency` is the entity functional ISO currency captured with the source. For this first consumer path, `currency == functionalCurrency == PlatformService.legalEntity(actor, entityId).currency` is mandatory at source creation and consumption. Every `source*` amount is in `sourceCurrency`; every `target*`, `netAmount`, `taxAmount`, `grossAmount`, total and shipping target amount is in `currency`. Capture target subtotal/discount by converting their source line totals and capture target net/tax/gross exactly as returned by the quote. If source and functional currencies differ, persist Pricing's exact source-to-target FX pair, rate and `fxAsOf`; otherwise preserve the quote's same-currency result. Carry `functionalCurrency` into the Sales-owned snapshot. Workflow, Sales and Receivables use stored target values unchanged and never convert or round them again.
 - Pricing FX rates have at most eight decimal places; its currency conversion rounds to two decimals using `HALF_UP` at quote time. Persist that rate and the resulting amount once; consumers do not apply FX or a second rounding boundary.
 - `quantity` is the exact decimal in `unitCode` (the Catalog SKU stock/sales unit; current cart precision is three decimals). Amounts are exact two-decimal currency values produced by Pricing. Tax rates use `PricingTaxRule.ratePercent` percentage semantics (for example `20.00` means 20 percent); `taxInclusive` is copied from that effective rule. Preserve the rule ID, category and `pricedOn` as evidence, not as instructions to re-run the rule.
 - Preserve the promotion and coupon components separately in source currency. `targetDiscount` is the once-converted line discount; do not independently convert components and require their rounded sum to match it. Pricing independently converts and rounds target subtotal, discount, net, tax and gross, so target `subtotal - discount` or `net + tax` can differ from another captured amount by a cent. Treat each captured target amount as authoritative; never recompute one from another. Source-currency `net + tax = gross` remains exact, and the header target total must equal the Pricing quote's captured target total.
@@ -157,6 +164,7 @@ public record SalesCheckoutOrderRequest(
         long sourceCheckoutId, String sourceActorId, int sourceSnapshotVersion,
         long accountId, String accountReference, String accountName,
         long priceBookId, LocalDate pricedOn, String sourceCurrency, String currency,
+        String functionalCurrency,
         BigDecimal fxRate, LocalDate fxAsOf,
         SalesOrderAddressSnapshot billTo, SalesOrderAddressSnapshot shipTo,
         SalesShippingSnapshot shipping, List<SalesCheckoutOrderLineRequest> lines,
@@ -194,7 +202,7 @@ public record SalesShippingSnapshot(
         boolean taxInclusive) {}
 ```
 
-The consumer must validate all references in the requested entity, persist the exact source identity and commercial/address snapshots, and preserve ordinary Sales credit and lifecycle rules. It must not silently release a credit hold or treat checkout approval as Sales credit approval. Current stock must be revalidated and required order-line reservations made through Sales/Inventory public APIs in the same transaction. A stock shortage or other failed source-consumption command creates no Sales order, reservation, payment or Workflow-consumption record; the checkout stays eligible for an exact retry. Existing Sales credit-hold behavior remains authoritative and cannot be bypassed to make a checkout appear successful.
+The consumer must validate all references in the requested entity, confirm `source.currency` and `source.functionalCurrency` both equal `PlatformService.legalEntity(actor, entityId).currency`, and persist the exact source identity and commercial/address/currency snapshots. A mismatch fails before creating a Sales order, reservation or Workflow-consumption record. It must preserve ordinary Sales credit and lifecycle rules, must not silently release a credit hold or treat checkout approval as Sales credit approval, and must not perform FX conversion. Current stock must be revalidated and required order-line reservations made through Sales/Inventory public APIs in the same transaction. A stock shortage or other failed source-consumption command creates no Sales order, reservation, payment or Workflow-consumption record; the checkout stays eligible for an exact retry. Existing Sales credit-hold behavior remains authoritative and cannot be bypassed to make a checkout appear successful.
 
 Workflow is the only proposed cross-module consumer. Its public command and durable consumption result are:
 
@@ -221,7 +229,7 @@ The source read, consumption-key lock/insert, Sales order creation, stock reserv
 
 ## Settlement boundary
 
-`APPROVED_PENDING_WORKFLOW` is never a receipt. The checkout-consumption command does not call `ReceivablesService.recordPayment`, create an invoice, allocate cash, post a journal or mark an order paid. An invoice follows the normal Sales shipment/billing and Receivables posting lifecycle. A later synthetic payment would require a distinct, explicit Finance-approved command after an eligible same-entity receivable exists, with its own immutable reference, exact amount/currency/date, idempotency and audit, and a visible simulated label. `recordPayment` posts Dr `CASH` / Cr `AR`; an unallocated receipt is not a settled invoice. Settlement before an invoice would require a separately accepted customer-advance contract and is excluded here. No synthetic settlement API is proposed as available in this revision.
+`APPROVED_PENDING_WORKFLOW` is never a receipt. The checkout-consumption command does not call `ReceivablesService.recordPayment`, create an invoice, allocate cash, post a journal or mark an order paid. An invoice follows the normal Sales shipment/billing and Receivables posting lifecycle. `ReceivablesService.postInvoice` currently rejects a currency different from the owning entity's functional currency; it does not convert implicitly. The checkout boundary must reject mismatches before consumption rather than create an order that cannot be posted. A later synthetic payment would require a distinct, explicit Finance-approved command after an eligible same-entity receivable exists, with its own immutable reference, exact amount/currency/date, idempotency and audit, and a visible simulated label. `recordPayment` posts Dr `CASH` / Cr `AR`; an unallocated receipt is not a settled invoice. Settlement before an invoice would require a separately accepted customer-advance contract and is excluded here. No synthetic settlement API is proposed as available in this revision.
 
 ## Return, credit and allocated-refund boundary
 
@@ -236,7 +244,7 @@ Until that contract and producer API are accepted and integrated, no partial all
 
 ## Failure, reversal and migration ownership
 
-- Reject a cross-entity account, address, SKU, source or order reference before writes. Reject `DECLINED`, accountless guest, unsupported pickup, incomplete/versionless legacy source, inconsistent totals, missing tax/FX/shipping evidence and a source already consumed with a changed payload.
+- Reject a cross-entity account, address, SKU, source or order reference before writes. Reject a requested `targetCurrency` or captured target `currency`/`functionalCurrency` that differs from the entity's functional currency; a foreign `sourceCurrency` is allowed only with exact source-to-target quote evidence. Also reject `DECLINED`, accountless guest, unsupported pickup, incomplete/versionless legacy source, inconsistent totals, missing tax/FX/shipping evidence and a source already consumed with a changed payload.
 - Exact retry of a successful `(entityId, checkoutId)` returns the original consumption and Sales order. A conflicting retry rejects. A failed stock reservation, source validation, credit rule, child call or audit leaves no partial order/reservation/consumption/payment; retry can proceed only after the actual blocking condition is resolved.
 - The source and Sales order retain their original snapshots. Subsequent Sales amendments, cancellations, shipment returns, AR credit and journal corrections use their own owning APIs and append-only histories. Never reset, edit or silently reprice the checkout to recover a failure.
 - Storefront owns any future source-evidence migration in its reserved V21001–V21999 block; Sales owns its order-source snapshot in V09001–V09999; Receivables owns credit/refund records in V11001–V11999; Workflow owns consumption state in V23001–V23999. Core owns root/app/JPMS/Flyway registration and graph consistency only when the modules and owner-accepted contracts are ready. This issue creates no migration, module, registration or shared `docs/financial-postings.md` entry.
@@ -246,8 +254,8 @@ Until that contract and producer API are accepted and integrated, no partial all
 | Owner | Corrected-revision state |
 |---|---|
 | Core / Storefront / Sales | Author correction published for review; this is not self-acceptance or an implementation claim. |
-| Finance / Receivables | **PENDING exact-revision acceptance.** #481's review of the prior source is REVISE, not acceptance of this document. |
-| Integration / Workflow | **PENDING exact-revision acceptance.** #482's review of the prior source is REVISE, not acceptance of this document. |
+| Finance / Receivables | **REVISE on prior exact revision (#558); pending review of this correction.** Finance requires target and functional currency equality for the first consumer path. |
+| Integration / Workflow | **ACCEPT of prior exact revision's Integration boundary only (#559); pending review of this correction.** This does not accept Finance-owned currency semantics or make the contract available. |
 | Logistics / Fulfillment | Existing return-receipt and quarantine ownership remains unchanged; no new fulfillment API is accepted here. |
 
 Finance and Integration must explicitly **ACCEPT** the exact corrected document commit on the linked issues before anyone marks this contract **AVAILABLE**; any **REVISE** keeps it pending. Acceptance of an earlier SHA, issue readiness, or merge of this document alone is insufficient. Even after document acceptance, source/consumer/refund APIs and Workflow registration remain unavailable until their owner implementation issues are integrated and verified. Do not change #404/#484/#485, #207, #381 or #406 status as part of this document correction.
