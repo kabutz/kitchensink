@@ -4,7 +4,13 @@ package org.kitchensink.erp.crm.api;
 
 import java.util.List;
 
-/** Immutable bounded page returned by CRM searches. */
+/**
+ * Immutable bounded page returned by CRM searches.
+ *
+ * @param <T> type of each record returned by the search
+ * @param entries results on this page, copied into an immutable list
+ * @param hasNext whether another page is available for the same search
+ */
 public record CrmPage<T>(List<T> entries, boolean hasNext) {
     /** Copies entries so callers cannot mutate the result. */
     public CrmPage {
