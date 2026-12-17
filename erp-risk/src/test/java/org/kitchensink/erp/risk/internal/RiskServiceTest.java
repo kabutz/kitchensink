@@ -502,24 +502,27 @@ class RiskServiceTest {
         var savedMissingInputs = risk.scenarioInputs(VIEWER, 1, missingSnapshot.id());
         assertEquals(scoreWithoutRate.missingInputNote(), savedMissingInputs.baseMissingInputNote());
         pricing.setFxRate(ADMIN, 1, "USD", "EUR", LocalDate.of(2025, 1, 1), new BigDecimal("0.900000"));
-        long usdOrder = procurement.createPurchaseOrder(ADMIN, 1, "RK-USD-PO-" + suffix,
-                supplierId, "USD", DATE,
+        long eurOrder = procurement.createPurchaseOrder(ADMIN, 1, "RK-EUR-PO-" + suffix,
+                supplierId, "EUR", DATE,
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
-                        new BigDecimal("40.00"), "USD supplier line")));
-        procurement.submitPurchaseOrder(ADMIN, 1, usdOrder);
-        procurement.approvePurchaseOrder(ADMIN, 1, usdOrder, "Within supplier limit");
-        procurement.acknowledgePurchaseOrder(ADMIN, 1, usdOrder, "RK-USD-ACK-" + suffix, DATE);
-        procurement.recordReceipt(ADMIN, 1, usdOrder, "RK-USD-REC-" + suffix,
-                "RK-USD-REC-KEY-" + suffix, DATE,
+                        new BigDecimal("40.00"), "EUR supplier line")));
+        procurement.submitPurchaseOrder(ADMIN, 1, eurOrder);
+        procurement.approvePurchaseOrder(ADMIN, 1, eurOrder, "Within supplier limit");
+        procurement.acknowledgePurchaseOrder(ADMIN, 1, eurOrder, "RK-EUR-ACK-" + suffix, DATE);
+        procurement.recordReceipt(ADMIN, 1, eurOrder, "RK-EUR-REC-" + suffix,
+                "RK-EUR-REC-KEY-" + suffix, DATE,
                 List.of(new org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest(
                         1, BigDecimal.ONE, "EA", null, null)));
-        long usdApInvoice = payables.createSupplierInvoice(ADMIN, 1, "RK-USD-AP-" + suffix,
-                "RK-USD-AP-KEY-" + suffix, supplierId, usdOrder, DATE,
-                "RK-USD-AP-SUP-" + suffix,
+        long eurApInvoice = payables.createSupplierInvoice(ADMIN, 1, "RK-EUR-AP-" + suffix,
+                "RK-EUR-AP-KEY-" + suffix, supplierId, eurOrder, DATE,
+                "RK-EUR-AP-SUP-" + suffix,
                 List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
                         new BigDecimal("40.00"), taxCategory, null, null)));
-        payables.matchInvoice(ADMIN, 1, usdApInvoice);
-        payables.postInvoice(ADMIN, 1, usdApInvoice);
+        payables.matchInvoice(ADMIN, 1, eurApInvoice);
+        payables.postInvoice(ADMIN, 1, eurApInvoice);
+        // Model a pre-guard foreign-currency AP invoice as historical test data only.
+        jdbc.update("UPDATE payables_invoice SET currency = 'USD' WHERE entity_id = 1 AND id = ?",
+                eurApInvoice);
         var sensitivity = risk.fxSensitivity(VIEWER, 1, DATE, new BigDecimal("10"));
         assertFalse(sensitivity.missingFx());
         assertEquals(new BigDecimal("108.00"), sensitivity.openForeignArFunctional());
