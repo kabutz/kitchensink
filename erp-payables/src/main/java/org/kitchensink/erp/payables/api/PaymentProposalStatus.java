@@ -2,9 +2,10 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.payables.api;
 
-/** Lifecycle of an AP payment proposal batch. */
+/** Effective lifecycle of an AP payment proposal, including reversal evidence. */
 public enum PaymentProposalStatus {
     DRAFT,
     EXECUTED,
-    CANCELLED
+    CANCELLED,
+    REVERSED
 }

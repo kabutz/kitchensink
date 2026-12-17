@@ -11,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -21,6 +22,7 @@ import java.util.Map;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
@@ -50,6 +52,8 @@ import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablePayment;
 import org.kitchensink.erp.payables.api.PayablePaymentAllocation;
+import org.kitchensink.erp.payables.api.PayablePaymentAllocationReversal;
+import org.kitchensink.erp.payables.api.PayablePaymentReversal;
 import org.kitchensink.erp.payables.api.PayablePaymentScheduleEntry;
 import org.kitchensink.erp.payables.api.PayablePaymentStatus;
 import org.kitchensink.erp.payables.api.PayablesPage;
@@ -57,6 +61,8 @@ import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.payables.api.PayablesSettings;
 import org.kitchensink.erp.payables.api.PaymentProposal;
 import org.kitchensink.erp.payables.api.PaymentProposalLine;
+import org.kitchensink.erp.payables.api.PaymentProposalReservation;
+import org.kitchensink.erp.payables.api.PaymentProposalReservationStatus;
 import org.kitchensink.erp.payables.api.PaymentProposalStatus;
 import org.kitchensink.erp.payables.api.SupplierStatement;
 import org.kitchensink.erp.payables.api.SupplierStatementLine;
@@ -69,6 +75,7 @@ import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 /**
  * JDBC implementation for entity-scoped AP invoices, three-way match, credits, payments and aging.
@@ -76,6 +83,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public final class JdbcPayablesService implements PayablesService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+    private static final String PROPOSAL_EFFECTIVE_STATUS = "CASE WHEN EXISTS (SELECT 1 "
+            + "FROM payables_payment_proposal_reversal r WHERE r.entity_id = p.entity_id "
+            + "AND r.proposal_id = p.id) THEN 'REVERSED' ELSE p.status END";
     private static final BigDecimal DEFAULT_QTY_TOL = BigDecimal.ZERO.setScale(4);
     private static final BigDecimal DEFAULT_PRICE_TOL = BigDecimal.ZERO.setScale(4);
     private static final BigDecimal DEFAULT_APPROVAL = new BigDecimal("10000.00");
@@ -833,6 +843,45 @@ public final class JdbcPayablesService implements PayablesService {
         lockEntity(entityId);
         lockPayment(entityId, paymentId);
         lockInvoice(entityId, invoiceId);
+        allocatePaymentLocked(actor, entityId, paymentId, invoiceId, amount, null, null);
+    }
+
+    private void allocatePaymentLocked(Actor actor, long entityId, long paymentId, long invoiceId,
+                                       BigDecimal amount, Long reservationProposalId,
+                                       String reservationReference) {
+        Integer reversed = jdbc.queryForObject("SELECT COUNT(*) FROM payables_payment_proposal_reversal "
+                        + "WHERE entity_id = ? AND original_payment_id = ?",
+                Integer.class, entityId, paymentId);
+        if (reversed != null && reversed > 0) {
+            throw new IllegalArgumentException("A reversed payment cannot be allocated.");
+        }
+        if (reservationProposalId == null) {
+            if (activeInvoiceReservation(entityId, invoiceId) != null) {
+                throw new IllegalArgumentException("Invoice is reserved by an executable payment batch.");
+            }
+        } else {
+            ReservationHeader active = activeReservation(entityId, reservationProposalId, false);
+            if (active == null || !active.reference().equals(reservationReference)) {
+                throw new IllegalArgumentException("Matching active payment proposal reservation not found.");
+            }
+            List<BigDecimal> reservedAmounts = jdbc.query(
+                    "SELECT amount FROM payables_payment_proposal_reservation_invoice "
+                            + "WHERE entity_id = ? AND reservation_id = ? AND proposal_id = ? AND invoice_id = ?",
+                    (rs, row) -> rs.getBigDecimal("amount"), entityId, active.id(), reservationProposalId,
+                    invoiceId);
+            if (reservedAmounts.size() != 1) {
+                throw new IllegalArgumentException("Invoice is not part of the active proposal reservation.");
+            }
+            PaymentProposal proposal = loadProposal(entityId, reservationProposalId);
+            if (!reservedAmounts.getFirst().equals(amount)
+                    || !code("PB-PAY-" + reservationProposalId, 40, "payment reference")
+                    .equals(loadPayment(entityId, paymentId).reference())
+                    || !code("PB-PROPOSAL-" + reservationProposalId, 60, "payment source key")
+                    .equals(loadPayment(entityId, paymentId).sourceKey())
+                    || proposal.status() != PaymentProposalStatus.DRAFT) {
+                throw new IllegalArgumentException("Reserved allocation does not match its proposal payment.");
+            }
+        }
         PayablePayment payment = loadPayment(entityId, paymentId);
         PayableInvoice invoice = loadInvoice(entityId, invoiceId);
         if (invoice.status() != PayableInvoiceStatus.POSTED) {
@@ -1257,6 +1306,9 @@ public final class JdbcPayablesService implements PayablesService {
         lockEntity(entityId);
         lockProposal(entityId, proposalId);
         PaymentProposal proposal = loadProposal(entityId, proposalId);
+        if (activeReservation(entityId, proposalId, false) != null) {
+            throw new IllegalArgumentException("A reserved payment proposal cannot be cancelled directly.");
+        }
         if (proposal.status() != PaymentProposalStatus.DRAFT) {
             throw new IllegalArgumentException("Only draft payment proposals can be cancelled.");
         }
@@ -1275,6 +1327,9 @@ public final class JdbcPayablesService implements PayablesService {
         lockEntity(entityId);
         lockProposal(entityId, proposalId);
         PaymentProposal proposal = loadProposal(entityId, proposalId);
+        if (activeReservation(entityId, proposalId, false) != null) {
+            throw new IllegalArgumentException("A reserved payment proposal must use reserved execution.");
+        }
         if (proposal.status() != PaymentProposalStatus.DRAFT) {
             throw new IllegalArgumentException("Only draft payment proposals can be executed.");
         }
@@ -1284,6 +1339,10 @@ public final class JdbcPayablesService implements PayablesService {
         Map<Long, List<PaymentProposalLine>> bySupplier = new LinkedHashMap<>();
         for (PaymentProposalLine line : proposal.lines()) {
             lockInvoice(entityId, line.invoiceId());
+            if (activeInvoiceReservation(entityId, line.invoiceId()) != null) {
+                throw new IllegalArgumentException("Cannot execute proposal: invoice "
+                        + line.invoiceReference() + " is reserved by another executable batch.");
+            }
             PayableInvoice invoice = loadInvoice(entityId, line.invoiceId());
             if (invoice.disputed()) {
                 throw new IllegalArgumentException(
@@ -1330,6 +1389,263 @@ public final class JdbcPayablesService implements PayablesService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public PaymentProposalReservation reservePaymentProposalForBatch(Actor actor, long entityId,
+                                                                      long proposalId,
+                                                                      String reservationReference) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockProposal(entityId, proposalId);
+        String reference = required(reservationReference, 80, "reservation reference");
+        PaymentProposal proposal = loadProposal(entityId, proposalId);
+        if (proposal.status() != PaymentProposalStatus.DRAFT) {
+            throw new IllegalArgumentException("Only draft payment proposals can be reserved.");
+        }
+        ReservationHeader existing = activeReservation(entityId, proposalId, true);
+        if (existing != null) {
+            if (existing.reference().equals(reference)) {
+                return loadActiveReservation(existing);
+            }
+            throw new IllegalArgumentException("Payment proposal already has another active reservation.");
+        }
+        ReservationHistory earlier = reservationHistory(entityId, proposalId, reference,
+                PaymentProposalReservationStatus.RESERVED);
+        if (earlier != null) {
+            throw new IllegalArgumentException("Reservation reference was already used for this proposal.");
+        }
+        validateProposalSources(actor, entityId, proposal);
+        for (PaymentProposalLine line : sortedProposalLines(proposal)) {
+            if (activeInvoiceReservation(entityId, line.invoiceId()) != null) {
+                throw new IllegalArgumentException("Invoice " + line.invoiceReference()
+                        + " is already reserved by another executable batch.");
+            }
+        }
+        long reservationId = insertId("INSERT INTO payables_payment_proposal_reservation "
+                        + "(entity_id, proposal_id, reservation_reference, reserved_by) VALUES (?, ?, ?, ?)",
+                entityId, proposalId, reference, actor.id());
+        for (PaymentProposalLine line : sortedProposalLines(proposal)) {
+            jdbc.update("INSERT INTO payables_payment_proposal_reservation_invoice "
+                            + "(entity_id, reservation_id, proposal_id, invoice_id, amount) "
+                            + "VALUES (?, ?, ?, ?, ?)",
+                    entityId, reservationId, proposalId, line.invoiceId(), line.amount());
+        }
+        appendReservationHistory(actor, entityId, reservationId, proposalId, reference,
+                PaymentProposalReservationStatus.RESERVED,
+                reservationPayload(proposal, reference), null, null, null);
+        audit(actor, "Payables payment proposal reserved: " + proposal.reference());
+        ReservationHeader created = activeReservation(entityId, proposalId, false);
+        if (created == null) {
+            throw new IllegalStateException("Payment proposal reservation was not persisted.");
+        }
+        return loadActiveReservation(created);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void releasePaymentProposalReservation(Actor actor, long entityId, long proposalId,
+                                                  String reservationReference, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockProposal(entityId, proposalId);
+        String reference = required(reservationReference, 80, "reservation reference");
+        String note = required(reason, 240, "release reason");
+        String hash = payloadHash(proposalId + "|" + reference + "|" + note);
+        ReservationHistory priorRelease = reservationHistory(entityId, proposalId, reference,
+                PaymentProposalReservationStatus.RELEASED);
+        if (priorRelease != null) {
+            if (hash.equals(priorRelease.payloadHash())) {
+                return;
+            }
+            throw new IllegalArgumentException("Reservation release was retried with a different payload.");
+        }
+        if (reservationHistory(entityId, proposalId, reference,
+                PaymentProposalReservationStatus.CONSUMED) != null) {
+            throw new IllegalArgumentException("A consumed payment proposal reservation cannot be released.");
+        }
+        ReservationHeader active = activeReservation(entityId, proposalId, true);
+        if (active == null || !active.reference().equals(reference)) {
+            throw new IllegalArgumentException("Matching active payment proposal reservation not found.");
+        }
+        PaymentProposal proposal = loadProposal(entityId, proposalId);
+        if (proposal.status() != PaymentProposalStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft payment proposal reservation can be released.");
+        }
+        appendReservationHistory(actor, entityId, active.id(), proposalId, reference,
+                PaymentProposalReservationStatus.RELEASED, hash, null, null, note);
+        jdbc.update("DELETE FROM payables_payment_proposal_reservation_invoice "
+                        + "WHERE entity_id = ? AND reservation_id = ?",
+                entityId, active.id());
+        int deleted = jdbc.update("DELETE FROM payables_payment_proposal_reservation "
+                        + "WHERE entity_id = ? AND id = ? AND proposal_id = ?",
+                entityId, active.id(), proposalId);
+        if (deleted != 1) {
+            throw new IllegalStateException("Active payment proposal reservation disappeared during release.");
+        }
+        audit(actor, "Payables payment proposal reservation released: " + proposal.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PaymentProposalReservation> paymentProposalReservation(Actor actor, long entityId,
+                                                                           long proposalId) {
+        authorizeRead(actor, entityId);
+        loadProposal(entityId, proposalId);
+        ReservationHeader active = activeReservation(entityId, proposalId, false);
+        if (active != null) {
+            return Optional.of(loadActiveReservation(active));
+        }
+        ReservationHistory latest = latestReservationHistory(entityId, proposalId);
+        return latest == null ? Optional.empty() : Optional.of(loadTerminalReservation(latest));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public PayablePayment executeReservedPaymentProposal(Actor actor, long entityId, long proposalId,
+                                                          String reservationReference,
+                                                          LocalDate paymentDate) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockProposal(entityId, proposalId);
+        String reference = required(reservationReference, 80, "reservation reference");
+        LocalDate date = requiredDate(paymentDate, "payment date");
+        PaymentProposal proposal = loadProposal(entityId, proposalId);
+        String requestHash = reservedExecutionPayload(proposalId, reference, date);
+        ReservationHistory consumed = reservationHistory(entityId, proposalId, reference,
+                PaymentProposalReservationStatus.CONSUMED);
+        if (proposal.status() == PaymentProposalStatus.EXECUTED && consumed != null
+                && proposal.paymentId() != null && proposal.paymentId().equals(consumed.paymentId())
+                && requestHash.equals(consumed.payloadHash())) {
+            return loadPayment(entityId, proposal.paymentId());
+        }
+        if (proposal.status() != PaymentProposalStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a reserved draft payment proposal can be executed.");
+        }
+        ReservationHeader active = activeReservation(entityId, proposalId, true);
+        if (active == null || !active.reference().equals(reference)) {
+            throw new IllegalArgumentException("Matching active payment proposal reservation not found.");
+        }
+        long supplierId = validateProposalSources(actor, entityId, proposal);
+        validateReservedInvoiceLines(entityId, active, proposal);
+        String paymentReference = code("PB-PAY-" + proposalId, 40, "payment reference");
+        String paymentSourceKey = code("PB-PROPOSAL-" + proposalId, 60, "payment source key");
+        long paymentId = recordPayment(actor, entityId, paymentReference, paymentSourceKey,
+                supplierId, proposal.totalAmount(), proposal.currency(), date);
+        lockPayment(entityId, paymentId);
+        for (PaymentProposalLine line : sortedProposalLines(proposal)) {
+            allocatePaymentLocked(actor, entityId, paymentId, line.invoiceId(), line.amount(),
+                    proposalId, reference);
+        }
+        int updated = jdbc.update("UPDATE payables_payment_proposal SET status = 'EXECUTED', payment_id = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                paymentId, entityId, proposalId);
+        if (updated != 1) {
+            throw new IllegalArgumentException("Payment proposal changed before reserved execution completed.");
+        }
+        appendReservationHistory(actor, entityId, active.id(), proposalId, reference,
+                PaymentProposalReservationStatus.CONSUMED, requestHash, paymentId, date, null);
+        jdbc.update("DELETE FROM payables_payment_proposal_reservation_invoice "
+                        + "WHERE entity_id = ? AND reservation_id = ?",
+                entityId, active.id());
+        int deleted = jdbc.update("DELETE FROM payables_payment_proposal_reservation "
+                        + "WHERE entity_id = ? AND id = ? AND proposal_id = ?",
+                entityId, active.id(), proposalId);
+        if (deleted != 1) {
+            throw new IllegalStateException("Active payment proposal reservation disappeared during execution.");
+        }
+        audit(actor, "Payables reserved payment proposal executed: " + proposal.reference());
+        return loadPayment(entityId, paymentId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public PayablePaymentReversal reverseExecutedPaymentProposal(Actor actor, long entityId,
+                                                                  long proposalId, long payablePaymentId,
+                                                                  String reservationReference,
+                                                                  LocalDate reversalDate, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockProposal(entityId, proposalId);
+        String reference = required(reservationReference, 80, "reservation reference");
+        LocalDate date = requiredDate(reversalDate, "reversal date");
+        String note = required(reason, 240, "reversal reason");
+        String reversalReference = code("PB-REV-" + proposalId, 40, "reversal reference");
+        String requestHash = proposalReversalPayload(payablePaymentId, reversalReference, date, note);
+        PaymentProposal proposal = loadProposal(entityId, proposalId);
+        ReservationHistory consumed = reservationHistory(entityId, proposalId, reference,
+                PaymentProposalReservationStatus.CONSUMED);
+        if (consumed == null || consumed.paymentId() == null || consumed.paymentId() != payablePaymentId) {
+            throw new IllegalArgumentException("Matching consumed payment proposal reservation not found.");
+        }
+        ReversalRecord existing = reversalRecord(entityId, proposalId);
+        if (existing != null) {
+            if (existing.evidence().payablePaymentId() == payablePaymentId
+                    && existing.evidence().reference().equals(reversalReference)
+                    && existing.payloadHash().equals(requestHash)) {
+                return existing.evidence();
+            }
+            throw new IllegalArgumentException("Payment proposal reversal was retried with a different payload.");
+        }
+        if (proposal.status() != PaymentProposalStatus.EXECUTED
+                || proposal.paymentId() == null || proposal.paymentId() != payablePaymentId) {
+            throw new IllegalArgumentException("Reversal requires the proposal's original executed payment.");
+        }
+        lockPayment(entityId, payablePaymentId);
+        PayablePayment payment = loadPayment(entityId, payablePaymentId);
+        validateReversibleProposalPayment(proposal, payment);
+        List<PayablePaymentAllocation> allocations = payment.allocations().stream()
+                .sorted(Comparator.comparingLong(PayablePaymentAllocation::invoiceId)).toList();
+        Map<Long, PayableInvoice> invoices = new LinkedHashMap<>();
+        for (PayablePaymentAllocation allocation : allocations) {
+            lockInvoice(entityId, allocation.invoiceId());
+            PayableInvoice invoice = loadInvoice(entityId, allocation.invoiceId());
+            if (invoice.status() != PayableInvoiceStatus.POSTED
+                    || invoice.openBalance().add(allocation.amount()).compareTo(invoice.grossAmount()) > 0) {
+                throw new IllegalArgumentException("Payment allocation cannot be fully reversed for invoice "
+                        + invoice.reference() + ".");
+            }
+            invoices.put(allocation.invoiceId(), invoice);
+        }
+        long reversalJournalId = accounting.reverseJournal(actor, entityId, payment.journalId(),
+                reversalReference, date, note);
+        long reversalId = insertId("INSERT INTO payables_payment_proposal_reversal "
+                        + "(entity_id, proposal_id, original_payment_id, reversal_journal_id, "
+                        + "reversal_reference, reversal_date, reason, payload_hash, reversed_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, proposalId, payablePaymentId, reversalJournalId, reversalReference,
+                date, note, requestHash, actor.id());
+        for (PayablePaymentAllocation allocation : allocations) {
+            jdbc.update("INSERT INTO payables_payment_allocation_reversal "
+                            + "(entity_id, reversal_id, proposal_id, payment_id, payment_allocation_id, "
+                            + "invoice_id, amount) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    entityId, reversalId, proposalId, payablePaymentId, allocation.id(),
+                    allocation.invoiceId(), allocation.amount());
+            int reopened = jdbc.update("UPDATE payables_invoice SET open_balance = open_balance + ?, "
+                            + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = 'POSTED' "
+                            + "AND open_balance + ? <= gross_amount",
+                    allocation.amount(), entityId, allocation.invoiceId(), allocation.amount());
+            if (reopened != 1) {
+                throw new IllegalArgumentException("Invoice balance changed before payment reversal completed.");
+            }
+        }
+        audit(actor, "Payables payment proposal reversed: " + proposal.reference());
+        ReversalRecord created = reversalRecord(entityId, proposalId);
+        if (created == null) {
+            throw new IllegalStateException("Payment proposal reversal evidence was not persisted.");
+        }
+        return created.evidence();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PayablePaymentReversal> paymentProposalReversal(Actor actor, long entityId,
+                                                                    long proposalId) {
+        authorizeRead(actor, entityId);
+        loadProposal(entityId, proposalId);
+        ReversalRecord record = reversalRecord(entityId, proposalId);
+        return record == null ? Optional.empty() : Optional.of(record.evidence());
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public PaymentProposal paymentProposal(Actor actor, long entityId, long proposalId) {
         authorizeRead(actor, entityId);
@@ -1347,7 +1663,7 @@ public final class JdbcPayablesService implements PayablesService {
         String needle = literal(text).toLowerCase(Locale.ROOT);
         String state = status == null ? null : status.name();
         String from = " FROM payables_payment_proposal p WHERE p.entity_id = ? "
-                + "AND (? IS NULL OR p.status = ?) "
+                + "AND (? IS NULL OR " + PROPOSAL_EFFECTIVE_STATUS + " = ?) "
                 + "AND (? = '' OR LOCATE(?, LOWER(p.reference)) > 0)";
         Long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class,
                 entityId, state, state, needle, needle);
@@ -1660,13 +1976,252 @@ public final class JdbcPayablesService implements PayablesService {
                         : rs.getTimestamp("resolved_at").toInstant());
     }
 
+    private List<PaymentProposalLine> sortedProposalLines(PaymentProposal proposal) {
+        return proposal.lines().stream().sorted(Comparator.comparingLong(PaymentProposalLine::invoiceId))
+                .toList();
+    }
+
+    private long validateProposalSources(Actor actor, long entityId, PaymentProposal proposal) {
+        if (proposal.lines().isEmpty()) {
+            throw new IllegalArgumentException("A payment proposal must contain invoice lines.");
+        }
+        requireFunctionalCurrency(actor, entityId, proposal.currency());
+        Long supplierId = null;
+        Set<Long> invoiceIds = new HashSet<>();
+        for (PaymentProposalLine line : sortedProposalLines(proposal)) {
+            if (!invoiceIds.add(line.invoiceId())) {
+                throw new IllegalArgumentException("A payment proposal cannot repeat an invoice.");
+            }
+            lockInvoice(entityId, line.invoiceId());
+            PayableInvoice invoice = loadInvoice(entityId, line.invoiceId());
+            if (invoice.status() != PayableInvoiceStatus.POSTED || invoice.disputed()) {
+                throw new IllegalArgumentException("Proposal invoices must be posted and undisputed.");
+            }
+            if (invoice.openBalance().signum() <= 0
+                    || invoice.openBalance().compareTo(line.amount()) != 0) {
+                throw new IllegalArgumentException("Proposal invoice balance changed for "
+                        + invoice.reference() + ".");
+            }
+            if (!invoice.currency().equals(proposal.currency())) {
+                throw new IllegalArgumentException("Proposal and invoice currencies must match.");
+            }
+            if (proposal.supplierId() != null && proposal.supplierId() != invoice.supplierId()) {
+                throw new IllegalArgumentException("Proposal supplier does not match its invoice.");
+            }
+            if (supplierId == null) {
+                supplierId = invoice.supplierId();
+            } else if (supplierId != invoice.supplierId()) {
+                throw new IllegalArgumentException("Executable payment proposals must have one supplier.");
+            }
+        }
+        if (supplierId == null) {
+            throw new IllegalArgumentException("A payment proposal must resolve to one supplier.");
+        }
+        supplierAccount(actor, entityId, supplierId);
+        return supplierId;
+    }
+
+    private void validateReservedInvoiceLines(long entityId, ReservationHeader reservation,
+                                              PaymentProposal proposal) {
+        Map<Long, BigDecimal> reservedAmounts = new LinkedHashMap<>();
+        jdbc.query("SELECT invoice_id, amount FROM payables_payment_proposal_reservation_invoice "
+                        + "WHERE entity_id = ? AND reservation_id = ? AND proposal_id = ? ORDER BY invoice_id",
+                rs -> {
+                    reservedAmounts.put(rs.getLong("invoice_id"), rs.getBigDecimal("amount"));
+                },
+                entityId, reservation.id(), proposal.id());
+        if (reservedAmounts.size() != proposal.lines().size()) {
+            throw new IllegalArgumentException("Active reservation does not match all proposal invoices.");
+        }
+        for (PaymentProposalLine line : sortedProposalLines(proposal)) {
+            ReservationHeader invoiceReservation = activeInvoiceReservation(entityId, line.invoiceId());
+            if (invoiceReservation == null || invoiceReservation.id() != reservation.id()
+                    || !line.amount().equals(reservedAmounts.get(line.invoiceId()))) {
+                throw new IllegalArgumentException("Active reservation does not match proposal invoice amounts.");
+            }
+        }
+    }
+
+    private ReservationHeader activeReservation(long entityId, long proposalId, boolean forUpdate) {
+        String sql = "SELECT id, entity_id, proposal_id, reservation_reference, reserved_by, reserved_at "
+                + "FROM payables_payment_proposal_reservation WHERE entity_id = ? AND proposal_id = ?"
+                + (forUpdate ? " FOR UPDATE" : "");
+        return jdbc.query(sql, (rs, row) -> new ReservationHeader(rs.getLong("id"),
+                        rs.getLong("entity_id"), rs.getLong("proposal_id"),
+                        rs.getString("reservation_reference"), rs.getString("reserved_by"),
+                        rs.getTimestamp("reserved_at").toInstant()), entityId, proposalId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private ReservationHeader activeInvoiceReservation(long entityId, long invoiceId) {
+        return jdbc.query("SELECT r.id, r.entity_id, r.proposal_id, r.reservation_reference, "
+                                + "r.reserved_by, r.reserved_at FROM payables_payment_proposal_reservation r "
+                                + "JOIN payables_payment_proposal_reservation_invoice i "
+                                + "ON i.entity_id = r.entity_id AND i.reservation_id = r.id "
+                                + "WHERE i.entity_id = ? AND i.invoice_id = ?",
+                        (rs, row) -> new ReservationHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                                rs.getLong("proposal_id"), rs.getString("reservation_reference"),
+                                rs.getString("reserved_by"), rs.getTimestamp("reserved_at").toInstant()),
+                        entityId, invoiceId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private PaymentProposalReservation loadActiveReservation(ReservationHeader header) {
+        List<Long> invoiceIds = jdbc.query(
+                "SELECT invoice_id FROM payables_payment_proposal_reservation_invoice "
+                        + "WHERE entity_id = ? AND reservation_id = ? ORDER BY invoice_id",
+                (rs, row) -> rs.getLong("invoice_id"), header.entityId(), header.id());
+        ReservationHistory reserved = reservationHistoryById(header.entityId(), header.id(),
+                PaymentProposalReservationStatus.RESERVED);
+        if (reserved == null) {
+            throw new IllegalStateException("Active payment proposal reservation has no history.");
+        }
+        return new PaymentProposalReservation(header.id(), header.entityId(), header.proposalId(),
+                invoiceIds, header.reference(), PaymentProposalReservationStatus.RESERVED,
+                header.reservedBy(), header.reservedAt(), reserved.changedBy(), reserved.changedAt());
+    }
+
+    private PaymentProposalReservation loadTerminalReservation(ReservationHistory latest) {
+        ReservationHistory reserved = reservationHistoryById(latest.entityId(), latest.reservationId(),
+                PaymentProposalReservationStatus.RESERVED);
+        if (reserved == null) {
+            throw new IllegalStateException("Terminal payment proposal reservation has no reserve history.");
+        }
+        List<Long> invoiceIds = jdbc.query(
+                "SELECT invoice_id FROM payables_payment_proposal_line "
+                        + "WHERE entity_id = ? AND proposal_id = ? ORDER BY invoice_id",
+                (rs, row) -> rs.getLong("invoice_id"), latest.entityId(), latest.proposalId());
+        return new PaymentProposalReservation(latest.reservationId(), latest.entityId(),
+                latest.proposalId(), invoiceIds, latest.reference(), latest.status(),
+                reserved.changedBy(), reserved.changedAt(), latest.changedBy(), latest.changedAt());
+    }
+
+    private ReservationHistory reservationHistory(long entityId, long proposalId, String reference,
+                                                  PaymentProposalReservationStatus status) {
+        return jdbc.query("SELECT * FROM payables_payment_proposal_reservation_history "
+                                + "WHERE entity_id = ? AND proposal_id = ? AND reservation_reference = ? "
+                                + "AND event_type = ? ORDER BY id DESC LIMIT 1",
+                        (rs, row) -> mapReservationHistory(rs), entityId, proposalId, reference, status.name())
+                .stream().findFirst().orElse(null);
+    }
+
+    private ReservationHistory reservationHistoryById(long entityId, long reservationId,
+                                                      PaymentProposalReservationStatus status) {
+        return jdbc.query("SELECT * FROM payables_payment_proposal_reservation_history "
+                                + "WHERE entity_id = ? AND reservation_id = ? AND event_type = ? "
+                                + "ORDER BY id DESC LIMIT 1",
+                        (rs, row) -> mapReservationHistory(rs), entityId, reservationId, status.name())
+                .stream().findFirst().orElse(null);
+    }
+
+    private ReservationHistory latestReservationHistory(long entityId, long proposalId) {
+        return jdbc.query("SELECT * FROM payables_payment_proposal_reservation_history "
+                                + "WHERE entity_id = ? AND proposal_id = ? ORDER BY id DESC LIMIT 1",
+                        (rs, row) -> mapReservationHistory(rs), entityId, proposalId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private ReservationHistory mapReservationHistory(ResultSet rs) throws SQLException {
+        return new ReservationHistory(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getLong("reservation_id"), rs.getLong("proposal_id"),
+                rs.getString("reservation_reference"),
+                PaymentProposalReservationStatus.valueOf(rs.getString("event_type")),
+                rs.getString("payload_hash"), (Long) rs.getObject("payment_id"),
+                rs.getDate("payment_date") == null ? null : rs.getDate("payment_date").toLocalDate(),
+                rs.getString("reason"), rs.getString("changed_by"),
+                rs.getTimestamp("changed_at").toInstant());
+    }
+
+    private void appendReservationHistory(Actor actor, long entityId, long reservationId, long proposalId,
+                                          String reference, PaymentProposalReservationStatus status,
+                                          String hash, Long paymentId, LocalDate paymentDate, String reason) {
+        jdbc.update("INSERT INTO payables_payment_proposal_reservation_history (entity_id, reservation_id, "
+                        + "proposal_id, reservation_reference, event_type, payload_hash, payment_id, "
+                        + "payment_date, reason, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, reservationId, proposalId, reference, status.name(), hash, paymentId,
+                paymentDate, reason, actor.id());
+    }
+
+    private String reservationPayload(PaymentProposal proposal, String reference) {
+        String lines = proposal.lines().stream().sorted(Comparator.comparingLong(PaymentProposalLine::invoiceId))
+                .map(line -> line.invoiceId() + ":" + decimal(line.amount())).toList().toString();
+        return payloadHash(proposal.id() + "|" + reference + "|" + proposal.currency() + "|"
+                + decimal(proposal.totalAmount()) + "|" + lines);
+    }
+
+    private String reservedExecutionPayload(long proposalId, String reference, LocalDate date) {
+        return payloadHash(proposalId + "|" + reference + "|" + date);
+    }
+
+    private String proposalReversalPayload(long paymentId, String reversalReference,
+                                           LocalDate reversalDate, String reason) {
+        return payloadHash(paymentId + "|" + reversalReference + "|" + reversalDate + "|" + reason);
+    }
+
+    private ReversalRecord reversalRecord(long entityId, long proposalId) {
+        List<ReversalHeader> headers = jdbc.query(
+                "SELECT id, entity_id, proposal_id, original_payment_id, reversal_journal_id, "
+                        + "reversal_reference, reversal_date, reason, payload_hash, reversed_by, reversed_at "
+                        + "FROM payables_payment_proposal_reversal WHERE entity_id = ? AND proposal_id = ?",
+                (rs, row) -> new ReversalHeader(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getLong("proposal_id"), rs.getLong("original_payment_id"),
+                        rs.getLong("reversal_journal_id"), rs.getString("reversal_reference"),
+                        rs.getDate("reversal_date").toLocalDate(), rs.getString("reason"),
+                        rs.getString("payload_hash"), rs.getString("reversed_by"),
+                        rs.getTimestamp("reversed_at").toInstant()), entityId, proposalId);
+        if (headers.isEmpty()) {
+            return null;
+        }
+        ReversalHeader header = headers.getFirst();
+        PayablePayment payment = loadPayment(entityId, header.originalPaymentId());
+        List<PayablePaymentAllocationReversal> allocationReversals = jdbc.query(
+                "SELECT payment_allocation_id, invoice_id, amount FROM payables_payment_allocation_reversal "
+                        + "WHERE entity_id = ? AND reversal_id = ? ORDER BY invoice_id",
+                (rs, row) -> new PayablePaymentAllocationReversal(rs.getLong("payment_allocation_id"),
+                        rs.getLong("invoice_id"), rs.getBigDecimal("amount")), entityId, header.id());
+        PayablePaymentReversal evidence = new PayablePaymentReversal(header.id(), header.entityId(),
+                header.proposalId(), header.originalPaymentId(), payment.journalId(),
+                header.reversalJournalId(), header.reversalDate(), header.reference(), header.reason(),
+                header.reversedBy(), header.reversedAt(), allocationReversals);
+        return new ReversalRecord(evidence, header.payloadHash());
+    }
+
+    private void validateReversibleProposalPayment(PaymentProposal proposal, PayablePayment payment) {
+        Long supplierId = null;
+        Map<Long, BigDecimal> expectedAllocations = new LinkedHashMap<>();
+        for (PaymentProposalLine line : proposal.lines()) {
+            if (supplierId == null) {
+                supplierId = line.supplierId();
+            } else if (supplierId != line.supplierId()) {
+                throw new IllegalArgumentException("Only single-supplier proposal payments can be reversed.");
+            }
+            expectedAllocations.put(line.invoiceId(), line.amount());
+        }
+        Map<Long, BigDecimal> actualAllocations = new LinkedHashMap<>();
+        for (PayablePaymentAllocation allocation : payment.allocations()) {
+            actualAllocations.put(allocation.invoiceId(), allocation.amount());
+        }
+        if (payment.entityId() != proposal.entityId() || supplierId == null
+                || payment.supplierId() != supplierId || payment.status() != PayablePaymentStatus.ALLOCATED
+                || !payment.currency().equals(proposal.currency())
+                || !payment.amount().equals(proposal.totalAmount())
+                || payment.allocatedAmount().compareTo(proposal.totalAmount()) != 0
+                || payment.remainingAmount().signum() != 0
+                || !payment.reference().equals(code("PB-PAY-" + proposal.id(), 40, "payment reference"))
+                || !payment.sourceKey().equals(code("PB-PROPOSAL-" + proposal.id(), 60, "payment source key"))
+                || !expectedAllocations.equals(actualAllocations)) {
+            throw new IllegalArgumentException("Payment is not the complete Payables execution of this proposal.");
+        }
+    }
+
     private PaymentProposal loadProposal(long entityId, long proposalId) {
         List<PaymentProposal> headers = jdbc.query(
-                "SELECT * FROM payables_payment_proposal WHERE entity_id = ? AND id = ?",
+                "SELECT p.*, " + PROPOSAL_EFFECTIVE_STATUS + " AS effective_status "
+                        + "FROM payables_payment_proposal p WHERE p.entity_id = ? AND p.id = ?",
                 (rs, row) -> new PaymentProposal(rs.getLong("id"), rs.getLong("entity_id"),
                         rs.getString("reference"), rs.getString("source_key"),
                         (Long) rs.getObject("supplier_id"),
-                        PaymentProposalStatus.valueOf(rs.getString("status")),
+                        PaymentProposalStatus.valueOf(rs.getString("effective_status")),
                         rs.getString("currency"), rs.getDate("as_of").toLocalDate(),
                         rs.getBigDecimal("total_amount"), (Long) rs.getObject("payment_id"),
                         rs.getTimestamp("created_at").toInstant(), List.of()),
@@ -2020,4 +2575,18 @@ public final class JdbcPayablesService implements PayablesService {
                                    LineAmounts amounts) {}
 
     private record StoredPayload(String hash, String reference) {}
+
+    private record ReservationHeader(long id, long entityId, long proposalId, String reference,
+                                     String reservedBy, Instant reservedAt) {}
+
+    private record ReservationHistory(long id, long entityId, long reservationId, long proposalId,
+                                      String reference, PaymentProposalReservationStatus status,
+                                      String payloadHash, Long paymentId, LocalDate paymentDate,
+                                      String reason, String changedBy, Instant changedAt) {}
+
+    private record ReversalHeader(long id, long entityId, long proposalId, long originalPaymentId,
+                                  long reversalJournalId, String reference, LocalDate reversalDate,
+                                  String reason, String payloadHash, String reversedBy, Instant reversedAt) {}
+
+    private record ReversalRecord(PayablePaymentReversal evidence, String payloadHash) {}
 }
