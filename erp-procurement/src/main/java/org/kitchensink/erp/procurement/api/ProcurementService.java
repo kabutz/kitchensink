@@ -56,7 +56,7 @@ public interface ProcurementService {
      * do not recalculate a submitted approval snapshot.
      */
     void submitRequisition(Actor actor, long entityId, long requisitionId);
-    /** Approves a submitted requisition if its estimate is within the configured limit. */
+    /** Approves a submitted requisition within the configured limit, only when distinct from its creator and submitter. */
     void approveRequisition(Actor actor, long entityId, long requisitionId, String note);
     /** Rejects a submitted requisition with a required reason. */
     void rejectRequisition(Actor actor, long entityId, long requisitionId, String reason);
@@ -111,7 +111,7 @@ public interface ProcurementService {
      * amount even after later observations are added.
      */
     void submitPurchaseOrder(Actor actor, long entityId, long purchaseOrderId);
-    /** Approves a submitted order within the configured amount limit. */
+    /** Approves a submitted order within the configured limit, only when distinct from its creator and submitter. */
     void approvePurchaseOrder(Actor actor, long entityId, long purchaseOrderId, String note);
     /** Rejects a submitted order with a required reason. */
     void rejectPurchaseOrder(Actor actor, long entityId, long purchaseOrderId, String reason);

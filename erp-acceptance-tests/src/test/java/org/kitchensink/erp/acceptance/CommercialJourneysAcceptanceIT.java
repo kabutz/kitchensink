@@ -47,6 +47,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 class CommercialJourneysAcceptanceIT {
     private static final long ENTITY_ID = 1;
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final String UNIT = "QA234EA";
@@ -73,6 +74,7 @@ class CommercialJourneysAcceptanceIT {
         Path database = temporary.resolve("commercial-journeys").toAbsolutePath();
         try (ConfigurableApplicationContext context = startDatabase(database)) {
             PlatformService platform = context.getBean(PlatformService.class);
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
             CrmService crm = context.getBean(CrmService.class);
             CatalogService catalog = context.getBean(CatalogService.class);
             PricingService pricing = context.getBean(PricingService.class);
@@ -195,7 +197,7 @@ class CommercialJourneysAcceptanceIT {
             long purchaseOrderId = procurement.createPurchaseOrder(ADMIN, ENTITY_ID, PO_REFERENCE, supplierId,
                     "EUR", DATE, poLines);
             procurement.submitPurchaseOrder(ADMIN, ENTITY_ID, purchaseOrderId);
-            procurement.approvePurchaseOrder(ADMIN, ENTITY_ID, purchaseOrderId, "Within approval limit");
+            procurement.approvePurchaseOrder(APPROVER, ENTITY_ID, purchaseOrderId, "Within approval limit");
             procurement.acknowledgePurchaseOrder(ADMIN, ENTITY_ID, purchaseOrderId, "QA234-ACK", DATE);
             List<PurchaseReceiptLineRequest> receiptLines = List.of(
                     new PurchaseReceiptLineRequest(1, new BigDecimal("6"), UNIT, null, null));

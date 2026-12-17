@@ -415,6 +415,9 @@ public class JdbcProcurementService implements ProcurementService {
         if (amount.compareTo(limit) > 0) {
             throw new IllegalArgumentException("Requisition exceeds the configured administrator approval limit.");
         }
+        String creatorId = jdbc.queryForObject("SELECT created_by FROM procurement_requisition "
+                + "WHERE entity_id = ? AND id = ?", String.class, entityId, requisitionId);
+        requireDistinctApprover(actor, creatorId, submittedBy(entityId, "REQUISITION", requisitionId));
         String decision = text(note, 240, "Approval note", false);
         jdbc.update("UPDATE procurement_requisition SET status = 'APPROVED', decision_note = ? "
                 + "WHERE entity_id = ? AND id = ?", decision, entityId, requisitionId);
@@ -898,6 +901,9 @@ public class JdbcProcurementService implements ProcurementService {
         if (amount.compareTo(approvalLimit(entityId)) > 0) {
             throw new IllegalArgumentException("Purchase order exceeds the configured administrator approval limit.");
         }
+        String creatorId = jdbc.queryForObject("SELECT created_by FROM procurement_purchase_order "
+                + "WHERE entity_id = ? AND id = ?", String.class, entityId, purchaseOrderId);
+        requireDistinctApprover(actor, creatorId, submittedBy(entityId, "ORDER", purchaseOrderId));
         String decision = text(note, 240, "Approval note", false);
         jdbc.update("UPDATE procurement_purchase_order SET status = 'APPROVED' WHERE entity_id = ? AND id = ?",
                 entityId, purchaseOrderId);
@@ -1565,6 +1571,19 @@ public class JdbcProcurementService implements ProcurementService {
         jdbc.update("INSERT INTO procurement_history "
                         + "(entity_id, document_type, document_id, status, note, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
                 entityId, type, id, state, text(note, 240, "History note", true), actor.id());
+    }
+
+    private String submittedBy(long entityId, String documentType, long documentId) {
+        return jdbc.query("SELECT changed_by FROM procurement_history WHERE entity_id = ? AND document_type = ? "
+                        + "AND document_id = ? AND status = 'SUBMITTED' ORDER BY id DESC LIMIT 1",
+                (rs, row) -> rs.getString("changed_by"), entityId, documentType, documentId).stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("Submitted procurement document has no submission history."));
+    }
+
+    private void requireDistinctApprover(Actor actor, String creatorId, String submitterId) {
+        if (actor.id().equals(creatorId) || actor.id().equals(submitterId)) {
+            throw new IllegalArgumentException("The document creator or submitter cannot approve it.");
+        }
     }
 
     private void audit(Actor actor, String message) {

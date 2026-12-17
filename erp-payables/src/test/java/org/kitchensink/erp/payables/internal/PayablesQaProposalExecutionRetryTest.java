@@ -54,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Rollback
 class PayablesQaProposalExecutionRetryTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final String SUFFIX = "QA-PROPOSAL-RETRY";
@@ -74,6 +75,7 @@ class PayablesQaProposalExecutionRetryTest {
     /** Creates the supplier, SKU and tax fixtures needed for a posted PO invoice. */
     @BeforeEach
     void setUp() {
+        ensureProcurementApprover();
         if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1),
                     LocalDate.of(2030, 12, 31));
@@ -97,6 +99,14 @@ class PayablesQaProposalExecutionRetryTest {
                 LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
         procurement.configure(ADMIN, 1, new BigDecimal("10000.00"), new BigDecimal("5.00"));
         payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10000.00"));
+    }
+
+    private void ensureProcurementApprover() {
+        try {
+            platform.localActor(APPROVER.id());
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
+        }
     }
 
     /** A duplicate execute command is rejected without creating another payment or ledger movement. */
@@ -133,7 +143,7 @@ class PayablesQaProposalExecutionRetryTest {
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         new BigDecimal("40.00"), "QA proposal item")));
         procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "QA order approved");
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "QA order approved");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, SUFFIX + "-ACK", DATE);
         procurement.recordReceipt(ADMIN, 1, orderId, SUFFIX + "-RECEIPT", SUFFIX + "-RECEIPT-KEY", DATE,
                 List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));

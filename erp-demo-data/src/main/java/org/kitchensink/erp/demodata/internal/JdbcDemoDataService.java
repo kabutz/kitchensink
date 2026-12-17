@@ -115,10 +115,12 @@ public class JdbcDemoDataService implements DemoDataService {
             case STANDARD -> 10;
             case LARGE -> 50;
         };
+        Actor procurementApprover = demoApprover(actor);
         LocalDate minimumQuoteValidity = LocalDate.now(clock).plusDays(30);
         List<DemoScenario> scenarios = new ArrayList<>();
         for (int entityIndex = 0; entityIndex < 3; entityIndex++) {
-            populateEntity(actor, entityIndex, scale, referenceDate, minimumQuoteValidity, scenarios);
+            populateEntity(actor, procurementApprover, entityIndex, scale, referenceDate, minimumQuoteValidity,
+                    scenarios);
         }
         String fingerprint = fingerprint(profile, referenceDate);
         jdbc.update("INSERT INTO demo_seed_run VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -149,7 +151,7 @@ public class JdbcDemoDataService implements DemoDataService {
     }
 
     /** Creates correlated master records and physical-only examples in a new entity. */
-    private void populateEntity(Actor actor, int index, int scale, LocalDate date,
+    private void populateEntity(Actor actor, Actor procurementApprover, int index, int scale, LocalDate date,
                                 LocalDate minimumQuoteValidity, List<DemoScenario> scenarios) {
         String[] codes = {"DEMO-MFG", "DEMO-WHOLESALE", "DEMO-RETAIL"};
         String[] names = {"Everything But the Kitchen Sink Ltd — Manufacturing",
@@ -296,7 +298,7 @@ public class JdbcDemoDataService implements DemoDataService {
                         new BigDecimal("40"), "Fictional replenishment — purchasing only")));
         procurement.submitPurchaseOrder(actor, entity, po);
         if ("SUBMITTED".equals(procurement.purchaseOrder(actor, entity, po).status())) {
-            procurement.approvePurchaseOrder(actor, entity, po, "Demo approval");
+            procurement.approvePurchaseOrder(procurementApprover, entity, po, "Demo approval");
         }
         procurement.acknowledgePurchaseOrder(actor, entity, po, "DEMO-ACK-001", date.minusDays(14));
         procurement.recordReceipt(actor, entity, po, "DEMO-DELIVERY-001", "DEMO-PURCHASE-RECEIPT",
@@ -330,6 +332,20 @@ public class JdbcDemoDataService implements DemoDataService {
             scenario(scenarios, entity, "Fictional showroom locations", "Two platform locations represent this entity's showrooms.", "/locations/search");
             scenario(scenarios, entity, "Regional warehouse arrival", "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory");
             scenario(scenarios, entity, "Unstocked online product", "Published SKU 21 has a reorder shortage; catalog publication does not invent availability.", "/catalog/sku/" + skus.get(20));
+        }
+    }
+
+    private Actor demoApprover(Actor actor) {
+        String id = "demo-procurement-approver";
+        try {
+            Actor approver = platform.localActor(id);
+            if (approver.role() != Actor.Role.ADMIN) {
+                throw new IllegalStateException("The demo procurement approver must be an administrator.");
+            }
+            return approver;
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(actor, id, "Demo procurement approver", Actor.Role.ADMIN);
+            return platform.localActor(id);
         }
     }
 
