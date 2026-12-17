@@ -505,3 +505,58 @@ public contract before Workflow consumes it. Until all exact-revision
 decisions and required producer APIs are integrated, #29 and dependent
 posting/Workflow work remain blocked. No application API, migration,
 registration, posting behavior or test result is claimed here.
+
+## Append-only reconciliation: PR #604 decisions and positive-proceeds owner (#29)
+
+This entry reconciles the approval table for the append-only correction above
+against exact owner decisions on parent issue #29. PR #604's proposal head was
+`030af79cbdac0af39333c8c075d39eb1973bda2f`, merged as
+`b71322079dde7085363e64a3d82b33aa30f12357`; its document blob
+`313736cac35e5909ff09270ebdb2aab7e1d74ab3` is unchanged at the current base
+`origin/master` `08701e2f3057ea1afd3fc553d44ab37de289b9c3`.
+
+| Owner | Decision on the PR #604 correction only |
+| --- | --- |
+| Finance / Accounting | **ACCEPT as a proposed boundary** — #29 comment [7817478652](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7817478652). |
+| Core | **ACCEPT as a proposed boundary** — #29 comment [7802169141](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7802169141), review issue #606. |
+| Integration / Workflow | **ACCEPT as a proposed boundary** — #29 comment [7804748421](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7804748421), review issue #607. |
+| Operations / Assets | **ACCEPT as a proposed boundary** — #29 comment [7807631395](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7807631395), review issue #608. |
+
+These decisions accept only the correction's Assets-owned immutable
+capitalization-reversal evidence and derived status, dependent-event guard,
+and future confirmed-zero disposal regression requirement. This table
+supersedes the pending-decision rows immediately above for that correction
+only. It does not alter historical decisions on the broader proposal, accept
+the full posting map, add any API, mapping, migration or Workflow registration,
+or make a proposed contract available. The broader posting decision remains
+**PROPOSED** and #29 remains blocked pending its own exact-revision acceptance
+and required producer availability.
+
+### Positive-proceeds evidence ownership
+
+The owner decision on #29 comment [7815977929](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7815977929)
+assigns positive fixed-asset disposal proceeds to **Receivables-owned evidence**,
+not an Assets-owned “proceeds due” record and not a deferred path. The earlier
+positive-proceeds evidence requirement in this proposal therefore means a
+future accepted Receivables source contract linked to the operational
+`AssetDisposalPreview.id`; the preview's proceeds remain a non-posting estimate
+and cannot assert a receivable, cash receipt or journal.
+
+Issue #643, **Specify Receivables-owned asset-disposal proceeds evidence**, is
+the separate documentation proposal for that producer. It is currently ready,
+not integrated, and defines no available API. Until that proposal is accepted
+and its producer is implemented and integrated, positive-proceeds disposal
+posting remains blocked; #263 remains blocked on #643. The explicit `0.00`
+disposal in example 018 is unchanged: it needs no proceeds evidence and creates
+no clearing, receivable or cash effect.
+
+Do not substitute a current Receivables `SALES` or `MANUAL` invoice for this
+evidence: those posting paths credit revenue (and may post output VAT), rather
+than establishing disposal proceeds against the proposed asset-disposal
+clearing role. Any later cash settlement remains a separate source event.
+
+The #604 correction's scoped approvals and the #643 ownership decision do not
+approve the broader account-role mappings, posting contracts or transaction
+map. No positive-proceeds source API, Assets journal-evidence API, account-role
+mapping, migration, or Workflow registration is available. This
+documentation-only reconciliation did not run application tests or builds.
