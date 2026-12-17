@@ -4,11 +4,11 @@
 AI-generated educational example. Not production software.
 
 - **Work package:** KS-REC-081 / issue #483
-- **Status:** **PROPOSED — accepted as a proposal by Finance (#589) and Integration (#590) for PR #584's exact revision; NOT AVAILABLE until the required source, Sales consumer, Workflow, settlement/refund and end-to-end capabilities are integrated and verified.**
+- **Status:** **PROPOSED — accepted as a proposal by Finance (#589) and Integration (#590) for PR #584's exact revision; NOT AVAILABLE until Workflow registration, settlement/refund and end-to-end capabilities are integrated and verified.**
 - **Source review:** issue #403 comment 7752114226, reviewed at `8532fe172531cb61cbc5079e4691a8e99114764e`. PR #520's corrected head `81728e04423d927cffb2620ae63fbb946f4db056` was merged as `5454613b02ca34c4d1b3f9d959670675dbff28fc`; Finance #558 issued REVISE on that earlier revision, while Integration #559 accepted only its Integration-owned boundary. The corrected PR #584 head `70edcf64959fda15df62186549f3ce980e7699a5` was merged as `c4435eb4b1ffea34e70cc31bc8e0b92781dfc75d`; Finance #589 and Integration #590 accepted that exact proposal revision.
 - **Integrated code checked for the functional-currency proposal:** `4d389963fa7057126ac525de37c9bb259b250e2f`. `LegalEntity.currency` is the entity's functional currency, `JournalLineRequest` accepts functional-currency amounts, and `ReceivablesService.postInvoice` rejects a non-functional invoice currency without implicit FX conversion.
 
-This document records the Core proposal for the bounded Storefront-to-Sales/Receivables/Workflow contract. Finance #589 and Integration #590 accepted the exact PR #584 proposal revision; those decisions accept the proposed boundaries but do not implement APIs, migrations, Workflow registration, settlement or refunds, or make the contract available to consumers. The proposal remains unavailable until the required owner implementations and downstream capabilities are integrated and verified. Do not describe the proposal as implemented or available in `docs/financial-postings.md`.
+This document records the Core proposal for the bounded Storefront-to-Sales/Receivables/Workflow contract. Finance #589 and Integration #590 accepted the exact PR #584 proposal revision; those decisions accept the proposed boundaries but do not themselves implement APIs, migrations, Workflow registration, settlement or refunds. Issue #404 implements the Storefront source producer and #484 implements the Sales consumer, but the proposal remains unavailable until Workflow registration and downstream settlement/refund and end-to-end capabilities are integrated and verified. Do not describe the proposal as implemented or available in `docs/financial-postings.md`.
 
 ## Scope and preserved acceptance
 
@@ -240,7 +240,7 @@ The full acceptance remains the `specs/26-end-to-end.md` storefront scenario and
 - `refundUnallocated` is limited to unallocated `ReceivablePayment.remainingAmount`. An allocated payment has no refundable unallocated balance through this API. Do not use it to reverse an allocation.
 - No accepted Receivables-owned allocated-refund command exists. #485 must define and implement a same-entity, idempotent path linking the actual Sales return/received return, invoice line, posted credit note, original payment and exact payment allocation. It must preserve the original payment/allocation history, enforce returned/uncredited/refundable quantity and amount limits, prevent duplicate refunds, and atomically record the allocation reversal and cash refund. Finance/Receivables must accept the exact discount, tax and shipping refund allocation from the immutable source; do not derive it from current Pricing or silently prorate shipping.
 
-Until that contract and producer API are accepted and integrated, no partial allocated-receipt refund is available and #381/#406 remain blocked. This section preserves their complete acceptance; it does not weaken, replace or mark it satisfied.
+Until the allocated-refund contract and its producer/consumer capabilities are accepted and integrated, no partial allocated-receipt refund is available and #381/#406 remain blocked. This section preserves their complete acceptance; it does not weaken, replace or mark it satisfied.
 
 ## Failure, reversal and migration ownership
 
@@ -254,10 +254,13 @@ Until that contract and producer API are accepted and integrated, no partial all
 | Owner | Proposal acceptance / implementation state |
 |---|---|
 | Core | The accepted proposal content was merged in PR #584; this status correction does not claim implementation. |
+| Storefront | Issue #404 implements the source producer; it does not create a Sales order or make the cross-module contract available. |
+| Sales | Issue #484 implements the snapshot-preserving order/reservation consumer; no Workflow source mapping invokes it yet. |
 | Storefront | Issue #404 implements the source producer; this does not implement the consumer or make the cross-module contract available. |
 | Sales | The checkout consumer remains unimplemented and gated on owner issue #484. |
 | Finance / Receivables | **ACCEPT as proposal** — issue #589 accepted PR #584's exact revision, including the functional-currency constraint. |
 | Integration / Workflow | **ACCEPT as proposal** — issue #590 accepted PR #584's exact revision and its Integration-owned boundary. |
 | Logistics / Fulfillment | Existing return-receipt and quarantine ownership remains unchanged; no new fulfillment API is accepted here. |
 
+Finance #589 and Integration #590 accepted the exact PR #584 proposal revision (`70edcf64959fda15df62186549f3ce980e7699a5`, integrated as `c4435eb4b1ffea34e70cc31bc8e0b92781dfc75d`). This proposal acceptance does not make the contract **AVAILABLE**: Workflow registration, settlement/refund capabilities and full end-to-end behavior remain gated on their owner implementations being integrated and verified. The Storefront producer #404 and Sales consumer #484 do not satisfy those remaining gates. #404 and #484 follow their normal issue lifecycle; this implementation does not change the status of #485, #207, #381 or #406.
 Finance #589 and Integration #590 accepted the exact PR #584 proposal revision (`70edcf64959fda15df62186549f3ce980e7699a5`, integrated as `c4435eb4b1ffea34e70cc31bc8e0b92781dfc75d`). This proposal acceptance does not make the contract **AVAILABLE**: the Sales consumer, Workflow registration, settlement/refund capabilities and full end-to-end behavior remain gated on their owner implementations being integrated and verified. The Storefront producer in #404 alone does not satisfy those downstream gates. This implementation does not change the status of #484/#485, #207, #381 or #406.
