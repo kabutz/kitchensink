@@ -210,3 +210,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Published Finance leaves #660 [KS-REC-147] (Receivables `SUBSCRIPTION` source type and source-typed creation) and #661 [KS-REC-148] (five accepted payroll/reimbursement Accounting roles), both ready, linked under #345 and as native prerequisites of #379 and #375 respectively.
 - All other blocked leaves re-read: every remaining native edge points at an open blocked/review issue; no obsolete blocker. Queue head: only #211 plus #660/#661 are ready. Gating reviews/PRs by reach: #361 (releases #154/#209/#377/#380/#490), #29 (#30/#31/#32/#33/#210/#263/#264/#265), #506 (#356/#376/#160), #396 correction PR (#397/#398/#168), #144 (#625), #364 (#378), #656 (#310/#311).
 - Owner gates unchanged: #254, #218, #531.
+
+### Release check after #659 merge — 2026-12-17
+
+- Master `80fc802`: PR #659 integrates the stale Service V16008 test fix; #656 is closed. Re-read all 37 blocked leaves' native edges (96 open issues; one open PR, #658): only #310 (Integration, binary licensing technical review) had its last open prerequisite satisfied, so it is promoted to ready with the publication hold and legal-escalation limits unchanged. #311 stays blocked on #310.
+- Observed queues after change: finance 2 ready, integration 2 ready (#211, #310) plus 1 active; core, logistics, manufacturing, operations, qa, ui 0 ready. Every remaining native edge points at an open blocked/review issue; no obsolete blocker.
+- Gates by reach unchanged: #361 (#154/#209/#377/#380/#490), #29 (#30/#31/#32/#33/#210/#263-#265), #506 (#356/#376/#160), #396 correction (#397/#398/#168; branch `issue/396-correction-pr-618` at `1b10a85` is pushed but the PR is still unpublished after failed `POST /pulls`; operations must retry), #144 (#625), #364 (#378), #660/#661 (#379/#375). Owner gates: #254, #218, #531.
