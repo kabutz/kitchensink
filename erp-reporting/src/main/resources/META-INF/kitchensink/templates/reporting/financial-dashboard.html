@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Financial dashboard | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a></nav>
+    <h1>Financial dashboard statements</h1>
+    <p>
+      <strong>Entity:</strong>
+      <span th:text="${dashboard.entity().name()}">Legal entity</span>
+      (<span th:text="${dashboard.entity().code()}">ENTITY</span>)
+    </p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/financial-dashboard}">
+      <div class="col-md-3">
+        <label class="form-label" for="startsOn">P&amp;L starts on</label>
+        <input class="form-control" id="startsOn" name="startsOn" type="date" required
+               th:value="${dashboard.startsOn().toString()}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="endsOn">P&amp;L ends on</label>
+        <input class="form-control" id="endsOn" name="endsOn" type="date" required
+               th:value="${dashboard.endsOn().toString()}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="asOf">Balance sheet as of</label>
+        <input class="form-control" id="asOf" name="asOf" type="date" required
+               th:value="${dashboard.asOf().toString()}">
+      </div>
+      <div class="col-md-3">
+        <button class="btn btn-primary" type="submit">Run report</button>
+      </div>
+    </form>
+
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/financial-dashboard.csv(startsOn=${dashboard.startsOn()},endsOn=${dashboard.endsOn()},asOf=${dashboard.asOf()})}">Download CSV</a>
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/financial-dashboard/print(startsOn=${dashboard.startsOn()},endsOn=${dashboard.endsOn()},asOf=${dashboard.asOf()})}">Printable view</a>
+    </p>
+
+    <div class="row g-4">
+      <section class="col-lg-6" aria-labelledby="profit-and-loss-title">
+        <h2 id="profit-and-loss-title">Profit and loss</h2>
+        <p th:text="${'Inclusive posting dates ' + dashboard.startsOn().toString() + ' through ' + dashboard.endsOn().toString()}">Selected posting period</p>
+        <div class="table-responsive">
+          <table class="table table-sm">
+            <caption class="visually-hidden">Profit and loss account rows in functional currency</caption>
+            <thead><tr><th scope="col">Account</th><th scope="col">Name</th><th scope="col" class="text-end">Amount</th></tr></thead>
+            <tbody>
+              <tr th:if="${#lists.isEmpty(dashboard.profitAndLoss().rows())}"><td colspan="3">No account rows in the source statement.</td></tr>
+              <tr th:each="row : ${dashboard.profitAndLoss().rows()}">
+                <td th:text="${row.accountCode()}">4000</td>
+                <td th:text="${row.accountName()}">Revenue</td>
+                <td class="text-end" th:text="${dashboard.profitAndLoss().currency() + ' ' + row.amount().toPlainString()}">EUR 0.00</td>
+              </tr>
+            </tbody>
+            <tfoot><tr><th scope="row" colspan="2">Net result</th>
+              <td class="text-end" th:text="${dashboard.profitAndLoss().currency() + ' ' + dashboard.profitAndLoss().total().toPlainString()}">EUR 0.00</td></tr></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section class="col-lg-6" aria-labelledby="balance-sheet-title">
+        <h2 id="balance-sheet-title">Balance sheet</h2>
+        <p th:text="${'Statement through ' + dashboard.asOf().toString() + ' · Balance check (expected zero): ' + dashboard.balanceSheet().currency() + ' ' + dashboard.balanceSheet().total().toPlainString()}">Balance-sheet cutoff and check</p>
+        <p><strong th:text="${balanceCheckStatus}">Balanced</strong></p>
+        <p class="text-secondary">The CURRENT-RESULT row is cumulative through the balance-sheet date and may differ from the selected profit-and-loss period.</p>
+        <div class="table-responsive">
+          <table class="table table-sm">
+            <caption class="visually-hidden">Balance-sheet account rows in functional currency</caption>
+            <thead><tr><th scope="col">Account</th><th scope="col">Name and scope</th><th scope="col" class="text-end">Amount</th></tr></thead>
+            <tbody>
+              <tr th:if="${#lists.isEmpty(dashboard.balanceSheet().rows())}"><td colspan="3">No account rows in the source statement.</td></tr>
+              <tr th:each="row : ${dashboard.balanceSheet().rows()}">
+                <td th:text="${row.accountCode()}">1000</td>
+                <td>
+                  <span th:text="${row.accountName()}">Cash</span>
+                  <small class="d-block" th:if="${row.accountCode() == 'CURRENT-RESULT'}"
+                         th:text="${'Cumulative through ' + dashboard.asOf().toString()}">Cumulative through date</small>
+                </td>
+                <td class="text-end" th:text="${dashboard.balanceSheet().currency() + ' ' + row.amount().toPlainString()}">EUR 0.00</td>
+              </tr>
+            </tbody>
+            <tfoot><tr><th scope="row" colspan="2">Balance check (expected zero)</th>
+              <td class="text-end" th:text="${dashboard.balanceSheet().currency() + ' ' + dashboard.balanceSheet().total().toPlainString()}">EUR 0.00</td></tr></tfoot>
+          </table>
+        </div>
+      </section>
+    </div>
+    <footer class="border-top mt-4 pt-3 text-muted">Ledger statements only. Source-document drilldown is not available.</footer>
+  </main>
+</body>
+</html>
