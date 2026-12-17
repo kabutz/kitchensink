@@ -42,6 +42,8 @@ is not a production security boundary or an ERP feature baseline.
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Receivables module verification passes 31 tests; JaCoCo is 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. Shared Workflow and Treasury statement reconciliation remain open; see Finance handoff. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary. Issue #569 adds a fail-closed functional-currency check for new invoice and payment journals while retaining foreign draft visibility and exact payment retries; all 46 selected Payables tests and the module package pass. No FX conversion is implemented, historical foreign-currency corrections remain separate, and no Payables-specific packaged/restart test exists; see Finance handoff. |
+| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Issue #557 rejects new invoice/payment journals outside the entity's functional currency while preserving drafts and exact retries; all 44 Receivables tests and the targeted packaged Sales restart pass. Risk FX tests use explicit legacy-record fixtures; no Risk production code changed. JaCoCo baseline remains 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. No FX conversion or historical correction was added; shared Workflow and Treasury statement reconciliation remain open. |
+| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. 24 Risk tests pass; module coverage is 83.16% line / 83.61% branch; internal is 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
@@ -504,6 +506,41 @@ at `DistributionIT.java:392`. This is tracked in issue #50: the test creates
 entity two, which initially grants Viewer access under PL-022, but expects
 fallback without revoking that access. It does not establish a Platform
 behavior defect; no Platform or acceptance-test files changed.
+
+### Receivables functional-currency posting boundary — issue #557 — 2026-12-16
+
+`JdbcReceivablesService.postInvoice` now compares invoice currency to the
+entity's Platform functional currency before Accounting or Sales writes.
+`recordPayment` applies the same guard to new payments after checking the
+existing entity/source-key retry, preserving exact replay and changed-payload
+conflict behavior. No FX conversion is inferred. Foreign manual and Sales
+drafts remain visible, but rejection leaves invoice status, history, journal,
+audit and Sales billed quantity unchanged; matching-currency invoices and
+payments continue to post, including USD when the entity is USD.
+
+Regression coverage includes entity isolation, Viewer denial, matching and
+mismatched currency, exact retries, conflicting retries, zero-effect rejection,
+Sales billed-quantity preservation, and an unchanged legacy posted invoice.
+`ReceivablesPaymentAllocationReferenceTest` and the Risk FX normalization,
+inverse-quote, missing-rate and file-restart fixtures now model foreign
+currency as already-posted data: they post using the entity currency, then set
+the stored document currency to the historical foreign currency. Their
+business assertions remain unchanged; no Risk production code or historical
+record is migrated. Existing credit, debit, write-off and refund posting paths
+remain unchanged; correcting historical foreign-currency records requires a
+separate accepted owner policy.
+
+`./mvnw -B -pl erp-receivables -am
+-Dtest=ReceivablesAgingDunningEdgeTest,ReceivablesDunningRecoveryTest,ReceivablesPaymentAllocationReferenceTest,ReceivablesQaStatementLeapDayRangeTest,ReceivablesReplayBoundaryTest,ReceivablesServiceTest,ReceivablesWebTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 44 Receivables tests.
+`./mvnw -B -pl erp-risk -am
+-Dtest=RiskCurrencyNormalizationTest,RiskQaInverseFxConversionTest,RiskServiceTest,RiskSnapshotPersistenceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 31 focused Risk tests.
+`scripts/check-licenses.sh` inspected 1,580 files with 0 errors. Packaged verification
+`./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT#salesOrderPersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` passed its restart acceptance
+(1/1) across all 28 reactor modules. No migration or FX conversion was added.
 
 ### Receivables-to-cash payment handoff — issue #130 — 2026-12-14
 

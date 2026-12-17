@@ -20,6 +20,7 @@ import org.kitchensink.erp.risk.api.FxSensitivity;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,6 +62,7 @@ class RiskQaInverseFxConversionTest {
     @Autowired private PricingService pricing;
     @Autowired private CrmService crm;
     @Autowired private PlatformService platform;
+    @Autowired private JdbcTemplate jdbc;
 
     private long customerId;
 
@@ -89,7 +91,12 @@ class RiskQaInverseFxConversionTest {
                 "QA-RISK-FX-INVOICE-KEY", customerId, "USD", INVOICE_DATE, "US",
                 List.of(new ManualInvoiceLineRequest(null, "QA USD invoice", BigDecimal.ONE,
                         new BigDecimal("100.00"), TAX_CATEGORY)));
+        String functionalCurrency = platform.legalEntity(ADMIN, 1).currency();
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = 1 AND id = ?",
+                functionalCurrency, invoiceId);
         receivables.postInvoice(ADMIN, 1, invoiceId);
+        jdbc.update("UPDATE receivables_invoice SET currency = 'USD' WHERE entity_id = 1 AND id = ?",
+                invoiceId);
         assertEquals(new BigDecimal("120.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
 
         CustomerCreditExposure exposure = risk.exposure(VIEWER, 1, customerId, FX_AS_OF);

@@ -482,7 +482,7 @@ class RiskServiceTest {
                 "RK-USD-KEY-" + suffix, customerId, "USD", DATE, "US",
                 List.of(new org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest(
                         skuId, "USD line", BigDecimal.ONE, new BigDecimal("100.00"), taxCategory)));
-        receivables.postInvoice(ADMIN, 1, invoiceId);
+        postLegacyForeignInvoice(invoiceId, "USD");
         // Seed FX observations start 2024-01-01; as-of before that yields missingFx.
         LocalDate beforeRates = LocalDate.of(2023, 6, 1);
         CustomerCreditExposure exposure = risk.exposure(VIEWER, 1, customerId, beforeRates);
@@ -1061,6 +1061,15 @@ class RiskServiceTest {
         assertEquals(new BigDecimal(severity).setScale(4), score.incidentComponent());
         assertEquals(RiskBand.valueOf(expectedBand), score.band());
         risk.closeIncident(ADMIN, 1, incidentId);
+    }
+
+    private void postLegacyForeignInvoice(long invoiceId, String currency) {
+        String functionalCurrency = platform.legalEntity(ADMIN, 1).currency();
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = 1 AND id = ?",
+                functionalCurrency, invoiceId);
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = 1 AND id = ?",
+                currency, invoiceId);
     }
 
     private long shipOrder(BigDecimal quantity) {

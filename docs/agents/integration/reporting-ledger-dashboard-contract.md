@@ -7,8 +7,9 @@ AI-generated educational example. Not production software.
 exact proposal revision `41295f2cb09c20303da4888ba097763d12b31af0`, merged in
 PR #418 and integrated at `origin/master` `79da33b94326902f81ed86ed0e7817e370f85fd3`.
 The behavioral contract below remains normative; proposal-era review details
-are historical. Issue #216 adds the standalone query module; root reactor and
-application registration remain Core issue #360's follow-up.
+are historical. The standalone query module and root/application registration
+from #216 and Core #360 are integrated in `origin/master`; Integration #217
+connects the dashboard to that public service.
 
 ## Existing public behavior
 
@@ -33,13 +34,14 @@ application registration remain Core issue #360's follow-up.
   read another entity's data. They include posted/reversed journal activity as
   implemented by Accounting.
 
-These are API and source observations, not packaged Reporting behavior or an
-end-to-end reconciliation test. The complete KPI suite, exports, dashboard UI,
-and source-document drilldown remain unimplemented.
+The integrated Reporting service and `/dashboard` view now provide the
+entity-scoped ledger result and are covered by service and app-level regression
+tests. The complete operational KPI suite, exports, and source-document
+drilldown remain outside this slice.
 
-## Proposed contract
+## Integrated contract
 
-**Proposed public interface:**
+**Integrated public interface:**
 `org.kitchensink.erp.reporting.api.ReportingService`
 
 ```java
@@ -55,7 +57,7 @@ public interface ReportingService {
 }
 ```
 
-Proposed response DTO:
+Integrated response DTO:
 
 ```java
 package org.kitchensink.erp.reporting.api;
@@ -120,11 +122,11 @@ public `ReportingService` interface is the transaction boundary callers enter.
   balance-sheet `CURRENT-RESULT` row is cumulative P&L activity through
   `asOf`, with no lower bound. It may differ from the selected P&L result and
   must not be presented as that range or as fiscal-year earnings. Preserve the
-  Accounting row, description, signs and currency; a future renderer must omit
-  it or make its cumulative-through-`asOf` scope explicit under a separately
-  reviewed presentation contract. A zero-activity entity still returns the
-  source statements and zero-valued rows for its configured accounts; no
-  fabricated demo values or hidden empty-state defaults are added.
+  Accounting row, description, signs and currency; the `/dashboard` renderer
+  explicitly labels its cumulative-through-`asOf` scope. A zero-activity
+  entity still returns the source statements and zero-valued rows for its
+  configured accounts; no fabricated demo values or hidden empty-state
+  defaults are added.
 - The first slice exposes account rows only. It must not show broken links or
   claim document-level drilldown until Accounting publishes a source-detail
   query with entity, account, date, and paging semantics.
@@ -133,10 +135,11 @@ public `ReportingService` interface is the transaction boundary callers enter.
   copies its rows. No broader pageable report or export API is proposed until
   its sort, filter, pagination, and consistency behavior is specified.
 
-## Behavioral acceptance and deferred packaging
+## Behavioral acceptance and deferred scope
 
-The standalone module covers the service behaviors below. Application
-registration and packaged distribution acceptance remain with Core issue #360:
+The standalone module covers the service behaviors below. Application-level
+MVC tests verify that `/dashboard` renders the selected entity's public
+Reporting result and validates the requested dates.
 
 1. For an entity with no journals, request a valid date range and assert the
    exact entity/currency/date fields, zero P&L totals, zero balance check, and
@@ -154,9 +157,13 @@ registration and packaged distribution acceptance remain with Core issue #360:
    writes or audit entries occur. Under concurrent posting, verify the
    dashboard's statement components use the agreed read snapshot.
 5. Compare both dashboard statements to `AccountingService` results for the
-   same actor, entity, and dates. For any future HTML/CSV renderer, assert that
-   rendered totals match these DTOs, CSV cells are escaped, and date boundaries
-   remain unchanged.
+   same actor, entity, and dates. The app MVC test verifies rendered values and
+   balance-check labels against `ReportingService`; any future CSV renderer
+   must escape cells and preserve date boundaries.
+6. Through `FinancialDashboardWebTest`, post EUR 40 before the selected period,
+   EUR 300 income and EUR 50 expense inside it, and verify the rendered net
+   result, cumulative `CURRENT-RESULT` scope, balanced check, and HTTP 400 for
+   an invalid date range.
 
 This slice deliberately does not claim inventory turns/aging, sales by
 channel/customer/product, OTIF, manufacturing yield, quality defects, service
@@ -177,15 +184,16 @@ their module tables to fill gaps.
   for those three modules. Only `org.kitchensink.erp.reporting.api` is
   exported; Spring composition remains internal.
 - Spring Boot auto-configuration metadata is included in the standalone
-  module. Root reactor and application registration remain owned by Core issue
-  #360 and are deliberately outside Integration issue #216.
-- The first query requires no schema or migration. No dashboard route, export,
-  or broader KPI is included; future UI/export work must use the authorized
-  DTO/query results and receive separate ownership and acceptance.
+  module. Root reactor and application registration from Core issue #360 are
+  integrated; the app injects the public Reporting service into `UiController`.
+- The first query requires no schema or migration. `/dashboard` consumes the
+  authorized DTO for ledger statements; exports and broader KPIs are not
+  included and require separately owned public read contracts.
 - Core #455 and Finance #456 accepted the exact contract revision recorded
   above; the cumulative `CURRENT-RESULT` clarification is part of that
-  accepted contract. UI review remains separate from this query module.
+  accepted contract. Integration #217 adds the ledger-only dashboard view.
 
 Issue #216 implements the standalone `ReportingService.financialDashboard`
-slice and its behavioral regression coverage. App registration and packaged
-distribution acceptance remain follow-up work for Core issue #360.
+slice and its behavioral regression coverage. Core #360 integrates it into the
+reactor and application; Integration #217 renders its selected-entity ledger
+results and records the MVC regression coverage above.

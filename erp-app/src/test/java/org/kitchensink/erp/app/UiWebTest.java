@@ -33,10 +33,13 @@ class UiWebTest {
 
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("Executive Dashboard"));
-        assertTrue(response.body().contains("A current view of your business"));
+        assertTrue(response.body().contains("An entity-scoped ledger snapshot"));
         assertFalse(response.body().contains("A real-time view"));
+        assertTrue(response.body().contains("Profit and loss net result"));
+        assertTrue(response.body().contains("Balance check"));
         assertTrue(response.body().contains("Not available"));
-        assertTrue(response.body().contains("No reporting data is available"));
+        assertFalse(response.body().contains("No reporting data is available"));
+        assertFalse(response.body().contains("Revenue YTD"));
         assertFalse(response.body().contains("12,846,320"));
         assertFalse(response.body().contains("Storefront unavailable"));
         assertTrue(response.body().contains("href=\"/storefront\""));

@@ -17,7 +17,9 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft sales-sourced invoice from billable order quantities.
-     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     * The invoice inherits the Sales order currency; posting is allowed only when it matches the
+     * entity's functional currency. Idempotent on entity + sourceKey for an identical payload,
+     * including the reference.
      */
     long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
                             long salesOrderId, LocalDate invoiceDate,
@@ -25,7 +27,8 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
-     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     * A foreign-currency draft may be retained, but posting requires the entity's functional
+     * currency. Idempotent on entity + sourceKey for an identical payload, including the reference.
      */
     long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                              long crmAccountId, String currency, LocalDate invoiceDate,
@@ -57,7 +60,9 @@ public interface ReceivablesService {
     /**
      * Posts a draft invoice to the GL (Dr AR / Cr REVENUE / Cr OUTPUT_VAT), records Sales
      * invoiced quantities for sales lines, sets due date from payment terms, and freezes the document.
-     * Rejects while {@code proForma=true}; convert first.
+     * Rejects while {@code proForma=true}; convert first. Also rejects when invoice currency differs
+     * from the owning entity's functional currency; no implicit FX conversion occurs, and a rejected
+     * invoice, its history, Accounting journals and Sales billed quantities remain unchanged.
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -137,7 +142,9 @@ public interface ReceivablesService {
     /**
      * Creates and posts a customer payment receipt atomically (Dr CASH / Cr AR).
      * Status starts UNALLOCATED with remaining equal to amount. Idempotent on entity + sourceKey
-     * for an exact retry including the reference; conflicting retries reject.
+     * for an exact retry including the reference; conflicting retries reject. A new payment must
+     * use the entity's functional currency. Exact persisted retries are resolved before this check;
+     * no implicit FX conversion occurs.
      */
     long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
                        long crmAccountId, BigDecimal amount, String currency, LocalDate paymentDate);

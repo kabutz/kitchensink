@@ -11,11 +11,11 @@
     <div class="ks-dashboard-hero-copy">
       <p class="ks-eyebrow" th:text="${'Welcome, ' + currentPersona.displayName()}">Welcome</p>
       <h1 id="dashboard-title" class="ks-dashboard-title">Executive Dashboard</h1>
-      <p>A current view of your business — from sales and operations to finance, service and risk.</p>
+      <p>An entity-scoped ledger snapshot; other indicators appear only when supported by trusted reporting sources.</p>
       <div class="ks-dashboard-meta">
         <span><strong>Organization:</strong> <span th:text="${organization}">Organization</span></span>
         <span><strong>Entity:</strong> <span th:text="${selectedEntity.name()}">Current legal entity</span></span>
-        <span><strong>As of:</strong> <time th:text="${asOf}">Current time</time></span>
+        <span><strong>Viewed at:</strong> <time th:text="${viewedAt}">Current time</time></span>
       </div>
     </div>
     <div class="ks-dashboard-art" aria-hidden="true">
@@ -23,8 +23,38 @@
     </div>
   </section>
 
-  <section class="ks-metric-grid" aria-label="Business indicators">
-    <article th:replace="~{platform/fragments/components :: metricCard('Revenue YTD', 'Not available', 'Reporting data is not connected.', 'teal')}"></article>
+  <section class="ks-panel" aria-labelledby="ledger-period-title">
+    <div class="ks-panel-heading">
+      <div>
+        <h2 id="ledger-period-title">Ledger date range</h2>
+        <p>Profit and loss uses inclusive posting dates; the balance sheet is as of the selected cutoff.</p>
+      </div>
+    </div>
+    <form method="get" th:action="@{/dashboard}" class="row g-3 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label" for="startsOn">P&amp;L starts on</label>
+        <input class="form-control" id="startsOn" name="startsOn" type="date" required
+               th:value="${reportStartsOn.toString()}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="endsOn">P&amp;L ends on</label>
+        <input class="form-control" id="endsOn" name="endsOn" type="date" required
+               th:value="${reportEndsOn.toString()}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="reportAsOf">Balance sheet as of</label>
+        <input class="form-control" id="reportAsOf" name="asOf" type="date" required
+               th:value="${reportAsOf.toString()}">
+      </div>
+      <div class="col-md-3">
+        <button class="btn btn-primary" type="submit">Apply dates</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="ks-metric-grid" aria-label="Ledger results and available business indicators">
+    <article th:replace="~{platform/fragments/components :: metricCard('Profit and loss net result', ${profitAndLossAmount}, ${'Inclusive posting dates ' + reportStartsOn.toString() + ' through ' + reportEndsOn.toString()}, 'teal')}"></article>
+    <article th:replace="~{platform/fragments/components :: metricCard('Balance check', ${balanceCheckStatus}, ${balanceCheckAmount + ' · expected zero as of ' + reportAsOf.toString()}, ${balanceCheckTone})}"></article>
     <article th:replace="~{platform/fragments/components :: metricCard('Open Orders', 'Not available', 'No reporting projection is available.', 'blue')}"></article>
     <article th:replace="~{platform/fragments/components :: metricCard('Inventory Value', 'Not available', 'No valuation aggregate is available.', 'amber')}"></article>
     <article th:replace="~{platform/fragments/components :: metricCard('Aging Receivables', 'Not available', 'Receivables reporting is not connected.', 'red')}"></article>
@@ -34,6 +64,77 @@
   </section>
 
   <div class="ks-dashboard-layout">
+    <section class="ks-panel ks-span-6" aria-labelledby="profit-and-loss-title">
+      <div class="ks-panel-heading">
+        <div>
+          <h2 id="profit-and-loss-title">Profit and loss</h2>
+          <p th:text="${'Inclusive posting dates ' + reportStartsOn.toString() + ' through ' + reportEndsOn.toString()}">Selected posting period</p>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <caption class="visually-hidden">Profit and loss account rows in functional currency</caption>
+          <thead>
+            <tr><th scope="col">Account</th><th scope="col">Name</th><th scope="col" class="text-end">Amount</th></tr>
+          </thead>
+          <tbody>
+            <tr th:if="${#lists.isEmpty(financialDashboard.profitAndLoss().rows())}">
+              <td colspan="3">No account rows in the source statement.</td>
+            </tr>
+            <tr th:each="row : ${financialDashboard.profitAndLoss().rows()}">
+              <td th:text="${row.accountCode()}">4000</td>
+              <td th:text="${row.accountName()}">Revenue</td>
+              <td class="text-end" th:text="${financialDashboard.profitAndLoss().currency() + ' ' + row.amount().toPlainString()}">EUR 0.00</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colspan="2">Net result</th>
+              <td class="text-end" th:text="${profitAndLossAmount}">EUR 0.00</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="balance-sheet-title">
+      <div class="ks-panel-heading">
+        <div>
+          <h2 id="balance-sheet-title">Balance sheet</h2>
+          <p th:text="${'Statement through ' + reportAsOf.toString() + ' · ' + balanceCheckAmount + ' is the balance check, expected to be zero'}">Balance-sheet cutoff</p>
+        </div>
+      </div>
+      <p class="text-secondary">The CURRENT-RESULT row is cumulative through the balance-sheet date and may differ from the selected profit-and-loss period.</p>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <caption class="visually-hidden">Balance-sheet account rows in functional currency</caption>
+          <thead>
+            <tr><th scope="col">Account</th><th scope="col">Name and scope</th><th scope="col" class="text-end">Amount</th></tr>
+          </thead>
+          <tbody>
+            <tr th:if="${#lists.isEmpty(financialDashboard.balanceSheet().rows())}">
+              <td colspan="3">No account rows in the source statement.</td>
+            </tr>
+            <tr th:each="row : ${financialDashboard.balanceSheet().rows()}">
+              <td th:text="${row.accountCode()}">1000</td>
+              <td>
+                <span th:text="${row.accountName()}">Cash</span>
+                <small class="d-block" th:if="${row.accountCode() == 'CURRENT-RESULT'}"
+                       th:text="${'Cumulative through ' + reportAsOf.toString()}">Cumulative through date</small>
+              </td>
+              <td class="text-end" th:text="${financialDashboard.balanceSheet().currency() + ' ' + row.amount().toPlainString()}">EUR 0.00</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colspan="2">Balance check (expected zero)</th>
+              <td class="text-end" th:text="${balanceCheckAmount}">EUR 0.00</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+
     <section class="ks-panel ks-span-5" aria-labelledby="sales-trend-title">
       <div class="ks-panel-heading">
         <div>
@@ -44,8 +145,8 @@
       </div>
       <div class="ks-unavailable-chart">
         <div>
-          <strong>No reporting data is available</strong>
-          <p>The application has no reporting service or trusted sales-history projection yet. The dashboard does not display sample figures as business results.</p>
+          <strong>Sales trend unavailable</strong>
+          <p>This ledger-only view has no trusted sales-history projection or KPI definition. Accounting totals are not presented as sales revenue.</p>
         </div>
       </div>
     </section>

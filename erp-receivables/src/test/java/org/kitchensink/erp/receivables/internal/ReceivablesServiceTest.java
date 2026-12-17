@@ -187,6 +187,178 @@ class ReceivablesServiceTest {
         assertEquals(BigDecimal.ZERO, cash.creditBalance());
     }
 
+    /** A USD manual draft cannot post into the EUR ledger or alter saved invoices. */
+    @Test
+    void foreignManualInvoiceCannotPostAndLegacyInvoiceRemainsUnchanged() {
+        String legacyReference = "AR-FX-LEGACY-" + suffix;
+        long legacyInvoiceId = receivables.createManualInvoice(ADMIN, 1, legacyReference,
+                legacyReference + "-KEY", accountId, "EUR", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Legacy service", BigDecimal.ONE,
+                        new BigDecimal("100.00"), "VAT20-" + suffix)));
+        receivables.postInvoice(ADMIN, 1, legacyInvoiceId);
+        jdbc.update("UPDATE receivables_invoice SET currency = 'USD' WHERE entity_id = 1 AND id = ?",
+                legacyInvoiceId);
+        var legacyBefore = receivables.invoice(VIEWER, 1, legacyInvoiceId);
+
+        String reference = "AR-FX-MANUAL-" + suffix;
+        long invoiceId = receivables.createManualInvoice(ADMIN, 1, reference,
+                reference + "-KEY", accountId, "USD", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Foreign service", BigDecimal.ONE,
+                        new BigDecimal("100.00"), "VAT20-" + suffix)));
+        var invoiceBefore = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(ReceivableInvoiceStatus.DRAFT, invoiceBefore.status());
+        assertEquals("USD", invoiceBefore.currency());
+        List<?> historyBefore = receivables.invoiceHistory(VIEWER, 1, invoiceId);
+        List<TrialBalanceRow> balanceBefore = accounting.trialBalance(VIEWER, 1, DATE);
+        int journalCountBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class);
+        int journalLineCountBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal_line WHERE entity_id = 1", Integer.class);
+        int auditCountBefore = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+
+        assertThrows(IllegalArgumentException.class, () -> receivables.postInvoice(ADMIN, 1, invoiceId));
+
+        assertEquals(invoiceBefore, receivables.invoice(VIEWER, 1, invoiceId));
+        assertEquals(historyBefore, receivables.invoiceHistory(VIEWER, 1, invoiceId));
+        assertEquals(0, accounting.searchJournals(VIEWER, 1, reference, null, 0, 10).entries().size());
+        assertEquals(journalCountBefore, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class));
+        assertEquals(journalLineCountBefore, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal_line WHERE entity_id = 1", Integer.class));
+        assertEquals(balanceBefore, accounting.trialBalance(VIEWER, 1, DATE));
+        assertEquals(auditCountBefore,
+                jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertEquals(legacyBefore, receivables.invoice(VIEWER, 1, legacyInvoiceId));
+
+        String proFormaReference = "AR-FX-PRO-FORMA-" + suffix;
+        long proFormaId = receivables.createProFormaInvoice(ADMIN, 1, proFormaReference,
+                proFormaReference + "-KEY", accountId, "USD", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Foreign pro forma service", BigDecimal.ONE,
+                        new BigDecimal("100.00"), "VAT20-" + suffix)));
+        assertTrue(receivables.invoice(VIEWER, 1, proFormaId).proForma());
+        receivables.convertProForma(ADMIN, 1, proFormaId);
+        var convertedProForma = receivables.invoice(VIEWER, 1, proFormaId);
+        assertFalse(convertedProForma.proForma());
+        List<?> convertedHistory = receivables.invoiceHistory(VIEWER, 1, proFormaId);
+        assertThrows(IllegalArgumentException.class, () -> receivables.postInvoice(ADMIN, 1, proFormaId));
+        assertEquals(convertedProForma, receivables.invoice(VIEWER, 1, proFormaId));
+        assertEquals(convertedHistory, receivables.invoiceHistory(VIEWER, 1, proFormaId));
+    }
+
+    /** A USD invoice posts when USD is the legal entity's actual functional currency. */
+    @Test
+    void manualInvoicePostsInUsdEntityFunctionalCurrency() {
+        EntityCustomer usdEntity = createUsdEntity();
+        String category = "AR-FX-USD-VAT-" + suffix;
+        pricing.createTaxCategory(ADMIN, usdEntity.entityId(), category, "USD entity VAT");
+        pricing.createTaxRule(ADMIN, usdEntity.entityId(), category, new BigDecimal("20"), false,
+                LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+        String reference = "AR-FX-USD-INVOICE-" + suffix;
+        long invoiceId = receivables.createManualInvoice(ADMIN, usdEntity.entityId(), reference,
+                reference + "-KEY", usdEntity.customerId(), "USD", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "USD functional-currency service",
+                        BigDecimal.ONE, new BigDecimal("100.00"), category)));
+
+        receivables.postInvoice(ADMIN, usdEntity.entityId(), invoiceId);
+
+        var posted = receivables.invoice(VIEWER, usdEntity.entityId(), invoiceId);
+        assertEquals(ReceivableInvoiceStatus.POSTED, posted.status());
+        assertEquals("USD", posted.currency());
+        assertEquals(new BigDecimal("120.00"), posted.openBalance());
+        assertEquals(1, accounting.searchJournals(VIEWER, usdEntity.entityId(), reference,
+                null, 0, 10).entries().size());
+    }
+
+    /** A foreign Sales invoice is rejected before journaling or marking its shipped quantity billed. */
+    @Test
+    void foreignSalesInvoiceCannotPostOrAdvanceBilledQuantity() {
+        String token = "AR-FX-USD-" + suffix;
+        long usdPriceBookId = pricing.createPriceBook(ADMIN, 1, token + "-BOOK", token + " book",
+                PricingChannel.B2C, "USD", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, usdPriceBookId, skuId, new BigDecimal("100.00"),
+                "VAT20-" + suffix);
+        pricing.changePriceBookStatus(ADMIN, 1, usdPriceBookId, PricingStatus.ACTIVE);
+        pricing.setShippingRule(ADMIN, 1, PricingChannel.B2C, "DE", "USD",
+                BigDecimal.ZERO, BigDecimal.ZERO, null, "VAT20-" + suffix);
+        long orderId = shipOrder(BigDecimal.ONE, usdPriceBookId);
+        assertEquals("USD", sales.order(VIEWER, 1, orderId).currency());
+
+        String reference = "AR-FX-SALES-INV-" + suffix;
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, reference, reference + "-KEY",
+                orderId, DATE, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        var invoiceBefore = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals("USD", invoiceBefore.currency());
+        BigDecimal billedBefore = sales.order(VIEWER, 1, orderId).lines().getFirst().invoicedQuantity();
+        List<?> historyBefore = receivables.invoiceHistory(VIEWER, 1, invoiceId);
+        List<TrialBalanceRow> balanceBefore = accounting.trialBalance(VIEWER, 1, DATE);
+        int journalCountBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class);
+        int auditCountBefore = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+
+        assertThrows(IllegalArgumentException.class, () -> receivables.postInvoice(ADMIN, 1, invoiceId));
+
+        assertEquals(invoiceBefore, receivables.invoice(VIEWER, 1, invoiceId));
+        assertEquals(ReceivableInvoiceStatus.DRAFT, receivables.invoice(VIEWER, 1, invoiceId).status());
+        assertEquals(historyBefore, receivables.invoiceHistory(VIEWER, 1, invoiceId));
+        assertEquals(billedBefore, sales.order(VIEWER, 1, orderId).lines().getFirst().invoicedQuantity());
+        assertEquals(journalCountBefore, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class));
+        assertEquals(balanceBefore, accounting.trialBalance(VIEWER, 1, DATE));
+        assertEquals(auditCountBefore,
+                jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertEquals(0, accounting.searchJournals(VIEWER, 1, reference, null, 0, 10).entries().size());
+    }
+
+    /** Payment currency is entity-scoped; rejection leaves the key free for a valid retry. */
+    @Test
+    void paymentCurrencyGuardPreservesRetriesAndUsesTheOwningEntityCurrency() {
+        String reference = "AR-FX-PAY-" + suffix;
+        String sourceKey = reference + "-KEY";
+        List<TrialBalanceRow> balanceBefore = accounting.trialBalance(VIEWER, 1, DATE);
+        int journalCountBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class);
+        int auditCountBefore = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                reference, sourceKey, accountId, new BigDecimal("100.00"), "USD", DATE));
+
+        assertEquals(0, receivables.searchPayments(VIEWER, 1, reference, null, 0, 10).total());
+        assertEquals(0, accounting.searchJournals(VIEWER, 1, reference, null, 0, 10).entries().size());
+        assertEquals(journalCountBefore, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = 1", Integer.class));
+        assertEquals(balanceBefore, accounting.trialBalance(VIEWER, 1, DATE));
+        assertEquals(auditCountBefore,
+                jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+
+        long eurPaymentId = receivables.recordPayment(ADMIN, 1, reference, sourceKey, accountId,
+                new BigDecimal("100.00"), "EUR", DATE);
+        assertEquals(eurPaymentId, receivables.recordPayment(ADMIN, 1, reference, sourceKey, accountId,
+                new BigDecimal("100.00"), "EUR", DATE));
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN, 1,
+                reference, sourceKey, accountId, new BigDecimal("101.00"), "EUR", DATE));
+
+        EntityCustomer usdEntity = createUsdEntity();
+        String usdReference = "AR-FX-USD-PAY-" + suffix;
+        String usdSourceKey = usdReference + "-KEY";
+        long usdPaymentId = receivables.recordPayment(ADMIN, usdEntity.entityId(), usdReference,
+                usdSourceKey, usdEntity.customerId(), new BigDecimal("100.00"), "USD", DATE);
+        assertEquals(usdPaymentId, receivables.recordPayment(ADMIN, usdEntity.entityId(), usdReference,
+                usdSourceKey, usdEntity.customerId(), new BigDecimal("100.00"), "USD", DATE));
+        int usdJournalCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class,
+                usdEntity.entityId());
+        int usdAuditCount = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        assertThrows(IllegalArgumentException.class, () -> receivables.recordPayment(ADMIN,
+                usdEntity.entityId(), usdReference + "-EUR", usdSourceKey + "-EUR",
+                usdEntity.customerId(), new BigDecimal("100.00"), "EUR", DATE));
+        assertEquals(1, receivables.searchPayments(VIEWER, usdEntity.entityId(), usdReference,
+                null, 0, 10).total());
+        assertEquals(usdJournalCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class,
+                usdEntity.entityId()));
+        assertEquals(usdAuditCount, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+    }
+
     /** Payment source keys and CASH postings remain isolated to the selected legal entity. */
     @Test
     void paymentSourceKeysAndCashBalancesAreEntityScoped() {
@@ -1038,11 +1210,15 @@ class ReceivablesServiceTest {
     private record ShippedOrder(long orderId, long shipmentId) {}
 
     private long shipOrder(BigDecimal quantity) {
+        return shipOrder(quantity, priceBookId);
+    }
+
+    private long shipOrder(BigDecimal quantity, long orderPriceBookId) {
         String token = suffix + "-" + quantity.toPlainString() + "-" + RUN.incrementAndGet();
         long bin = stockBin(token);
         receive(bin, quantity.add(new BigDecimal("1")).toPlainString(), token);
         long orderId = sales.createOrder(ADMIN, 1, "AR-SO-" + token,
-                accountId, priceBookId, DATE, "DE",
+                accountId, orderPriceBookId, DATE, "DE",
                 List.of(new SalesOrderLineRequest(skuId, quantity, null, null)));
         sales.submitOrder(ADMIN, 1, orderId);
         long reservation = sales.reserveLine(ADMIN, 1, orderId, 1, "AR-RSV-" + token,
@@ -1050,6 +1226,34 @@ class ReceivablesServiceTest {
         sales.fulfillReservation(ADMIN, 1, reservation, "AR-FUL-" + token);
         return orderId;
     }
+
+    private EntityCustomer createUsdEntity() {
+        String entityCode = "AR-FX-ENTITY-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Receivables USD entity " + suffix, "USD");
+        long entityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, entityCode);
+        platform.createFiscalPeriod(ADMIN, entityId, "FY30-FX-" + suffix,
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long cash = accounting.createAccount(ADMIN, entityId, "1000", "Cash",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long receivable = accounting.createAccount(ADMIN, entityId, "1100", "Accounts receivable",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long revenue = accounting.createAccount(ADMIN, entityId, "4000", "Revenue",
+                org.kitchensink.erp.accounting.api.AccountType.REVENUE, null);
+        long outputVat = accounting.createAccount(ADMIN, entityId, "2100", "Output VAT",
+                org.kitchensink.erp.accounting.api.AccountType.LIABILITY, null);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.CASH, cash);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ACCOUNTS_RECEIVABLE, receivable);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.REVENUE, revenue);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.OUTPUT_VAT, outputVat);
+        long customerId = crm.createAccount(ADMIN, entityId, "AR-FX-CUSTOMER-" + suffix,
+                "Receivables FX customer " + suffix, AccountType.ORGANIZATION, null,
+                "AR-FX-CUSTOMER-ID-" + suffix, null);
+        crm.setCreditStatus(ADMIN, entityId, customerId, CreditStatus.APPROVED);
+        return new EntityCustomer(entityId, customerId);
+    }
+
+    private record EntityCustomer(long entityId, long customerId) {}
 
     private long stockBin(String token) {
         long warehouse = inventory.createWarehouse(ADMIN, 1, "AR-WH-" + token,

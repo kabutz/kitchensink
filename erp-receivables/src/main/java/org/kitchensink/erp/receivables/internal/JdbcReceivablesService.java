@@ -371,6 +371,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalArgumentException(
                     "Cannot post a pro forma invoice; convert it to a normal draft first.");
         }
+        requireFunctionalCurrency(actor, entityId, invoice.currency());
         if (invoice.sourceType() == ReceivableInvoiceSourceType.SALES) {
             SalesOrder order = sales.order(actor, entityId, invoice.salesOrderId());
             for (ReceivableInvoiceLine line : invoice.lines()) {
@@ -974,6 +975,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalArgumentException(
                     "Payment source key already used with a different payload.");
         }
+        requireFunctionalCurrency(actor, entityId, currencyCode);
         CrmAccount account = customerAccount(actor, entityId, crmAccountId);
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
         AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
@@ -2021,6 +2023,14 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalArgumentException("Currency must be a 3-letter ISO code.");
         }
         return normalized;
+    }
+
+    private void requireFunctionalCurrency(Actor actor, long entityId, String documentCurrency) {
+        String functionalCurrency = platform.legalEntity(actor, entityId).currency();
+        if (!functionalCurrency.equals(documentCurrency)) {
+            throw new IllegalArgumentException("Receivables postings require the entity functional currency "
+                    + functionalCurrency + "; conversion from " + documentCurrency + " is not supported.");
+        }
     }
 
     private String country(String value) {

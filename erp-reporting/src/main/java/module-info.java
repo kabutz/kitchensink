@@ -10,8 +10,13 @@ module org.kitchensink.erp.reporting {
     requires spring.context;
     requires spring.core;
     requires spring.tx;
+    requires spring.web;
+    requires spring.webmvc;
+    requires org.apache.tomcat.embed.core;
 
     exports org.kitchensink.erp.reporting.api;
     opens org.kitchensink.erp.reporting.internal to spring.beans, spring.boot.autoconfigure,
             spring.context, spring.core;
+    opens org.kitchensink.erp.reporting.web to spring.beans, spring.context, spring.core,
+            spring.web, spring.webmvc;
 }
