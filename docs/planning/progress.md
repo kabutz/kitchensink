@@ -196,3 +196,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Master `245ab3a` (PR #642) integrates the standalone Workflow shipment COGS slice; #372 is closed. Re-read native edges for all blocked leaves: only #207 (Core, Workflow module/app registration) had its last open prerequisite satisfied, and the root `pom.xml`/`erp-app` still do not reference `erp-workflow`, so #207 is promoted to ready.
 - Ten-plus dependents (#208–#211, #375, #379, #398, #401, #378, #406, #625, #32) stay blocked until the registration is merged; several also have other open prerequisites (#361/#377 contract and producer, #364, #397, #144, #30/#31).
 - No other blocked issue has a satisfied native edge. Remaining non-native gates: #254, #218, #531, #396.
+
+### Release check after Workflow registration — 2026-12-17
+
+- Master `eae592f`: #655 registers `erp-workflow` (root reactor and `erp-app`); #654 (quote cancellation), #649 (proration), #646/#647 (approver segregation, Quality inspection policy), #653 (overdue aging), #650 (executable payment batches) and #652 (fixed-asset decision reconciliation) are integrated.
+- Promoted to ready after verifying their last native prerequisite: #375, #211, #379, #401 (Integration, Workflow leaves; start from latest master, choose the next unused V23xxx, never build on another unmerged Workflow branch) and #643 (Finance; file-overlap blocker #652 merged).
+- Published #656 [KS-REC-146] (Core): stale `ServiceFlywayRegistrationTest` expectation for V16008 (found by Integration's #310 audit, unowned); linked as a native prerequisite of #310.
+- Not released: #30/#31 (#29 is in review; all four owners accepted only the #604 correction as a proposed boundary and the broader map stays PROPOSED), #490/#377/#380/#154/#209 (#361 received three exact-blob REVISE decisions #638–#640 and needs author correction), #356/#376/#160 (#506 review pending), #625 (#144 review), #378 (#364 review), #397/#398/#168 (#396 correction PR), #254, #218, #531.
