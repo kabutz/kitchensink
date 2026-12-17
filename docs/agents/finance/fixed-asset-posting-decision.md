@@ -408,3 +408,100 @@ migrations and posting flows above remain **PROPOSED**. The revised accepted
 semantics, not closure of #348–#350 or this proposal alone, gate #29/#30/#31;
 consumers must also wait for their required producer APIs to be integrated.
 No unimplemented contract is `AVAILABLE` to consumers.
+
+## Append-only correction: Assets reversal evidence and zero-disposal regression (#395)
+
+This correction responds to Operations/Assets review #564 of PR #540 head
+`af93f1ff2d3f412103eaef8778a9ec96d60795d1` (merged as
+`40ffb25583b4ae94ec5e81c75f7c14282320753d`, proposal blob
+`6e0a4dad9ffca282a4a92832f5bab406e22ce7fe`). It supplements that merged
+proposal without rewriting its review history or making any contract
+available. Operations' REVISE decision applies to the earlier exact revision;
+all affected owners must decide on this correction's exact SHA.
+
+### Assets-owned capitalization-reversal evidence and status
+
+The integrated `AssetLedgerStatus` has only `NOT_POSTED` and `PREVIEW_ONLY`;
+the current Assets service has no posted-journal evidence or reversal-status
+operation. `confirmDisposal` remains an operational, non-posting action. The
+proposed Assets contract must therefore add immutable evidence for a successful
+capitalization reversal rather than changing or deleting the original
+capitalization evidence.
+
+Each reversal evidence event must identify the same-entity asset, the original
+Assets capitalization-evidence ID and Workflow posting/allocation ID, the
+original Accounting reclassification-journal ID, and the linked Accounting
+reversal-journal ID. It also retains the effective reversal date, stable
+reference, reason, actor and creation time. These are references to
+owner-verified public records, not copied or directly modified Accounting
+rows; do not add cross-module table access or foreign keys. Before recording,
+Assets verifies that the original evidence belongs to the asset and entity and
+that Accounting's reversal journal is the exact linked reversal of that
+reclassification journal, not the Payables/AP source journal. Preserve
+Accounting's `REVERSAL` / `JOURNAL-<originalJournalId>` source pair and separate
+journal reference. Reversal remains the one linked Accounting reversal: do
+not reverse AP and do not create a compensating journal.
+
+The evidence is unique to the original capitalization posting. An exact retry
+returns its saved evidence without another financial effect; a changed retry,
+cross-entity or mismatched journal link, or second reversal rejects before
+writing. Both the original and reversal evidence remain queryable. The
+Assets-owned current ledger status is derived from that append-only history:
+`NOT_POSTED` before any capitalization; `POSTED` while any capitalization
+evidence remains active; and `REVERSED` only after capitalization evidence
+has existed and none remains active. Reversing one allocation does not mark
+the asset `REVERSED` while another capitalization allocation remains posted.
+`PREVIEW_ONLY` remains an estimate state, not journal evidence. A later
+accepted capitalization may produce `POSTED` again, but never rewrites the
+prior reversal history.
+
+### Dependent-event guard and atomicity
+
+Assets must enforce the dependent-event guard inside its evidence write
+contract, not only in a Workflow caller. Serialize reversal evidence and all
+dependent asset-evidence writes on the same entity/asset ledger lock. Before
+accepting a capitalization reversal, the guard must establish that no active
+dependent depreciation, impairment or disposal event remains. This includes
+accepted source previews that are still eligible for posting, a confirmed
+`AssetDisposalPreview`, and posted dependent journal evidence without its own
+accepted reversal or reconciliation evidence. A dependency stops blocking
+only through an owner-approved immutable cancellation, reversal or
+reconciliation record; an estimate's `NOT_POSTED` value alone is not proof
+that the dependency was cleared. Missing or ambiguous evidence fails closed.
+
+The single Workflow transaction still coordinates the linked Accounting
+reversal, Assets reversal evidence/status, Workflow result and audit event.
+Any failure rolls them all back, leaving the original capitalization posted
+and no reversal evidence. The Assets contract must verify the reversal link
+through the public Accounting boundary and must not create journals. These
+semantics require explicit Operations/Assets, Finance/Accounting,
+Integration/Workflow and Core acceptance before any producer or consumer is
+implemented or exposed.
+
+### Confirmed-zero disposal regression requirement
+
+The current Assets tests cover successful positive-proceeds disposals and a
+zero-proceeds request rejected for a draft asset, but do not successfully
+confirm a zero-proceeds disposal. Future regression coverage must exercise the
+public `reviewDisposal` and `confirmDisposal` path with exact proceeds
+`0.00`, then verify the persisted `AssetDisposalPreview` records `0.00`, the
+operational asset is `DISPOSED`, and its ledger status remains `NOT_POSTED`.
+Verify an exact retry returns the saved preview and that no Accounting
+journal, clearing/receivable evidence or cash event is created. This is a
+required future test, not a test run or evidence of an available posting API.
+
+### Exact-revision decisions and remaining gates
+
+| Owner | Decision on this append-only correction |
+| --- | --- |
+| Finance / Accounting | **PENDING** — decide on this exact revision. |
+| Operations / Assets | **PENDING** — PR #540's REVISE identifies the gap; it is not acceptance of this correction. |
+| Integration / Workflow | **PENDING** — decide on this exact revision. |
+| Core | **PENDING** — decide on this exact revision. |
+
+The positive-proceeds due-evidence producer also remains unnamed and
+unintegrated; Operations and the affected owner must identify and accept that
+public contract before Workflow consumes it. Until all exact-revision
+decisions and required producer APIs are integrated, #29 and dependent
+posting/Workflow work remain blocked. No application API, migration,
+registration, posting behavior or test result is claimed here.
