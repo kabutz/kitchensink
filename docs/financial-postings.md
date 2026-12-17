@@ -37,12 +37,15 @@ of those effects are enabled.
 
 ## Proposed Procurement receipt and vendor-return handoff — KS-07-004
 
-**Status: PROPOSED; Finance and Integration acceptance is pending.** This
+**Status: PROPOSED; corrected exact-revision review is pending.** The original
 handoff was reviewed against `origin/master` at
-`8532fe172531cb61cbc5079e4691a8e99114764e`. It proposes source identities for
-future consumers; it does not add a posting API, assign accounts/tax, create
-Inventory or journal effects, or claim that Procurement data is financially
-available.
+`8532fe172531cb61cbc5079e4691a8e99114764e`. Integration accepted only the
+proposed source identity/date evidence on PR #440 head
+`1f0e679d905ad379794635d66a2843a720d4eb7a`; Finance accepted that limited
+evidence but revised the source-type names for Accounting's code limit. The
+corrected mapping below still requires Finance and Integration decisions on
+this exact revision. It adds no posting API, account/tax assignment, Inventory
+or journal effect, or claim that Procurement data is financially available.
 
 ### Existing immutable purchasing evidence
 
@@ -62,9 +65,9 @@ candidate mapping is:
 
 | Event | Candidate `sourceType` | Candidate `sourceReference` | Source date/quantity |
 | --- | --- | --- | --- |
-| Supplier receipt line | `PROCUREMENT-RECEIPT-LINE` | `<receiptId>:<receiptLineNumber>` | `PurchaseReceipt.receivedOn`; actual receipt-line quantity in its recorded `unitCode` |
-| Supplier return | `PROCUREMENT-SUPPLIER-RETURN` | `<supplierReturnId>` | `SupplierReturn.returnedOn`; actual returned quantity for its linked receipt line/unit |
-| Return reversal | `PROCUREMENT-SUPPLIER-RETURN-REVERSAL` | `<reversalId>` (only after a public reversal read snapshot exists) | Original return quantity and a separately recorded reversal date; never edit the original return source |
+| Supplier receipt line | `PROC-RECEIPT-LINE` | `<receiptId>:<receiptLineNumber>` | `PurchaseReceipt.receivedOn`; actual receipt-line quantity in its recorded `unitCode` |
+| Supplier return | `PROC-SUPPLIER-RETURN` | `<supplierReturnId>` | `SupplierReturn.returnedOn`; actual returned quantity for its linked receipt line/unit |
+| Return reversal | `PROC-RETURN-REVERSAL` | `<reversalId>` (only after a public reversal read snapshot exists) | Original return quantity and a separately recorded reversal date; never edit the original return source |
 
 These are proposals, not available posting contracts. The numeric event/line IDs
 are preferable to user-entered references for replay identity; Procurement's
@@ -74,6 +77,21 @@ financial source keys. `PurchaseOrderLine.returnedQuantity` is a mutable
 aggregate; consumers must use the immutable `SupplierReturn` event, not infer
 individual returns from that total. Any eventual financial reversal must have
 its own stable source reference and must not overwrite the original return source.
+
+### Review correction: Accounting-valid source types
+
+Finance's review of PR #440 found that its original candidate source-type values
+exceeded Accounting's 20-character limit. The replacement values above each
+match Accounting's `[A-Z0-9][A-Z0-9_-]{0,19}` rule: `PROC-RECEIPT-LINE` (17
+characters), `PROC-SUPPLIER-RETURN` (20), and `PROC-RETURN-REVERSAL` (20).
+They remain proposed identifiers, not authorization to post. Integration's
+acceptance covers only the entity-scoped receipt/return identities and the
+`receivedOn`/`returnedOn` source event dates; those dates are not approved journal
+posting dates. Finance's limited acceptance likewise does not establish a
+posting-date or closed-period policy, receipt/return valuation, functional
+currency amount, FX, tax, landed-cost allocation, account mapping, or reversal
+read contract. Finance and Integration must review and record ACCEPT or REVISE
+against this corrected exact revision before any dependent implementation.
 
 ### Price, FX and valuation gaps
 
@@ -106,12 +124,16 @@ is not implied by this handoff. The FX-history note in
 `docs/agents/logistics/procurement-fx-history-proposal.md` is also PROPOSED; it
 does not make the receipt/return rate available to consumers.
 
-Finance and Integration must accept or revise the event granularity, source
-types/references, accounting date, amount/currency/FX and return/reversal
-semantics before implementation. Until then, Procurement remains purchasing
-evidence only; no journal call, stock effect, accrual, supplier credit or
-functional valuation may be inferred from these records. This documentation-only
-handoff was source-reviewed at the SHA above; no application tests were run.
+The event granularity and source-date evidence are accepted only at the limited
+proposal level described above. Finance and Integration must accept or revise
+the corrected source types/references and decide the still-open accounting-date,
+amount/currency/FX and return/reversal semantics before implementation. Until
+then, Procurement remains purchasing evidence only; no journal call, stock
+effect, accrual, supplier credit or functional valuation may be inferred from
+these records. Procurement and Accounting source observations were reviewed at
+`6dc506acbe8b7e3ac559c268af7ad38228214f3e` and those module files are unchanged
+through current `origin/master` `c4435eb4b1ffea34e70cc31bc8e0b92781dfc75d`.
+This documentation-only correction ran no application tests.
 
 Quotations snapshots Pricing amounts and customer-credit state for review.
 Accepted quotes and their conversion-eligibility previews are not Sales orders:
