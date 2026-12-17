@@ -173,3 +173,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Published bounded exact-blob reviews #638/#639/#640 (Logistics, Manufacturing, Integration) for merged PR #614 (blob `56597bd6…`), which had none; #596–#598 apply to the earlier revision only. Linked under #343 and noted on #361.
 - Remaining gates without open native edges are owner decisions or capability: #355, #371, #369, #506 (policy source), #29 (approval table/proceeds), #218 (no first report specified), #254 (browser-capable fixture; see its 2026-12-17 comment), #531 (PAT lacks `workflow` scope), #396 (correction branch pushed; GitHub `POST /pulls` failed three times).
 - Planning changes only; no application code or master change.
+
+### Owner decisions recorded — 2026-12-17
+
+- Owner (Heinz) accepted #355 (period-total weighted metered proration; unpreviewed periods only), #371 (pre-acceptance cancellation incl. REJECTED/EXPIRED, additive `CANCELLED` migration, accepted quotes never cancellable) and #369 (distinct approver from creator and submitter on SUBMITTED→APPROVED). Decisions are commented on each issue and the three decision issues are closed.
+- Promoted #14 (Core) and #104 (Core) to ready; their only native prerequisites were these decisions. Published #641 [KS-REC-144] (Logistics, ready) for the #369 rule. #641 could not be attached as a sub-issue because #343 already holds 100 sub-issues; it is tracked by this note.
+- Observed queues after changes: core 2 ready, logistics 2, integration 2; others 0 ready. Remaining owner gates: #506 (inspection-required source), #29 (approval table / disposal proceeds), #218, #254, #531.
