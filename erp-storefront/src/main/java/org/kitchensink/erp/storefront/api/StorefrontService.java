@@ -134,6 +134,39 @@ public interface StorefrontService {
                                         String countryCode, LocalDate asOf, StorefrontPaymentOutcome outcome);
 
     /**
+     * Records the complete immutable financial source for an account checkout. The source captures current
+     * same-entity address revisions, Pricing evidence and the entity's functional currency; it does not create
+     * a Sales order, payment or inventory reservation. Only the local {@code STANDARD_DELIVERY} estimate option is
+     * currently supported. Exact retries return the original source; changed inputs with the same key fail.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param requestKey stable checkout idempotency key scoped to entity and persona
+     * @param request customer, address, price, currency and shipping-option selection
+     * @param outcome selected local simulation result
+     * @return the complete immutable source snapshot, including on an exact retry
+     * @throws IllegalArgumentException if the request, customer, address, currency, shipping option, quote,
+     *         availability or retry payload is invalid
+     * @throws SecurityException if the actor cannot mutate Storefront state in this entity
+     */
+    StorefrontCheckoutSource simulateCheckout(Actor actor, long entityId, String requestKey,
+                                              StorefrontCheckoutRequest request,
+                                              StorefrontPaymentOutcome outcome);
+
+    /**
+     * Reads a complete supported source only for the entity and original persona that created it. Legacy
+     * simulations remain available through checkout history but are not reconstructed or returned as sources.
+     * The caller must still reject {@code DECLINED}; this query does not make an attempt eligible for consumption.
+     * @param actor original local persona with access to the entity
+     * @param entityId owning legal entity
+     * @param checkoutId entity-scoped checkout identity
+     * @return complete persisted source snapshot
+     * @throws IllegalArgumentException if the checkout is not owned by this persona/entity or lacks a supported
+     *         complete source snapshot
+     * @throws SecurityException if the actor has no access to the entity
+     */
+    StorefrontCheckoutSource checkoutSource(Actor actor, long entityId, long checkoutId);
+
+    /**
      * Searches the current persona's checkout history.
      * @param actor local persona
      * @param entityId owning legal entity

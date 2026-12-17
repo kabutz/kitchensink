@@ -29,6 +29,19 @@ Checkout history is scoped to the current local persona and entity, ordered
 newest-first, and retains customer, price-book, quote date, coupon, destination,
 currencies, line amounts and total.
 
+The service also exposes a complete financial-source overload for an account
+checkout and a persona-scoped `checkoutSource` read. It requires current
+same-entity billing/shipping address revisions and a target currency equal to
+the entity's functional currency, and captures immutable account, address,
+line, shipping, tax and FX evidence. The only local shipping estimate option is
+`STANDARD_DELIVERY`; it does not represent a shipment. V21003 stores version-1
+source extensions without backfilling legacy simulations, which remain
+ineligible for this read. The current web checkout still uses the original
+simulation API; neither API creates a Sales order, payment or reservation.
+Downstream consumers must reject `DECLINED` and independently validate the
+captured source; Sales/Workflow, settlement, return and refund behavior remain
+separate implementation gates.
+
 The local persona model has only Administrator and Viewer roles. The
 Administrator can change cart, wish-list and checkout state; Viewers can browse
 their accessible entity read-only. This is a classroom convenience, not a
@@ -64,6 +77,15 @@ persona's basket; it cannot clone or create a Sales order.
 * `SF-011`: optional family and category codes filter active B2C search results
   exactly and case-insensitively. Blank facets are ignored; Catalog applies
   both filters before pagination.
+* `SF-012`: complete financial sources require a current same-entity CRM
+  customer and billing/shipping address revisions, and target currency equal
+  to the entity's functional currency. Pricing supplies captured source/target
+  amounts, FX, tax and shipping evidence; Storefront performs no conversion,
+  payment, reservation or order write.
+* `SF-013`: only complete version-1 sources are readable through the source
+  API, and only by their original persona/entity. Legacy rows are not
+  reconstructed; exact retries return the original source, conflicting
+  retries fail, and declines remain non-consumable.
 
 Checkout is immutable at creation: simulated outcomes do not transition later.
 The only statuses are `DECLINED` and `APPROVED_PENDING_WORKFLOW`. Cart and
@@ -90,6 +112,8 @@ persists Pricing's result and does not calculate a second price.
 | Persona/entity cart and wish-list ownership, add/remove and quantity boundaries | SF-002, SF-007, SF-010 | `StorefrontServiceTest.catalogCartWishlistAndQuantityBoundaries`, `StorefrontServiceTest.cartAndAuditRollBackTogether` |
 | Server-authoritative quote, coupon, tax, shipping and FX totals | SF-003 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability` |
 | Stale stock rejection, simulated decline/approval, exact retries and historical snapshots | SF-004, SF-005, SF-008 | `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontServiceTest.authoritativeCartRefreshUsesCurrentPriceAndAvailability`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
+| Complete financial-source amounts, FX/tax evidence, functional currency and CRM address snapshots | SF-012 | `StorefrontCheckoutSourceTest.persistsCompleteSourceAndExactRetryAfterAddressChange`, `StorefrontCheckoutSourceTest.sameCurrencySourceDoesNotInventFxEvidence` |
+| Source version/read ownership, legacy rejection, decline, conflict, rollback and concurrent retries | SF-013 | `StorefrontCheckoutSourceTest.rejectsLegacyAndCrossPersonaOrEntitySourceReads`, `StorefrontCheckoutSourceTest.rejectsInvalidSourcesAndKeepsDeclinedAttemptsNonPosting`, `StorefrontCheckoutSourceTest.sourceCreationRollsBackAndConcurrentExactRetryCreatesOneSource` |
 | Persona-scoped checkout history, per-persona retries, multi-page results and same-persona B2B basket rebuild | SF-005, SF-006, SF-007, SF-009, SF-010 | `StorefrontPersonaCheckoutHistoryTest.personaCheckoutSearchIsScopedPagedAndRebuildsOnlyItsOwner`, `StorefrontServiceTest.quoteCheckoutHistoryAndB2bRebuild`, `StorefrontConcurrencyTest.simultaneousExactRetryCreatesOneCheckout` |
 | Named-module HTTP workflow, CSRF, read-only persona and restart persistence | SF-004–SF-010 | `DistributionIT.storefrontCheckoutPersistsWithoutPostingOrReserving` |
 
@@ -109,6 +133,6 @@ scenario includes an outer-transaction rollback and concurrent exact retry.
    Workflow; no invoice, payment or stock movement was created.
 
 No card number, security code, expiry, bank data, external network call or real
-payment service is present. `V21001` owns only Storefront tables. Catalog,
-Pricing, CRM and Inventory references are validated through their public APIs;
+payment service is present. Storefront migrations `V21001`–`V21003` own only
+Storefront tables. Catalog, Pricing, CRM and Inventory references are validated through their public APIs;
 Storefront does not read or write their tables.
