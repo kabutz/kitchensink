@@ -72,6 +72,25 @@ as-of date and the canonical invoice-ID set; exact retries return the existing
 proposal, while changed payloads reject. Existing proposals without a stored
 hash are checked against their saved header and lines on retry.
 
+`reservePaymentProposalForBatch` gives one executable, single-supplier proposal
+an exclusive entity-scoped reservation over its invoice balances. Repeating the
+same reservation reference returns its saved state; a different active batch
+cannot claim any reserved invoice. While reserved, direct proposal execution or
+cancellation and ordinary payment allocation to its invoices are rejected.
+`releasePaymentProposalReservation` records a reason and releases the hold;
+`executeReservedPaymentProposal` revalidates the invoice balances and posts the
+payment, allocations and reservation consumption atomically. Reservation history
+keeps reserved, released and consumed events after an active hold is removed.
+
+`reverseExecutedPaymentProposal` is restricted to that proposal's original
+reserved execution. It asks Accounting to reverse the payment journal and stores
+immutable reversal evidence for each allocation; it restores invoice open
+balances without changing the original payment, its allocations or its journal.
+The public proposal status is derived as `REVERSED` when that evidence exists;
+the legacy stored proposal status remains `EXECUTED` to preserve its existing
+database constraint. Exact reversal retries return the original evidence, while
+retries with a different payload are rejected.
+
 ## Functional-currency posting boundary
 
 Expense and purchase-order invoices may be drafted, matched and approved in
@@ -133,3 +152,4 @@ local teaching identities, not production authentication.
 - `V12001__payables_ap.sql` — supplier invoices, payments and settings
 - `V12002__payables_dispute_proposal_expense.sql` — disputes, proposals, expenses and credit notes
 - `V12003__payment_proposal_payload_hash.sql` — stable idempotency for proposal source payloads
+- `V12004__payables_payment_proposal_reservations_and_reversals.sql` — durable proposal reservations and payment reversal evidence
