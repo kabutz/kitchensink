@@ -152,6 +152,27 @@ Distinguish behavioral defects from opportunities for future course exercises.
 
 Preserve Java 25, Spring Boot, Maven, JPMS, Thymeleaf, Bootstrap and file-based H2.
 
+## AI resource efficiency
+
+Treat AI reasoning capacity as a limited and valuable resource.
+
+- Use deterministic Python, Bash, jq and GitHub REST API operations for mechanical tasks.
+- Calculate dependency graphs, issue counts, transitive dependencies and critical paths programmatically.
+- Filter command output before returning it to the model.
+- Never read entire historical session transcripts.
+- Do not repeatedly inspect unchanged source code.
+- Maintain concise, durable planning checkpoints.
+- Reconcile only changes since the previous checkpoint.
+- Avoid unnecessary subagents and parallel AI investigations.
+- Publish actionable work immediately instead of preparing extensive reports.
+- Keep routine progress summaries concise.
+- Do not use AI reasoning for idle polling.
+- Preserve correctness and existing safeguards.
+
+Measure efficiency by the amount of productive implementation work released per unit of AI usage.
+
+The objective is to complete KitchenSink, not to maximize analysis.
+
 ## Deliverables
 
 The complete initial audit, hierarchical work breakdown, machine-readable backlog, dependency graph, prioritized issue list, effort estimates and repeatable publisher already exist. Maintain these deliverables from new evidence; update the completion assessment, live queues, ownership/dependency records and effort estimates incrementally. Save a dated reconciliation checkpoint and progress note after substantive changes, then commit and push the planning-only checkpoint on the existing authorized planning PR/branch. Preserve the independent `feature/planning` history; never merge or push to master, reset, or rewrite published work.
