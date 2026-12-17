@@ -5,8 +5,9 @@ AI-generated educational example. Not production software.
 
 `erp-treasury` owns **simulated** bank accounts, CSV statement import, reconciliation
 matching, bank charges, transfers (including educational FX differences), illustrative
-cash forecasts and payment-batch settlement references. It never connects to a real
-bank. All imports are local CSV paste/upload of simulated statements.
+cash forecasts, payment-batch settlement references and executable payment batches. It
+never connects to a real bank. All imports are local CSV paste/upload of simulated
+statements.
 
 GL cash uses Accounting `AccountRole.CASH`. Bank charges post Dr `EXPENSE` / Cr `CASH`.
 Receivables and Payables own customer/supplier payment journals; treasury matches
@@ -40,6 +41,23 @@ Bank charges, transfers, and payment batches bind each entity-scoped `sourceKey`
 to the canonical request payload. An identical retry returns the original record;
 reusing the key with a changed payload rejects. `V13002` stores the payload hashes
 and lazily reconstructs them for existing rows on exact retries.
+
+## Executable payment batches
+
+The legacy `createPaymentBatch` API remains a reference-only `SETTLED` record for
+already-posted Payables payments. The additive executable-batch API persists a
+Treasury-owned `DRAFT` → `APPROVED` → `EXECUTED` lifecycle, with cancellation before
+execution and reversal after execution. It snapshots reserved proposal and invoice
+membership, tracks state history, and scopes references and idempotency keys to the
+legal entity.
+
+Draft creation verifies public Payables proposal and reservation data but does not
+reserve proposals or create payment/accounting effects. The reservation reference is
+`TREASURY-PB-<sourceKey>`. Workflow owns the transaction that creates/releases
+reservations and executes or reverses Payables effects. Treasury only records a
+complete set of execution or reversal results after verifying them through public
+Payables and Accounting APIs. Reversal is rejected while a generated payment has an
+active statement match.
 
 ## Matching
 
@@ -111,3 +129,4 @@ ADMIN writes only; VIEWER reads (including CSV preview). CSRF hidden fields on f
 
 - `V13001__treasury.sql` — simulated bank accounts, statements, matching, charges, transfers and batches
 - `V13002__treasury_transaction_payload_hashes.sql` — source-key payload hashes for charges, transfers and payment batches
+- `V13003__treasury_executable_payment_batches.sql` — entity-scoped executable batch snapshots, lifecycle history and verified result identifiers
