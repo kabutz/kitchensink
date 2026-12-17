@@ -155,9 +155,12 @@ first payment ID. The first executable-batch contract therefore accepts a
 proposal only when all its invoice lines resolve to exactly one supplier; a
 mixed-supplier proposal rejects rather than hiding payment IDs. A later
 multi-supplier contract must first expose every payment and journal result.
-The Payables source lifecycle adds `PaymentProposalStatus.REVERSED` as a
-terminal state after successful payment reversal; reservation status remains
-separate from proposal approval/execution state.
+The Payables source lifecycle exposes `PaymentProposalStatus.REVERSED` as the
+effective terminal state only after Payables commits reversal evidence. The
+proposal row retains its V12002 `EXECUTED` status and original `payment_id`;
+V12004's additive representation and public status derivation are specified
+below. Reservation status remains separate from proposal approval/execution
+state.
 
 ### State, amounts, reuse and authorization
 
@@ -204,8 +207,10 @@ approval/execution; stale or disputed sources fail atomically and require
 cancellation/recreation. Cancellation releases the reservation, leaving an
 unexecuted proposal available to a new batch or the existing Payables path.
 Execution consumes the proposal and closes its active reservation. Reversal
-marks the old proposal `REVERSED` and preserves its consumed history; only
-after Payables reopens the invoice may a new proposal ID reserve that invoice.
+adds one immutable reversal record; the proposal row remains `EXECUTED` with
+its original `payment_id`, while Payables exposes its effective status as
+`REVERSED`. Only after Payables reopens the invoice may a new proposal ID
+reserve that invoice.
 None of these reservation rules apply to the existing reference-only batches,
 which continue to permit payment-ID reuse.
 
@@ -383,9 +388,10 @@ by this documentation decision:
   automatic date substitution, partial batch or changed source marker.
 - Reverse a full unmatched batch and assert exact linked Accounting
   reversals, append-only Payables allocation-reversal evidence, reopened
-  invoice balances, terminal old proposal IDs and preserved Treasury history.
-  Reject reversal after a payment has an active statement match; inject a
-  reversal failure and assert the entire batch stays `EXECUTED`.
+  invoice balances, effective `REVERSED` proposal states, retained original
+  proposal `payment_id` links and preserved Treasury history. Reject reversal
+  after a payment has an active statement match; inject a reversal failure and
+  assert the entire batch stays `EXECUTED` with no reversal evidence.
 - Verify `V13003` and `V12004` on fresh and upgrade databases: preserve every
   legacy `V13001`/`V13002` row, enforce active-reservation uniqueness, and
   append terminal history atomically with removing active reservations.
@@ -396,7 +402,7 @@ by this documentation decision:
 | Owner | Append-only migration / persistence slice |
 | --- | --- |
 | Treasury | `V13003__treasury_executable_payment_batches.sql`: new executable batch, immutable proposal/result lines and state-history tables with entity-scoped source keys and checks. Enforce unique `(entity_id, reference)`, `(entity_id, source_key)` and `(entity_id, reversal_reference)` in this new namespace. Do not alter `V13001`/`V13002`, legacy rows or the legacy batch table. |
-| Payables | `V12004__payables_payment_proposal_reservations_and_reversals.sql`: a current proposal-reservation header unique by `(entity_id, proposal_id)`, current invoice-reservation rows unique by `(entity_id, invoice_id)`, and append-only reserve/release/consume plus payment-reversal history. Remove active header/lines only in the same transaction that appends their terminal event; preserve `V12001`–`V12003`. Reservation records use an opaque batch reference and no Treasury FK. |
+| Payables | `V12004__payables_payment_proposal_reservations_and_reversals.sql`: a current proposal-reservation header unique by `(entity_id, proposal_id)`, current invoice-reservation rows unique by `(entity_id, invoice_id)`, append-only reserve/release/consume history, and one-to-one payment-reversal evidence linked to the retained original payment ID. See the V12004 correction below for the effective `REVERSED` status and exact link constraints. Remove active header/lines only in the same transaction that appends their terminal event; preserve `V12001`–`V12003`. Reservation records use an opaque batch reference and no Treasury FK. |
 | Workflow / Core | No batch-specific Workflow-owned result table is required in this first contract; Treasury persists batch results and Payables persists source/reversal evidence. Core owns module registration, JPMS/Maven composition and the reserved Workflow migration-discovery block through #207, currently gated on #305/#372. This proposal adds no Workflow DDL; if Integration later requires independent durable orchestration state, propose and approve its migration separately. |
 
 Planning should publish these dependent implementation slices before releasing
@@ -412,19 +418,78 @@ Core must accept the JPMS/reactor/Flyway boundary. Until decisions are recorded
 against the exact revision and these slices are published, #144 remains
 blocked and no executable API is `AVAILABLE`.
 
-### Follow-up review evidence
+### Review evidence for PR #517 head `05e0bd3e3fde3d21e2cd8a89b233ee3145ac427e`
 
-| Owner | Decision on this exact revision |
+| Owner | Decision on that exact revision |
 | --- | --- |
-| Finance | **ACCEPT** the separate additive executable lifecycle and compatibility boundary above; this does not accept or implement #144. Record the exact SHA on #492. |
-| Integration | **PENDING** — accept/revise Workflow ownership, REQUIRED transaction, rollback, and returned per-proposal payment/journal results on the exact SHA. |
-| Core | **PENDING** — accept/revise public module/dependency, migration-discovery and registration boundaries on the exact SHA; #207 prerequisites remain outstanding. |
+| Finance | **ACCEPT** the separate additive executable lifecycle and compatibility boundary above; this does not accept or implement #144. |
+| Integration | **ACCEPT** the Workflow orchestration, transaction, rollback, and per-proposal result shape only; this does not accept the proposal as a whole or make APIs available. |
+| Core | **REVISE** the proposal as a whole (#570): V12004 did not specify how `REVERSED` relates to V12002's status/payment constraints. |
 
-Open PR #291 was inspected: its statement-import/API/test changes do not
-implement this payment-batch lifecycle, but overlap eventual Treasury API
-files. Open PR #289 changes supplier-invoice/credit retry behavior in
-Payables, not payment-proposal execution; it overlaps eventual Payables API
-files. Neither is an integrated dependency or source for this proposal.
+These decisions apply only to PR #517's exact head. Finance and Integration
+acceptances do not carry over to a revised document, and Core's requested
+correction is not acceptance of the revision below.
+
+At PR #517 review time, open PR #291 was inspected: its statement-import/API/
+test changes did not implement this payment-batch lifecycle, but overlapped
+eventual Treasury API files. Open PR #289 changed supplier-invoice/credit
+retry behavior in Payables, not payment-proposal execution; it overlapped
+eventual Payables API files. Neither was an integrated dependency or source
+for that proposal revision.
 Planning must inspect those heads before marking overlapping producer issues
-ready. No application files or tests were changed/run for this documentation
-decision.
+ready. No application files or tests were changed/run for the PR #517
+documentation decision.
+
+### V12004 reversal-state correction for Core re-review
+
+Core's #570 REVISE identified that V12002 stores proposal status with an
+unnamed `CHECK` limited to `DRAFT`, `EXECUTED`, and `CANCELLED`; the named
+`payables_proposal_payment_ck` requires `payment_id` for `EXECUTED` and NULL
+otherwise. V12001–V12003 are applied and immutable. V12004 must not try to
+drop the unnamed status constraint by a generated catalog name or alter any
+applied migration.
+
+Instead, V12004 adds the one-to-one
+`payables_payment_proposal_reversal` evidence row for a fully reversed
+proposal. It retains the original `payment_id` on
+`payables_payment_proposal`; it never clears or replaces that link with a
+reversal identifier. The reversal row stores the exact
+`original_payment_id`, `reversal_journal_id`, reversal date/reference/reason,
+actor/time, and a canonical hash of the original payment ID, normalized
+reversal reference, date, and reason for exact-retry comparison. The original
+journal ID remains on the linked immutable `payables_payment` row and is read
+through Payables; do not duplicate or mutate it. Keep the reversal journal ID
+as an Accounting-owned identifier; do not add a foreign key into Accounting's
+tables.
+
+V12004 adds a unique key on
+`payables_payment_proposal(entity_id, id, payment_id)` so the reversal row can
+have a composite foreign key from `(entity_id, proposal_id,
+original_payment_id)` to that exact proposal/payment link, plus a same-entity
+foreign key from `(entity_id, original_payment_id)` to
+`payables_payment(entity_id, id)`. The reversal row is unique by
+`(entity_id, proposal_id)` and by `(entity_id, reversal_reference)`, making a
+proposal's full reversal single-use while keeping retries bound to its saved
+evidence. The non-null original-payment link and V12002 check ensure a
+reversal row cannot be attached to a draft or cancelled proposal.
+
+The persisted proposal header therefore remains `status='EXECUTED'` with its
+original non-null `payment_id` after reversal; V12002's checks remain valid
+and unchanged. Payables' public `PaymentProposalStatus.REVERSED` is the
+effective lifecycle status derived when the one-to-one reversal row exists.
+Detail/search reads and every lifecycle command must use that effective state:
+an exact retry returns the saved reversal, changed payloads reject, and a
+reversed proposal cannot be executed, cancelled, or reserved again. In the
+same Workflow transaction, Payables records the reversal evidence and
+append-only allocation reversals, Accounting reverses the original journal,
+and the invoice balances reopen. A failure rolls back the evidence and every
+coupled effect, leaving the proposal effectively `EXECUTED`.
+
+Future V12004 tests must cover fresh and upgrade databases, the unchanged
+V12002 constraints, same-entity composite payment linkage, rejection of
+missing/foreign/mismatched payment IDs, effective `REVERSED` reads while the
+stored header remains `EXECUTED`, exact and conflicting reversal retries, and
+rollback with no partial evidence or allocation changes. These are proposed
+acceptance criteria, not implementation or test results. Finance/Payables,
+Core, and Integration must record accept/revise decisions against this
+correction's exact SHA on #492; prior PR #517 decisions do not accept it.
