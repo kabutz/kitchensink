@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
+  "baseline": "ff76aafb5ca59f09a4180293e74ee2343c046ced",
   "spec": "specs/24-*.md",
   "epic": {
     "id": "KS-24",
@@ -31,7 +31,7 @@
     }
   ],
   "shared": {
-    "baseline_dependencies": "Baseline master 8dada80c9d0b5e0014827f9fc43a6dc02abe8700.",
+    "baseline_dependencies": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, PRs #546/#551 provide the Reporting financialDashboard and app registration, PR #580 renders the entity-scoped ledger dashboard, PR #550 verifies cross-entity isolation, PR #583 provides safe CSV/print, and PR #633 completes the Risk-backed Inventory Aging report. Use Risk as the sole source of inventory age and valuation; remaining departmental-report categories are independently scoped.",
     "preserve": [
       "Existing public contracts and migration history",
       "Java 25, Spring Boot, Maven, JPMS, H2, Thymeleaf and Bootstrap"
@@ -56,7 +56,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
-      "assessment": "#546 integrated standalone ReportingService at master 6c3187aa3b839611603511f87685bee7043e9a69 and closed #216. Author reports five passing module regressions. Root/app registration remains #360.",
+      "assessment": "Completed: PR #546 integrated ReportingService.financialDashboard with five passing module regressions, and PR #551 registered the module in the application; issues #216 and #360 are closed. This leaf is historical completed work, not an available assignment.",
       "requirements": [
         "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics."
       ],
@@ -75,7 +75,7 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
-        "module:reporting"
+        "reporting"
       ],
       "files": [
         "docs/agents/integration/reporting-ledger-dashboard-contract.md",
@@ -101,7 +101,7 @@
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "closed",
-      "reconciliation_observed_at": "2026-12-16T22:16:49Z",
+      "reconciliation_observed_at": "2026-12-17T15:24:48Z",
       "reconciliation_native_dependencies": []
     },
     {
@@ -113,10 +113,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Deliver exact ledger dashboard/result and balance-check labels only once Reporting is available; retain broader KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
-      "assessment": "The first real Reporting query/registration is missing; full operational KPI denominators are not available. Workflow is not required merely to display true ledger results. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "objective": "Render the true entity-scoped ledger dashboard using the integrated ReportingService; retain broader operational KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
+      "assessment": "Completed: PRs #546/#551 integrated the ReportingService and application registration; merged PR #580 (merge fcac392fa9d4fac23740967b2a954db09ab304d5) renders the truthful entity-scoped ledger dashboard. Issue #217 closed completed after documenting this bounded scope. Broader operational KPI denominators remain separate work and are not represented as available values.",
       "requirements": [
-        "Deliver exact ledger dashboard/result and balance-check labels only once Reporting is available; retain broader KPI families as explicit unimplemented requirements with source contracts, not manufactured values.",
+        "Render exact ledger dashboard/results and balance-check labels through the integrated Reporting API; retain broader KPI families as explicitly unavailable until their source contracts and denominators exist.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
@@ -134,7 +134,7 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
-        "module:reporting"
+        "reporting"
       ],
       "files": [
         "docs/agents/integration/reporting-ledger-dashboard-contract.md"
@@ -154,22 +154,13 @@
         "tests": 360,
         "docs": 45
       },
-      "depends_on": [
-        "KS-24-001"
-      ],
-      "gates": [
-        "The first real Reporting query/registration is missing; full operational KPI denominators are not available. Workflow is not required merely to display true ledger results."
-      ],
+      "depends_on": [],
+      "gates": [],
       "kind": "implementation",
-      "external_depends_on": [
-        "KS-REC-015"
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": [
-        216,
-        360
-      ]
+      "external_depends_on": [],
+      "reconciliation_status": "complete",
+      "reconciliation_observed_at": "2026-12-17T16:09:13Z",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-24-003",
@@ -181,9 +172,9 @@
         "docs/implementation-status.md"
       ],
       "objective": "Implement one named real departmental read/report at a time after the Reporting foundation; specify its actual producer, date/quantity/currency denominator before dispatch. Do not query foreign tables.",
-      "assessment": "Departmental public data exist unevenly, but no Reporting module/API or agreed metric denominators are integrated. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "The Reporting financial dashboard/app are integrated and Inventory Aging is complete through merged PR #633. #218 retains only the original other departmental reports; each remains unscoped until its actual public producer, date/quantity/currency denominator, and filter semantics are established. No native dependency on the completed report or #216 remains.",
       "requirements": [
-        "Implement one named real departmental read/report at a time after the Reporting foundation; specify its actual producer, date/quantity/currency denominator before dispatch. Do not query foreign tables.",
+        "Implement one named real departmental read/report at a time using its integrated producer API and explicit date/quantity/currency denominator; Inventory Aging is covered by #629 and must not be duplicated. Do not query foreign tables.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
@@ -201,7 +192,7 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
-        "module:reporting"
+        "reporting"
       ],
       "files": [
         "docs/agents/integration/reporting-ledger-dashboard-contract.md",
@@ -222,19 +213,15 @@
         "tests": 400,
         "docs": 55
       },
-      "depends_on": [
-        "KS-24-001"
-      ],
+      "depends_on": [],
       "gates": [
-        "Departmental public data exist unevenly, but no Reporting module/API or agreed metric denominators are integrated."
+        "Residual report categories still need individually bounded producer sources and denominator/filter semantics; the Reporting foundation and Inventory Aging #629 are integrated. Preserve the remaining sales, turns, procurement, fulfillment, manufacturing, service, workforce, project, recurring-revenue and cash-conversion criteria for later scoped work."
       ],
       "kind": "implementation",
       "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": [
-        216
-      ]
+      "reconciliation_observed_at": "2026-12-17T16:41:37Z",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-24-004",
@@ -245,10 +232,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters after query/registration. Unsupported drilldown is explicitly deferred to source-detail contracts.",
-      "assessment": "No Reporting DTO/route exists yet. CSV serialization is independent of Workflow, but needs the accepted real query to prevent duplicate SQL. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "objective": "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters. Unsupported source-document drilldown remains explicitly excluded.",
+      "assessment": "Completed by merged PR #583 (tested head 7966097f15e4f6acbe34d8dbcff1574dbb3838d7; merge 1a2f83067bbdb2298d2af2116c5c95b0046898bc, integrated at ff76aafb5ca59f09a4180293e74ee2343c046ced). PR evidence reports two focused export web tests, six Reporting query/isolation tests, 12 app smoke tests, all 28 reactor modules/22 distribution checks, and 1,585 licensed files passed. The accepted HTML/CSV/print behavior and safe escaping are integrated; source-document drilldown remains out of scope.",
       "requirements": [
-        "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters after query/registration. Unsupported drilldown is explicitly deferred to source-detail contracts.",
+        "Export and print the same authorized Reporting results with safe escaping, exact totals and preserved date/entity filters. Unsupported source-document drilldown is explicitly deferred to source-detail contracts.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
@@ -266,7 +253,7 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
-        "module:reporting"
+        "reporting"
       ],
       "files": [
         "docs/agents/integration/reporting-ledger-dashboard-contract.md"
@@ -286,22 +273,13 @@
         "tests": 440,
         "docs": 25
       },
-      "depends_on": [
-        "KS-24-001"
-      ],
-      "gates": [
-        "No Reporting DTO/route exists yet. CSV serialization is independent of Workflow, but needs the accepted real query to prevent duplicate SQL."
-      ],
+      "depends_on": [],
+      "gates": [],
       "kind": "implementation",
-      "external_depends_on": [
-        "KS-REC-015"
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": [
-        216,
-        360
-      ]
+      "external_depends_on": [],
+      "reconciliation_status": "complete",
+      "reconciliation_observed_at": "2026-12-17T15:26:47Z",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-24-005",
@@ -313,9 +291,9 @@
         "docs/implementation-status.md"
       ],
       "objective": "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
-      "assessment": "#546 integrated Reporting at master 6c3187aa3b839611603511f87685bee7043e9a69. Existing tests cover dates, amounts, currency, zero-data, denial and concurrent snapshots. #220 was released for nonduplicate, independently populated cross-entity isolation; PR #550 is now in review. Operational reconciliation requires real producers.",
+      "assessment": "Completed by merged PR #550 (tested head 9588b7fdf51686dcb41ae3d98ac62ccbcc6f5eed; merge 9565186fd915b3a830bfa3f25ce7cd051e52f5ae). PR evidence reports six Reporting tests, including independently populated USD/GBP dashboards, Accounting statement comparison, dates, currency, zero-data, denial and concurrent snapshots; licensing and diff checks passed. No production code changed, and operational reconciliation remains separate.",
       "requirements": [
-        "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
+        "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read, denial, and cross-entity isolation; operational reconciliation scope remains separate.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
@@ -333,14 +311,14 @@
         "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
-        "module:reporting"
+        "reporting"
       ],
       "files": [
         "docs/agents/integration/reporting-ledger-dashboard-contract.md",
         "erp-accounting/src/test"
       ],
       "acceptance": [
-        "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
+        "Verify exact date/currency/empty totals, repeatable-read, denial, independent entity ledgers and Accounting statement equality; keep operational reconciliation scope separate.",
         "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
@@ -354,19 +332,84 @@
         "tests": 220,
         "docs": 35
       },
-      "depends_on": [
-        "KS-24-001"
-      ],
-      "gates": [
-        "Operational reconciliation remains dependent on its actual producers."
-      ],
+      "depends_on": [],
+      "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T22:22:16Z",
-      "reconciliation_native_dependencies": [
-        216
-      ]
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-17T15:26:50Z",
+      "reconciliation_native_dependencies": []
+    },
+    {
+      "id": "KS-24-006",
+      "feature": "KS-24-F2",
+      "title": "Render inventory aging from the public Risk assessment",
+      "spec_refs": [
+        "specs/24-reporting.md",
+        "specs/22-risk.md",
+        "specs/00-architecture.md"
+      ],
+      "objective": "Deliver a read-only Inventory Aging report through Reporting using Risk's integrated public assessment, without duplicating valuation or movement-age logic.",
+      "assessment": "Completed by merged PR #633 (tested head 004f7bc032d9e842f9c1ad86333b44c0ec5b8896; merge 8416392e0f9291420d22c58a1b3f0e9adabdd60e, integrated at ff76aafb5ca59f09a4180293e74ee2343c046ced). PR evidence reports 11 Reporting tests, four application tests, and one Risk assessment regression passed; license and diff checks passed. The GitHub check-run API returned no workflow runs. The read-only route, print/CSV, selected entity, and Risk-owned valuation behavior are complete; #218 retains only other departmental-report work.",
+      "requirements": [
+        "Add the direct erp-risk Maven/JPMS dependency and expose a ReportingService inventory-aging query that delegates to RiskService.obsoleteInventory in one read-only report snapshot. Risk remains the sole source of valuation, age and obsolete classification.",
+        "Add an entity-authorized inventory-aging page for the currently selected legal entity, with an inclusive as-of date and age threshold defaulting to 180 days. Use the entity's timezone for the default date and show its functional currency; do not aggregate currencies or accept an arbitrary entity ID from the request.",
+        "Render Risk's total valuation, obsolete value, limitation note and SKU rows (quantity, value, last movement date, days since movement and obsolete flag). Treat unknown age as unknown, never as zero days or obsolete. Label the threshold consistently with the public last-movement behavior.",
+        "Provide a print view and a CSV download of the same authorized assessment, filters, rows and totals with safe CSV/formula escaping; do not query private module tables or recalculate inventory values.",
+        "Keep the report read-only: no migration, stock mutation, Risk API change or replacement valuation source. Do not include inventory turns, which remain separate reporting work."
+      ],
+      "preserve": [
+        "RiskService.obsoleteInventory, ObsoleteInventoryAssessment/Line and their exact inclusive-threshold, missing-age and valuation behavior",
+        "Reporting financial dashboard routes, export behavior, entity authorization and app wiring",
+        "Single-entity functional currency and public module ownership; no cross-entity leakage or currency aggregation"
+      ],
+      "exclude": [
+        "Inventory turns, new Risk calculations, private SQL/table access, schema changes, stock commands or valuation algorithms",
+        "Channel/product/customer sales reports and other departmental metrics; #218 remains residual work for the still-unscoped reports"
+      ],
+      "role": "08",
+      "coordination": [
+        "Integration owns this cross-module Reporting workflow. Consume only Risk's public API and keep changes within erp-reporting; do not modify erp-risk or overlap its producer ownership. The new report is independent of blocked residual #218 and must not require it to finish."
+      ],
+      "modules": [
+        "reporting",
+        "risk",
+        "platform"
+      ],
+      "files": [
+        "erp-reporting/pom.xml",
+        "erp-reporting/src/main/java/module-info.java",
+        "erp-reporting/src/main/java/org/kitchensink/erp/reporting/api/ReportingService.java",
+        "erp-reporting/src/main/java/org/kitchensink/erp/reporting/internal/ReportingServiceImpl.java",
+        "erp-reporting/src/main/java/org/kitchensink/erp/reporting/web/ReportingController.java",
+        "erp-reporting/src/main/resources/templates/reporting/financial-dashboard.html",
+        "erp-reporting/src/main/resources/templates/reporting/inventory-aging.html",
+        "erp-reporting/src/main/resources/templates/reporting/inventory-aging-print.html",
+        "erp-reporting/src/test/java"
+      ],
+      "acceptance": [
+        "ReportingService exposes a read-only inventory-aging query backed only by RiskService.obsoleteInventory; focused Java 25 module tests prove exact assessment delegation, entity authorization, invalid threshold handling, and no direct SQL or inventory mutation.",
+        "The page uses the selected legal entity, defaults the date in its timezone and threshold to 180 days, displays functional currency and the exact Risk totals/rows/limitation note, and renders unknown movement age distinctly.",
+        "The 180-day age boundary and exact values match RiskServiceTest; empty inventory, unknown movement date, alternate threshold, invalid request, viewer access and cross-entity isolation are covered without changing Risk tests or behavior.",
+        "Print and CSV contain the same assessment and filter values as the HTML view; CSV escaping prevents spreadsheet formula execution and no unsupported currency conversion is shown.",
+        "The report is reachable from existing Reporting navigation; existing financial dashboard routes and exports remain unchanged. Focused reporting and application web tests pass, and licensing/diff checks are clean."
+      ],
+      "regressions": [
+        "Verify inclusive threshold, recent/obsolete/unknown-age rows, empty entity, as-of date, exact total and obsolete values against the public Risk API.",
+        "Verify selected-entity authorization, entity isolation, invalid threshold/date errors, print/CSV equivalence, CSV formula escaping, and that current financial-dashboard behavior remains unchanged."
+      ],
+      "priority": "P2",
+      "loc": {
+        "production": 260,
+        "tests": 360,
+        "docs": 45
+      },
+      "depends_on": [],
+      "gates": [],
+      "kind": "implementation",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-17T16:27:46Z",
+      "reconciliation_native_dependencies": []
     }
   ]
 }

@@ -105,13 +105,18 @@ class ReconcileSafetyTest(unittest.TestCase):
             reconcile.selected_new_rows({"apply_new_packages": ["KS-REC-003"]}, manifest, mapping)
 
     def test_scope_body_is_idempotent_and_preserves_one_permanent_marker(self):
-        current = issue()
         plan = dict(audit_sha="a" * 40)
-        body = reconcile.scope_body(current, row(), plan)
-        current["body"] = body
-        self.assertEqual(body, reconcile.scope_body(current, row(), plan))
-        self.assertEqual(["KS-X-001"], reconcile.MARKER.findall(body))
-        self.assertIn("Original scope.", body)
+        for prefix in ("", "---"):
+            with self.subTest(prefix=prefix):
+                current = issue()
+                current["body"] = current["body"].replace(
+                    "<!-- kitchensink-work-package: KS-X-001 -->",
+                    prefix + "<!-- kitchensink-work-package: KS-X-001 -->", 1)
+                body = reconcile.scope_body(current, row(), plan)
+                current["body"] = body
+                self.assertEqual(body, reconcile.scope_body(current, row(), plan))
+                self.assertEqual(["KS-X-001"], reconcile.MARKER.findall(body))
+                self.assertIn("Original scope.", body)
 
     def test_existing_dispatch_lock_is_not_removed(self):
         with tempfile.TemporaryDirectory() as d:

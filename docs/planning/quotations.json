@@ -113,10 +113,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
-      "assessment": "#298 is integrated, but no cancellation operation/state exists or agreed compatibility rule was supplied. Expiry/conversion can be verified without inventing cancellation. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "objective": "Complete only the missing quote-cancellation lifecycle after Core decides eligible states, acceptance/conversion effects, audit date and retry behavior. Preserve integrated expiry and partial-conversion behavior; do not silently add CANCELLED.",
+      "assessment": "At integrated master ff76aafb5ca59f09a4180293e74ee2343c046ced, QuotationService.expireRevision implements the valid-through boundary and QuotationServiceTest covers it. SalesService partial quote conversion is bounded, retry-safe and covered by SalesServiceTest; QuotationFileDatabaseUpgradeTest verifies persisted conversion/optional-line behavior. No cancellation operation/state or compatibility rule exists; only owner decision #371 remains.",
       "requirements": [
-        "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
+        "Implement the Core-owned cancellation command/state only after decision #371 selects eligible quote/revision states, acceptance/conversion effects, audit date, authorization and exact retry behavior. Preserve all integrated expiry and partial-conversion behavior and tests; do not silently add CANCELLED or retest an unrelated workflow.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
@@ -141,11 +141,11 @@
         "specs/08-quotations.md"
       ],
       "acceptance": [
-        "Retain cancellation as an explicit Core decision: eligible quote/revision states, acceptance/conversion effects, audit/date/retry policy. Do not silently add CANCELLED. Current expiry/partial-conversion evidence may be recorded independently; implementation waits for that decision.",
+        "Implement only the #371-approved cancellation behavior with entity/permission, valid/invalid state, conversion conflict, exact/conflicting retry, audit/history and persistence regressions. Existing expiry and partial conversion remain unchanged and passing.",
         "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
-        "Complete quote expiry, cancellation and partial conversion boundaries: positive, negative, duplicate and boundary behavior",
+        "Cover cancellation state boundaries, prior acceptance/conversion, audit/history, authorization, exact retry, conflicting retry and persistence; retain existing expiry and partial-conversion tests",
         "Entity isolation and persistence reload",
         "Viewer/role denial and failure recovery"
       ],
@@ -157,14 +157,14 @@
       },
       "depends_on": [],
       "gates": [
-        "#298 is integrated, but no cancellation operation/state exists or agreed compatibility rule was supplied. Expiry/conversion can be verified without inventing cancellation."
+        "Owner decision #371 must define cancellation states, acceptance/conversion effects, audit date, authorization and retry policy before implementation. Expiry and partial conversion are already implemented and tested; no further blocker or work package is needed for them."
       ],
       "kind": "implementation",
       "external_depends_on": [
         "KS-REC-036"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_observed_at": "2026-12-17T16:40:55Z",
       "reconciliation_native_dependencies": [
         371
       ]

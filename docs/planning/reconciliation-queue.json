@@ -978,14 +978,14 @@
       "title": "Implement atomic shipment confirmation and COGS posting",
       "role": "08",
       "kind": "implementation",
-      "objective": "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction.",
-      "assessment": "Real atomic COGS needs the accepted/merged corrected contract #394 and the actual dated conditional Fulfillment producer, whose Inventory/Sales prerequisites are separately owned. No replacement adapter or use of reservation date as shipment date.",
+      "objective": "Implement the standalone real Workflow operation and durable source-to-journal evidence using the integrated dated Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction.",
+      "assessment": "The corrected COGS contract #394 is accepted and integrated by PR #548; dated conditional Fulfillment producer #474 is integrated by PR #632 (merge 76888aa, verified in origin/master ff76aaf). The only direct native dependency has been satisfied; #372 is ready for Integration to implement against actual public APIs. No replacement adapter or use of reservation date as shipment date.",
       "spec_refs": [
         "specs/00-architecture.md",
         "specs/agents/00-shared-contract.md"
       ],
       "requirements": [
-        "After Core/Finance/Logistics accept the existing shipment posting proposal, implement the standalone real Workflow operation and durable source-to-journal evidence. Use actual Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction."
+        "Implement the accepted standalone real Workflow operation and durable source-to-journal evidence using integrated Fulfillment confirmation and immutable stock effects plus Accounting-owned journal posting in one transaction."
       ],
       "preserve": [
         "Java 25, JPMS, H2 and existing public behavior",
@@ -1018,22 +1018,13 @@
         "tests": 450,
         "docs": 55
       },
-      "depends_on": [
-        "KS-REC-040",
-        "KS-REC-057"
-      ],
+      "depends_on": [],
       "external_depends_on": [],
       "gates": [],
-      "reconciliation_dependencies": [
-        394,
-        474
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": [
-        394,
-        474
-      ]
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-17T16:30:25Z",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-REC-017",

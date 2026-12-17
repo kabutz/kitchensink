@@ -115,10 +115,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
-      "assessment": "Merged #432 resolves compatibility only: existing SETTLED batches remain references to already-posted AP payments with no bank execution/cancellation. It does not satisfy original approval/execution/cancellation acceptance. The actual additive lifecycle/source/transaction contract is now explicitly tracked by 492; preserve all original #144 criteria and old behavior, and split actual producers before release.",
+      "objective": "Implement the accepted additive Treasury payment-batch lifecycle from #492/PR #587, preserving the legacy immediate-SETTLED reference-only operation and avoiding duplicate AP/GL posting. No additional compatibility decision is required.",
+      "assessment": "Merged #432 resolves compatibility only: existing SETTLED batches remain references to already-posted AP payments with no bank execution/cancellation. The additive lifecycle contract was corrected and integrated through #492/PR #587; Finance producer #624 now owns Payables reservations, guarded execution, and reversals. Treasury #144 is blocked only until #624 is integrated; cross-module Workflow orchestration remains separate in #625.",
       "requirements": [
-        "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
+        "Implement only the accepted #492 lifecycle and new Treasury batch states after the Payables producer is integrated; preserve the #432 immediate-SETTLED reference-batch behavior and never reserve or repost AP/GL effects outside the accepted owner contracts.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
@@ -142,7 +142,7 @@
         "erp-treasury/src/main/java"
       ],
       "acceptance": [
-        "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
+        "Implement the exact accepted #492 approval, cancellation, execution and reversal lifecycle using the public producer contracts; retain the legacy three-argument createPaymentBatch behavior unchanged and create no duplicate AP/GL postings.",
         "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
@@ -158,16 +158,16 @@
       },
       "depends_on": [],
       "gates": [
-        "Current createPaymentBatch immediately records SETTLED for existing AP payments; no accepted approval/execution/cancellation contract exists. #143 import recovery is unrelated."
+        "Payables producer #624 is not integrated; Treasury must consume its public reservation/execution/reversal APIs and preserve the immediate-SETTLED legacy reference-batch behavior. #143 import recovery is unrelated."
       ],
       "kind": "implementation",
       "external_depends_on": [
-        "KS-REC-085"
+        "KS-PB-001"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_observed_at": "2026-12-17T16:09:13Z",
       "reconciliation_native_dependencies": [
-        492
+        624
       ]
     },
     {

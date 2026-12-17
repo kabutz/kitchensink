@@ -24,7 +24,7 @@ REPO = "kabutz/kitchensink"
 ROLES = {"core", "ui", "qa", "finance", "logistics", "manufacturing", "operations", "integration"}
 PROTECTED = {"status:in-progress", "status:review"}
 VALID_STATUS = {"ready", "blocked", "backlog"}
-MARKER = re.compile(r"^<!-- kitchensink-work-package: ([A-Z0-9-]+) -->\n?", re.M)
+MARKER = re.compile(r"^(?:---)?<!-- kitchensink-work-package: ([A-Z0-9-]+) -->\n?", re.M)
 
 
 def plan_role(role):

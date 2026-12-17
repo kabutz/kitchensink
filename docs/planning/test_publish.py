@@ -138,6 +138,18 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "primary role"):
             list(publish.issues(self.plan))
 
+    def test_module_labels_normalize_legacy_and_prefixed_values(self):
+        for value in ("reporting", "module:reporting", "module:module:reporting",
+                      "erp-reporting", "module:erp-reporting"):
+            with self.subTest(value=value):
+                self.assertEqual("module:reporting", publish.module_label(value))
+
+        plan = copy.deepcopy(self.plan)
+        plan["leaves"][0]["modules"] = ["module:reporting", "reporting", "erp-reporting"]
+        leaf = next(record for record in publish.issues(plan) if record["id"] == "KS-20-001")
+        self.assertEqual(1, leaf["labels"].count("module:reporting"))
+        self.assertFalse(any(label.startswith("module:module:") for label in leaf["labels"]))
+
     def test_ambiguous_marker_missing_marker_or_stale_mapping_aborts_before_writes(self):
         self.apply()
         original = copy.deepcopy(self.gh.rows)
@@ -154,6 +166,15 @@ class PublicationTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.apply()
                 self.assertEqual([], self.gh.writes)
+
+    def test_reconciliation_separator_does_not_hide_existing_marker(self):
+        self.apply()
+        marker = "<!-- kitchensink-work-package: KS-20 -->"
+        self.gh.rows[0]["body"] = self.gh.rows[0]["body"].replace(marker, "---" + marker, 1)
+        self.gh.writes.clear()
+        self.apply()
+        self.assertEqual([], self.gh.writes)
+        self.assertEqual(["KS-20"], publish.MARKER.findall(self.gh.rows[0]["body"]))
 
     def test_moved_master_fails_closed(self):
         self.gh.sha = "b" * 40
