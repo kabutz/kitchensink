@@ -171,7 +171,13 @@
           <configuration>
             <outputDirectory>${project.build.directory}/distribution/docs</outputDirectory>
             <resources><resource><directory>${project.basedir}/../docs</directory><filtering>false</filtering>
-              <includes><include>third-party-inventory.md</include><include>third-party-build-inventory.md</include><include>third-party-runtime-notices.md</include><include>third-party-build-notices.md</include></includes>
+              <includes>
+                <include>third-party-inventory.md</include>
+                <include>third-party-build-inventory.md</include>
+                <include>third-party-runtime-notices.md</include>
+                <include>third-party-build-notices.md</include>
+                <include>third-party-compatibility.md</include>
+              </includes>
             </resource></resources>
           </configuration>
         </execution>
