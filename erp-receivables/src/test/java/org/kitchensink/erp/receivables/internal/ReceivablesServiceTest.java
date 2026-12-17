@@ -1230,8 +1230,14 @@ class ReceivablesServiceTest {
     void subscriptionInvoiceIsSourceTypedIdempotentAndPostsBalanced() {
         String reference = "AR-SUBSCRIPTION-" + suffix;
         String sourceKey = "SUBSCRIPTION-1-" + suffix;
+        String taxCategory = "AR-SUB-VAT-" + suffix;
+        pricing.createTaxCategory(ADMIN, 1, taxCategory, "Subscription invoice tax snapshot");
+        pricing.createTaxRule(ADMIN, 1, taxCategory, new BigDecimal("20"), false,
+                LocalDate.of(2020, 1, 1), DATE);
+        pricing.createTaxRule(ADMIN, 1, taxCategory, new BigDecimal("5"), false,
+                DATE.plusDays(1), LocalDate.of(2099, 12, 31));
         List<ManualInvoiceLineRequest> lines = List.of(new ManualInvoiceLineRequest(null,
-                "Subscription service", BigDecimal.ONE, new BigDecimal("100.00"), "VAT20-" + suffix));
+                "Subscription service", BigDecimal.ONE, new BigDecimal("100.00"), taxCategory));
         long invoiceId = receivables.createSubscriptionInvoice(ADMIN, 1, reference, sourceKey,
                 accountId, "EUR", DATE, "NL", lines);
         assertEquals(invoiceId, receivables.createSubscriptionInvoice(ADMIN, 1, reference, sourceKey,
@@ -1239,7 +1245,7 @@ class ReceivablesServiceTest {
         assertThrows(IllegalArgumentException.class, () -> receivables.createSubscriptionInvoice(ADMIN, 1,
                 reference, sourceKey, accountId, "EUR", DATE, "NL",
                 List.of(new ManualInvoiceLineRequest(null, "Subscription service", BigDecimal.ONE,
-                        new BigDecimal("101.00"), "VAT20-" + suffix))));
+                        new BigDecimal("101.00"), taxCategory))));
 
         var draft = receivables.invoice(VIEWER, 1, invoiceId);
         assertEquals(ReceivableInvoiceSourceType.SUBSCRIPTION, draft.sourceType());
@@ -1278,6 +1284,21 @@ class ReceivablesServiceTest {
                 .map(line -> line.credit()).reduce(BigDecimal.ZERO, BigDecimal::add));
         assertEquals(invoiceId, receivables.createSubscriptionInvoice(ADMIN, 1, reference, sourceKey,
                 accountId, "EUR", DATE, "NL", lines));
+
+        long creditId = receivables.createCreditNote(ADMIN, 1, "AR-SUB-CREDIT-" + suffix,
+                "AR-SUB-CREDIT-KEY-" + suffix, invoiceId, DATE.plusDays(1),
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        var credit = receivables.creditNote(VIEWER, 1, creditId);
+        assertEquals(new BigDecimal("100.00"), credit.netAmount());
+        assertEquals(new BigDecimal("20.00"), credit.taxAmount());
+        assertEquals(new BigDecimal("120.00"), credit.grossAmount());
+        receivables.postCreditNote(ADMIN, 1, creditId);
+        var creditJournal = accounting.journal(VIEWER, 1,
+                receivables.creditNote(VIEWER, 1, creditId).journalId());
+        assertEquals(new BigDecimal("120.00"), creditJournal.lines().stream()
+                .map(line -> line.debit()).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(new BigDecimal("120.00"), creditJournal.lines().stream()
+                .map(line -> line.credit()).reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
     /** Subscription source keys are entity-scoped; dated tax and functional-currency guards remain enforced. */
