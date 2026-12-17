@@ -9,9 +9,9 @@ status correction was integrated by PR #548; #394 is closed. The dated producer
 chain was implemented by merged PR #632 (`76888aa9ff70d99b8db01f3e580af71ac9c4e7d8`),
 which is an ancestor of current `origin/master`. The proposal and audit material
 below preserves its historical review record; the current producer and
-implementation state is summarized at the end. Root reactor and application
-registration remain separately owned by Core and are intentionally excluded
-from #372.
+implementation state is summarized at the end. Root reactor and canonical app
+registration are separate Core-owned work, tracked by issue #207 rather than
+included in #372.
 
 ## Historical proposal and source audit
 
@@ -317,8 +317,10 @@ not claim a Workflow module, migration, application registration, or UI route.
   Workflow evidence fail closed.
 - API/JPMS boundary: only `org.kitchensink.erp.workflow.api` is exported;
   Foundation, Platform, Fulfillment and Accounting are the production module's
-  direct business dependencies. Boot auto-configuration metadata permits later
-  discovery without changing root wiring in this issue.
+  direct business dependencies. Core #207 registers the artifact in the root
+  reactor and app Maven/JPMS graph, discovers its explicit auto-configuration
+  through Boot metadata, and includes its `V23001` migration location without
+  importing the non-exported configuration package directly.
 - The focused file-H2 suite passed 20 tests with 0 failures, errors or skips;
   it validates successful dated posting and reconciliation, zero value,
   rollback and retry, wrong entity/currency/date, conflicting source reuse,
@@ -326,6 +328,8 @@ not claim a Workflow module, migration, application registration, or UI route.
   persistence across a second application context.
 - JaCoCo reports 97.7% line coverage and 87.5% branch coverage across the
   Workflow production classes, exceeding the shared 90%/85% targets.
-- The artifact is not yet registered in the Maven reactor or app composition;
-  Core owns that separate integration change. This module-level test does not
-  claim a named-module app launch or full-reactor verification.
+- Core #207 registers the existing artifact in the Maven reactor and canonical
+  app composition, including the out-of-order `V23001` migration path. Its app
+  verification checks the named-module service, configuration discovery, fresh
+  installation, and upgrade from the populated `V25001` baseline; the workflow
+  implementation remains limited to the shipment-posting slice above.
