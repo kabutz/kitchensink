@@ -179,3 +179,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Owner (Heinz) accepted #355 (period-total weighted metered proration; unpreviewed periods only), #371 (pre-acceptance cancellation incl. REJECTED/EXPIRED, additive `CANCELLED` migration, accepted quotes never cancellable) and #369 (distinct approver from creator and submitter on SUBMITTED→APPROVED). Decisions are commented on each issue and the three decision issues are closed.
 - Promoted #14 (Core) and #104 (Core) to ready; their only native prerequisites were these decisions. Published #641 [KS-REC-144] (Logistics, ready) for the #369 rule. #641 could not be attached as a sub-issue because #343 already holds 100 sub-issues; it is tracked by this note.
 - Observed queues after changes: core 2 ready, logistics 2, integration 2; others 0 ready. Remaining owner gates: #506 (inspection-required source), #29 (approval table / disposal proceeds), #218, #254, #531.
+
+### Owner decisions #506 and #29 — 2026-12-17
+
+- #506: owner selected Quality-owned, effective-dated inspection policy with an immutable receipt-draft snapshot, an Inventory-defined fail-closed verifier implemented by Quality (no Inventory→Quality edge, no #160/#376 cycle) and Quality-authorised audited overrides. #506 returned to ready for Logistics' append-only correction; #376/#160 stay blocked until accepted and integrated.
+- #29: owner selected Receivables-owned evidence for positive disposal proceeds. Receivables currently posts Dr AR / Cr REVENUE / Cr OUTPUT_VAT with only SALES/MANUAL sources, so published #643 [KS-REC-145] (Finance, docs-only) to specify the producer contract; #263 is natively blocked on it. #29 returned to ready for Finance to reconcile the approval table and reference #643.
+- Queues observed after changes: core 2 ready, finance 2, logistics 1, integration 1. Remaining non-decision gates: #218, #254, #531, #396.
