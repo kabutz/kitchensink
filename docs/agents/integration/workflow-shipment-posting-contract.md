@@ -1,15 +1,19 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Proposed Workflow contract: shipment stock-cost posting
+# Workflow contract: shipment stock-cost posting
 
 AI-generated educational example. Not production software.
 
-**Status: PROPOSED — not accepted or registered.** This is a reviewable first
-Workflow slice, not evidence that shipment COGS posting currently exists. The
-source audit is `2bd7c5abe7b98c11091b98fe0edf8bdd6cea27fa`; the relevant
-Fulfillment/Inventory/Accounting methods are unchanged since the owners'
-`772bd1a4362bd20c0939d1e8b13c287d708f0564` review. Core #351, Finance #352,
-and Logistics #353 returned REVISE on the previous wording; this exact revision
-still requires their explicit accept/revise decisions.
+**Current status: ACCEPTED CONTRACT; implementation is delivered through #372.** The
+semantics were accepted by Core #457, Finance #458, and Logistics #353. The
+status correction was integrated by PR #548; #394 is closed. The dated producer
+chain was implemented by merged PR #632 (`76888aa9ff70d99b8db01f3e580af71ac9c4e7d8`),
+which is an ancestor of current `origin/master`. The proposal and audit material
+below preserves its historical review record; the current producer and
+implementation state is summarized at the end. Root reactor and application
+registration remain separately owned by Core and are intentionally excluded
+from #372.
+
+## Historical proposal and source audit
 
 ## Existing public behavior
 
@@ -298,3 +302,30 @@ The date-aware producer chain is now tracked by published work packages #463
 Consumer #372 also remains blocked pending acceptance of the corrected
 contract and integration of the actual producer chain. This correction does
 not claim a Workflow module, migration, application registration, or UI route.
+
+## Current implementation status — 2026-12-17
+
+- The accepted producer is available through the integrated Fulfillment API:
+  `confirmShipment(Actor, long, long, LocalDate)` returns a `ShipmentConfirmation`
+  distinguishing a new transition from an exact/legacy retry, while
+  `shipmentStockEffects` exposes the dated immutable Inventory lines.
+- Issue #372 adds the standalone `erp-workflow` module and `V23001` migration.
+  The command invokes the conditional producer, validates entity/date/currency,
+  movement identity, issue type and signed value, posts through the Accounting
+  role mappings, then persists one unique run and per-line outcome in the same
+  transaction. Exact retries read the stored run; prior confirmations without
+  Workflow evidence fail closed.
+- API/JPMS boundary: only `org.kitchensink.erp.workflow.api` is exported;
+  Foundation, Platform, Fulfillment and Accounting are the production module's
+  direct business dependencies. Boot auto-configuration metadata permits later
+  discovery without changing root wiring in this issue.
+- The focused file-H2 suite passed 20 tests with 0 failures, errors or skips;
+  it validates successful dated posting and reconciliation, zero value,
+  rollback and retry, wrong entity/currency/date, conflicting source reuse,
+  concurrency, prior confirmation rejection, maximum journal references and
+  persistence across a second application context.
+- JaCoCo reports 97.7% line coverage and 87.5% branch coverage across the
+  Workflow production classes, exceeding the shared 90%/85% targets.
+- The artifact is not yet registered in the Maven reactor or app composition;
+  Core owns that separate integration change. This module-level test does not
+  claim a named-module app launch or full-reactor verification.

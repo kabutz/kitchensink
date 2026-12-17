@@ -7,6 +7,6 @@ precedence = "aggregate"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
-path = ["erp-reporting/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"]
+path = ["erp-reporting/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports", "erp-workflow/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"]
 precedence = "aggregate"
 SPDX-License-Identifier = "AGPL-3.0-or-later"

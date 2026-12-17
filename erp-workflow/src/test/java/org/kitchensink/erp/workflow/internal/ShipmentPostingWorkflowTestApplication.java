@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.workflow.internal;
+
+import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.catalog.config.CatalogConfiguration;
+import org.kitchensink.erp.crm.config.CrmConfiguration;
+import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
+import org.kitchensink.erp.inventory.config.InventoryConfiguration;
+import org.kitchensink.erp.platform.config.PlatformConfiguration;
+import org.kitchensink.erp.pricing.config.PricingConfiguration;
+import org.kitchensink.erp.quotations.config.QuotationConfiguration;
+import org.kitchensink.erp.sales.config.SalesConfiguration;
+import org.kitchensink.erp.workflow.config.WorkflowConfiguration;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.context.annotation.Import;
+
+/** Test composition with real module services and one shared datasource. */
+@SpringBootConfiguration
+@EnableAutoConfiguration
+@Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
+        PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
+        QuotationConfiguration.class, SalesConfiguration.class, FulfillmentConfiguration.class,
+        WorkflowConfiguration.class})
+public class ShipmentPostingWorkflowTestApplication {
+    /** Creates the integration-test application configuration. */
+    public ShipmentPostingWorkflowTestApplication() {}
+}
