@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ServiceFlywayRegistrationTest {
     private static final String SERVICE_LOCATION = "classpath:META-INF/kitchensink/service/db/migration";
     private static final Set<String> SERVICE_VERSIONS =
-            Set.of("16001", "16002", "16003", "16004", "16005", "16006", "16007");
+            Set.of("16001", "16002", "16003", "16004", "16005", "16006", "16007", "16008");
 
     @TempDir
     Path temporary;
