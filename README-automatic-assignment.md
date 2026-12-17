@@ -1,21 +1,21 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# KitchenSink ERP — continuous issue assignment (v5)
+# KitchenSink ERP — continuous issue assignment (v6)
 
 ## Install
 
 Use the repository's current `AGENTS.md`, `scripts/assign-issue.sh` and `specs/agents/` files as the source of truth. Keep related IDE/agent instructions and generated prompts consistent with them. Make policy changes on an authorized branch and submit a PR; only the project owner merges to master. Preserve existing issue branches and worktrees.
 
-Use `chmod +x scripts/assign-issue.sh` if necessary. The dispatcher requires Git, authenticated GitHub CLI and jq. Run it from a KitchenSink worktree. Dry run: `./scripts/assign-issue.sh core --next --dry-run`. Actual claim: `./scripts/assign-issue.sh core --next`.
+Use `chmod +x scripts/assign-issue.sh` if necessary. The dispatcher requires Git, authenticated GitHub CLI and jq. Run it from a KitchenSink worktree. New-work dry run: `./scripts/assign-issue.sh core --next --dry-run`. Correction dry run: `./scripts/assign-issue.sh core 123 --resume --dry-run`. Actual new claim: `./scripts/assign-issue.sh core --next`; actual correction resume: `./scripts/assign-issue.sh core 123 --resume` after confirming outstanding actionable feedback on the exact PR head.
 
-One in-progress issue per role; any number of genuine review issues do not block an independent claim. Agents check pending PRs only for dependency or file conflicts and address review corrections at safe checkpoints. The planner maintains readiness and coordinates label changes with dispatch. This is a local shared-Git-directory lock, not a distributed lock. Do not run competing claim mechanisms or multiple implementation sessions for the same role. A dispatcher does not launch agents or keep them running after a session ends.
+One in-progress issue per role; any number of genuine review issues do not block an independent claim. Before new work, an agent checks for actionable feedback on its own issues. With an empty slot, it resumes an eligible correction using `./scripts/assign-issue.sh <role> <issue-number> --resume`; no Planning or owner authorization is required. The dispatcher moves the same issue to `status:in-progress` only when ownership/status, dependencies, worktree and a unique recoverable branch are safe; it creates no issue or branch. A blocked or ambiguous correction does not prevent `--next` for unrelated ready work. Planning maintains readiness and coordinates other dispatch-sensitive changes but does not gate routine correction resumption. This is a local shared-Git-directory lock, not a distributed lock. Do not run competing claim mechanisms or multiple implementation sessions for the same role. A dispatcher does not launch agents or keep them running after a session ends.
 
 Review-only assignments can submit evidence rather than PRs. Owner alone merges to master. The planning agent retains the standing mandate in AGENTS.md. Existing functional specs, tests and architectural constraints remain unchanged.
 
 ## Home branches and issue recovery
 
-Every implementation role has a permanent `feature/<agent>` home branch, including `feature/qa`. These are parking branches, not implementation branches. After committing/pushing all issue changes, publishing/linking the PR and setting `status:review`, verify a clean checkout, return to the home branch, and run `./scripts/sync-worktrees.sh --current`. Immediately claim the next independent ready issue. If none exists, remain on the clean home branch; outstanding PRs do not block dispatch.
+Every implementation role has a permanent `feature/<agent>` home branch, including `feature/qa`. These are parking branches, not implementation branches. After committing/pushing all issue changes, publishing/linking the PR and setting `status:review`, verify a clean checkout, return to the home branch, and run `./scripts/sync-worktrees.sh --current`. Inspect actionable corrections first and resume them on their existing branches; then claim the next independent ready issue. If none exists, remain on the clean home branch; outstanding PRs do not block dispatch.
 
-For incomplete active issues, inspect assignment comments, PR heads and local/remote refs and recover the original issue branch. A title/slug change or restarted session never authorizes a duplicate branch. New issues always branch from freshly fetched `origin/master`, even if the home could not fast-forward. Preserve unique home commits for owner reconciliation.
+For incomplete active issues or eligible review corrections, inspect assignment comments, exact PR heads and local/remote refs and recover the original issue branch. Use `--resume` only for confirmed outstanding actionable feedback, not merely a pending review. A title/slug change or restarted session never authorizes a duplicate branch. New issues always branch from freshly fetched `origin/master`, even if the home could not fast-forward. Preserve unique home commits for owner reconciliation.
 
 ## Safe synchronization
 

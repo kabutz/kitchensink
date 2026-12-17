@@ -12,10 +12,13 @@ export GH_HOST=github.com
 usage() {
     cat <<'HELP'
 Usage: ./scripts/assign-issue.sh ROLE ISSUE_NUMBER [--dry-run]
+       ./scripts/assign-issue.sh ROLE ISSUE_NUMBER --resume [--dry-run]
        ./scripts/assign-issue.sh ROLE --next [--dry-run]
 Roles: core ui qa finance logistics manufacturing operations integration
 --next: choose highest priority (p0 first), then lowest issue number.
 --dry-run: validate and print proposed assignment; do not change GitHub.
+--resume: resume an actionable review correction on its existing branch; no new issue or branch is created.
+Before --resume, verify requested changes remain outstanding on the exact PR head; a pending review alone is not actionable.
 Exit 3: no ready issue; exit 4: role already has work in progress.
 Submitted issues in status:review do not block new independent work.
 Run from any KitchenSink worktree. The owner and authorized role agents
@@ -28,14 +31,20 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*" >&2; }
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
-[[ $# -ge 2 && $# -le 3 ]] || { usage >&2; exit 2; }
+[[ $# -ge 2 && $# -le 4 ]] || { usage >&2; exit 2; }
 role=$1
 requested=$2
 dry_run=false
-if [[ $# -eq 3 ]]; then
-    [[ $3 == --dry-run ]] || die "Unknown option: $3"
-    dry_run=true
-fi
+resume=false
+shift 2
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run) dry_run=true ;;
+        --resume) resume=true ;;
+        *) die "Unknown option: $1" ;;
+    esac
+    shift
+done
 case "$role" in
     core)          spec=01-core-commercial.md ;;
     ui)            spec=02-ui.md ;;
@@ -49,6 +58,9 @@ case "$role" in
     *) die "Unknown role: $role" ;;
 esac
 [[ $requested == --next || $requested =~ ^[1-9][0-9]*$ ]] || die 'Supply a positive issue number or --next.'
+if $resume && [[ $requested == --next ]]; then
+    die '--resume requires a specific issue number.'
+fi
 for cmd in git gh jq; do command -v "$cmd" >/dev/null || die "Missing command: $cmd"; done
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || die 'Run inside a KitchenSink Git worktree.'
 actual_repo=$(gh repo view --json nameWithOwner --jq '.nameWithOwner') || die 'Cannot determine repository; check gh auth status.'
@@ -114,13 +126,23 @@ fi
 endpoint="repos/$REPO/issues/$number"
 issue=$(api "$endpoint")
 # Validate the actual current issue, not just the previously retrieved list.
-jq -e --arg owner "agent:$role" '
+# --resume is an author-confirmed correction request: the caller must first
+# verify the exact PR head and actionable reviewer feedback, not merely a
+# pending review status.
+expected_status=status:ready
+if $resume; then expected_status=status:review; fi
+jq -e --arg owner "agent:$role" --arg status "$expected_status" '
     .state == "open" and .pull_request == null and (.locked != true) and
     ([.labels[].name | select(startswith("agent:"))] == [$owner]) and
-    ([.labels[].name | select(startswith("status:"))] == ["status:ready"]) and
+    ([.labels[].name | select(startswith("status:"))] == [$status]) and
     all(.labels[]; .name != "type:epic" and .name != "type:feature") and
     ((.assignees // []) | length == 0)
-' <<< "$issue" >/dev/null || die "#$number is not an open, unlocked, unassigned ready leaf owned solely by $role."
+' <<< "$issue" >/dev/null || {
+    if $resume; then
+        die "#$number is not an open, unlocked, unassigned review leaf owned solely by $role."
+    fi
+    die "#$number is not an open, unlocked, unassigned ready leaf owned solely by $role."
+}
 
 children=$(api --paginate --slurp "$endpoint/sub_issues?per_page=100" | jq -ce 'add // []')
 [[ $(jq 'length' <<< "$children") -eq 0 ]] || die "#$number is a parent/tracking issue."
@@ -128,17 +150,57 @@ blocked=$(api --paginate --slurp "$endpoint/dependencies/blocked_by?per_page=100
 unresolved=$(jq -r '.[] | select(.state != "closed" or .state_reason != "completed") | "#\(.number) \(.title)"' <<< "$blocked")
 if [[ -n $unresolved ]]; then
     info "$unresolved"
-    die "#$number has unresolved native GitHub dependencies. Ask Planning to reconcile its status."
+    if $resume; then
+        die "#$number has unresolved native dependencies; no claim was made. Use --next for unrelated ready work."
+    fi
+    die "#$number has unresolved native GitHub dependencies; do not claim it. Use --next for unrelated ready work."
 fi
 # Closed dependencies are necessary, not proof of integration. The planner owns
 # that semantic check; the implementing agent must verify the actual master.
-slug=$(jq -r '.title | ascii_downcase | gsub("[^a-z0-9]+"; "-") | .[0:65] | sub("^-+"; "") | sub("-+$"; "")' <<< "$issue")
-[[ -n $slug ]] || slug=task
-branch="issue/$number-$slug"
+if $resume; then
+    [[ -z $(git status --porcelain) ]] || die 'The current worktree is dirty; preserve/checkpoint it before resuming.'
+    current_root=$(cd -P -- "$(git rev-parse --show-toplevel)" && pwd)
+    current_branch=$(git branch --show-current)
+    local_branches=$(git for-each-ref --format='%(refname:short)' "refs/heads/issue/$number-*") || die 'Cannot inspect local issue branches.'
+    remote_refs=$(git ls-remote --heads origin "refs/heads/issue/$number-*") || die 'Cannot inspect remote issue branches.'
+    remote_branches=$(awk '{sub("^refs/heads/", "", $2); print $2}' <<< "$remote_refs")
+    branches=$(printf '%s\n%s\n' "$local_branches" "$remote_branches" | sed '/^$/d' | sort -u)
+    branch_count=$(awk 'NF { count++ } END { print count + 0 }' <<< "$branches")
+    [[ $branch_count -eq 1 ]] || die "#$number has $branch_count recoverable issue branches; resolve branch ambiguity before resuming. No issue or branch was created."
+    branch=$branches
+    local_sha=$(git rev-parse --verify "refs/heads/$branch^{commit}" 2>/dev/null || true)
+    remote_sha=$(awk -v ref="refs/heads/$branch" '$2 == ref { print $1 }' <<< "$remote_refs")
+    if [[ -n $local_sha && -n $remote_sha && $local_sha != "$remote_sha" ]]; then
+        die "$branch has divergent local and remote tips; preserve both and reconcile before resuming. No claim was made."
+    fi
+    case "$current_branch" in
+        "feature/$role"|"$branch") ;;
+        *) die "Current checkout is on $current_branch, not feature/$role or $branch; preserve it before resuming." ;;
+    esac
+    worktrees=$(git worktree list --porcelain) || die 'Cannot inspect Git worktrees.'
+    worktree_path=''
+    while IFS= read -r line; do
+        case "$line" in
+            'worktree '*) worktree_path=${line#worktree } ;;
+            "branch refs/heads/$branch")
+                [[ $worktree_path == "$current_root" ]] || die "$branch is checked out in another worktree ($worktree_path). No claim was made."
+                ;;
+        esac
+    done <<< "$worktrees"
+else
+    slug=$(jq -r '.title | ascii_downcase | gsub("[^a-z0-9]+"; "-") | .[0:65] | sub("^-+"; "") | sub("-+$"; "")' <<< "$issue")
+    [[ -n $slug ]] || slug=task
+    branch="issue/$number-$slug"
+fi
 title=$(jq -r '.title' <<< "$issue")
 url=$(jq -r '.html_url' <<< "$issue")
 
 print_prompt() {
+    if $resume; then
+        resume_instructions="Resume the actionable review correction on existing branch $branch. Use --resume only after confirming exact-head reviewer feedback still requests changes; a pending review by itself is not actionable. Do not create another issue or branch. Fetch origin, verify the branch commit/PR and reviewer feedback, and recover this branch only if it is not checked out in another worktree. If the branch or feedback is ambiguous, stop and preserve the issue without creating a replacement. No Planning or owner authorization is required for this safe correction."
+    else
+        resume_instructions="Start from verified origin/master on branch $branch ONLY if no implementation branch for this issue exists. For an incomplete active/resumed issue, inspect assignment comments, PR heads and local/remote issue/$number-* refs (fetch origin first). Recover that existing branch, even if its title/slug changed. Do not create a duplicate, overwrite or reset existing work. Home feature/$role is a parking branch, never an implementation base; new issues branch from origin/master."
+    fi
     cat <<PROMPT
 Read AGENTS.md, specs/agents/00-shared-contract.md and specs/agents/$spec.
 
@@ -148,13 +210,8 @@ Confirm the assigned worktree, preserve prior work, and verify that it is clean.
 Fetch origin and verify all prerequisites are integrated into master. Check open
 PRs (including your own) for dependencies, overlapping files and review requests.
 If this issue relies on or materially conflicts with pending work, report it as
-blocked and coordinate a safe status change with Planning. Start from
-verified origin/master on branch $branch ONLY if no implementation branch for
-this issue exists. For an incomplete active/resumed issue, inspect assignment
-comments, PR heads and local/remote issue/$number-* refs (fetch origin first).
-Recover that existing branch, even if its title/slug changed. Do not create a
-duplicate, overwrite or reset existing work. Home feature/$role is a parking
-branch, never an implementation base; new issues branch from origin/master.
+blocked; do not claim this issue, and use --next for unrelated ready work.
+$resume_instructions
 Implement ONLY this issue and its acceptance criteria, including tests and
 Javadoc/documentation where applicable. Respect module ownership and the
 1,000 production LOC planning ceiling; report consequential blockers or scope
@@ -169,7 +226,8 @@ and outstanding checks or limitations. Use Closes #$number only for a PR that
 resolves the issue; otherwise use a non-closing reference.
 Keep known-failing QA reproductions separate until their associated fix is ready.
 For a review-only assignment, report independent review evidence instead of
-creating an unnecessary PR. For blocked or already satisfied work, notify Planning.
+creating an unnecessary PR. For blocked work, record exact evidence and use
+--next for unrelated ready work; do not invent or bypass a missing dependency.
 After appropriate targeted verification and a verified PR submission, link it
 and transition status:in-progress to status:review. Preserve its branch and
 confirm your worktree is clean. Return to permanent home feature/$role, then run
@@ -179,15 +237,14 @@ blob; if not, use the external temporary-file procedure in AGENTS.md section 13.
 Never run a legacy home script to update itself. Read current instructions from
 origin/master if the home cannot fast-forward. If the home is absent, fetch first and create it from
 origin/master; preserve any existing ahead/divergent home without resetting.
-Request another independent issue using
-./scripts/assign-issue.sh $role --next immediately; do not wait for full CI,
-owner approval, review or merge. Prior PRs may remain under review. Never base
-a new issue on an unmerged PR.
-One active implementation issue per role. Prioritize requested review fixes at
-safe checkpoints; coordinate reactivation of the original issue before editing.
-If blocked, checkpoint and report the blocker, then release the active slot
-safely with Planning. If no ready work exists, remain on the home branch with a
-clean working tree and stop. Stop and reconcile uncertain status.
+Before requesting another independent issue, inspect actionable corrections on
+your own review issues. Resume an eligible correction with --resume on its same
+branch before using --next; no Planning or owner authorization is required. Do
+not wait for full CI, review or merge. Prior PRs may remain under review. Never
+base a new issue on an unmerged PR. One active implementation issue per role.
+A blocked correction does not occupy the slot; use --next for unrelated ready
+work. If no ready work exists, remain on the home branch with a clean working
+tree and stop. Stop and reconcile uncertain status.
 Synchronization skips dirty worktrees, active issue branches, divergent/ahead
 homes and planning. Never create merge commits, force-push or hard-reset.
 Independent Docker clones must coordinate claims through one owner-controlled
@@ -197,7 +254,11 @@ PROMPT
 }
 
 info "Role: $role | Issue #$number: $title"
-info "New-issue branch suggestion (recover any existing branch first): $branch"
+if $resume; then
+    info "Resuming review correction on existing branch: $branch"
+else
+    info "New-issue branch suggestion (recover any existing branch first): $branch"
+fi
 if $dry_run; then
     info 'DRY RUN: no GitHub changes made; do not start implementation from this preview.'
     print_prompt
@@ -207,7 +268,7 @@ fi
 # One PATCH replaces the status while preserving the other current labels.
 # The shared local lock serializes cooperating callers; GitHub does not provide
 # a compare-and-swap on this update. Do not concurrently edit dispatch labels.
-payload=$(jq -c '{labels: ([.labels[].name | select(. != "status:ready")] + ["status:in-progress"])}' <<< "$issue")
+payload=$(jq -c --arg previous "$expected_status" '{labels: ([.labels[].name | select(. != $previous)] + ["status:in-progress"])}' <<< "$issue")
 if ! result=$(printf '%s\n' "$payload" | api --method PATCH "$endpoint" --input -); then
     die "Status update failed or outcome is uncertain; inspect #$number before retrying."
 fi
@@ -216,8 +277,12 @@ jq -e --arg owner "agent:$role" '
     ([.labels[].name | select(startswith("agent:"))] == [$owner]) and
     ([.labels[].name | select(startswith("status:"))] == ["status:in-progress"])
 ' <<< "$result" >/dev/null || die "Unexpected state after assignment; inspect #$number manually."
-if ! gh issue comment "$number" --repo "$REPO" --body \
-    "Assigned to the $role agent by the KitchenSink dispatcher. New-issue branch suggestion: \`$branch\`; recover any existing implementation branch first." >&2; then
+if $resume; then
+    assignment_comment="Review correction resumed by the $role agent through the KitchenSink dispatcher. Recover existing branch \`$branch\`; no issue or branch was created."
+else
+    assignment_comment="Assigned to the $role agent by the KitchenSink dispatcher. New-issue branch suggestion: \`$branch\`; recover any existing implementation branch first."
+fi
+if ! api --method POST "$endpoint/comments" -f "body=$assignment_comment" >/dev/null; then
     die "#$number is already marked in-progress. Assignment comment failed; add it manually and resume this issue rather than assigning another."
 fi
 info "Assigned #$number to $role. Follow the generated prompt (or pass it to the agent):"

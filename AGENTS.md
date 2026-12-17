@@ -15,7 +15,7 @@ The project owner authorizes automatic assignment through `scripts/assign-issue.
 
 Each implementation role may have **at most one issue in active implementation (`status:in-progress`)** at a time. Any number of genuinely submitted issues in `status:review` may remain open while the agent works on a different, independent issue. A review does not block dispatch. A blocked issue is not active implementation once work is safely checkpointed and the status is recorded.
 
-When a role is idle, check for existing active work and pending review corrections, then run the authorized dispatcher from the repository root in your own worktree:
+When a role is idle, inspect actionable review corrections before new work. If the role owns an outstanding correction and has no active issue, resume it with `./scripts/assign-issue.sh <role> <issue-number> --resume`; no Planning or owner authorization is required. Otherwise run the authorized dispatcher from the repository root in your own worktree:
 
 ```bash
 ./scripts/assign-issue.sh <role> --next
@@ -23,19 +23,25 @@ When a role is idle, check for existing active work and pending review correctio
 
 Replace `<role>` with `core`, `ui`, `qa`, `finance`, `logistics`, `manufacturing`, `operations` or `integration`. The owner may also dispatch a specific issue with `./scripts/assign-issue.sh <role> <number>`; a dry run is not an assignment. The dispatcher is the sole routine claim mechanism. Never independently change a ready issue to in-progress, or race another session to claim it. Use one live implementation session per role, and the same shared local Git repository for dispatch; the lock is not distributed.
 
+`--resume` is the dispatcher-only transition for an actionable correction on an existing `status:review` issue. It requires the role-owned open leaf, an empty active slot, resolved native dependencies, a clean checkout, and exactly one recoverable `issue/<number>-*` branch not checked out in another worktree. It updates the same issue to `status:in-progress` and never creates an issue or branch. If a correction is blocked, ambiguous or conflicts with another claim, it remains unclaimed and does not prevent dispatching unrelated ready work.
+
 For each successful assignment:
 
 1. Read the issue, acceptance criteria, comments and cited specifications. Check prerequisites and pending PRs only as needed to verify integration, ownership and file conflicts; the Ready label alone is not proof.
 2. Verify prerequisite functionality is integrated in master and the issue does not depend on or materially conflict with unmerged work.
-3. Create or resume the issue's branch, implement only the authorized scope, add relevant tests/docs and submit a PR or assigned review evidence as applicable.
+3. For a new issue, create its branch from verified `origin/master`; for an authorized review correction, recover the original issue branch through `--resume`. Implement only the authorized scope, add relevant tests/docs and submit or update the PR as applicable.
 4. After committing and pushing all implementation changes on the issue branch, publish the PR, link it and transition to `status:review`. Confirm a clean worktree, return to `feature/<agent>` (QA: `feature/qa`), then run `./scripts/sync-worktrees.sh --current` to fetch `origin/master` and fast-forward the home branch where possible. Immediately request another independent ready issue; do not wait for outstanding PRs to merge. Never build the next issue on the unmerged PR branch. If no ready issue exists, remain on the home branch with a clean working tree.
 5. Continue through the dispatcher until no independent ready work remains, a safety or permissions problem occurs, or the owner requests a pause.
 
-If the dispatcher reports an existing in-progress issue, inspect and resume that issue rather than claiming another. If no ready issue exists, report that the role is idle and end the session; do not busy-poll or invent work. If an issue is blocked, record the reason, preserve all work, notify Planning and use `status:blocked` when safe to release the active slot. If assignment/status updates fail or are uncertain, stop and reconcile them before claiming another issue.
+For step 4, “request another independent issue” means after checking for an actionable correction on the role's own review issues. Resume such a correction through `--resume` before claiming new work; a blocked correction leaves the slot free for `--next`.
+
+A correction eligible for `--resume` is available work even if no issue is labeled `status:ready`; report the role idle only when neither an eligible correction nor a ready issue remains.
+
+If the dispatcher reports an existing in-progress issue, inspect and resume that issue rather than claiming another. If no eligible review correction or ready issue exists, report that the role is idle and end the session; do not busy-poll or invent work. If a correction is blocked, preserve it and do not occupy the active slot; use `--next` for unrelated ready work. Record exact blockers and use `status:blocked` when safe to release an active slot. If assignment/status updates fail or are uncertain, stop and reconcile them before claiming another issue.
 
 For routine repository, issue, label, comment and pull-request metadata, use GitHub REST through `gh api` when a higher-level CLI command unnecessarily requires broader GraphQL OAuth scopes. Do not request broader credentials for operations supported by REST. Fetch current metadata first, preserve existing text and PATCH only the intended field, then GET-verify the result; record individual failures and continue independent operations.
 
-Report discovered defects, requirements, ambiguity and scope changes via GitHub. Do not implement unsolicited changes. No application edits without a valid assignment. A linked PR review is a bounded task and does not authorize implementation changes.
+Report discovered defects, requirements, ambiguity and scope changes via GitHub. Do not implement unsolicited changes. No application edits without a valid assignment. Reviewing another PR is a bounded task and does not authorize implementation changes; actionable feedback on your own assigned issue may be resumed through `--resume` under the checks above.
 
 ## 3. Issue size and complexity
 
@@ -134,7 +140,7 @@ Before submitting an implementation pull request, verify the issue's acceptance 
 
 Never approve or merge your own PR. Do not manually close an implementation issue simply because a PR was submitted; closure normally follows verified merge into master. A completed review-only task may be resolved through the owner/reviewer process without an unnecessary PR.
 
-Review corrections: monitor outstanding PRs at safe checkpoints and before requesting more work. If a reviewer requests changes while another issue is in progress, do not edit both branches concurrently. Finish the active issue or coordinate a safe published checkpoint and status change with Planning/the owner. Resume the original issue branch after coordinating its transition from review to in-progress, ensuring the role has no other in-progress issue; re-run tests, update the same PR, return the issue to review, then request further work. Prioritize requested corrections over new assignments when idle. Do not close or abandon existing PRs merely to free capacity.
+Review corrections: monitor outstanding PRs at safe checkpoints and before requesting more work. If another issue is in progress, do not edit both branches concurrently; finish it or safely checkpoint it and release its active slot first. When the slot is empty, resume an actionable correction with `./scripts/assign-issue.sh <role> <issue-number> --resume`; Planning or owner authorization is not required. The dispatcher verifies issue ownership/status, native dependencies, a clean checkout and a unique recoverable branch; it refuses conflicts without changing status. Recover the same branch, re-run tests, update the same PR (or submit a follow-up PR on that same issue branch), and return the issue to review. A blocked or unrecoverable correction does not prevent unrelated ready work. Do not close or abandon existing PRs merely to free capacity.
 
 ## 9. Independent quality assurance
 
@@ -181,7 +187,7 @@ GitHub Issues and pull requests are the primary communication and progress-track
 
 The planning agent has a permanent owner-authorized assignment to maintain the backlog in `kitchensink-planning` on `feature/planning`. It may analyze committed code and branches, publish approved planning work packages, classify issues, maintain dependency relationships, split oversized tasks and update readiness. It may edit planning documentation and tools and publish its own planning branch; it must not implement application code or merge master. The one-active-implementation-issue rule does not apply to this standing planning assignment.
 
-Planning keeps five to ten independent ready issues per implementation role where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. Coordinate updates to dispatch-sensitive labels and review reactivation with the dispatcher using the same local serialization mechanism or an owner-controlled pause; do not overwrite active claims.
+Planning keeps five to ten independent ready issues per implementation role where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. The dispatcher safely handles an author's review-correction transition; Planning does not grant permission for that routine lifecycle change. Coordinate other dispatch-sensitive mutations and do not overwrite active claims.
 
 Implementation agents claim work only through `scripts/assign-issue.sh`; the planner does not need to manually distribute every issue. QA and Integration may receive bounded review assignments through owner-approved coordination. The owner alone merges into master.
 
@@ -219,7 +225,7 @@ After an issue is committed, pushed, submitted as a PR and changed to `status:re
 3. Run `./scripts/sync-worktrees.sh --current`: fetch `origin/master` and fast-forward the home branch where possible. Ahead/divergent homes are preserved and reported; never reset them to make synchronization succeed.
 4. Check pending review corrections, then immediately run the dispatcher for another independent issue. Do not wait for outstanding PRs to merge. If no ready issue exists, remain parked on the home branch with a clean working tree.
 
-For each new issue, fetch origin and create `issue/<number>-<description>` directly from the latest verified `origin/master`, regardless of the home branch tip. When starting or resuming an incomplete active issue, recover its existing implementation branch, including a published remote branch if needed. Inspect assignment comments, local/remote refs and PR heads; do not generate a second branch because the title changed or a session restarted. An existing in-progress assignment takes precedence over a new claim. If ownership or recovery is uncertain, preserve everything and reconcile it.
+For each new issue, fetch origin and create `issue/<number>-<description>` directly from the latest verified `origin/master`, regardless of the home branch tip. For active work or an authorized review correction, recover its existing implementation branch, including a published remote branch if needed. Inspect assignment comments, local/remote refs and PR heads; do not generate a second branch because the title changed or a session restarted. An existing in-progress assignment takes precedence over a new claim. If ownership or recovery is uncertain, preserve everything and do not transition the issue.
 
 Synchronization never merges agent work into master, creates merge commits, force-pushes, hard-resets or switches branches. It skips dirty worktrees, active issue branches, detached/unrecognized branches and divergent/ahead homes. `origin/master` is the authoritative integrated branch. Planning's independent `feature/planning` branch and unpublished work are always excluded; synchronize planning only by a safe fast-forward at a clean checkpoint, otherwise preserve it for owner coordination without a merge or history rewrite.
 

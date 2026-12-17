@@ -46,4 +46,8 @@ after the one-time licensing baseline established by issue #304. Run
 
 After committing/pushing an issue branch and publishing its PR with `status:review`, return to the permanent `feature/<agent>` home (`feature/qa` for QA), run `./scripts/sync-worktrees.sh --current` and immediately dispatch independent work. If none is ready, remain on the clean home branch. Recover the existing local/remote branch for an incomplete active issue. Homes are parking branches, not implementation branches. Synchronization uses `origin/master`, skips dirty/issue/divergent homes and planning, and never merges, force-pushes or hard-resets. Preserve planning's independent/unpublished work. Follow AGENTS.md for distributed-checkout dispatch coordination.
 
+Before new work, inspect actionable corrections on the agent's own issues. With an empty active slot, resume an eligible correction through `./scripts/assign-issue.sh <role> <issue-number> --resume` on its existing branch; no Planning or owner authorization is required. The dispatcher refuses blocked dependencies, dirty/ambiguous worktrees or competing claims, and a blocked correction does not prevent `--next` for unrelated ready work.
+
+This correction check precedes the independent dispatch described above; do not wait for Planning to authorize a safe resume.
+
 **Legacy-home safety:** before synchronization, fetch `origin/master` and verify the local script matches its integrated blob. If it differs, execute the integrated script from an external temporary file using AGENTS.md §13. Never execute an obsolete script from a preserved home branch; read current instructions from `origin/master` when the home cannot fast-forward.

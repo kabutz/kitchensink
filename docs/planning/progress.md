@@ -286,3 +286,23 @@ The first five ready issues per role are live in GitHub and can be selected with
 - The 37 open implementation estimates total 14,735 production / 13,450 test / 1,918 documentation LOC. Excluding the 300/250/45 estimated package LOC already implemented in open PR #611 leaves about **14,435 production / 13,200 test / 1,873 documentation LOC** still to integrate or write. Of that, repository recovery tooling #531 accounts for 400/600/350 LOC; the application-feature-only remainder is about **14,035 production / 12,600 test / 1,523 documentation LOC**. A rough **70–110 contributor-day** equivalent assumes 250–400 aggregate changed LOC/day; this is not measured throughput and excludes review, integration and decision wait time. The portfolio is not yet a coherent runnable baseline: there are no ready implementation leaves and substantial real producer, finance, inventory, Workflow and acceptance work remains.
 - No percentage-of-completion claim is made. The 31-spec completion matrix remains a follow-up: this incremental pass did not re-audit unchanged original specifications, and the 2026-12-16 audit remains the broad evidence baseline. Genuine owner/architecture gates include #355/#369/#371, #218/#531, the WIP authorization/source-line rule (#361/#506), the fixed-asset source map (#29), and outstanding settlement/refund and Workflow contracts.
 - Validation: publisher check-all passes with 32 manifests / 269 leaves and an acyclic combined graph; offline reconciliation validates all 82 audited blockers and 207 reconciled nodes acyclic; 28 planning tests pass; `scripts/check-licenses.sh` inspects 1,577 files with zero errors; `git diff --check` passes.
+
+## Review-correction resumption and queue audit — 2026-12-17
+
+- Updated `AGENTS.md`, the shared contract, all eight implementation-role specifications, the Planning specification, dispatcher, startup prompts and dispatcher README. An author may now resume actionable exact-head feedback on their own `status:review` issue through `--resume` without Planning/owner permission; the dispatcher checks role/status, active slot, dependencies, clean checkout, unique branch ownership and refuses divergent local/remote tips. It creates no issue or branch; blocked corrections remain pending while unrelated ready issues remain dispatchable.
+- The targeted review audit found #610's exact-head Integration REVISE evidence complete; closed the review-only issue as completed and verified the result. PRs #615/#616 are merged and their issues #473/#336 are closed. #364 remains an outstanding Operations proposal correction after #592 REVISE, but PR #547's issue branch is deleted and no local/remote `issue/364-*` ref is recoverable; no status change or replacement branch was made. Operations also has a different active issue, so #364 cannot safely be resumed now. These are recovery/active-slot constraints, not a Planning-authorization gate.
+- `scripts/look-for-issues.sh` after reconciliation reports the following live snapshot; concurrent claims changed during the audit and were preserved:
+
+  | Agent | Ready | Active | Blocked | Review |
+  |---|---:|---:|---:|---:|
+  | Core | 1 | 1 | 5 | 0 |
+  | Finance | 0 | 1 | 4 | 2 |
+  | Logistics | 0 | 0 | 5 | 1 |
+  | Manufacturing | 0 | 0 | 5 | 1 |
+  | Operations | 2 | 1 | 2 | 0 |
+  | Integration | 0 | 0 | 22 | 0 |
+  | QA | 0 | 0 | 4 | 0 |
+  | UI | 0 | 0 | 1 | 0 |
+
+  No new work packages or ready promotions were justified. Empty queues remain gated by actual producer, decision, or cross-module dependencies.
+- Verification: 8 isolated dispatcher tests and 28 Planning tests pass; `publish.py --check-all` validates 32 manifests/269 leaves; offline reconciliation validates 82 audited blockers/207 nodes acyclic; license check covers 1,578 files with zero errors; shell syntax and `git diff --check` pass. GitHub mutations were limited to closing completed review-only #610; no active implementation assignment was changed.
