@@ -203,3 +203,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Promoted to ready after verifying their last native prerequisite: #375, #211, #379, #401 (Integration, Workflow leaves; start from latest master, choose the next unused V23xxx, never build on another unmerged Workflow branch) and #643 (Finance; file-overlap blocker #652 merged).
 - Published #656 [KS-REC-146] (Core): stale `ServiceFlywayRegistrationTest` expectation for V16008 (found by Integration's #310 audit, unowned); linked as a native prerequisite of #310.
 - Not released: #30/#31 (#29 is in review; all four owners accepted only the #604 correction as a proposed boundary and the broader map stays PROPOSED), #490/#377/#380/#154/#209 (#361 received three exact-blob REVISE decisions #638–#640 and needs author correction), #356/#376/#160 (#506 review pending), #625 (#144 review), #378 (#364 review), #397/#398/#168 (#396 correction PR), #254, #218, #531.
+
+### Reconciliation after Integration re-blocks — 2026-12-17
+
+- Source `689c09f` (#657 merged); open PRs #658/#659. Promoted #375 and #379 were claimed by Integration and safely re-blocked for real capability gaps (no payroll/reimbursement `AccountRole`; Receivables has only `SALES`/`MANUAL`, and the accepted #366 decision rejects `MANUAL` for subscriptions).
+- Published Finance leaves #660 [KS-REC-147] (Receivables `SUBSCRIPTION` source type and source-typed creation) and #661 [KS-REC-148] (five accepted payroll/reimbursement Accounting roles), both ready, linked under #345 and as native prerequisites of #379 and #375 respectively.
+- All other blocked leaves re-read: every remaining native edge points at an open blocked/review issue; no obsolete blocker. Queue head: only #211 plus #660/#661 are ready. Gating reviews/PRs by reach: #361 (releases #154/#209/#377/#380/#490), #29 (#30/#31/#32/#33/#210/#263/#264/#265), #506 (#356/#376/#160), #396 correction PR (#397/#398/#168), #144 (#625), #364 (#378), #656 (#310/#311).
+- Owner gates unchanged: #254, #218, #531.
