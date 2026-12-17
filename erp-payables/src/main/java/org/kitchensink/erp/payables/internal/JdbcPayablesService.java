@@ -433,6 +433,7 @@ public final class JdbcPayablesService implements PayablesService {
         if (invoice.matchStatus() != PayableMatchStatus.MATCHED) {
             throw new IllegalArgumentException("Only matched invoices can be posted.");
         }
+        requireFunctionalCurrency(actor, entityId, invoice.currency());
         AccountingAccount inputVat = accounting.requireMappedAccount(actor, entityId, AccountRole.INPUT_VAT);
         AccountingAccount expense = accounting.requireMappedAccount(actor, entityId, AccountRole.EXPENSE);
         AccountingAccount ap = accounting.requireMappedAccount(actor, entityId, AccountRole.ACCOUNTS_PAYABLE);
@@ -775,6 +776,7 @@ public final class JdbcPayablesService implements PayablesService {
             throw new IllegalArgumentException(
                     "Payment source key already used with a different payload.");
         }
+        requireFunctionalCurrency(actor, entityId, curr);
         CrmAccount supplier = supplierAccount(actor, entityId, supplierAccountId);
         AccountingAccount ap = accounting.requireMappedAccount(actor, entityId, AccountRole.ACCOUNTS_PAYABLE);
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
@@ -1932,6 +1934,14 @@ public final class JdbcPayablesService implements PayablesService {
             throw new IllegalArgumentException("Currency must be a 3-letter ISO code.");
         }
         return normalized;
+    }
+
+    private void requireFunctionalCurrency(Actor actor, long entityId, String transactionCurrency) {
+        String functionalCurrency = platform.legalEntity(actor, entityId).currency();
+        if (!functionalCurrency.equals(transactionCurrency)) {
+            throw new IllegalArgumentException("Payables postings require the entity functional currency "
+                    + functionalCurrency + "; conversion from " + transactionCurrency + " is not supported.");
+        }
     }
 
     private String required(String value, int max, String label) {

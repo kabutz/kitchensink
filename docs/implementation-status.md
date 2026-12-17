@@ -40,6 +40,8 @@ is not a production security boundary or an ERP feature baseline.
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Seven service/database tests, three concurrency tests, one MVC test and packaged module-path/restart acceptance; billing failure recovery verifies rejected allocations leave source keys reusable and exact retries create no duplicate history or audit. `JdbcSalesService` coverage is 746/803 lines (92.9%) and 258/384 branches (67.2%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
+| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Receivables module verification passes 31 tests; JaCoCo is 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. Shared Workflow and Treasury statement reconciliation remain open; see Finance handoff. |
+| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary. Issue #569 adds a fail-closed functional-currency check for new invoice and payment journals while retaining foreign draft visibility and exact payment retries; all 46 selected Payables tests and the module package pass. No FX conversion is implemented, historical foreign-currency corrections remain separate, and no Payables-specific packaged/restart test exists; see Finance handoff. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Issue #557 rejects new invoice/payment journals outside the entity's functional currency while preserving drafts and exact retries; all 44 Receivables tests and the targeted packaged Sales restart pass. Risk FX tests use explicit legacy-record fixtures; no Risk production code changed. JaCoCo baseline remains 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. No FX conversion or historical correction was added; shared Workflow and Treasury statement reconciliation remain open. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
@@ -58,6 +60,31 @@ is not a production security boundary or an ERP feature baseline.
 | workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting now has an accepted read-only ledger dashboard contract and a standalone first-service implementation, but remains outside root/app registration pending Core issue #360. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Payables functional-currency posting guard — issue #569 — 2026-12-16
+
+New invoice and payment postings now require the currency to match the owning
+entity's Platform functional currency. Foreign expense and PO invoices remain
+available as drafts through approval but cannot post; a new foreign payment
+rejects before writing the payment, journal or success audit. Exact payment
+source-key retries resolve before the new-posting currency check, preserving
+existing idempotency. Payment-proposal execution uses the same guarded payment
+path and a rejected legacy foreign-currency proposal remains DRAFT with no
+payment, allocation, journal or success audit effect.
+
+`PayablesQaFunctionalCurrencyGuardTest` verifies the USD-draft refusals in a
+EUR entity, USD payment success and EUR refusal in a USD entity, matching-EUR
+payment replay and changed-payload conflict, and no-effect proposal rollback
+against a previously posted legacy invoice. The existing credit-note correction
+path is unchanged; historical foreign-currency credits and FX support remain
+separate work, and no supplier-refund API was added.
+
+`./mvnw -B -pl erp-payables -am -Dtest='*Payables*Test'
+-Dsurefire.failIfNoSpecifiedTests=false package` passed all 46 selected Payables
+tests and packaged the module. The focused four-case regression passed after
+failing on the unmodified baseline. `scripts/check-licenses.sh` inspected 1,581
+files with 0 errors. No distribution restart test or foreign-currency
+conversion was performed.
 
 ### Quality receipt-line inspection plans and findings — issue #362 — 2026-12-15
 
