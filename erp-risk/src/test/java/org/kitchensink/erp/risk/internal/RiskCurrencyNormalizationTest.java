@@ -117,7 +117,7 @@ class RiskCurrencyNormalizationTest {
             pricing.setFxRate(ADMIN, 1, "USD", "EUR", RATE_AS_OF.plusDays(day),
                     new BigDecimal("0.500000"));
         }
-        receivables.postInvoice(ADMIN, 1, invoiceId);
+        postLegacyForeignInvoice(1, invoiceId, "USD");
 
         CustomerCreditExposure onBoundary = risk.exposure(VIEWER, 1, customerId, RATE_AS_OF);
         assertEquals(new BigDecimal("96.00"), onBoundary.openArFunctional());
@@ -150,7 +150,7 @@ class RiskCurrencyNormalizationTest {
             pricing.setFxRate(ADMIN, 1, "EUR", "USD", RATE_AS_OF.plusDays(day),
                     new BigDecimal("0.500000"));
         }
-        receivables.postInvoice(ADMIN, 1, invoiceId);
+        postLegacyForeignInvoice(1, invoiceId, "USD");
 
         CustomerCreditExposure exposure = risk.exposure(VIEWER, 1, customerId, RATE_AS_OF);
         assertEquals(new BigDecimal("150.00"), exposure.openArFunctional());
@@ -166,7 +166,7 @@ class RiskCurrencyNormalizationTest {
         long firstInvoiceId = createInvoice(1, customerId, taxCategory, reference, sourceKey,
                 "USD", new BigDecimal("100.00"));
         pricing.setFxRate(ADMIN, 1, "EUR", "USD", RATE_AS_OF, new BigDecimal("0.800000"));
-        receivables.postInvoice(ADMIN, 1, firstInvoiceId);
+        postLegacyForeignInvoice(1, firstInvoiceId, "USD");
 
         String entityCode = "RISK-FX-ENTITY-" + suffix;
         platform.createLegalEntity(ADMIN, entityCode, "Risk FX entity " + suffix, "GBP");
@@ -194,7 +194,7 @@ class RiskCurrencyNormalizationTest {
         assertNotEquals(firstInvoiceId, otherInvoiceId);
         assertEquals(otherInvoiceId, createInvoice(otherEntityId, otherCustomerId, otherTaxCategory,
                 reference, sourceKey, "USD", new BigDecimal("100.00")));
-        receivables.postInvoice(ADMIN, otherEntityId, otherInvoiceId);
+        postLegacyForeignInvoice(otherEntityId, otherInvoiceId, "USD");
 
         assertEquals(new BigDecimal("150.00"), risk.exposure(ADMIN, 1, customerId, RATE_AS_OF).openArFunctional());
         assertEquals(new BigDecimal("200.00"),
@@ -217,7 +217,7 @@ class RiskCurrencyNormalizationTest {
         long invoiceId = createInvoice(1, customerId, taxCategory, "RISK-FX-RECOVERY-" + suffix,
                 "RISK-FX-RECOVERY-KEY-" + suffix, "USD", new BigDecimal("100.00"));
         pricing.setFxRate(ADMIN, 1, "USD", "EUR", RATE_AS_OF, new BigDecimal("0.800000"));
-        receivables.postInvoice(ADMIN, 1, invoiceId);
+        postLegacyForeignInvoice(1, invoiceId, "USD");
         String scenarioName = "RISK-FX-RECOVERY-SCENARIO-" + suffix;
         PricingService brokenPricing = mock(PricingService.class);
         when(brokenPricing.searchFxRates(any(Actor.class), eq(1L), eq("USD"), eq("EUR"), eq(0), eq(100)))
@@ -256,5 +256,14 @@ class RiskCurrencyNormalizationTest {
         return receivables.createManualInvoice(ADMIN, entityId, reference, sourceKey, accountId,
                 currency, INVOICE_DATE, "DE", List.of(new ManualInvoiceLineRequest(null,
                         "Risk FX test invoice", BigDecimal.ONE, unitPrice, taxCode)));
+    }
+
+    private void postLegacyForeignInvoice(long entityId, long invoiceId, String currency) {
+        String functionalCurrency = platform.legalEntity(ADMIN, entityId).currency();
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = ? AND id = ?",
+                functionalCurrency, entityId, invoiceId);
+        receivables.postInvoice(ADMIN, entityId, invoiceId);
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = ? AND id = ?",
+                currency, entityId, invoiceId);
     }
 }

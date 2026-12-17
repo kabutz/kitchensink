@@ -281,12 +281,18 @@ class RiskSnapshotPersistenceTest {
                     LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
             pricing.setFxRate(ADMIN, 1, "USD", "EUR", DATE, new BigDecimal("0.800000"));
             var receivables = context.getBean(ReceivablesService.class);
+            var jdbc = context.getBean(JdbcTemplate.class);
             receivables.configurePaymentTerms(ADMIN, 1, 30);
             invoiceId = receivables.createManualInvoice(ADMIN, 1, "PERSIST-FX-INVOICE",
                     "PERSIST-FX-INVOICE-KEY", customerId, "USD", DATE, "DE",
                     java.util.List.of(new ManualInvoiceLineRequest(null, "Foreign-currency receivable",
                             BigDecimal.ONE, new BigDecimal("100.00"), "PERSIST-FX-VAT")));
+            String functionalCurrency = platform.legalEntity(ADMIN, 1).currency();
+            jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = 1 AND id = ?",
+                    functionalCurrency, invoiceId);
             receivables.postInvoice(ADMIN, 1, invoiceId);
+            jdbc.update("UPDATE receivables_invoice SET currency = 'USD' WHERE entity_id = 1 AND id = ?",
+                    invoiceId);
             var risk = context.getBean(RiskService.class);
             assertEquals(new BigDecimal("96.00"), risk.exposure(VIEWER, 1, customerId, DATE).openArFunctional());
             var scenario = risk.runStress(ADMIN, 1, "PERSIST-FX-SCENARIO", DATE,

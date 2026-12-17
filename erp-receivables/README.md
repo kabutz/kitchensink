@@ -39,6 +39,29 @@ Print layout: `/receivables/invoices/{id}/print` (read-only, print CSS).
 Operator: Create pro forma on `/receivables`; detail badge + Convert; Post hidden
 while pro forma.
 
+## Functional-currency posting boundary
+
+New invoice postings and payment receipts must use the legal entity's
+`PlatformService` functional currency. `postInvoice` rejects a foreign-currency
+manual or Sales draft before Accounting or Sales writes; a Sales rejection
+does not advance billed quantity. Foreign drafts remain readable, and
+converting a pro forma does not bypass the currency check. Posting previews
+remain non-posting views and do not imply FX conversion. Payables does not
+provide an exchange-rate conversion or an immutable functional-currency
+snapshot for Receivables, so no conversion is inferred.
+
+`recordPayment` applies the same check only to a new payment, after resolving
+the existing entity/source-key retry. Exact retries still return the stored
+payment and journal; a rejected foreign request leaves its key available for a
+valid functional-currency request.
+
+Historical invoices and payments are not rewritten or migrated. The existing
+credit-note, debit-note, write-off and refund correction paths are deliberately
+unchanged and continue using their stored amounts; a legacy foreign-currency
+correction may therefore still flow to Accounting without conversion. This is
+an unresolved owner-policy boundary, not FX support, and should not be blocked
+without an accepted correction contract.
+
 ## Credit notes
 
 Credit notes against posted invoices cannot exceed remaining line capacity
