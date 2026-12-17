@@ -169,6 +169,11 @@ class SubscriptionServiceTest {
                 .isEmpty());
         assertThrows(IllegalArgumentException.class,
                 () -> subscriptions.contract(VIEWER, otherEntity, contractId));
+        assertThrows(SecurityException.class, () -> subscriptions.changePlan(
+                VIEWER, 1, contractId, otherPlanId, TODAY, "Viewer must not amend rates"));
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.changePlan(
+                ADMIN, otherEntity, contractId, otherPlanId, TODAY, "Foreign contract"));
+        assertEquals(1, subscriptions.rateHistory(VIEWER, 1, contractId).size());
         assertThrows(IllegalArgumentException.class, () -> subscriptions.contract(VIEWER, -1, contractId));
         assertFalse(subscriptions.history(VIEWER, 1, secondContractId)
                 .isEmpty());
@@ -337,7 +342,7 @@ class SubscriptionServiceTest {
                 accountId, firstPlan, TODAY);
         LocalDate nextDue = TODAY.plusMonths(1);
         assertThrows(IllegalArgumentException.class,
-                () -> subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, nextDue.minusDays(1), "Early"));
+                () -> subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, TODAY.minusDays(1), "Retroactive"));
         assertThrows(IllegalArgumentException.class,
                 () -> subscriptions.changePlan(ADMIN, 1, contractId, secondPlan, null, "Missing date"));
         assertThrows(IllegalArgumentException.class,
@@ -395,6 +400,165 @@ class SubscriptionServiceTest {
                 accountId, firstPlan, TODAY.minusMonths(2).withDayOfMonth(1));
         assertThrows(IllegalArgumentException.class, () -> subscriptions.changePlan(
                 ADMIN, 1, overdue, secondPlan, TODAY.plusMonths(1), "Preview first"));
+    }
+
+    /** Checks an effective mid-cycle rate contributes its inclusive service days to the preview. */
+    @Test
+    @Transactional
+    void midCycleUpgradeProratesTheCurrentUnpreviewedPeriod() {
+        LocalDate aprilFirst = LocalDate.of(2026, 4, 1);
+        LocalDate aprilSixteenth = LocalDate.of(2026, 4, 16);
+        clock.setDate(aprilSixteenth);
+        long accountId = customer("SUB-TEST-MID-CYCLE-RATE-CUSTOMER");
+        long oldPlan = plan("SUB-MID-CYCLE-RATE-OLD", "Old rate", "30.00", "0", "0", "0");
+        long newPlan = plan("SUB-MID-CYCLE-RATE-NEW", "New rate", "60.00", "0", "0", "0");
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-MID-CYCLE-RATE",
+                accountId, oldPlan, aprilFirst);
+
+        subscriptions.changePlan(ADMIN, 1, contractId, newPlan, aprilSixteenth, "Mid-cycle upgrade");
+
+        clock.setDate(LocalDate.of(2026, 5, 1));
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, LocalDate.of(2026, 5, 1)));
+        SubscriptionBillingPreview preview = subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-RATE", 0, 10)
+                .entries().getFirst();
+        assertEquals(aprilFirst, preview.periodStart());
+        assertEquals(LocalDate.of(2026, 4, 30), preview.periodEnd());
+        assertEquals("45.00", preview.amount().toPlainString());
+
+        LocalDate juneFirst = LocalDate.of(2026, 6, 1);
+        clock.setDate(juneFirst);
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, juneFirst));
+        SubscriptionBillingPreview mayPreview = subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-RATE", 0, 10)
+                .entries().stream()
+                .filter(row -> row.periodStart().equals(LocalDate.of(2026, 5, 1)))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("60.00", mayPreview.amount().toPlainString());
+    }
+
+    /** Checks a mid-cycle downgrade uses the same inclusive day weighting as an upgrade. */
+    @Test
+    @Transactional
+    void midCycleDowngradeProratesTheCurrentUnpreviewedPeriod() {
+        LocalDate aprilFirst = LocalDate.of(2026, 4, 1);
+        LocalDate aprilSixteenth = LocalDate.of(2026, 4, 16);
+        clock.setDate(aprilSixteenth);
+        long accountId = customer("SUB-TEST-MID-CYCLE-DOWN-CUSTOMER");
+        long oldPlan = plan("SUB-MID-CYCLE-DOWN-OLD", "Old rate", "60.00", "0", "0", "0");
+        long newPlan = plan("SUB-MID-CYCLE-DOWN-NEW", "New rate", "30.00", "0", "0", "0");
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-MID-CYCLE-DOWN",
+                accountId, oldPlan, aprilFirst);
+
+        subscriptions.changePlan(ADMIN, 1, contractId, newPlan, aprilSixteenth, "Mid-cycle downgrade");
+
+        clock.setDate(LocalDate.of(2026, 5, 1));
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, LocalDate.of(2026, 5, 1)));
+        SubscriptionBillingPreview preview = subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-DOWN", 0, 10)
+                .entries().getFirst();
+        assertEquals("45.00", preview.amount().toPlainString());
+    }
+
+    /** Checks whole-period usage applies to each rate segment before the one final currency rounding. */
+    @Test
+    @Transactional
+    void midCycleMeteredProrationUsesWholePeriodUsageAndRoundsOnce() {
+        LocalDate aprilFirst = LocalDate.of(2026, 4, 1);
+        LocalDate aprilSixteenth = LocalDate.of(2026, 4, 16);
+        clock.setDate(aprilSixteenth);
+        long accountId = customer("SUB-TEST-MID-CYCLE-METER-CUSTOMER");
+        long oldPlan = plan("SUB-MID-CYCLE-METER-OLD", "Old metered rate", "20.00", "10", "2.00", "30.00");
+        long newPlan = plan("SUB-MID-CYCLE-METER-NEW", "New metered rate", "40.00", "10", "3.00", "0");
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-MID-CYCLE-METER",
+                accountId, oldPlan, aprilFirst);
+        subscriptions.recordUsage(ADMIN, 1, contractId, aprilFirst,
+                "mid-cycle-meter-reading", bd("12"), aprilSixteenth);
+        subscriptions.changePlan(ADMIN, 1, contractId, newPlan, aprilSixteenth, "Metered amendment");
+
+        clock.setDate(LocalDate.of(2026, 5, 1));
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, LocalDate.of(2026, 5, 1)));
+        SubscriptionBillingPreview preview = subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-METER", 0, 10)
+                .entries().getFirst();
+        assertEquals("38.00", preview.amount().toPlainString());
+
+        long pennyOldPlan = plan("SUB-MID-CYCLE-PENNY-OLD", "Old penny rate", "0.01", "0", "0", "0");
+        long pennyNewPlan = plan("SUB-MID-CYCLE-PENNY-NEW", "New penny rate", "0.01", "0", "0", "0");
+        long pennyContractId = subscriptions.createContract(ADMIN, 1, "SUB-MID-CYCLE-PENNY",
+                accountId, pennyOldPlan, aprilFirst);
+        clock.setDate(aprilSixteenth);
+        subscriptions.changePlan(ADMIN, 1, pennyContractId, pennyNewPlan, aprilSixteenth, "Penny amendment");
+        clock.setDate(LocalDate.of(2026, 5, 1));
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, LocalDate.of(2026, 5, 1)));
+        SubscriptionBillingPreview pennyPreview = subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-PENNY", 0, 10)
+                .entries().getFirst();
+        assertEquals("0.01", pennyPreview.amount().toPlainString());
+    }
+
+    /** Checks the actual 29-day denominator for a February rate amendment in a leap year. */
+    @Test
+    @Transactional
+    void midCycleChangeUsesActualLeapYearCycleDays() {
+        LocalDate februaryFirst = LocalDate.of(2024, 2, 1);
+        LocalDate februaryFifteenth = LocalDate.of(2024, 2, 15);
+        clock.setDate(februaryFifteenth);
+        long accountId = customer("SUB-TEST-MID-CYCLE-LEAP-CUSTOMER");
+        long oldPlan = plan("SUB-MID-CYCLE-LEAP-OLD", "Old leap rate", "30.00", "0", "0", "0");
+        long newPlan = plan("SUB-MID-CYCLE-LEAP-NEW", "New leap rate", "60.00", "0", "0", "0");
+        long conflictPlan = plan("SUB-MID-CYCLE-LEAP-CONFLICT", "Conflicting rate", "70.00", "0", "0", "0");
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-MID-CYCLE-LEAP",
+                accountId, oldPlan, februaryFirst);
+        subscriptions.changePlan(ADMIN, 1, contractId, newPlan, februaryFifteenth, "Leap-year upgrade");
+        subscriptions.changePlan(ADMIN, 1, contractId, newPlan, februaryFifteenth, "Leap-year upgrade");
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.changePlan(
+                ADMIN, 1, contractId, conflictPlan, februaryFifteenth, "Conflicting amendment"));
+        clock.setDate(LocalDate.of(2024, 3, 1));
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, LocalDate.of(2024, 3, 1)));
+        SubscriptionBillingPreview leapPreview = subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-LEAP", 0, 10)
+                .entries().getFirst();
+        assertEquals("45.52", leapPreview.amount().toPlainString());
+    }
+
+    /** Checks inclusive cancellation, late exact replay and conflicting amendment preservation. */
+    @Test
+    @Transactional
+    void lateMidCycleReplayPreservesCancellationPreview() {
+        LocalDate aprilFirst = LocalDate.of(2026, 4, 1);
+        LocalDate aprilSixteenth = LocalDate.of(2026, 4, 16);
+        LocalDate aprilTwentieth = LocalDate.of(2026, 4, 20);
+        clock.setDate(aprilSixteenth);
+        long accountId = customer("SUB-TEST-MID-CYCLE-CANCEL-CUSTOMER");
+        long aprilOldPlan = plan("SUB-MID-CYCLE-CANCEL-OLD", "Old cancel rate", "30.00", "0", "0", "0");
+        long aprilNewPlan = plan("SUB-MID-CYCLE-CANCEL-NEW", "New cancel rate", "60.00", "0", "0", "0");
+        long aprilConflictPlan = plan("SUB-MID-CYCLE-CANCEL-CONFLICT", "Conflicting cancel rate",
+                "70.00", "0", "0", "0");
+        long aprilContract = subscriptions.createContract(ADMIN, 1, "SUB-MID-CYCLE-CANCEL",
+                accountId, aprilOldPlan, aprilFirst);
+        subscriptions.changePlan(ADMIN, 1, aprilContract, aprilNewPlan, aprilSixteenth, "Cancellation-day upgrade");
+        assertThrows(IllegalArgumentException.class, () -> subscriptions.changePlan(
+                ADMIN, 1, aprilContract, aprilConflictPlan, aprilSixteenth.minusDays(1), "Retroactive"));
+        subscriptions.cancelContract(ADMIN, 1, aprilContract, aprilTwentieth, "Cancel on amended rate");
+        clock.setDate(aprilTwentieth);
+        assertEquals(1, subscriptions.previewRenewals(ADMIN, 1, aprilTwentieth));
+        SubscriptionBillingPreview cancellationPreview = subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-CANCEL", 0, 10)
+                .entries().getFirst();
+        assertEquals("25.00", cancellationPreview.amount().toPlainString());
+        int planChangeEvents = (int) subscriptions.history(VIEWER, 1, aprilContract).stream()
+                .filter(event -> event.eventType().equals("PLAN_CHANGED"))
+                .count();
+
+        subscriptions.changePlan(ADMIN, 1, aprilContract, aprilNewPlan, aprilSixteenth, "Cancellation-day upgrade");
+
+        assertEquals(planChangeEvents, subscriptions.history(VIEWER, 1, aprilContract).stream()
+                .filter(event -> event.eventType().equals("PLAN_CHANGED"))
+                .count());
+        assertEquals(cancellationPreview, subscriptions.searchBillingPreviews(
+                        VIEWER, 1, "SUB-MID-CYCLE-CANCEL", 0, 10).entries().getFirst());
     }
 
     /**

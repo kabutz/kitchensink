@@ -682,12 +682,18 @@ class DistributionIT {
             }
             assertEquals(302, post(client, base.resolve("/subscriptions/contracts/plan"),
                     "contractId=" + contractId + "&planId=" + nextPlanId + "&effectiveOn="
-                            + nextDue.minusDays(1) + "&reason=Too+early&_csrf=" + csrf(workbench.body()))
+                            + today.minusDays(1) + "&reason=Retroactive&_csrf=" + csrf(workbench.body()))
                     .statusCode());
             workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
-            assertTrue(workbench.body()
-                            .contains("Plan change must be effective on or after the next billing date"),
-                    workbench.body());
+            assertTrue(workbench.body().contains("Plan changes cannot be retroactive"), workbench.body());
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/plan"),
+                    "contractId=" + contractId + "&planId=" + nextPlanId + "&effectiveOn="
+                            + today + "&reason=Customer+upgrade&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts/plan"),
+                    "contractId=" + contractId + "&planId=" + nextPlanId + "&effectiveOn="
+                            + today + "&reason=Customer+upgrade&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-ACCEPT-REF"));
             assertEquals(302, post(client, base.resolve("/subscriptions/contracts/plan"),
                     "contractId=" + contractId + "&planId=" + nextPlanId + "&effectiveOn="
                             + nextDue + "&reason=Customer+upgrade&_csrf=" + csrf(workbench.body())).statusCode());
@@ -714,9 +720,12 @@ class DistributionIT {
                 activeStart = activeStart.plusMonths(1);
             }
             long activeDays = ChronoUnit.DAYS.between(activeStart, today) + 1;
+            long oldRateDays = ChronoUnit.DAYS.between(activeStart, today);
             long fullDays = ChronoUnit.DAYS.between(activeStart, activeStart.plusMonths(1));
             String prorated = new java.math.BigDecimal("31.00")
-                    .multiply(java.math.BigDecimal.valueOf(activeDays))
+                    .multiply(java.math.BigDecimal.valueOf(oldRateDays))
+                    .add(new java.math.BigDecimal("40.00")
+                            .multiply(java.math.BigDecimal.valueOf(activeDays - oldRateDays)))
                     .divide(java.math.BigDecimal.valueOf(fullDays), 2, java.math.RoundingMode.HALF_UP)
                     .toPlainString();
             assertTrue(workbench.body()
@@ -729,6 +738,10 @@ class DistributionIT {
                     .contains("Customer requested"), timeline.body());
             assertTrue(timeline.body()
                     .contains("SUB-ACCEPT-PLUS"), timeline.body());
+            assertTrue(timeline.body().contains("31.00 EUR"), timeline.body());
+            assertTrue(timeline.body().contains("40.00 EUR"), timeline.body());
+            assertTrue(timeline.body().contains("Plan change effective " + today), timeline.body());
+            assertTrue(timeline.body().contains("Customer upgrade"), timeline.body());
 
             workbench = get(client, base.resolve("/subscriptions"));
             assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),

@@ -72,13 +72,14 @@ public interface SubscriptionService {
                                                            int page, int size);
 
     /**
-     * Schedules a plan change effective on or after the next billing boundary.
+     * Records a non-retroactive plan change for an active contract.
+     * A change before the next billing boundary must fall in the current unpreviewed period.
      *
      * @param actor       administrator
      * @param entityId    owning entity
      * @param contractId  contract to change
      * @param newPlanId   new immutable plan
-     * @param effectiveOn effective date, no earlier than the next billing date
+     * @param effectiveOn effective date, today or later; a mid-cycle change is prorated
      * @param reason      nonblank explanation
      */
     void changePlan(Actor actor, long entityId, long contractId, long newPlanId,
