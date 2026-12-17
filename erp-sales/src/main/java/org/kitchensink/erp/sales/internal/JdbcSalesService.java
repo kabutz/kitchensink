@@ -528,15 +528,36 @@ public final class JdbcSalesService implements SalesService {
     @Override
     @Transactional
     public long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey) {
+        return fulfillReservation(actor, entityId, reservationId, fulfillmentKey, null, false);
+    }
+
+    @Override
+    @Transactional
+    public long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey,
+                                   LocalDate shippedOn) {
+        return fulfillReservation(actor, entityId, reservationId, fulfillmentKey, shippedOn, true);
+    }
+
+    private long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey,
+                                    LocalDate shippedOn, boolean dateAware) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         String key = code(fulfillmentKey, 60, "fulfillment retry key");
+        LocalDate shipmentDate = dateAware ? requiredDate(shippedOn, "shipment date") : null;
         Long prior = jdbc.query("SELECT id FROM sales_order_reservation WHERE entity_id = ? AND fulfillment_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
         if (prior != null) {
             SalesReservation completed = reservationRow(entityId, prior);
             if (completed.id() == reservationId) {
-                return completed.inventoryMovementId();
+                if (!dateAware) {
+                    return completed.inventoryMovementId();
+                }
+                long movementId = inventory.fulfillReservation(actor, entityId,
+                        completed.inventoryReservationId(), shipmentDate);
+                if (completed.inventoryMovementId() == null || completed.inventoryMovementId() != movementId) {
+                    throw new IllegalStateException("Sales fulfillment does not match its Inventory movement.");
+                }
+                return movementId;
             }
             throw new IllegalArgumentException("Fulfillment retry key already belongs to another reservation.");
         }
@@ -557,7 +578,9 @@ public final class JdbcSalesService implements SalesService {
             throw new IllegalArgumentException("Credit-held or inactive orders cannot be fulfilled.");
         }
         SalesOrderLine line = requireLine(entityId, reservation.orderId(), reservation.lineNumber());
-        long movementId = inventory.fulfillReservation(actor, entityId, reservation.inventoryReservationId());
+        long movementId = dateAware
+                ? inventory.fulfillReservation(actor, entityId, reservation.inventoryReservationId(), shipmentDate)
+                : inventory.fulfillReservation(actor, entityId, reservation.inventoryReservationId());
         jdbc.update("UPDATE sales_order_reservation SET status = 'FULFILLED', fulfillment_key = ?, "
                         + "inventory_movement_id = ? WHERE entity_id = ? AND id = ? AND status = 'ACTIVE'",
                 key, movementId, entityId, reservationId);
