@@ -577,3 +577,100 @@ must record decisions against this correction's exact revision. Until those
 decisions and the required producer/runtime integrations are complete, the
 WIP disposition contract remains **PROPOSED**, not `AVAILABLE`, and #361/#377
 remain gated.
+
+## Append-only correction: Inventory disposition authority and fail-closed classification (#361)
+
+This precedence clarification responds to the exact-revision **REVISE** decisions
+on proposal blob `56597bd64259efad47b7632e920e33d9928ff9ed` from Logistics / Inventory
+(#638), Manufacturing (#639) and Integration / Workflow (#640), reviewed against
+`origin/master` `855dfe3e98f243794d7256a1f988b8f1bd055e26`. The current base
+`08701e2f3057ea1afd3fc553d44ab37de289b9c3` still contains the same proposal
+blob. It preserves the prior proposal and review history; it does not make an
+API, producer or posting path available.
+
+### Authoritative ownership precedence
+
+For every WIP-linked issue line, Inventory is the **sole durable authority** for
+the disposition mode (`PRODUCTION` or `RETURN`), cumulative disposed quantity,
+cumulative source-cost cents, and its idempotency records mapping authorized
+event IDs to committed disposition results, keyed by
+`(entityId, issueMovementId, issueLineNumber)`. Inventory acquires and enforces
+the source-line lock and applies the one selected mode's cumulative allocation
+formula to both production allocations and WIP-linked returns. There is no
+second, independently spendable mode, quantity counter, or cents counter in
+Workflow or Manufacturing.
+
+This explicitly supersedes every earlier statement in this proposal that
+Workflow owns the first-disposition guard or mode state, including the scoped
+mixed-lifecycle restriction, the `ProductionRun` snapshot bullet describing a
+Workflow-owned mode, and the statement that the Workflow transaction owns the
+mode guard. Those passages remain as history; this section is the current
+ownership rule. The later correction's Inventory-owned state is authoritative.
+
+Workflow owns the persisted, trusted source event and its exact link to the
+Inventory issue line, authorizes that event, and orchestrates the cross-module
+transaction. Workflow does not own or independently update Inventory's mode,
+quantity or cents state. Manufacturing owns accepted production-run inputs,
+outputs and cost-source snapshots; its immutable snapshot may record the mode
+and result returned by Inventory for provenance, but it does not maintain a
+second counter or decide whether the source line can be spent. Accounting alone
+creates journals. Workflow's source-to-journal provenance links do not replace
+Inventory's disposition record.
+
+The candidate `InventoryWipSourceVerifier` remains a proposed one-way boundary:
+Inventory defines the API contract and Workflow supplies the persisted-event
+verifier through application composition. Inventory must not depend on
+Workflow or query Workflow-owned tables. The verifier semantics must distinguish
+a canonical, authorized WIP link; a **positively verified unlinked** source
+line; and an unresolved or failed classification. An empty, missing, stale,
+foreign-entity or indeterminate result is not proof that a line is unlinked.
+Exact method signatures and result types remain subject to owner acceptance.
+
+### Fail-closed return ordering
+
+In the future Inventory implementation, `receiveReturn` must perform actor and
+entity authorization, validate the request, resolve the exact source line and
+obtain its trusted WIP classification **before querying the saved return by
+reference**. This ordering applies inside the public Inventory service, so the
+direct API and `/inventory/returns` route receive the same enforcement; the
+HTTP route cannot supply or synthesize Workflow authorization.
+
+- If the verifier is not wired, throws, is unavailable, or cannot positively
+  classify the exact entity/movement/line, reject before the retry lookup. Do
+  not fall back to ordinary return behavior, including for an apparent exact
+  retry.
+- Only a positive verified-unlinked result may continue through the existing
+  ordinary return-only idempotency and mutation path. This preserves current
+  ordinary-return behavior when its source is affirmatively classified as not
+  WIP-linked.
+- If the line is WIP-linked, the ordinary `receiveReturn` operation and its
+  HTTP route reject before the saved-result lookup, even when a matching
+  WIP-return result already exists. The caller must use the proposed
+  WIP-specific Inventory command with a persisted, authorized Workflow event.
+- That command verifies the exact event, entity, source line, disposition and
+  canonical payload before consulting its saved result, then enters the same
+  Inventory-owned mode/quantity/cents gate used by production allocation.
+  An authorized exact retry returns the saved result without advancing state;
+  an unknown, mismatched or changed event/request and an opposite mode reject.
+
+Missing or failed classification must leave no return row, movement, stock
+layer/balance change, disposition update, WIP update, journal or audit event.
+Authorization, Inventory disposition state and physical effects, Manufacturing
+snapshot, Workflow provenance/journal orchestration and Accounting journal
+must participate in the agreed atomic transaction. These are proposed future
+requirements, not current service behavior.
+
+The existing `5 EA / EUR 50.00` partial-production/scrap example and separate
+`2 EA / EUR 0.01` rounding example remain illustrative and numerically
+unchanged. A mode claim and every cumulative quantity/cents update in those
+examples belong to Inventory; Workflow authorizes the persisted event and
+Manufacturing records the accepted run and returned Inventory result.
+
+The exact producer/API schemas, Core's Spring/JPMS wiring, accepted labor and
+overhead evidence, WIP/scrap account mappings, and Operations/Logistics
+compensation and return-to-WIP semantics remain unresolved. No zero-cost,
+preview-as-actual or alternate journal path is authorized. Until the affected
+owners accept this clarified boundary and the required producer/runtime work is
+integrated, the proposal remains **PROPOSED**, no WIP operation may be presented
+as posted or final, and #361/#377 remain gated. This documentation-only review
+correction did not run application tests.
