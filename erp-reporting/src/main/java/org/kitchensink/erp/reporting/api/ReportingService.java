@@ -5,7 +5,7 @@ package org.kitchensink.erp.reporting.api;
 import java.time.LocalDate;
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Read-only financial dashboard queries composed from Platform and Accounting. */
+/** Read-only financial and inventory reports composed from public owner-module queries. */
 public interface ReportingService {
     /**
      * Reads one entity's profit-and-loss and balance-sheet statements consistently.
@@ -25,4 +25,19 @@ public interface ReportingService {
     FinancialDashboard financialDashboard(Actor actor, long entityId,
                                           LocalDate startsOn, LocalDate endsOn,
                                           LocalDate asOf);
+
+    /**
+     * Reads inventory valuation and movement age from Risk for one accessible legal entity.
+     * The selected age threshold is inclusive and measured from the last Inventory movement.
+     *
+     * @param actor selected persona requesting the report
+     * @param entityId accessible legal entity
+     * @param asOf inclusive assessment date
+     * @param daysSinceLastMovement inclusive minimum movement age for obsolete classification
+     * @return the authorized entity and exact public Risk assessment, in functional currency
+     * @throws IllegalArgumentException if the date is missing or the threshold is negative
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    InventoryAgingReport inventoryAging(Actor actor, long entityId, LocalDate asOf,
+                                        int daysSinceLastMovement);
 }

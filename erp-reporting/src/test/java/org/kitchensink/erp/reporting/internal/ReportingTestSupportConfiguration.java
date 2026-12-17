@@ -2,6 +2,8 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.reporting.internal;
 
+import static org.mockito.Mockito.mock;
+
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -9,6 +11,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.risk.api.RiskService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -21,6 +24,11 @@ class ReportingTestSupportConfiguration {
     @Bean
     SnapshotGate snapshotGate() {
         return new SnapshotGate();
+    }
+
+    @Bean
+    RiskService reportingTestRiskService() {
+        return mock(RiskService.class);
     }
 
     @Bean

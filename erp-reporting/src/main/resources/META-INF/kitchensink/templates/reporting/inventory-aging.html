@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory aging | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a></nav>
+    <h1>Inventory aging</h1>
+    <p>
+      <strong>Entity:</strong>
+      <span th:text="${agingReport.entity().name()}">Legal entity</span>
+      (<span th:text="${agingReport.entity().code()}">ENTITY</span>)
+      · <strong>Functional currency:</strong>
+      <span th:text="${agingReport.entity().currency()}">EUR</span>
+    </p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/inventory-aging}">
+      <div class="col-md-4">
+        <label class="form-label" for="asOf">Inclusive as-of date</label>
+        <input class="form-control" id="asOf" name="asOf" type="date" required
+               th:value="${agingReport.assessment().asOf().toString()}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="daysSinceLastMovement">Obsolete threshold (days since last movement)</label>
+        <input class="form-control" id="daysSinceLastMovement" name="daysSinceLastMovement" type="number"
+               min="0" required th:value="${agingReport.assessment().daysSinceReceipt()}">
+      </div>
+      <div class="col-md-4">
+        <button class="btn btn-primary" type="submit">Run report</button>
+      </div>
+    </form>
+
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/inventory-aging.csv(asOf=${agingReport.assessment().asOf()},daysSinceLastMovement=${agingReport.assessment().daysSinceReceipt()})}">Download CSV</a>
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/inventory-aging/print(asOf=${agingReport.assessment().asOf()},daysSinceLastMovement=${agingReport.assessment().daysSinceReceipt()})}">Printable view</a>
+    </p>
+
+    <p th:text="${'Inclusive assessment date ' + agingReport.assessment().asOf().toString()
+                  + ' · obsolete when days since last movement are at least '
+                  + agingReport.assessment().daysSinceReceipt() + ' days.'}">Assessment date and inclusive threshold</p>
+    <p>Unknown movement age remains unknown and is not classified as obsolete.</p>
+    <p><strong>Risk limitation:</strong>
+      <span th:text="${agingReport.assessment().limitationNote()}">Assessment limitation</span>
+    </p>
+
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <caption class="visually-hidden">Risk inventory valuation and last-movement age for the selected entity</caption>
+        <thead>
+          <tr>
+            <th scope="col">SKU</th>
+            <th scope="col">Product</th>
+            <th scope="col" class="text-end">Quantity</th>
+            <th scope="col" class="text-end">Value</th>
+            <th scope="col">Last movement</th>
+            <th scope="col" class="text-end">Days since movement</th>
+            <th scope="col">Obsolete</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(agingReport.assessment().lines())}">
+            <td colspan="7">No inventory rows are available for this entity.</td>
+          </tr>
+          <tr th:each="row : ${agingReport.assessment().lines()}">
+            <td th:text="${row.skuCode()}">SKU-1</td>
+            <td th:text="${row.productName()}">Product</td>
+            <td class="text-end" th:text="${row.quantity().toPlainString()}">0</td>
+            <td class="text-end" th:text="${agingReport.entity().currency() + ' ' + row.value().toPlainString()}">EUR 0.00</td>
+            <td th:text="${row.lastMovementDate() == null ? 'Unknown' : row.lastMovementDate().toString()}">Unknown</td>
+            <td class="text-end" th:text="${row.daysSinceMovement() == null ? 'Unknown' : row.daysSinceMovement().toString()}">Unknown</td>
+            <td th:text="${row.obsolete() ? 'Yes' : 'No'}">No</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" colspan="3">Total valuation</th>
+            <td class="text-end" th:text="${agingReport.entity().currency() + ' '
+                         + agingReport.assessment().totalValuation().toPlainString()}">EUR 0.00</td>
+            <td colspan="3"></td>
+          </tr>
+          <tr>
+            <th scope="row" colspan="3">Obsolete value</th>
+            <td class="text-end" th:text="${agingReport.entity().currency() + ' '
+                         + agingReport.assessment().obsoleteValue().toPlainString()}">EUR 0.00</td>
+            <td colspan="3"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <footer class="border-top mt-4 pt-3 text-muted">
+      Values, movement ages and obsolete classifications are supplied by Risk; no currency conversion is applied.
+    </footer>
+  </main>
+</body>
+</html>

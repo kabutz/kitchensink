@@ -10,8 +10,10 @@ import java.time.ZoneId;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
+import org.kitchensink.erp.reporting.api.InventoryAgingReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
+import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -24,7 +26,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Serves entity-authorized views and exports of the public financial dashboard query. */
+/** Serves entity-authorized views and exports of public Reporting queries. */
 @Controller
 public class ReportingController {
     private final ReportingService reporting;
@@ -91,6 +93,58 @@ public class ReportingController {
         }
     }
 
+    /** Shows the authorized inventory-aging assessment for the selected entity. */
+    @GetMapping("/reporting/inventory-aging")
+    public String inventoryAging(@RequestParam(required = false) LocalDate asOf,
+                                 @RequestParam(defaultValue = "180") int daysSinceLastMovement,
+                                 HttpSession session, Model model) {
+        try {
+            InventoryAgingReport report = queryInventoryAging(session, asOf, daysSinceLastMovement);
+            model.addAttribute("agingReport", report);
+            return "reporting/inventory-aging";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same authorized inventory assessment shown by the page. */
+    @GetMapping("/reporting/inventory-aging.csv")
+    public ResponseEntity<String> exportInventoryAging(@RequestParam(required = false) LocalDate asOf,
+                                                        @RequestParam(defaultValue = "180") int daysSinceLastMovement,
+                                                        HttpSession session) {
+        try {
+            InventoryAgingReport report = queryInventoryAging(session, asOf, daysSinceLastMovement);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("inventory-aging.csv").build().toString())
+                    .body(InventoryAgingCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly rendering of the same authorized assessment. */
+    @GetMapping("/reporting/inventory-aging/print")
+    public String printInventoryAging(@RequestParam(required = false) LocalDate asOf,
+                                      @RequestParam(defaultValue = "180") int daysSinceLastMovement,
+                                      HttpSession session, Model model) {
+        try {
+            InventoryAgingReport report = queryInventoryAging(session, asOf, daysSinceLastMovement);
+            model.addAttribute("agingReport", report);
+            return "reporting/inventory-aging-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     private FinancialDashboard query(HttpSession session, LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         Actor actor = actor(session);
         long entityId = entityId(session);
@@ -99,6 +153,15 @@ public class ReportingController {
         LocalDate reportStartsOn = startsOn == null ? reportAsOf.withDayOfYear(1) : startsOn;
         LocalDate reportEndsOn = endsOn == null ? reportAsOf : endsOn;
         return reporting.financialDashboard(actor, entityId, reportStartsOn, reportEndsOn, reportAsOf);
+    }
+
+    private InventoryAgingReport queryInventoryAging(HttpSession session, LocalDate asOf,
+                                                       int daysSinceLastMovement) {
+        Actor actor = actor(session);
+        long entityId = entityId(session);
+        LocalDate reportAsOf = asOf == null
+                ? LocalDate.now(ZoneId.of(platform.entityTimeZone(actor, entityId))) : asOf;
+        return reporting.inventoryAging(actor, entityId, reportAsOf, daysSinceLastMovement);
     }
 
     private static void addDashboardModel(FinancialDashboard dashboard, Model model) {
