@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/13-*.md",
   "epic": {
     "id": "KS-13",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete bank statement import and duplicate-line recovery",
-      "assessment": "Treasury bank, statement, matching, FX, forecast, reconciliation and batches are implemented. Cross-module settlement and end-to-end acceptance remain open.",
+      "objective": "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+      "assessment": "Resume the SAME published issue branch and draft PR (#289 for #135; #291 for #143). Planning authorizes a bounded append-only documentation compatibility commit for the three reported conflicts: docs/agents/finance/handoff.md, docs/agents/finance/status.md and docs/implementation-status.md. Preserve current origin/master text in those paths; retain relevant issue test/history evidence in the same PR and preserved commits. Do not merge master, rebase, force-push, copy its whole tree or create a replacement branch/PR. The source merge-tree auto-composes the scoped business files; if that changes, report the exact new conflict. Re-run relevant tests and validate the projected integration tree without creating a merge commit; license check the candidate at current master integration. This is branch maintenance for already authorized work, not new business scope.",
       "requirements": [
-        "Complete complete bank statement import and duplicate-line recovery without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,19 @@
       ],
       "role": "04",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Resume existing draft PR/branch; never create a duplicate."
       ],
       "modules": [
         "module:treasury"
       ],
       "files": [
-        "erp-treasury/src/main/java"
+        "erp-treasury/src/test",
+        "erp-acceptance-tests/src/test",
+        "NOTICE.md"
       ],
       "acceptance": [
-        "Observable behavior for complete bank statement import and duplicate-line recovery is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Recover the original published issue/PR branch; inspect requested changes and add applicable licensing headers without rewriting history or merging master. Verify against the integrated PL-022 behavior and focused module tests, publish the same PR when complete and return to review. A new implementation/second PR is forbidden. If a concrete branch compatibility problem remains, record it precisely rather than repeating the obsolete blocker.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete bank statement import and duplicate-line recovery: positive, negative, duplicate and boundary behavior",
@@ -100,7 +99,12 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-13-002",
@@ -111,13 +115,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish payment batch approval, execution and cancellation boundaries",
-      "assessment": "Treasury bank, statement, matching, FX, forecast, reconciliation and batches are implemented. Cross-module settlement and end-to-end acceptance remain open.",
+      "objective": "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
+      "assessment": "Merged #432 resolves compatibility only: existing SETTLED batches remain references to already-posted AP payments with no bank execution/cancellation. It does not satisfy original approval/execution/cancellation acceptance. The actual additive lifecycle/source/transaction contract is now explicitly tracked by 492; preserve all original #144 criteria and old behavior, and split actual producers before release.",
       "requirements": [
-        "Complete finish payment batch approval, execution and cancellation boundaries without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,7 +133,7 @@
       ],
       "role": "04",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:treasury"
@@ -140,9 +142,8 @@
         "erp-treasury/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for finish payment batch approval, execution and cancellation boundaries is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain lifecycle acceptance; require the explicit compatibility decision KS-REC-035 before implementing new states or payment-ID reservation/reuse. No duplicate AP/GL posting.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish payment batch approval, execution and cancellation boundaries: positive, negative, duplicate and boundary behavior",
@@ -156,7 +157,18 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "Current createPaymentBatch immediately records SETTLED for existing AP payments; no accepted approval/execution/cancellation contract exists. #143 import recovery is unrelated."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-REC-085"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        492
+      ]
     },
     {
       "id": "KS-13-003",
@@ -212,7 +224,9 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-13-004",
@@ -268,7 +282,9 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     }
   ]
 }

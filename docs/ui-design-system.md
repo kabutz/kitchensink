@@ -56,6 +56,13 @@ platform routes.
 | `fieldErrors` | `fieldId`, `errors` | Escaped field-level validation messages with an accessible error region |
 | `pagination` | `currentPage`, `totalPages`, `previousUrl`, `nextUrl`, `rangeText` | Bounded previous/next navigation; URLs are supplied by the server |
 
+`UiComponentRenderingWebTest` verifies these contracts in rendered Thymeleaf
+output: empty field errors and single-page pagination are omitted; populated
+validation messages, badge labels and pagination range text are escaped. The
+pager renders only the supplied links at the first and terminal pages, both
+links on an interior page, and the current page; known badge tones map to their
+CSS variants while unknown tones fall back to neutral.
+
 Use ordinary Bootstrap forms and tables for page-specific workflows. Do not use
 generic metadata-driven form or table engines. Render record content with
 `th:text`; never render business data as raw HTML. Only use the `metricCard`
@@ -98,8 +105,10 @@ sidebar collapses to 72px and becomes a Bootstrap offcanvas below 992px. At
 992–1199px it defaults to the compact form. The local script persists only the
 cosmetic collapsed preference. The shell includes a skip link, semantic
 navigation/main/footer, visible focus, native disclosure controls, reduced
-motion support and small-screen layouts. Print styles switch to a white page and
-hide application chrome.
+motion support and small-screen layouts. The sidebar toggle identifies its
+controlled navigation and keeps `aria-expanded` synchronized with the desktop
+collapsed preference and mobile offcanvas state. Print styles switch to a white
+page and hide application chrome.
 
 ## Current dashboard boundary
 

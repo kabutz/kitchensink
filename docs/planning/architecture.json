@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/00-*.md",
   "epic": {
     "id": "KS-00",
@@ -49,19 +49,17 @@
     {
       "id": "KS-00-001",
       "feature": "KS-00-F1",
-      "title": "Fix remaining JPMS boundary violations",
+      "title": "Verify existing JPMS boundaries and report concrete violations",
       "spec_refs": [
         "specs/00-*.md",
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Fix remaining JPMS boundary violations",
-      "assessment": "The JPMS dependency graph exists, but Workflow and Reporting are absent and named-module integration has gaps.",
+      "objective": "Check current named descriptors for internal-package exports/imports, split packages and blanket opens against spec00. Record exact module/package evidence; fix only confirmed Core-owned boundary violations with a regression, or submit bounded review evidence if none exists. Do not register future modules.",
+      "assessment": "The erp-architecture path and generic persisted-business checklist were erroneous planning. Existing root/app descriptors and namespaced JAR resources provide a concrete independent architecture-verification surface. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete fix remaining jpms boundary violations without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Check current named descriptors for internal-package exports/imports, split packages and blanket opens against spec00. Record exact module/package evidence; fix only confirmed Core-owned boundary violations with a regression, or submit bounded review evidence if none exists. Do not register future modules.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,19 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:architecture"
       ],
       "files": [
-        "erp-architecture/src/main/java"
+        "pom.xml",
+        "erp-app/src/main/java",
+        "docs/module-dependencies.md"
       ],
       "acceptance": [
-        "Observable behavior for fix remaining jpms boundary violations is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Check current named descriptors for internal-package exports/imports, split packages and blanket opens against spec00. Record exact module/package evidence; fix only confirmed Core-owned boundary violations with a regression, or submit bounded review evidence if none exists. Do not register future modules.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Fix remaining JPMS boundary violations: positive, negative, duplicate and boundary behavior",
@@ -95,29 +94,32 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 180,
-        "tests": 320,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-00-002",
       "feature": "KS-00-F1",
-      "title": "Add module registration and dependency checks",
+      "title": "Check reactor, app and JPMS registration consistency",
       "spec_refs": [
         "specs/00-*.md",
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add module registration and dependency checks",
-      "assessment": "The JPMS dependency graph exists, but Workflow and Reporting are absent and named-module integration has gaps.",
+      "objective": "Add a build-time verifier of current root reactor/app Maven dependencies, app module-info and configuration imports against docs/module-dependencies.md. Missing/mismatched current registration must produce an actionable diagnostic; test valid and intentionally mismatched fixtures. No future module implementation.",
+      "assessment": "The erp-architecture path and generic persisted-business checklist were erroneous planning. Existing root/app descriptors and namespaced JAR resources provide a concrete independent architecture-verification surface. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add module registration and dependency checks without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Add a build-time verifier of current root reactor/app Maven dependencies, app module-info and configuration imports against docs/module-dependencies.md. Missing/mismatched current registration must produce an actionable diagnostic; test valid and intentionally mismatched fixtures. No future module implementation.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +133,19 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:architecture"
       ],
       "files": [
-        "erp-architecture/src/main/java"
+        "pom.xml",
+        "erp-app/src/main/java",
+        "docs/module-dependencies.md"
       ],
       "acceptance": [
-        "Observable behavior for add module registration and dependency checks is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Add a build-time verifier of current root reactor/app Maven dependencies, app module-info and configuration imports against docs/module-dependencies.md. Missing/mismatched current registration must produce an actionable diagnostic; test valid and intentionally mismatched fixtures. No future module implementation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add module registration and dependency checks: positive, negative, duplicate and boundary behavior",
@@ -151,12 +154,16 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 150,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-00-003",
@@ -208,24 +215,24 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-00-004",
       "feature": "KS-00-F3",
-      "title": "Add cycle and resource-collision verification",
+      "title": "Verify module graph cycles and packaged resource collisions",
       "spec_refs": [
         "specs/00-*.md",
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add cycle and resource-collision verification",
-      "assessment": "The JPMS dependency graph exists, but Workflow and Reporting are absent and named-module integration has gaps.",
+      "objective": "Add build-time cycle detection for the actual declared Maven/JPMS graph and duplicate resource-path detection in built module JARs. Namespaced paths are expected distinct; test small deterministic acyclic/cyclic/duplicate fixtures. This is not Projects scheduling or new erp-architecture functionality.",
+      "assessment": "The erp-architecture path and generic persisted-business checklist were erroneous planning. Existing root/app descriptors and namespaced JAR resources provide a concrete independent architecture-verification surface. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add cycle and resource-collision verification without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Add build-time cycle detection for the actual declared Maven/JPMS graph and duplicate resource-path detection in built module JARs. Namespaced paths are expected distinct; test small deterministic acyclic/cyclic/duplicate fixtures. This is not Projects scheduling or new erp-architecture functionality.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -239,18 +246,19 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:architecture"
       ],
       "files": [
-        "erp-architecture/src/main/java"
+        "pom.xml",
+        "erp-app/src/main/java",
+        "docs/module-dependencies.md"
       ],
       "acceptance": [
-        "Observable behavior for add cycle and resource-collision verification is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Add build-time cycle detection for the actual declared Maven/JPMS graph and duplicate resource-path detection in built module JARs. Namespaced paths are expected distinct; test small deterministic acyclic/cyclic/duplicate fixtures. This is not Projects scheduling or new erp-architecture functionality.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add cycle and resource-collision verification: positive, negative, duplicate and boundary behavior",
@@ -259,12 +267,16 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 200,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-00-005",
@@ -276,13 +288,11 @@
         "docs/module-dependencies.md",
         "specs/extras/01-Licensing.md"
       ],
-      "objective": "Adopt a documented, tested Flyway policy (out-of-order with guardrails) so lower-range module migrations can be registered after V25001 without breaking upgrades",
-      "assessment": "Verified with Flyway 12.11.0/H2 2.5.252: adding V14001 to a database that already contains V25001 fails validation by default; fresh databases apply in version order. Every range except Demo Data is below V25001.",
+      "objective": "Implement the existing exact configuration/upgrade/schema-equivalence/checksum guards, with bounded Integration review at PR time. Do not register modules or change applied migrations.",
+      "assessment": "#304 delivered by #306; the issue itself records scheduling authorization for Option A unless vetoed. No veto exists. application.properties still lacks the policy. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Set spring.flyway.out-of-order=true with validate-on-migrate kept; no repair, baseline, clean or ignore patterns",
-        "Append-only, increasing versions per module range; migrations reference only own or lower-range dependency objects",
-        "Test upgrade with a test-only lower-version fixture, re-validation, checksum rejection and fresh/upgrade schema equivalence",
-        "Document the policy in module-dependencies, operator guide, Core handoff and implementation status"
+        "Implement the existing exact configuration/upgrade/schema-equivalence/checksum guards, with bounded Integration review at PR time. Do not register modules or change applied migrations.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing migration files, checksums, reserved ranges and single flyway_schema_history",
@@ -295,25 +305,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Integration (08) performs owner-assigned fresh/upgrade review",
-        "KS-00-003 (#41) documents existing ownership in docs/architecture.md and docs/data-ownership.md only; no shared edit is needed."
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:architecture"
       ],
       "files": [
         "erp-app/src/main/resources/application.properties",
-        "erp-app/src/test/java/org/kitchensink/erp/app",
-        "docs/module-dependencies.md",
-        "docs/operator-guide.md",
-        "docs/agents/core/handoff.md",
-        "docs/implementation-status.md"
+        "docs/module-dependencies.md"
       ],
       "acceptance": [
-        "Upgrade from the licensed baseline with a late lower-version migration succeeds and re-validates",
-        "Fresh and upgraded schemas are equivalent",
-        "Edited applied migrations still fail validation",
-        "./mvnw clean verify passes"
+        "Implement the existing exact configuration/upgrade/schema-equivalence/checksum guards, with bounded Integration review at PR time. Do not register modules or change applied migrations.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Late lower-version migration upgrade and restart validation",
@@ -328,11 +331,12 @@
         "docs": 80
       },
       "depends_on": [],
-      "gates": [
-        "#304 licensing merged (licensed migration baseline)",
-        "Owner approval of out-of-order policy (veto window on #305)",
-        "Owner-assigned Integration review"
-      ]
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }

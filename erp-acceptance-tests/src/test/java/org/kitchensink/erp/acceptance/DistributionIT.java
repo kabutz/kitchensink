@@ -77,7 +77,8 @@ class DistributionIT {
         }
         for (String licenseFile : List.of("Apache-2.0.txt", "Classpath-exception-2.0.txt",
                 "EPL-1.0.txt", "EPL-2.0.txt", "GPL-2.0-only.txt",
-                "H2-2.5.252-CompressLZF-NOTICE.txt", "LGPL-2.1-only.txt",
+                "H2-2.5.252-CompressLZF-NOTICE.txt", "H2-2.5.252-LICENSE.html",
+                "LGPL-2.1-only.txt", "Logback-1.6.6-LICENSE.txt",
                 "Micrometer-1.18.0-InternalLogger-NOTICE.txt",
                 "MPL-2.0.txt", "Normalize-css-MIT.txt", "Popper-2.11.8-MIT.txt",
                 "RFS-10.0.0-MIT.txt", "Spring-Framework-7.1.0-Cglib-ASM-NOTICE.txt",
@@ -788,6 +789,212 @@ class DistributionIT {
         } finally {
             stop(server);
         }
+    }
+
+    /** Exercises an opt-in EUR 36 preview without mutating another entity's due contract.
+     * @throws Exception if the module-path server or HTTP exchange fails
+     */
+    @Test
+    void subscriptionTeachingPreviewIsEntityIsolatedAndRepeatableAcrossRestart() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Path log = temporary.resolve("subscription-teaching-server.log");
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate startsOn = today.minusMonths(2).withDayOfMonth(1);
+        String teachingEntityId;
+        String teachingContractId;
+        String unrelatedContractId;
+        String unrelatedNextBilling;
+        String unrelatedHistory;
+        Process server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+
+            HttpResponse<String> accounts = get(client, base.resolve("/crm/accounts"));
+            HttpResponse<String> unrelatedCustomer = post(client, base.resolve("/crm/accounts/create"),
+                    "reference=SUB-UNRELATED-CUSTOMER&name=Unrelated+Subscription+Customer"
+                            + "&type=ORGANIZATION&customerIdentifier=SUB-UNRELATED-CUST&_csrf="
+                            + csrf(accounts.body()));
+            assertEquals(302, unrelatedCustomer.statusCode());
+            String unrelatedAccountId = idFromLocation(unrelatedCustomer, "/crm/accounts/");
+
+            HttpResponse<String> workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/plans"),
+                    "code=SUB-UNRELATED-PLAN&name=Unrelated+Subscription+Plan&monthlyFee=10.00"
+                            + "&currency=EUR&includedUnits=10&feePerUnit=2.50&minimumCommitment=0&_csrf="
+                            + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions"));
+            Matcher unrelatedPlanMatcher = Pattern.compile("(?s)name=\"planId\"[^>]*>.*?<option value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(unrelatedPlanMatcher.find(), workbench.body());
+            String unrelatedPlanId = unrelatedPlanMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),
+                    "reference=SUB-UNRELATED-REF&accountId=" + unrelatedAccountId + "&planId="
+                            + unrelatedPlanId + "&startsOn=" + startsOn + "&_csrf="
+                            + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-UNRELATED-REF"));
+            Matcher unrelatedContractMatcher = Pattern.compile("name=\"contractId\" value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(unrelatedContractMatcher.find(), workbench.body());
+            assertFalse(persistedPreviewSection(workbench.body()).contains("SUB-UNRELATED-REF"),
+                    workbench.body());
+            unrelatedContractId = unrelatedContractMatcher.group(1);
+            HttpResponse<String> unrelatedTimeline = get(client,
+                    base.resolve("/subscriptions/contracts/" + unrelatedContractId));
+            assertEquals(200, unrelatedTimeline.statusCode());
+            assertEquals("ACTIVE", contractField(unrelatedTimeline.body(), "Status"));
+            unrelatedNextBilling = contractField(unrelatedTimeline.body(), "Next billing");
+            assertFalse(LocalDate.parse(unrelatedNextBilling).isAfter(today), unrelatedTimeline.body());
+            unrelatedHistory = lifecycleHistory(unrelatedTimeline.body());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity"),
+                    "code=SUB-ACCEPT-ISO&name=Subscription+Acceptance+Entity&currency=EUR&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> entitySearch = get(client,
+                    base.resolve("/entities/search?text=SUB-ACCEPT-ISO"));
+            Matcher teachingEntityMatcher = Pattern.compile("name=\"id\" value=\"(\\d+)\"")
+                    .matcher(entitySearch.body());
+            assertTrue(teachingEntityMatcher.find(), entitySearch.body());
+            teachingEntityId = teachingEntityMatcher.group(1);
+            assertNotEquals("1", teachingEntityId);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + teachingEntityId + "&_csrf=" + csrf(entitySearch.body())).statusCode());
+            dashboard = get(client, base);
+            assertTrue(dashboard.body().contains("Subscription Acceptance Entity"), dashboard.body());
+
+            accounts = get(client, base.resolve("/crm/accounts"));
+            HttpResponse<String> customer = post(client, base.resolve("/crm/accounts/create"),
+                    "reference=SUB-TEACH-CUSTOMER&name=Metered+Teaching+Customer"
+                            + "&type=ORGANIZATION&customerIdentifier=SUB-TEACH-CUST&_csrf="
+                            + csrf(accounts.body()));
+            assertEquals(302, customer.statusCode());
+            String accountId = idFromLocation(customer, "/crm/accounts/");
+
+            workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/plans"),
+                    "code=SUB-TEACH-PLAN&name=Metered+Teaching+Plan&monthlyFee=31.00&currency=EUR"
+                            + "&includedUnits=10&feePerUnit=2.50&minimumCommitment=0&_csrf="
+                            + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions"));
+            Matcher teachingPlanMatcher = Pattern.compile("(?s)name=\"planId\"[^>]*>.*?<option value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(teachingPlanMatcher.find(), workbench.body());
+            String teachingPlanId = teachingPlanMatcher.group(1);
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),
+                    "reference=SUB-TEACH-CONTRACT&accountId=" + accountId + "&planId="
+                            + teachingPlanId + "&startsOn=" + startsOn + "&_csrf="
+                            + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/contracts"),
+                    "reference=SUB-TEACH-CONTRACT&accountId=" + accountId + "&planId="
+                            + teachingPlanId + "&startsOn=" + startsOn + "&_csrf="
+                            + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            Matcher teachingContractMatcher = Pattern.compile("name=\"contractId\" value=\"(\\d+)\"")
+                    .matcher(workbench.body());
+            assertTrue(teachingContractMatcher.find(), workbench.body());
+            teachingContractId = teachingContractMatcher.group(1);
+
+            String usageBody = "contractId=" + teachingContractId + "&periodStart=" + startsOn
+                    + "&sourceKey=SUB-TEACH-METER-001&quantity=12&recordedOn=" + today
+                    + "&_csrf=" + csrf(workbench.body());
+            assertEquals(302, post(client, base.resolve("/subscriptions/usage"), usageBody).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/usage"),
+                    usageBody.substring(0, usageBody.lastIndexOf("_csrf="))
+                            + "_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            assertNoInvoicesInCurrentEntity(client, base);
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            String teachingPreviews = persistedPreviewSection(workbench.body());
+            assertTrue(teachingPreviews.contains("SUB-TEACH-CONTRACT"), teachingPreviews);
+            assertTrue(teachingPreviews.contains("36.00 EUR"), teachingPreviews);
+            assertTrue(teachingPreviews.contains("PREVIEW"), teachingPreviews);
+            assertTrue(workbench.body().contains("No invoice was posted."), workbench.body());
+            assertNoInvoicesInCurrentEntity(client, base);
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=" + today + "&_csrf=" + csrf(workbench.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            assertTrue(workbench.body().contains("0 new renewal preview(s) created."), workbench.body());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=1&_csrf=" + csrf(dashboard.body())).statusCode());
+            workbench = get(client, base.resolve("/subscriptions?text=SUB-UNRELATED-REF"));
+            HttpResponse<String> unrelatedAfterPreview = get(client,
+                    base.resolve("/subscriptions/contracts/" + unrelatedContractId));
+            assertEquals(200, unrelatedAfterPreview.statusCode());
+            assertEquals("ACTIVE", contractField(unrelatedAfterPreview.body(), "Status"));
+            assertEquals(unrelatedNextBilling, contractField(unrelatedAfterPreview.body(), "Next billing"));
+            assertEquals(unrelatedHistory, lifecycleHistory(unrelatedAfterPreview.body()));
+            assertFalse(persistedPreviewSection(workbench.body()).contains("SUB-UNRELATED-REF"), workbench.body());
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + teachingEntityId + "&_csrf=" + csrf(dashboard.body())).statusCode());
+        } finally {
+            stop(server);
+        }
+
+        server = start(port, log);
+        try {
+            HttpResponse<String> dashboard = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=" + teachingEntityId + "&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> persisted = get(client,
+                    base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            String persistedPreviews = persistedPreviewSection(persisted.body());
+            assertTrue(persistedPreviews.contains("36.00 EUR"), persistedPreviews);
+            assertTrue(persistedPreviews.contains("PREVIEW"), persistedPreviews);
+            assertNoInvoicesInCurrentEntity(client, base);
+            assertEquals(302, post(client, base.resolve("/subscriptions/usage"),
+                    "contractId=" + teachingContractId + "&periodStart=" + startsOn
+                            + "&sourceKey=SUB-TEACH-METER-001&quantity=12&recordedOn=" + today
+                            + "&_csrf=" + csrf(persisted.body())).statusCode());
+            persisted = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            assertEquals(302, post(client, base.resolve("/subscriptions/renewals/preview"),
+                    "throughDate=" + today + "&_csrf=" + csrf(persisted.body())).statusCode());
+            persisted = get(client, base.resolve("/subscriptions?text=SUB-TEACH-CONTRACT"));
+            assertTrue(persisted.body().contains("0 new renewal preview(s) created."), persisted.body());
+            assertTrue(persistedPreviewSection(persisted.body()).contains("36.00 EUR"), persisted.body());
+            assertNoInvoicesInCurrentEntity(client, base);
+
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/entity/select"),
+                    "id=1&_csrf=" + csrf(dashboard.body())).statusCode());
+            HttpResponse<String> workbench = get(client,
+                    base.resolve("/subscriptions?text=SUB-UNRELATED-REF"));
+            HttpResponse<String> unrelatedAfterRestart = get(client,
+                    base.resolve("/subscriptions/contracts/" + unrelatedContractId));
+            assertEquals("ACTIVE", contractField(unrelatedAfterRestart.body(), "Status"));
+            assertEquals(unrelatedNextBilling, contractField(unrelatedAfterRestart.body(), "Next billing"));
+            assertEquals(unrelatedHistory, lifecycleHistory(unrelatedAfterRestart.body()));
+            assertFalse(persistedPreviewSection(workbench.body()).contains("SUB-UNRELATED-REF"), workbench.body());
+        } finally {
+            stop(server);
+        }
+    }
+
+    /** Verifies durable non-posting behavior through the current entity's public invoice search. */
+    private static void assertNoInvoicesInCurrentEntity(HttpClient client, URI base) throws Exception {
+        HttpResponse<String> invoices = get(client, base.resolve("/receivables"));
+        assertEquals(200, invoices.statusCode(), invoices.body());
+        assertFalse(invoices.body().contains("class=\"alert alert-danger\""), invoices.body());
+        assertFalse(Pattern.compile("href=\"/receivables/invoices/\\d+\"")
+                .matcher(invoices.body()).find(), invoices.body());
     }
 
     /**
@@ -2319,11 +2526,11 @@ class DistributionIT {
     }
 
     /**
-     * Exercises a Catalog-linked asset disposal review through packaged CSRF protection.
+     * Exercises a Catalog-linked asset impairment acceptance and disposal review through packaged CSRF protection.
      * @throws Exception if the module-path process or HTTP exchange fails
      */
     @Test
-    void assetDisposalRequiresCsrfAndExplicitConfirmation() throws Exception {
+    void assetImpairmentApprovalAndDisposalRequireCsrfAndExplicitConfirmation() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) {
             port = socket.getLocalPort();
@@ -2382,6 +2589,34 @@ class DistributionIT {
                             + csrf(assetPage.body())).statusCode());
 
             assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("No impairment history."), assetPage.body());
+            assertEquals(302, post(client, base.resolve("/assets/" + assetId + "/impairments"),
+                    "effectiveOn=" + inServiceOn.withDayOfMonth(1)
+                            + "&amount=100.00&reference=ASSET-IMPAIRMENT-1"
+                            + "&reason=Fictional+impairment+for+depreciation"
+                            + "&idempotencyKey=asset-accept-impairment&_csrf="
+                            + csrf(assetPage.body())).statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("Impairment history"), assetPage.body());
+            assertTrue(assetPage.body().contains("EUR 100.00"), assetPage.body());
+            assertTrue(assetPage.body().contains("Fictional impairment for depreciation"), assetPage.body());
+            assertTrue(assetPage.body().contains("PREVIEW"), assetPage.body());
+            Matcher impairmentMatcher = Pattern.compile("action=\"/assets/impairments/(\\d+)/approve\"")
+                    .matcher(assetPage.body());
+            assertTrue(impairmentMatcher.find(), assetPage.body());
+            String impairmentId = impairmentMatcher.group(1);
+            assertEquals(403, post(client, base.resolve("/assets/impairments/" + impairmentId + "/approve"), "")
+                    .statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("PREVIEW"), assetPage.body());
+            assertEquals(302, post(client, base.resolve("/assets/impairments/" + impairmentId + "/approve"),
+                    "_csrf=" + csrf(assetPage.body())).statusCode());
+            assetPage = get(client, base.resolve("/assets?q=ASSET-REGISTER-1"));
+            assertTrue(assetPage.body().contains("APPROVED_PREVIEW"), assetPage.body());
+            assertTrue(assetPage.body().contains("NOT_POSTED"), assetPage.body());
+            assertFalse(Pattern.compile("action=\"/assets/impairments/" + impairmentId + "/approve\"")
+                    .matcher(assetPage.body()).find(), assetPage.body());
+
             assertEquals(302, post(client, base.resolve("/assets/" + assetId + "/depreciation"),
                     "periodStartsOn=" + inServiceOn.withDayOfMonth(1) + "&periodEndsOn=" + periodEndsOn
                             + "&idempotencyKey=asset-accept-depreciation&_csrf=" + csrf(assetPage.body())).statusCode());
@@ -2400,8 +2635,8 @@ class DistributionIT {
             assertEquals(200, review.statusCode(), review.body());
             assertTrue(review.body().contains("Disposal review"), review.body());
             assertTrue(review.body().contains("Estimated gain/loss"), review.body());
-            assertTrue(review.body().contains("EUR 1110.00"), review.body());
-            assertTrue(review.body().contains("EUR -985.00"), review.body());
+            assertTrue(review.body().contains("EUR 1018.33"), review.body());
+            assertTrue(review.body().contains("EUR -893.33"), review.body());
             assertTrue(review.body().contains("does not post to the ledger"), review.body());
             Matcher tokenMatcher = Pattern.compile("name=\"confirmationToken\"\\s+value=\"([^\"]+)\"")
                     .matcher(review.body());
@@ -3836,6 +4071,26 @@ class DistributionIT {
         Matcher matcher = CSRF.matcher(html);
         assertTrue(matcher.find(), "CSRF token missing");
         return URLEncoder.encode(matcher.group(1), StandardCharsets.UTF_8);
+    }
+
+    private static String contractField(String html, String label) {
+        Matcher matcher = Pattern.compile("(?s)<dt class=\"col-sm-3\">" + Pattern.quote(label)
+                        + "</dt>\\s*<dd class=\"col-sm-9\">([^<]*)</dd>")
+                .matcher(html);
+        assertTrue(matcher.find(), html);
+        return matcher.group(1);
+    }
+
+    private static String lifecycleHistory(String html) {
+        Matcher matcher = Pattern.compile("(?s)<h2>Lifecycle history</h2>(.*?)</section>").matcher(html);
+        assertTrue(matcher.find(), html);
+        return matcher.group(1).replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private static String persistedPreviewSection(String html) {
+        Matcher matcher = Pattern.compile("(?s)<h3>Persisted billing previews</h3>(.*?)</section>").matcher(html);
+        assertTrue(matcher.find(), html);
+        return matcher.group(1);
     }
 
     private static List<String> scenarioScores(String html) {

@@ -39,6 +39,29 @@ Print layout: `/receivables/invoices/{id}/print` (read-only, print CSS).
 Operator: Create pro forma on `/receivables`; detail badge + Convert; Post hidden
 while pro forma.
 
+## Functional-currency posting boundary
+
+New invoice postings and payment receipts must use the legal entity's
+`PlatformService` functional currency. `postInvoice` rejects a foreign-currency
+manual or Sales draft before Accounting or Sales writes; a Sales rejection
+does not advance billed quantity. Foreign drafts remain readable, and
+converting a pro forma does not bypass the currency check. Posting previews
+remain non-posting views and do not imply FX conversion. Payables does not
+provide an exchange-rate conversion or an immutable functional-currency
+snapshot for Receivables, so no conversion is inferred.
+
+`recordPayment` applies the same check only to a new payment, after resolving
+the existing entity/source-key retry. Exact retries still return the stored
+payment and journal; a rejected foreign request leaves its key available for a
+valid functional-currency request.
+
+Historical invoices and payments are not rewritten or migrated. The existing
+credit-note, debit-note, write-off and refund correction paths are deliberately
+unchanged and continue using their stored amounts; a legacy foreign-currency
+correction may therefore still flow to Accounting without conversion. This is
+an unresolved owner-policy boundary, not FX support, and should not be blocked
+without an accepted correction contract.
+
 ## Credit notes
 
 Credit notes against posted invoices cannot exceed remaining line capacity
@@ -77,8 +100,17 @@ receipt; `refundedAmount` tracks cumulative refunds. The invariant is
 `allocatedAmount + remainingAmount + refundedAmount = amount`. Unallocated
 remaining can be refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH), including after
 partial allocation; the payment screen displays original, refunded and remaining
-amounts separately. An exact `recordPayment` retry is scoped by entity and
-`sourceKey` and must match its reference, customer, currency, date and amount;
+amounts separately. The existing `allocatePayment` overload without an
+allocation reference remains intentionally additive: every valid call applies
+its amount again. The separate overload with an `allocationReference` trims
+and uppercases the key, stores an immutable entity-scoped allocation event,
+and treats only an exact payment/invoice/amount/currency retry as a no-op.
+Reusing that key for a changed payload rejects; different keys remain additive
+even when their amounts are equal. A replay remains a no-op after later
+allocations change the current balances. Historical aggregate allocation rows
+are not backfilled with invented references. An exact `recordPayment` retry is
+scoped by entity and `sourceKey` and must match its reference, customer,
+currency, date and amount;
 reusing the key with a changed reference or payload rejects. Reference matching
 is checked separately from the persisted payload hash, preserving existing hash
 formats. A successful retry returns the original payment and journal without
@@ -189,3 +221,4 @@ local teaching identities, not production authentication.
 - `V11003__receivables_pro_forma.sql` — pro forma invoice drafts
 - `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints
 - `V11005__receivables_refund_idempotency.sql` — entity-unique refund references and retry payloads
+- `V11006__receivables_payment_allocation_references.sql` — entity-unique payment allocation events

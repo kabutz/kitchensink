@@ -56,7 +56,11 @@ AI-generated educational example. Not production software.
 
 ### Workforce/Projects timesheet boundary — PROPOSED
 
-Projects time entries, when implemented, represent approved project/task allocation and project-cost/billable snapshots only; they are not attendance or payroll time. Workforce should remain authoritative for employee identity, attendance, leave and payroll hours, and may refer to a Projects allocation by explicit project/task/source IDs. No duplicate cross-module timesheet record should be created. Final signatures remain pending review of both module owners and Integration.
+See [Projects cost snapshots from approved Workforce sources](projects-workforce-cost-source-contract.md)
+for the corrected identity, approval, target, cost, reversal, replay, and
+Workflow transaction boundaries. That proposal adds no available APIs; #378
+remains blocked until the listed producers and Workflow capability are
+integrated and affected owners accept the exact contract.
 
 ### Workforce API — PROPOSED
 

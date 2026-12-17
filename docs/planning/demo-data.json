@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/25-*.md",
   "epic": {
     "id": "KS-25",
@@ -100,7 +100,9 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-002",
@@ -111,13 +113,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add 20 discoverable scenario fixtures with known outcomes",
-      "assessment": "A registered demo-data module creates repeatable SMALL master data and store scenarios. Standard and large profiles and broader financial histories are incomplete.",
+      "objective": "Verify at least 20 existing scenario links and exact expected outcomes through Standard/Large public seed APIs, including declared physical-only/non-posting limits and repeat seed. Report unmet scenario families as separate missing implementations; no manifest inflation.",
+      "assessment": "The supposedly blocking #270 is merged and current seed code declares 26 discoverable real/explicitly limited scenarios, already exceeding the request for 20. Do not add 20 duplicate fixtures. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add 20 discoverable scenario fixtures with known outcomes without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify at least 20 existing scenario links and exact expected outcomes through Standard/Large public seed APIs, including declared physical-only/non-posting limits and repeat seed. Report unmet scenario families as separate missing implementations; no manifest inflation.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +131,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:demo-data"
       ],
       "files": [
-        "erp-demo-data/src/main/java"
+        "erp-demo-data/src/main/java",
+        "erp-demo-data/src/test"
       ],
       "acceptance": [
-        "Observable behavior for add 20 discoverable scenario fixtures with known outcomes is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify at least 20 existing scenario links and exact expected outcomes through Standard/Large public seed APIs, including declared physical-only/non-posting limits and repeat seed. Report unmet scenario families as separate missing implementations; no manifest inflation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add 20 discoverable scenario fixtures with known outcomes: positive, negative, duplicate and boundary behavior",
@@ -151,12 +151,16 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-003",
@@ -167,13 +171,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish repeat-seed, restart and rollback safety",
-      "assessment": "A registered demo-data module creates repeatable SMALL master data and store scenarios. Standard and large profiles and broader financial histories are incomplete.",
+      "objective": "Add separately named seed atomicity/replay/restart regressions, including failed audit rollback and conflicting profile/date. Keep scenario count and production seeding behavior unchanged absent a demonstrated defect.",
+      "assessment": "#270 is integrated; Standard/Large public seed and context-restart tests exist. No pending PR changes Demo Data. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish repeat-seed, restart and rollback safety without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Add separately named seed atomicity/replay/restart regressions, including failed audit rollback and conflicting profile/date. Keep scenario count and production seeding behavior unchanged absent a demonstrated defect.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +189,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:demo-data"
       ],
       "files": [
-        "erp-demo-data/src/main/java"
+        "erp-demo-data/src/main/java",
+        "erp-demo-data/src/test"
       ],
       "acceptance": [
-        "Observable behavior for finish repeat-seed, restart and rollback safety is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Add separately named seed atomicity/replay/restart regressions, including failed audit rollback and conflicting profile/date. Keep scenario count and production seeding behavior unchanged absent a demonstrated defect.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish repeat-seed, restart and rollback safety: positive, negative, duplicate and boundary behavior",
@@ -207,12 +209,16 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-004",
@@ -223,13 +229,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Publish demo data summary and reset controls",
-      "assessment": "A registered demo-data module creates repeatable SMALL master data and store scenarios. Standard and large profiles and broader financial histories are incomplete.",
+      "objective": "Complete real seed summary/recorded fingerprint/count/status display and operator instructions linking the existing approved local reset process. No web database delete/reset endpoint, automatic reset or invented global reconciliation. Test empty/seeded/denied views.",
+      "assessment": "#270 is merged and DemoDataService.current/seed plus explicit local reset scripts exist. UI/read summary can use these actual records. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete publish demo data summary and reset controls without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Complete real seed summary/recorded fingerprint/count/status display and operator instructions linking the existing approved local reset process. No web database delete/reset endpoint, automatic reset or invented global reconciliation. Test empty/seeded/denied views.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +247,19 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:demo-data"
       ],
       "files": [
-        "erp-demo-data/src/main/java"
+        "erp-demo-data/src/main/java",
+        "erp-demo-data/src/main/resources",
+        "scripts/reset-demo.sh"
       ],
       "acceptance": [
-        "Observable behavior for publish demo data summary and reset controls is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Complete real seed summary/recorded fingerprint/count/status display and operator instructions linking the existing approved local reset process. No web database delete/reset endpoint, automatic reset or invented global reconciliation. Test empty/seeded/denied views.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Publish demo data summary and reset controls: positive, negative, duplicate and boundary behavior",
@@ -268,7 +273,11 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-25-005",
@@ -279,13 +288,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify reconciled stock, ledger and reports",
-      "assessment": "A registered demo-data module creates repeatable SMALL master data and store scenarios. Standard and large profiles and broader financial histories are incomplete.",
+      "objective": "Retain actual stock/ledger/report reconciliation, depending on real stock-cost and Reporting producers. Do not substitute seed counts or physical valuation for posted control balances.",
+      "assessment": "Demo fixture overlap #270 is obsolete, but physical-only demo movements still lack matching journals and no Reporting/Workflow implementation exists. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify reconciled stock, ledger and reports without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain actual stock/ledger/report reconciliation, depending on real stock-cost and Reporting producers. Do not substitute seed counts or physical valuation for posted control balances.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -299,18 +306,18 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:demo-data"
       ],
       "files": [
-        "erp-demo-data/src/main/java"
+        "erp-demo-data/src/main/java",
+        "docs/financial-postings.md"
       ],
       "acceptance": [
-        "Observable behavior for verify reconciled stock, ledger and reports is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain actual stock/ledger/report reconciliation, depending on real stock-cost and Reporting producers. Do not substitute seed counts or physical valuation for posted control balances.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify reconciled stock, ledger and reports: positive, negative, duplicate and boundary behavior",
@@ -319,12 +326,25 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 340,
-        "tests": 480,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "Demo fixture overlap #270 is obsolete, but physical-only demo movements still lack matching journals and no Reporting/Workflow implementation exists."
+      ],
+      "kind": "test",
+      "external_depends_on": [
+        "KS-23-003",
+        "KS-24-001"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        209,
+        216
+      ]
     }
   ]
 }

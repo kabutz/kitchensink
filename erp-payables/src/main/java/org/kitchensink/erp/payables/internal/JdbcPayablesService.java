@@ -153,7 +153,7 @@ public final class JdbcPayablesService implements PayablesService {
                 + nullSafe(line.receiptLineNumber())).toList());
         Long existing = existingInvoiceBySourceKey(entityId, key);
         if (existing != null) {
-            return requireIdenticalInvoicePayload(entityId, existing, hash);
+            return requireIdenticalInvoicePayload(entityId, existing, hash, ref);
         }
         CrmAccount supplier = supplierAccount(actor, entityId, supplierAccountId);
         if (procurement.supplierBlocked(actor, entityId, supplierAccountId)) {
@@ -433,6 +433,7 @@ public final class JdbcPayablesService implements PayablesService {
         if (invoice.matchStatus() != PayableMatchStatus.MATCHED) {
             throw new IllegalArgumentException("Only matched invoices can be posted.");
         }
+        requireFunctionalCurrency(actor, entityId, invoice.currency());
         AccountingAccount inputVat = accounting.requireMappedAccount(actor, entityId, AccountRole.INPUT_VAT);
         AccountingAccount expense = accounting.requireMappedAccount(actor, entityId, AccountRole.EXPENSE);
         AccountingAccount ap = accounting.requireMappedAccount(actor, entityId, AccountRole.ACCOUNTS_PAYABLE);
@@ -545,10 +546,11 @@ public final class JdbcPayablesService implements PayablesService {
                         + "AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
         if (existing != null) {
-            String existingHash = jdbc.queryForObject(
-                    "SELECT payload_hash FROM payables_credit_note WHERE entity_id = ? AND id = ?",
-                    String.class, entityId, existing);
-            if (hash.equals(existingHash)) {
+            StoredPayload existingPayload = jdbc.queryForObject(
+                    "SELECT payload_hash, reference FROM payables_credit_note WHERE entity_id = ? AND id = ?",
+                    (rs, row) -> new StoredPayload(rs.getString("payload_hash"), rs.getString("reference")),
+                    entityId, existing);
+            if (hash.equals(existingPayload.hash()) && ref.equals(existingPayload.reference())) {
                 return existing;
             }
             throw new IllegalArgumentException(
@@ -774,6 +776,7 @@ public final class JdbcPayablesService implements PayablesService {
             throw new IllegalArgumentException(
                     "Payment source key already used with a different payload.");
         }
+        requireFunctionalCurrency(actor, entityId, curr);
         CrmAccount supplier = supplierAccount(actor, entityId, supplierAccountId);
         AccountingAccount ap = accounting.requireMappedAccount(actor, entityId, AccountRole.ACCOUNTS_PAYABLE);
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
@@ -1096,7 +1099,7 @@ public final class JdbcPayablesService implements PayablesService {
                 + decimal(line.netAmount()) + ":" + value(line.taxCategoryCode())).toList());
         Long existing = existingInvoiceBySourceKey(entityId, key);
         if (existing != null) {
-            return requireIdenticalInvoicePayload(entityId, existing, hash);
+            return requireIdenticalInvoicePayload(entityId, existing, hash, ref);
         }
         CrmAccount supplier = supplierAccount(actor, entityId, supplierId);
         if (procurement.supplierBlocked(actor, entityId, supplierId)) {
@@ -1734,11 +1737,12 @@ public final class JdbcPayablesService implements PayablesService {
                 (rs, row) -> rs.getLong(1), entityId, sourceKey).stream().findFirst().orElse(null);
     }
 
-    private long requireIdenticalInvoicePayload(long entityId, long existingId, String hash) {
-        String existingHash = jdbc.queryForObject(
-                "SELECT payload_hash FROM payables_invoice WHERE entity_id = ? AND id = ?",
-                String.class, entityId, existingId);
-        if (hash.equals(existingHash)) {
+    private long requireIdenticalInvoicePayload(long entityId, long existingId, String hash, String reference) {
+        StoredPayload existingPayload = jdbc.queryForObject(
+                "SELECT payload_hash, reference FROM payables_invoice WHERE entity_id = ? AND id = ?",
+                (rs, row) -> new StoredPayload(rs.getString("payload_hash"), rs.getString("reference")),
+                entityId, existingId);
+        if (hash.equals(existingPayload.hash()) && reference.equals(existingPayload.reference())) {
             return existingId;
         }
         throw new IllegalArgumentException(
@@ -1932,6 +1936,14 @@ public final class JdbcPayablesService implements PayablesService {
         return normalized;
     }
 
+    private void requireFunctionalCurrency(Actor actor, long entityId, String transactionCurrency) {
+        String functionalCurrency = platform.legalEntity(actor, entityId).currency();
+        if (!functionalCurrency.equals(transactionCurrency)) {
+            throw new IllegalArgumentException("Payables postings require the entity functional currency "
+                    + functionalCurrency + "; conversion from " + transactionCurrency + " is not supported.");
+        }
+    }
+
     private String required(String value, int max, String label) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(label + " is required.");
@@ -2006,4 +2018,6 @@ public final class JdbcPayablesService implements PayablesService {
                                    String description, BigDecimal quantity, BigDecimal unitPrice,
                                    String taxCategory, BigDecimal taxRate, boolean taxInclusive,
                                    LineAmounts amounts) {}
+
+    private record StoredPayload(String hash, String reference) {}
 }

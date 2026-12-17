@@ -17,7 +17,9 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft sales-sourced invoice from billable order quantities.
-     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     * The invoice inherits the Sales order currency; posting is allowed only when it matches the
+     * entity's functional currency. Idempotent on entity + sourceKey for an identical payload,
+     * including the reference.
      */
     long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
                             long salesOrderId, LocalDate invoiceDate,
@@ -25,7 +27,8 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
-     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     * A foreign-currency draft may be retained, but posting requires the entity's functional
+     * currency. Idempotent on entity + sourceKey for an identical payload, including the reference.
      */
     long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                              long crmAccountId, String currency, LocalDate invoiceDate,
@@ -57,7 +60,9 @@ public interface ReceivablesService {
     /**
      * Posts a draft invoice to the GL (Dr AR / Cr REVENUE / Cr OUTPUT_VAT), records Sales
      * invoiced quantities for sales lines, sets due date from payment terms, and freezes the document.
-     * Rejects while {@code proForma=true}; convert first.
+     * Rejects while {@code proForma=true}; convert first. Also rejects when invoice currency differs
+     * from the owning entity's functional currency; no implicit FX conversion occurs, and a rejected
+     * invoice, its history, Accounting journals and Sales billed quantities remain unchanged.
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -137,7 +142,9 @@ public interface ReceivablesService {
     /**
      * Creates and posts a customer payment receipt atomically (Dr CASH / Cr AR).
      * Status starts UNALLOCATED with remaining equal to amount. Idempotent on entity + sourceKey
-     * for an exact retry including the reference; conflicting retries reject.
+     * for an exact retry including the reference; conflicting retries reject. A new payment must
+     * use the entity's functional currency. Exact persisted retries are resolved before this check;
+     * no implicit FX conversion occurs.
      */
     long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
                        long crmAccountId, BigDecimal amount, String currency, LocalDate paymentDate);
@@ -151,9 +158,28 @@ public interface ReceivablesService {
 
     /**
      * Allocates part or all of a payment's remaining amount to a posted invoice open balance.
-     * Partial allocations are allowed; over-allocation is rejected.
+     * Partial allocations are allowed; over-allocation is rejected. Every call applies its
+     * amount, including repeated calls with the same arguments.
      */
     void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId, BigDecimal amount);
+
+    /**
+     * Allocates part or all of a payment's remaining amount using an entity-scoped retry reference.
+     * The reference is trimmed and uppercased with {@link java.util.Locale#ROOT}; exact retries are
+     * no-ops, while reusing the reference with another payment, invoice, amount or currency rejects.
+     * Distinct references remain additive, including when their amounts are equal.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param paymentId posted payment receipt
+     * @param invoiceId posted invoice to allocate against
+     * @param allocationReference entity-scoped idempotency reference
+     * @param amount positive allocation amount with at most two decimals
+     * @throws IllegalArgumentException for invalid references, conflicting retries, invalid
+     *                                  invoice/payment relationships, or exceeded balances
+     * @throws SecurityException if the actor cannot write to the entity
+     */
+    void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId,
+                         String allocationReference, BigDecimal amount);
 
     /**
      * Refunds unallocated payment remaining by posting Dr AR / Cr CASH. The entity-scoped

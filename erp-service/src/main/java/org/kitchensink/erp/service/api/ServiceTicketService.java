@@ -5,7 +5,7 @@ package org.kitchensink.erp.service.api;
 import java.time.Instant;
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Entity-scoped diagnostic ticket persistence, history and SLA monitoring without stock/billing effects. */
+/** Entity-scoped Service ticket persistence, history, completion and SLA monitoring. */
 public interface ServiceTicketService {
     /** Opens a ticket for a registered asset and snapshots warranty and evidenced SLA terms.
      * @param actor administrator opening the ticket
@@ -47,6 +47,17 @@ public interface ServiceTicketService {
      * @throws SecurityException when the actor is not an administrator
      */
     ServiceTicket transition(Actor actor, long entityId, long ticketId, ServiceTicketTransitionRequest request);
+
+    /** Completes a ticket with parts only after the referenced immutable Service work source exists.
+     * @param actor administrator completing the ticket
+     * @param entityId owning legal entity
+     * @param ticketId ticket to complete
+     * @param billableWorkId persisted Service billable-work source proving completion and part lineage
+     * @return ticket after the guarded completion event
+     * @throws IllegalArgumentException for missing evidence, changed state or foreign ticket/source
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    ServiceTicket completeWithParts(Actor actor, long entityId, long ticketId, long billableWorkId);
 
     /** Appends an idempotent work note without changing ticket state.
      * @param actor administrator recording the note

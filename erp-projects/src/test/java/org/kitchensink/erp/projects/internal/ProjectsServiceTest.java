@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -301,6 +302,13 @@ class ProjectsServiceTest {
                 entityId, projectId, secondMilestone, previewKey));
         assertEquals(1, projects.billingPreviews(ADMIN, entityId, projectId, 0, 10).entries().size());
         assertTrue(acceptedInRolledBackTransaction[0] != null);
+        assertThrows(SecurityException.class, () -> projects.createMilestoneBillingPreview(VIEWER,
+                entityId, projectId, milestoneId, "viewer-preview:" + UUID.randomUUID()));
+        long otherEntityId = newEntity();
+        long otherProjectId = createProject(otherEntityId, reference("PRJ"), "preview-entity:" + UUID.randomUUID());
+        assertTrue(projects.billingPreviews(ADMIN, otherEntityId, otherProjectId, 0, 10).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> projects.billingPreviews(ADMIN,
+                otherEntityId, projectId, 0, 10));
     }
 
     @Test
@@ -369,6 +377,13 @@ class ProjectsServiceTest {
         assertEquals(new BigDecimal("950.00"), initial.acceptedMilestoneAmount());
         assertEquals(new BigDecimal("430.00"), initial.estimatedMargin());
         assertEquals(2, initial.snapshotCount());
+        long otherEntityId = newEntity();
+        long otherProjectId = createProject(otherEntityId, reference("PRJ"), "cost-entity:" + UUID.randomUUID());
+        assertThrows(IllegalArgumentException.class, () -> projects.costSummary(ADMIN, otherEntityId, projectId));
+        var otherSummary = projects.costSummary(ADMIN, otherEntityId, otherProjectId);
+        assertEquals(new BigDecimal("0.00"), otherSummary.approvedCostAmount());
+        assertEquals(new BigDecimal("0.00"), otherSummary.acceptedMilestoneAmount());
+        assertEquals(new BigDecimal("0.00"), otherSummary.estimatedMargin());
 
         String correctionKey = "expense-correction:" + UUID.randomUUID();
         ProjectCostSnapshot correction = projects.recordApprovedCostCorrection(ADMIN, entityId, projectId,
@@ -833,16 +848,35 @@ class ProjectsServiceTest {
     void projectDetailRendersTaskAndMilestoneWorkflow() throws Exception {
         long entityId = newEntity();
         long projectId = createProject(entityId, reference("PRJ"), "detail:" + UUID.randomUUID());
-        task(entityId, projectId, START, START.plusDays(1));
-        projects.createMilestone(ADMIN, entityId, projectId, reference("MIL"),
-                "Fictional detail milestone", START.plusDays(2), BigDecimal.ONE);
+        long taskId = task(entityId, projectId, START, START.plusDays(1));
+        projects.changeTaskStatus(ADMIN, entityId, projectId, taskId, ProjectTaskStatus.IN_PROGRESS);
+        projects.changeTaskStatus(ADMIN, entityId, projectId, taskId, ProjectTaskStatus.COMPLETE);
+        long milestoneId = projects.createMilestone(ADMIN, entityId, projectId, reference("MIL"),
+                "Fictional detail milestone", START.plusDays(2), new BigDecimal("950.00"));
+        projects.linkMilestoneTask(ADMIN, entityId, projectId, milestoneId, taskId);
+        projects.acceptMilestone(ADMIN, entityId, projectId, milestoneId, START.plusDays(3),
+                "Fictional acceptance", "detail-accept:" + UUID.randomUUID());
+        projects.createMilestoneBillingPreview(ADMIN, entityId, projectId, milestoneId,
+                "detail-preview:" + UUID.randomUUID());
+        projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, null, 901, 1,
+                "WFEX-DETAIL-901", "TRAVEL", START.plusDays(2), new BigDecimal("500.00"), "EUR",
+                "WF-APP-DETAIL-901", "ADMIN-EDU", "detail-cost:" + UUID.randomUUID());
 
         mvc.perform(get("/projects/{id}", projectId).sessionAttr("persona", "admin")
                         .sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects/detail"))
                 .andExpect(content().string(containsString("Task resource allocation")))
-                .andExpect(content().string(containsString("Project change requests")));
+                .andExpect(content().string(containsString("Project change requests")))
+                .andExpect(content().string(containsString("Billing eligibility snapshots")))
+                .andExpect(content().string(containsString("EUR 500.00")))
+                .andExpect(content().string(containsString("EUR 950.00")))
+                .andExpect(content().string(containsString("EUR 450.00")));
+        mvc.perform(get("/projects/{id}", projectId).sessionAttr("persona", "viewer")
+                        .sessionAttr("entityId", entityId))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Estimated margin"))))
+                .andExpect(content().string(not(containsString("Approved cost"))));
     }
 
     @Test

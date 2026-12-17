@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "772bd1a4362bd20c0939d1e8b13c287d708f0564",
   "spec": "specs/26-*.md",
   "epic": {
     "id": "KS-26",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add lead-to-cash and purchase-to-pay acceptance journeys",
-      "assessment": "Acceptance tests cover many modules independently, but the full 10-scenario HTTP and financial reconciliation suite is incomplete.",
+      "objective": "Independently test current Sales/Fulfillment/AR and PO/Payables commercial partial/retry/permission behavior using real APIs and exact AR/AP balances. Use separately named QA tests, not shared DistributionIT edits. Full COGS/accrual/bank/failure reconciliation remains KS-REC-031.",
+      "assessment": "The gate requiring every audited module journey is overbroad. Commercial public APIs and actual AR/AP posting exist; physical COGS/accrual completeness is a separate unavailable workflow. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add lead-to-cash and purchase-to-pay acceptance journeys without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Independently test current Sales/Fulfillment/AR and PO/Payables commercial partial/retry/permission behavior using real APIs and exact AR/AP balances. Use separately named QA tests, not shared DistributionIT edits. Full COGS/accrual/bank/failure reconciliation remains KS-REC-031.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,19 @@
       ],
       "role": "03",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:acceptance-tests"
       ],
       "files": [
-        "erp-acceptance-tests/src/main/java"
+        "erp-acceptance-tests/src/test",
+        "erp-sales/src/main/java",
+        "erp-payables/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for add lead-to-cash and purchase-to-pay acceptance journeys is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Independently test current Sales/Fulfillment/AR and PO/Payables commercial partial/retry/permission behavior using real APIs and exact AR/AP balances. Use separately named QA tests, not shared DistributionIT edits. Full COGS/accrual/bank/failure reconciliation remains KS-REC-031.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add lead-to-cash and purchase-to-pay acceptance journeys: positive, negative, duplicate and boundary behavior",
@@ -95,14 +94,16 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 180,
-        "tests": 320,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
       "depends_on": [],
-      "gates": [
-        "Every audited module journey published and integrated on master"
-      ]
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-26-002",
@@ -113,13 +114,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add manufacturing, quality and service acceptance journeys",
-      "assessment": "Acceptance tests cover many modules independently, but the full 10-scenario HTTP and financial reconciliation suite is incomplete.",
+      "objective": "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
+      "assessment": "Part consumption #382 is integrated, but full manufacturing WIP/stock-ledger and Service invoicing are still absent. The full journey additionally requires actual stock-cost completion #209 and Service source/invoice #399/#400/#401, not just ticket/RMA/covered-charge calculations.",
       "requirements": [
-        "Complete add manufacturing, quality and service acceptance journeys without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -133,18 +131,18 @@
       ],
       "role": "03",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:acceptance-tests"
       ],
       "files": [
-        "erp-acceptance-tests/src/main/java"
+        "docs/agents/manufacturing/quality-recall-contract.md",
+        "erp-service/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for add manufacturing, quality and service acceptance journeys is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Retain the full production-quality-service journey with actual quantities/WIP/customer trace and real technicians/parts integration; independent current Service QA is KS-REC-028.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add manufacturing, quality and service acceptance journeys: positive, negative, duplicate and boundary behavior",
@@ -153,13 +151,32 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
+        "production": 0,
         "tests": 360,
         "docs": 45
       },
       "depends_on": [],
       "gates": [
-        "Every audited module journey published and integrated on master"
+        "Part consumption #382 is integrated, but full manufacturing WIP/stock-ledger and Service invoicing are still absent. The full journey additionally requires actual stock-cost completion #209 and Service source/invoice #399/#400/#401, not just ticket/RMA/covered-charge calculations."
+      ],
+      "kind": "test",
+      "external_depends_on": [
+        "KS-15-002",
+        "KS-15-004",
+        "KS-16-002",
+        "KS-23-003",
+        "KS-REC-017",
+        "KS-REC-047"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        160,
+        162,
+        168,
+        209,
+        377,
+        401
       ]
     },
     {
@@ -171,13 +188,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add storefront, project, subscription and asset journeys",
-      "assessment": "Acceptance tests cover many modules independently, but the full 10-scenario HTTP and financial reconciliation suite is incomplete.",
+      "objective": "Test current checkout simulation, imported project snapshots, anchored subscription renewal/cancellation and asset register previews through real public services with exact boundaries and file reload. No active #177 implementation edits. Full paid/refund/proration/capitalization journey remains KS-REC-032.",
+      "assessment": "Commercial/Spring acceptance reads from #389 are now integrated, but Projects/Assets/Storefront/Subscriptions public reads required by this bounded non-posting QA scope still need an explicitly owned harness change. Integration owns that precise POM/JPMS edit and coordinated graph row; future financial workflows are not prerequisites.",
       "requirements": [
-        "Complete add storefront, project, subscription and asset journeys without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Test current checkout simulation, imported project snapshots, anchored subscription renewal/cancellation and asset register previews through real public services with exact boundaries and file reload. No active #177 implementation edits. Full paid/refund/proration/capitalization journey remains KS-REC-032.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -191,18 +206,18 @@
       ],
       "role": "03",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:acceptance-tests"
       ],
       "files": [
-        "erp-acceptance-tests/src/main/java"
+        "erp-acceptance-tests/src/test",
+        "specs/26-end-to-end.md"
       ],
       "acceptance": [
-        "Observable behavior for add storefront, project, subscription and asset journeys is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Test current checkout simulation, imported project snapshots, anchored subscription renewal/cancellation and asset register previews through real public services with exact boundaries and file reload. No active #177 implementation edits. Full paid/refund/proration/capitalization journey remains KS-REC-032.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add storefront, project, subscription and asset journeys: positive, negative, duplicate and boundary behavior",
@@ -211,13 +226,20 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": [
-        "Every audited module journey published and integrated on master"
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [
+        "KS-REC-073"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        479
       ]
     },
     {
@@ -229,13 +251,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add FX, intercompany, close and failure/recovery journeys",
-      "assessment": "Acceptance tests cover many modules independently, but the full 10-scenario HTTP and financial reconciliation suite is incomplete.",
+      "objective": "Independently verify FX settlement, balanced consolidation/elimination and closed-period rejection/open-period reversal through actual public APIs with exact functional currency and entity checks. Missing stock+journal fault-injection remains KS-REC-031.",
+      "assessment": "The integrated harness from #389 contains Accounting and Spring reads; Treasury remains a missing direct read. Integration owns the bounded harness extension. Statement CSV PR #291 is not a transfer/consolidation API dependency; no duplicate implementation or unauthorized module edit is required.",
       "requirements": [
-        "Complete add fx, intercompany, close and failure/recovery journeys without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Independently verify FX settlement, balanced consolidation/elimination and closed-period rejection/open-period reversal through actual public APIs with exact functional currency and entity checks. Missing stock+journal fault-injection remains KS-REC-031.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -249,18 +269,19 @@
       ],
       "role": "03",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:acceptance-tests"
       ],
       "files": [
-        "erp-acceptance-tests/src/main/java"
+        "erp-accounting/src/main/java",
+        "erp-treasury/src/main/java",
+        "erp-acceptance-tests/src/test"
       ],
       "acceptance": [
-        "Observable behavior for add fx, intercompany, close and failure/recovery journeys is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Independently verify FX settlement, balanced consolidation/elimination and closed-period rejection/open-period reversal through actual public APIs with exact functional currency and entity checks. Missing stock+journal fault-injection remains KS-REC-031.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add FX, intercompany, close and failure/recovery journeys: positive, negative, duplicate and boundary behavior",
@@ -269,13 +290,20 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": [
-        "Every audited module journey published and integrated on master"
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [
+        "KS-REC-073"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        479
       ]
     },
     {
@@ -287,13 +315,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Publish acceptance and reconciliation matrices",
-      "assessment": "Acceptance tests cover many modules independently, but the full 10-scenario HTTP and financial reconciliation suite is incomplete.",
+      "objective": "Update docs/acceptance-matrix.md and docs/reconciliation-guide.md with exact source SHA/test links, observed passes/failures/unrun cases and the new blocking leaves. This is current evidence, not a final all-green release assertion.",
+      "assessment": "A reconciliation matrix must describe incomplete work honestly; waiting for every journey prevents the tracking deliverable itself. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete publish acceptance and reconciliation matrices without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Update docs/acceptance-matrix.md and docs/reconciliation-guide.md with exact source SHA/test links, observed passes/failures/unrun cases and the new blocking leaves. This is current evidence, not a final all-green release assertion.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -307,18 +333,18 @@
       ],
       "role": "03",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:acceptance-tests"
       ],
       "files": [
-        "erp-acceptance-tests/src/main/java"
+        "docs/acceptance-matrix.md",
+        "docs/reconciliation-guide.md"
       ],
       "acceptance": [
-        "Observable behavior for publish acceptance and reconciliation matrices is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Update docs/acceptance-matrix.md and docs/reconciliation-guide.md with exact source SHA/test links, observed passes/failures/unrun cases and the new blocking leaves. This is current evidence, not a final all-green release assertion.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Publish acceptance and reconciliation matrices: positive, negative, duplicate and boundary behavior",
@@ -327,14 +353,16 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 340,
-        "tests": 480,
-        "docs": 35
+        "production": 0,
+        "tests": 0,
+        "docs": 80
       },
       "depends_on": [],
-      "gates": [
-        "Every audited module journey published and integrated on master"
-      ]
+      "gates": [],
+      "kind": "documentation",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     }
   ]
 }

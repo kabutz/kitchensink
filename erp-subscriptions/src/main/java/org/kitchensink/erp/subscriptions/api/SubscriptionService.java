@@ -145,6 +145,19 @@ public interface SubscriptionService {
                                                                        String text, int page, int size);
 
     /**
+     * Resolves one persisted renewal preview to a stable, read-only billing source.
+     * The preview remains PREVIEW; this operation does not infer tax, create an invoice, or consume the preview.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @param previewId persisted preview identifier
+     * @return the preview snapshot, contract customer account ID, and stable source key
+     * @throws IllegalArgumentException if the preview does not belong to the requested entity
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    SubscriptionBillingSource resolveBillingSource(Actor actor, long entityId, long previewId);
+
+    /**
      * Reads usage readings for one contract and service period.
      */
     List<SubscriptionUsage> usage(Actor actor, long entityId, long contractId, LocalDate periodStart);

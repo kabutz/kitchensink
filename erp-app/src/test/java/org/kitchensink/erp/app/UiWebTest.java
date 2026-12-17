@@ -33,10 +33,13 @@ class UiWebTest {
 
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("Executive Dashboard"));
-        assertTrue(response.body().contains("A current view of your business"));
+        assertTrue(response.body().contains("An entity-scoped ledger snapshot"));
         assertFalse(response.body().contains("A real-time view"));
+        assertTrue(response.body().contains("Profit and loss net result"));
+        assertTrue(response.body().contains("Balance check"));
         assertTrue(response.body().contains("Not available"));
-        assertTrue(response.body().contains("No reporting data is available"));
+        assertFalse(response.body().contains("No reporting data is available"));
+        assertFalse(response.body().contains("Revenue YTD"));
         assertFalse(response.body().contains("12,846,320"));
         assertFalse(response.body().contains("Storefront unavailable"));
         assertTrue(response.body().contains("href=\"/storefront\""));
@@ -116,6 +119,30 @@ class UiWebTest {
         assertTrue(response.body().contains("/kitchensink/css/ks-module-pages.css"));
         assertTrue(response.body().contains("aria-label=\"Main navigation\""));
         assertTrue(response.body().contains("/crm/accounts"));
+    }
+
+    @Test
+    void servicePagesRenderInTheCanonicalApplication() throws Exception {
+        for (String[] page : new String[][] {
+                {"/service/assets", "Installed equipment"},
+                {"/service/tickets", "Service Desk"},
+                {"/service/rmas", "Service returns (RMA)"},
+                {"/service/maintenance", "Preventive maintenance"}
+        }) {
+            Response response = get(page[0]);
+
+            assertEquals(200, response.statusCode(), page[0]);
+            assertTrue(response.body().contains("<h1>" + page[1] + "</h1>"), page[0]);
+        }
+    }
+
+    @Test
+    void sharedNavigationToggleDeclaresItsControlledSidebarAndInitialState() throws Exception {
+        Response response = get("/dashboard");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("aria-controls=\"ks-sidebar\""));
+        assertTrue(response.body().contains("aria-expanded=\"true\""));
     }
 
     @Test

@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/30-*.md",
   "epic": {
     "id": "KS-30",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete shared shell, sidebar, topbar and footer fragments",
-      "assessment": "A shared platform shell is incomplete and feature templates vary. UI work must show real public-service data and preserve module ownership.",
+      "objective": "Complete the UI-owned sidebar accessible state and actual keyboard/viewport validation, preserving footer AGPL/source notice. No domain logic or shared global-status change.",
+      "assessment": "Licensing hold #304 is delivered; footer source notice exists. Recover the published partial #251 checkpoint rather than duplicate it. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete shared shell, sidebar, topbar and footer fragments without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Complete the UI-owned sidebar accessible state and actual keyboard/viewport validation, preserving footer AGPL/source notice. No domain logic or shared global-status change.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,19 @@
       ],
       "role": "02",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Resume existing draft PR/branch; never create a duplicate."
       ],
       "modules": [
         "module:ui"
       ],
       "files": [
-        "erp-ui/src/main/java"
+        "erp-platform/src/main/resources",
+        "erp-app/src/test",
+        "docs/ui-testing.md"
       ],
       "acceptance": [
-        "Observable behavior for complete shared shell, sidebar, topbar and footer fragments is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Complete the UI-owned sidebar accessible state and actual keyboard/viewport validation, preserving footer AGPL/source notice. No domain logic or shared global-status change.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete shared shell, sidebar, topbar and footer fragments: positive, negative, duplicate and boundary behavior",
@@ -100,7 +99,11 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-30-002",
@@ -111,13 +114,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add real executive dashboard and unavailable-state handling",
-      "assessment": "A shared platform shell is incomplete and feature templates vary. UI work must show real public-service data and preserve module ownership.",
+      "objective": "Implement a precisely bounded ledger panel using actual financialDashboard after query and Core registration; retain other KPIs unavailable until their owner contracts exist. No fabricated numbers.",
+      "assessment": "No ReportingService is integrated. Seven current dashboard cards honestly report unavailable; inventing values would be incorrect. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add real executive dashboard and unavailable-state handling without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Implement a precisely bounded ledger panel using actual financialDashboard after query and Core registration; retain other KPIs unavailable until their owner contracts exist. No fabricated numbers.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +132,18 @@
       ],
       "role": "02",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:ui"
       ],
       "files": [
-        "erp-ui/src/main/java"
+        "docs/agents/integration/reporting-ledger-dashboard-contract.md",
+        "erp-app/src/main/resources/META-INF/kitchensink/templates/app/dashboard.html"
       ],
       "acceptance": [
-        "Observable behavior for add real executive dashboard and unavailable-state handling is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Implement a precisely bounded ledger panel using actual financialDashboard after query and Core registration; retain other KPIs unavailable until their owner contracts exist. No fabricated numbers.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add real executive dashboard and unavailable-state handling: positive, negative, duplicate and boundary behavior",
@@ -156,7 +157,20 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [
+        "No ReportingService is integrated. Seven current dashboard cards honestly report unavailable; inventing values would be incorrect."
+      ],
+      "kind": "implementation",
+      "external_depends_on": [
+        "KS-24-001",
+        "KS-REC-015"
+      ],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": [
+        216,
+        360
+      ]
     },
     {
       "id": "KS-30-003",
@@ -167,13 +181,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Standardize tables, forms, pagination and status components",
-      "assessment": "A shared platform shell is incomplete and feature templates vary. UI work must show real public-service data and preserve module ownership.",
+      "objective": "Verify fieldErrors, server-URL pagination and statusBadge allowlist/fallback with a separately named component rendering test, including escaping, empty/errors, previous/next/terminal states. Modify only a proven UI-owned fragment defect. No generic table engine or domain behavior.",
+      "assessment": "The named shared fragments already exist; the old erp-ui path and persisted-business criteria were wrong. Their rendering contracts are stable and independently testable. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete standardize tables, forms, pagination and status components without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify fieldErrors, server-URL pagination and statusBadge allowlist/fallback with a separately named component rendering test, including escaping, empty/errors, previous/next/terminal states. Modify only a proven UI-owned fragment defect. No generic table engine or domain behavior.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +199,18 @@
       ],
       "role": "02",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:ui"
       ],
       "files": [
-        "erp-ui/src/main/java"
+        "erp-platform/src/main/resources/META-INF/kitchensink/templates/platform/fragments/components.html",
+        "docs/ui-design-system.md"
       ],
       "acceptance": [
-        "Observable behavior for standardize tables, forms, pagination and status components is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify fieldErrors, server-URL pagination and statusBadge allowlist/fallback with a separately named component rendering test, including escaping, empty/errors, previous/next/terminal states. Modify only a proven UI-owned fragment defect. No generic table engine or domain behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Standardize tables, forms, pagination and status components: positive, negative, duplicate and boundary behavior",
@@ -207,12 +219,16 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-30-004",
@@ -223,13 +239,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete accessible navigation and responsive data workbenches",
-      "assessment": "A shared platform shell is incomplete and feature templates vary. UI work must show real public-service data and preserve module ownership.",
+      "objective": "Audit /dashboard, /crm/accounts, /catalog and /inventory at 360/768/1024/1440 widths with keyboard/focus/labels/overflow and no-JS fallback. Record actual observed evidence in a dedicated UI workbench report; route domain-template defects to owners and leave #251 shell edits isolated.",
+      "assessment": "Shared navigation/table CSS and named registered routes exist; independent browser investigation needs no new backend or future-module handoff. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete accessible navigation and responsive data workbenches without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Audit /dashboard, /crm/accounts, /catalog and /inventory at 360/768/1024/1440 widths with keyboard/focus/labels/overflow and no-JS fallback. Record actual observed evidence in a dedicated UI workbench report; route domain-template defects to owners and leave #251 shell edits isolated.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +257,18 @@
       ],
       "role": "02",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:ui"
       ],
       "files": [
-        "erp-ui/src/main/java"
+        "erp-platform/src/main/resources",
+        "docs/ui-testing.md"
       ],
       "acceptance": [
-        "Observable behavior for complete accessible navigation and responsive data workbenches is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Audit /dashboard, /crm/accounts, /catalog and /inventory at 360/768/1024/1440 widths with keyboard/focus/labels/overflow and no-JS fallback. Record actual observed evidence in a dedicated UI workbench report; route domain-template defects to owners and leave #251 shell edits isolated.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete accessible navigation and responsive data workbenches: positive, negative, duplicate and boundary behavior",
@@ -263,12 +277,17 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-30-005",
@@ -323,7 +342,9 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     }
   ]
 }

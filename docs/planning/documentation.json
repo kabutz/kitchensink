@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/27-*.md",
   "epic": {
     "id": "KS-27",
@@ -100,7 +100,9 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-27-002",
@@ -111,13 +113,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish operator and developer module documentation",
-      "assessment": "Build and module documentation exist partially. A repeatable baseline manifest, aggregate Javadoc and final release hardening remain.",
+      "objective": "Audit/update Integration-owned operator/developer/acceptance guidance against current registered modules, exact launch commands and unresolved limitations. Do not create erp-documentation or edit another owner/global status; code doclint fixes route to owners.",
+      "assessment": "Documentation PR #281 is merged. Core global-status ownership is not a runtime dependency and the old Risk inline-tag failure is absent from current source. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish operator and developer module documentation without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Audit/update Integration-owned operator/developer/acceptance guidance against current registered modules, exact launch commands and unresolved limitations. Do not create erp-documentation or edit another owner/global status; code doclint fixes route to owners.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +131,19 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:documentation"
       ],
       "files": [
-        "erp-documentation/src/main/java"
+        "docs/operator-guide.md",
+        "docs/developer-guide.md",
+        "erp-acceptance-tests/README.md"
       ],
       "acceptance": [
-        "Observable behavior for finish operator and developer module documentation is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Audit/update Integration-owned operator/developer/acceptance guidance against current registered modules, exact launch commands and unresolved limitations. Do not create erp-documentation or edit another owner/global status; code doclint fixes route to owners.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish operator and developer module documentation: positive, negative, duplicate and boundary behavior",
@@ -151,12 +152,16 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 0,
+        "tests": 0,
+        "docs": 80
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "documentation",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-27-003",
@@ -167,13 +172,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete Javadoc/doclint and third-party provenance audit",
-      "assessment": "Build and module documentation exist partially. A repeatable baseline manifest, aggregate Javadoc and final release hardening remain.",
+      "objective": "Run and record current aggregate doclint/provenance evidence, distinguish errors/warnings and route exact owner-scoped fixes as issues. Use Integration-owned audit documentation; license compatibility/notices/source follow-ups are #307-#309. No foreign module fix or license decision is authorized.",
+      "assessment": "#304/#306 licenses and inventories are integrated and the historical Risk malformed inline tag is gone. Auditing remaining provenance/doclint gaps can proceed without modifying other owners. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete javadoc/doclint and third-party provenance audit without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Run and record current aggregate doclint/provenance evidence, distinguish errors/warnings and route exact owner-scoped fixes as issues. Use Integration-owned audit documentation; license compatibility/notices/source follow-ups are #307-#309. No foreign module fix or license decision is authorized.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +190,19 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:documentation"
       ],
       "files": [
-        "erp-documentation/src/main/java"
+        "THIRD-PARTY-NOTICES.md",
+        "docs/third-party-inventory.md",
+        "erp-risk/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for complete javadoc/doclint and third-party provenance audit is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Run and record current aggregate doclint/provenance evidence, distinguish errors/warnings and route exact owner-scoped fixes as issues. Use Integration-owned audit documentation; license compatibility/notices/source follow-ups are #307-#309. No foreign module fix or license decision is authorized.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete Javadoc/doclint and third-party provenance audit: positive, negative, duplicate and boundary behavior",
@@ -207,12 +211,17 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 0,
+        "docs": 80
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "documentation",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-27-004",
@@ -223,13 +232,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Create distribution archive and release freeze checklist",
-      "assessment": "Build and module documentation exist partially. A repeatable baseline manifest, aggregate Javadoc and final release hardening remain.",
+      "objective": "Recover the existing issue branch and preserve any unique history; identify a verified current origin/master release-candidate SHA. Prepare/test a reproducible local distribution archive plus freeze checklist; report full verification failures honestly. Binary publication/final freeze remain gated by #310/#311, with no tag/upload. Never reset/rebase an uncertain old branch; coordinate concrete provenance conflict if one remains. This may be completed as bounded archive/checklist review evidence using an isolated checkout of verified origin/master, without editing the uncertain old branch. Never carry unrelated old commits into a new PR; if code changes are needed, identify the exact provenance handoff first.",
+      "assessment": "The Core-owned acceptance graph mismatch that stopped packaging is fixed by integrated #443. Resume local archive/freeze/full verification at a precise candidate; retain every release gate and do not publish artifacts or skip tests.",
       "requirements": [
-        "Complete create distribution archive and release freeze checklist without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Recover the existing issue branch and preserve any unique history; identify a verified current origin/master release-candidate SHA. Prepare/test a reproducible local distribution archive plus freeze checklist; report full verification failures honestly. Binary publication/final freeze remain gated by #310/#311, with no tag/upload. Never reset/rebase an uncertain old branch; coordinate concrete provenance conflict if one remains. This may be completed as bounded archive/checklist review evidence using an isolated checkout of verified origin/master, without editing the uncertain old branch. Never carry unrelated old commits into a new PR; if code changes are needed, identify the exact provenance handoff first.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +250,19 @@
       ],
       "role": "08",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Resume existing draft PR/branch; never create a duplicate."
       ],
       "modules": [
         "module:documentation"
       ],
       "files": [
-        "erp-documentation/src/main/java"
+        "erp-app",
+        "scripts/create-source-archive.sh",
+        "docs/operator-guide.md"
       ],
       "acceptance": [
-        "Observable behavior for create distribution archive and release freeze checklist is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Recover the existing issue branch and preserve any unique history; identify a verified current origin/master release-candidate SHA. Prepare/test a reproducible local distribution archive plus freeze checklist; report full verification failures honestly. Binary publication/final freeze remain gated by #310/#311, with no tag/upload. Never reset/rebase an uncertain old branch; coordinate concrete provenance conflict if one remains.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Create distribution archive and release freeze checklist: positive, negative, duplicate and boundary behavior",
@@ -268,7 +276,12 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }

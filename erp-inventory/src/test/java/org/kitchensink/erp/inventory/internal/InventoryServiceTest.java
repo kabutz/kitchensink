@@ -16,6 +16,7 @@ import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryDocumentType;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -27,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -459,6 +462,90 @@ class InventoryServiceTest {
                 .filter(row -> row.id() == secondBin).findFirst().orElseThrow().active());
     }
 
+    /** INV-DOC-HISTORY-01: receipt, transfer and count timelines expose persisted revisions by entity. */
+    @Test
+    void documentHistoryReturnsRevisionOrderedReceiptTransferAndCountEvents() {
+        receive(bulkSku, "HISTORY-STOCK", "3", "5", null, null, List.of());
+        long receipt = inventory.createReceipt(ADMIN, entityId, "HISTORY-RCV", bin, DATE,
+                "History receipt", List.of(item(bulkSku, "1", "EA", "6", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, receipt);
+        var receiptHistory = inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.RECEIPT, receipt);
+        assertEquals(2, receiptHistory.size());
+        assertEquals(1, receiptHistory.getFirst().revision());
+        assertNull(receiptHistory.getFirst().fromStatus());
+        assertEquals("DRAFT", receiptHistory.getFirst().toStatus());
+        assertEquals("Receipt created", receiptHistory.getFirst().reason());
+        assertEquals("admin", receiptHistory.getFirst().changedBy());
+        assertNotNull(receiptHistory.getFirst().changedAt());
+        assertEquals(2, receiptHistory.getLast().revision());
+        assertEquals("DRAFT", receiptHistory.getLast().fromStatus());
+        assertEquals("POSTED", receiptHistory.getLast().toStatus());
+
+        long transfer = inventory.createTransfer(ADMIN, entityId, "HISTORY-TR", bin, secondBin, DATE,
+                "History transfer", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        var transferHistory = inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.TRANSFER, transfer);
+        assertEquals(List.of("DRAFT", "DISPATCHED", "RECEIVED"),
+                transferHistory.stream().map(event -> event.toStatus()).toList());
+        assertEquals(List.of(1, 2, 3), transferHistory.stream().map(event -> event.revision()).toList());
+
+        long count = inventory.createCount(ADMIN, entityId, "HISTORY-COUNT", bin, DATE);
+        inventory.cancelCount(ADMIN, entityId, count, "History test cancellation");
+        var countHistory = inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.COUNT, count);
+        assertEquals(List.of("DRAFT", "CANCELLED"), countHistory.stream().map(event -> event.toStatus()).toList());
+        assertEquals("History test cancellation", countHistory.getLast().reason());
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.cancelCount(ADMIN, entityId, count, "History test cancellation"));
+        assertEquals(2, inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.COUNT, count).size());
+
+        long cancelledReceipt = inventory.createReceipt(ADMIN, entityId, "HISTORY-RCV-C", bin, DATE,
+                "Cancelled history receipt", List.of(item(bulkSku, "1", "EA", "4", null, null, List.of())));
+        inventory.cancelReceipt(ADMIN, entityId, cancelledReceipt, "History test receipt cancellation");
+        assertThrows(IllegalArgumentException.class, () -> inventory.cancelReceipt(ADMIN, entityId,
+                cancelledReceipt, "History test receipt cancellation"));
+        assertEquals(2, inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.RECEIPT, cancelledReceipt).size());
+
+        long cancelledTransfer = inventory.createTransfer(ADMIN, entityId, "HISTORY-TR-C", bin, secondBin, DATE,
+                "Cancelled history transfer", List.of(item(bulkSku, "1", "EA", "0", null, null, List.of())));
+        inventory.cancelTransfer(ADMIN, entityId, cancelledTransfer, "History test transfer cancellation");
+        assertThrows(IllegalArgumentException.class, () -> inventory.cancelTransfer(ADMIN, entityId,
+                cancelledTransfer, "History test transfer cancellation"));
+        assertEquals(2, inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.TRANSFER, cancelledTransfer).size());
+
+        int historyRows = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ?",
+                Integer.class, entityId);
+        assertEquals(transferHistory,
+                inventory.documentHistory(VIEWER, entityId, InventoryDocumentType.TRANSFER, transfer));
+        assertEquals(historyRows, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                + "WHERE entity_id = ?", Integer.class, entityId));
+    }
+
+    /** INV-DOC-HISTORY-01: missing, foreign and inaccessible document histories never leak across entities. */
+    @Test
+    void documentHistoryRejectsMissingForeignAndInaccessibleDocuments() {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "HISTORY-SCOPE", bin, DATE,
+                "Scoped history", List.of(item(bulkSku, "1", "EA", "4", null, null, List.of())));
+        String otherCode = "HISTORY-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other history entity", "EUR");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
+
+        assertEquals("DRAFT", inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.RECEIPT, receipt).getFirst().toStatus());
+        assertThrows(IllegalArgumentException.class, () -> inventory.documentHistory(ADMIN, otherEntity,
+                InventoryDocumentType.RECEIPT, receipt));
+        assertThrows(IllegalArgumentException.class, () -> inventory.documentHistory(VIEWER, entityId,
+                InventoryDocumentType.RECEIPT, Long.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> inventory.documentHistory(VIEWER, entityId,
+                null, receipt));
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class, () -> inventory.documentHistory(VIEWER, otherEntity,
+                InventoryDocumentType.RECEIPT, receipt));
+    }
+
     /** Authorization, entity isolation, paging, thresholds and concurrency prevent overselling. */
     @Test
     void authorizationSearchAndConcurrentIssue() throws Exception {
@@ -837,6 +924,9 @@ class InventoryServiceTest {
         assertEquals(1, inventory.searchMovements(VIEWER, entityId, "RSV-TERM-FUL", 0, 10).entries().size());
         assertEquals("ISSUED", inventory.searchSerials(VIEWER, entityId, "TERM-SER", 0, 10)
                 .entries().getFirst().status());
+        assertEquals(DATE, inventory.movement(VIEWER, entityId, ids.getFirst()).movementDate());
+        assertEquals(DATE, inventory.searchSerials(VIEWER, entityId, "TERM-SER", 0, 10)
+                .entries().getFirst().lastMovementDate());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
                 + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, fulfilled));
         assertThrows(IllegalArgumentException.class,
@@ -865,6 +955,206 @@ class InventoryServiceTest {
         assertEquals(0, balance.reserved().signum());
         assertEquals(new BigDecimal("2.000000"), balance.available());
         assertEquals(new BigDecimal("8.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-RES-DATE-01: explicit physical date is retained by movement and serial snapshots on retries. */
+    @Test
+    void datedReservationFulfillmentUsesPhysicalDateAndSameDateConcurrentRetries() throws Exception {
+        String serial = "DATED-SERIAL-" + suffix;
+        receive(serialSku, "DATED-RCV-" + suffix, "1", "12", null, null, List.of(serial));
+        LocalDate movementDate = DATE.plusDays(4);
+        long reservation = inventory.reserve(ADMIN, entityId, "DATED-RSV-" + suffix, serialSku,
+                BigDecimal.ONE, "EA", DATE, null, serial);
+
+        var movementIds = simultaneousIds(() -> inventory.fulfillReservation(ADMIN, entityId,
+                reservation, movementDate));
+        assertEquals(movementIds.getFirst(), movementIds.getLast());
+        long movementId = movementIds.getFirst();
+        var movement = inventory.movement(VIEWER, entityId, movementId);
+        assertEquals(movementDate, movement.movementDate());
+        assertEquals("RESERVATION", movement.sourceType());
+        assertEquals(Long.toString(reservation), movement.sourceReference());
+        assertEquals(1, movement.lines().size());
+        assertEquals(new BigDecimal("1.000000"), movement.lines().getFirst().quantity());
+        assertEquals(new BigDecimal("12.00"), movement.lines().getFirst().extendedCost());
+        var serialState = inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().getFirst();
+        assertEquals("ISSUED", serialState.status());
+        assertEquals(movementDate, serialState.lastMovementDate());
+        assertEquals(movementId, inventory.fulfillReservation(ADMIN, entityId, reservation, movementDate));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ? "
+                + "AND source_type = 'RESERVATION' AND source_reference = ?", Integer.class,
+                entityId, Long.toString(reservation)));
+        assertEquals("FULFILLED", inventory.reservation(VIEWER, entityId, reservation).status());
+    }
+
+    /** INV-RES-DATE-02: changed-date retries fail before creating any additional physical or audit effect. */
+    @Test
+    void datedReservationFulfillmentRejectsChangedDateWithoutEffects() {
+        String serial = "DATED-CONFLICT-" + suffix;
+        receive(serialSku, "DC-RCV-" + suffix, "1", "15", null, null, List.of(serial));
+        long reservation = inventory.reserve(ADMIN, entityId, "DC-RSV-" + suffix,
+                serialSku, BigDecimal.ONE, "EA", DATE, null, serial);
+        LocalDate movementDate = DATE.plusDays(2);
+        long movementId = inventory.fulfillReservation(ADMIN, entityId, reservation, movementDate);
+        var movementBefore = inventory.movement(VIEWER, entityId, movementId);
+        var serialBefore = inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().getFirst();
+        var reservationBefore = inventory.reservation(VIEWER, entityId, reservation);
+        int historyBefore = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, reservation);
+        int auditBefore = platform.audit(ADMIN).size();
+
+        assertThrows(IllegalArgumentException.class, () -> inventory.fulfillReservation(ADMIN, entityId,
+                reservation, movementDate.plusDays(1)));
+
+        assertEquals(reservationBefore, inventory.reservation(VIEWER, entityId, reservation));
+        assertEquals(movementBefore, inventory.movement(VIEWER, entityId, movementId));
+        assertEquals(serialBefore, inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().getFirst());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ? "
+                + "AND source_type = 'RESERVATION' AND source_reference = ?", Integer.class,
+                entityId, Long.toString(reservation)));
+        assertEquals(historyBefore, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                + "WHERE entity_id = ? AND document_type = 'RESERVATION' AND document_id = ?",
+                Integer.class, entityId, reservation));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+    }
+
+    /** INV-RES-DATE-03: null is rejected for both new commands and fulfilled retries without side effects. */
+    @Test
+    void datedReservationFulfillmentRejectsNullDateBeforeConsumptionAndOnRetry() {
+        String serial = "DATED-NULL-" + suffix;
+        receive(serialSku, "DATED-NULL-RCV-" + suffix, "1", "17", null, null, List.of(serial));
+        long reservation = inventory.reserve(ADMIN, entityId, "DATED-NULL-RSV-" + suffix,
+                serialSku, BigDecimal.ONE, "EA", DATE, null, serial);
+        int historyBefore = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, reservation);
+        int auditBefore = platform.audit(ADMIN).size();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.fulfillReservation(ADMIN, entityId, reservation, null));
+
+        assertEquals("ACTIVE", inventory.reservation(VIEWER, entityId, reservation).status());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ? "
+                + "AND source_type = 'RESERVATION' AND source_reference = ?", Integer.class,
+                entityId, Long.toString(reservation)));
+        assertEquals(historyBefore, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                + "WHERE entity_id = ? AND document_type = 'RESERVATION' AND document_id = ?",
+                Integer.class, entityId, reservation));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+
+        long movementId = inventory.fulfillReservation(ADMIN, entityId, reservation, DATE.plusDays(3));
+        var movementBefore = inventory.movement(VIEWER, entityId, movementId);
+        int fulfilledHistoryBefore = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                + "WHERE entity_id = ? AND document_type = 'RESERVATION' AND document_id = ?",
+                Integer.class, entityId, reservation);
+        int fulfilledAuditBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class,
+                () -> inventory.fulfillReservation(ADMIN, entityId, reservation, null));
+        assertEquals(movementBefore, inventory.movement(VIEWER, entityId, movementId));
+        assertEquals(fulfilledHistoryBefore, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                + "WHERE entity_id = ? AND document_type = 'RESERVATION' AND document_id = ?",
+                Integer.class, entityId, reservation));
+        assertEquals(fulfilledAuditBefore, platform.audit(ADMIN).size());
+    }
+
+    /** INV-RES-DATE-04: dated consumption enforces role and owning-entity authorization. */
+    @Test
+    void datedReservationFulfillmentRejectsRoleAndForeignEntityWithoutEffects() {
+        String serial = "DATED-DENIED-" + suffix;
+        receive(serialSku, "DD-RCV-" + suffix, "1", "19", null, null, List.of(serial));
+        long reservation = inventory.reserve(ADMIN, entityId, "DD-RSV-" + suffix,
+                serialSku, BigDecimal.ONE, "EA", DATE, null, serial);
+        String otherCode = "DD-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other dated reservation entity", "USD");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(otherCode)).findFirst().orElseThrow().id();
+        int auditBefore = platform.audit(ADMIN).size();
+        int historyBefore = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, reservation);
+
+        assertThrows(SecurityException.class, () -> inventory.fulfillReservation(VIEWER, entityId,
+                reservation, DATE.plusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> inventory.fulfillReservation(ADMIN, otherEntity,
+                reservation, DATE.plusDays(1)));
+
+        assertEquals("ACTIVE", inventory.reservation(VIEWER, entityId, reservation).status());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ? "
+                + "AND source_type = 'RESERVATION' AND source_reference = ?", Integer.class,
+                entityId, Long.toString(reservation)));
+        assertEquals(historyBefore, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                + "WHERE entity_id = ? AND document_type = 'RESERVATION' AND document_id = ?",
+                Integer.class, entityId, reservation));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+    }
+
+    /** INV-RES-DATE-05: failure after one allocation rolls back earlier FIFO and movement changes. */
+    @Test
+    void datedReservationFulfillmentRollsBackPartialConsumptionOnFifoFailure() {
+        receive(lotSku, "DRB-A-" + suffix, "1", "11", "DATED-LOT-A-" + suffix,
+                DATE.plusDays(40), List.of());
+        receive(lotSku, "DRB-B-" + suffix, "1", "17", "DATED-LOT-B-" + suffix,
+                DATE.plusDays(50), List.of());
+        long reservation = inventory.reserve(ADMIN, entityId, "DRB-RSV-" + suffix,
+                lotSku, new BigDecimal("2"), "EA", DATE.plusDays(1), null, null);
+        var allocations = inventory.reservation(VIEWER, entityId, reservation).allocations();
+        assertEquals(2, allocations.size());
+        var first = allocations.getFirst();
+        var failing = allocations.getLast();
+        long firstBatchId = jdbc.queryForObject("SELECT id FROM inventory_batch WHERE entity_id = ? "
+                + "AND sku_id = ? AND batch_code = ?", Long.class, entityId, lotSku, first.batchCode());
+        long failingBatchId = jdbc.queryForObject("SELECT id FROM inventory_batch WHERE entity_id = ? "
+                + "AND sku_id = ? AND batch_code = ?", Long.class, entityId, lotSku, failing.batchCode());
+        long firstLayerId = jdbc.queryForObject("SELECT id FROM inventory_fifo_layer WHERE entity_id = ? "
+                + "AND bin_id = ? AND sku_id = ? AND batch_id = ? ORDER BY id LIMIT 1", Long.class,
+                entityId, first.binId(), lotSku, firstBatchId);
+        long failingLayerId = jdbc.queryForObject("SELECT id FROM inventory_fifo_layer WHERE entity_id = ? "
+                + "AND bin_id = ? AND sku_id = ? AND batch_id = ? ORDER BY id LIMIT 1", Long.class,
+                entityId, failing.binId(), lotSku, failingBatchId);
+        BigDecimal firstOnHand = jdbc.queryForObject("SELECT on_hand FROM inventory_balance WHERE entity_id = ? "
+                + "AND bin_id = ? AND sku_id = ? AND batch_id = ?", BigDecimal.class,
+                entityId, first.binId(), lotSku, firstBatchId);
+        BigDecimal firstReserved = jdbc.queryForObject("SELECT reserved FROM inventory_balance WHERE entity_id = ? "
+                + "AND bin_id = ? AND sku_id = ? AND batch_id = ?", BigDecimal.class,
+                entityId, first.binId(), lotSku, firstBatchId);
+        BigDecimal firstLayerQuantity = jdbc.queryForObject("SELECT quantity_remaining FROM inventory_fifo_layer "
+                + "WHERE id = ?", BigDecimal.class, firstLayerId);
+        BigDecimal firstLayerValue = jdbc.queryForObject("SELECT value_remaining FROM inventory_fifo_layer "
+                + "WHERE id = ?", BigDecimal.class, firstLayerId);
+        BigDecimal failingLayerQuantity = jdbc.queryForObject("SELECT quantity_remaining FROM inventory_fifo_layer "
+                + "WHERE id = ?", BigDecimal.class, failingLayerId);
+        BigDecimal failingLayerValue = jdbc.queryForObject("SELECT value_remaining FROM inventory_fifo_layer "
+                + "WHERE id = ?", BigDecimal.class, failingLayerId);
+        jdbc.update("UPDATE inventory_fifo_layer SET quantity_remaining = 0, value_remaining = 0 WHERE id = ?",
+                failingLayerId);
+        int historyBefore = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ? "
+                + "AND document_type = 'RESERVATION' AND document_id = ?", Integer.class, entityId, reservation);
+        int auditBefore = platform.audit(ADMIN).size();
+
+        try {
+            assertThrows(IllegalStateException.class, () -> inventory.fulfillReservation(ADMIN, entityId,
+                    reservation, DATE.plusDays(2)));
+
+            assertEquals("ACTIVE", inventory.reservation(VIEWER, entityId, reservation).status());
+            assertEquals(firstOnHand, jdbc.queryForObject("SELECT on_hand FROM inventory_balance "
+                    + "WHERE entity_id = ? AND bin_id = ? AND sku_id = ? AND batch_id = ?", BigDecimal.class,
+                    entityId, first.binId(), lotSku, firstBatchId));
+            assertEquals(firstReserved, jdbc.queryForObject("SELECT reserved FROM inventory_balance "
+                    + "WHERE entity_id = ? AND bin_id = ? AND sku_id = ? AND batch_id = ?", BigDecimal.class,
+                    entityId, first.binId(), lotSku, firstBatchId));
+            assertEquals(firstLayerQuantity, jdbc.queryForObject("SELECT quantity_remaining FROM "
+                    + "inventory_fifo_layer WHERE id = ?", BigDecimal.class, firstLayerId));
+            assertEquals(firstLayerValue, jdbc.queryForObject("SELECT value_remaining FROM "
+                    + "inventory_fifo_layer WHERE id = ?", BigDecimal.class, firstLayerId));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ? "
+                    + "AND source_type = 'RESERVATION' AND source_reference = ?", Integer.class,
+                    entityId, Long.toString(reservation)));
+            assertEquals(historyBefore, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history "
+                    + "WHERE entity_id = ? AND document_type = 'RESERVATION' AND document_id = ?",
+                    Integer.class, entityId, reservation));
+            assertEquals(auditBefore, platform.audit(ADMIN).size());
+        } finally {
+            jdbc.update("UPDATE inventory_fifo_layer SET quantity_remaining = ?, value_remaining = ? WHERE id = ?",
+                    failingLayerQuantity, failingLayerValue, failingLayerId);
+        }
     }
 
     /** INV-IDEM-04: repeated dispatch/receive return their original events without additional layers. */

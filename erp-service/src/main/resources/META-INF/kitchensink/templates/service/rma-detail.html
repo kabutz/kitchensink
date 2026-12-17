@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Service return detail | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Service return <span th:text="${rma.reference()}"></span></h1>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/service/tickets}">Service Desk</a> ·
+      <a th:href="@{/service/rmas}">Returns (RMA)</a> ·
+      <span th:text="${rma.reference()}"></span>
+    </nav>
+
+    <section aria-labelledby="rma-summary-heading" class="mb-4">
+      <h2 id="rma-summary-heading">Return and source ticket</h2>
+      <dl class="row">
+        <dt class="col-sm-4">Status</dt><dd class="col-sm-8" th:text="${rma.status().name()}"></dd>
+        <dt class="col-sm-4">Reason</dt><dd class="col-sm-8" th:text="${rma.reason()}"></dd>
+        <dt class="col-sm-4">Service ticket</dt><dd class="col-sm-8">
+          <a th:href="@{/service/tickets/{id}(id=${rma.sourceTicket().id()})}"
+             th:text="${rma.sourceTicket().reference()}"></a>
+        </dd>
+        <dt class="col-sm-4">Customer</dt><dd class="col-sm-8"
+          th:text="${rma.sourceTicket().customerReference() + ' — ' + rma.sourceTicket().customerName()}"></dd>
+        <dt class="col-sm-4">Equipment and serial</dt><dd class="col-sm-8"
+          th:text="${rma.sourceTicket().skuCode() + ' — ' + rma.sourceTicket().serialCode()}"></dd>
+        <dt class="col-sm-4">Issue</dt><dd class="col-sm-8" th:text="${rma.sourceTicket().issueCode()}"></dd>
+        <dt class="col-sm-4">Sales order</dt><dd class="col-sm-8"
+          th:text="${rma.sourceTicket().sourceSalesOrderReference()}"></dd>
+        <dt class="col-sm-4">Shipment</dt><dd class="col-sm-8"
+          th:text="${rma.sourceTicket().sourceShipmentReference()}"></dd>
+        <dt class="col-sm-4">Warranty snapshot</dt><dd class="col-sm-8"
+          th:text="${rma.sourceTicket().warrantyCoverage().status().name() + ' — '
+            + rma.sourceTicket().warrantyEvidenceReference()}"></dd>
+        <dt class="col-sm-4">Opened</dt><dd class="col-sm-8" th:text="${rma.createdAt()}"></dd>
+        <dt class="col-sm-4">Last updated</dt><dd class="col-sm-8" th:text="${rma.updatedAt()}"></dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="rma-estimate-heading" class="mb-4">
+      <h2 id="rma-estimate-heading">Provisional estimate for review</h2>
+      <p>Price evidence reference: <span th:text="${rma.estimatePreview().priceEvidenceReference()}"></span>;
+        review status: <strong th:text="${rma.coveredChargePreview().reviewStatus().name()}"></strong>.</p>
+      <p>These are non-posting estimates, not an approved warranty amount, customer liability, invoice, or journal.
+        No inventory or financial effects are created by this RMA.</p>
+      <p>Labor: <span th:text="${rma.estimatePreview().laborHours() + ' hours × '
+        + rma.estimatePreview().laborHourlyCharge().amount() + ' = '
+        + rma.estimatePreview().laborAmount().amount() + ' '
+        + rma.estimatePreview().laborAmount().currency().getCurrencyCode()}"></span></p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Operator-entered part estimate lines; no quantities are reserved or consumed</caption>
+          <thead><tr><th scope="col">Line</th><th scope="col">Catalog SKU</th><th scope="col">Quantity</th>
+            <th scope="col">Unit charge</th><th scope="col">Estimated amount</th></tr></thead>
+          <tbody><tr th:each="line : ${rma.estimatePreview().partLines()}">
+            <td th:text="${line.part().lineNumber()}"></td>
+            <td th:text="${line.part().skuCode() + ' — ' + line.part().skuName()}"></td>
+            <td th:text="${line.part().quantity().amount() + ' ' + line.part().quantity().unitCode()}"></td>
+            <td th:text="${line.part().unitCharge().amount() + ' '
+              + line.part().unitCharge().currency().getCurrencyCode()}"></td>
+            <td th:text="${line.extendedCharge().amount() + ' '
+              + line.extendedCharge().currency().getCurrencyCode()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <p><strong>Total before tax:</strong>
+        <span th:text="${rma.estimatePreview().totalAmount().amount() + ' '
+          + rma.estimatePreview().totalAmount().currency().getCurrencyCode()}"></span></p>
+      <p>Warranty review candidate:
+        <span th:text="${rma.coveredChargePreview().warrantyCoveredCandidateAmount().amount() + ' '
+          + rma.coveredChargePreview().warrantyCoveredCandidateAmount().currency().getCurrencyCode()}"></span>;
+        customer-charge review candidate:
+        <span th:text="${rma.coveredChargePreview().customerChargeCandidateAmount().amount() + ' '
+          + rma.coveredChargePreview().customerChargeCandidateAmount().currency().getCurrencyCode()}"></span>.
+        Both allocations remain provisional.</p>
+      <p><strong>Recording receipt confirms Service custody only.</strong> It does not create an Inventory stock receipt,
+        reserve parts, schedule repair work, or create a billable source.</p>
+    </section>
+
+    <section th:if="${actorIsAdmin and (rma.status().name() == 'REQUESTED'
+          or rma.status().name() == 'AUTHORIZED' or rma.status().name() == 'RECEIVED')}"
+             aria-labelledby="rma-actions-heading" class="mb-4">
+      <h2 id="rma-actions-heading">Permitted return action</h2>
+      <form method="post" th:action="@{/service/rmas/{id}/transition(id=${rma.id()})}">
+        <input type="hidden" name="requestKey" th:value="${commandRequestKey}">
+        <label for="rmaCommand">Allowed transition</label>
+        <select class="form-select" id="rmaCommand" name="command" required>
+          <option th:if="${rma.status().name() == 'REQUESTED'}" value="AUTHORIZE">Authorize customer return</option>
+          <option th:if="${rma.status().name() == 'REQUESTED'}" value="DECLINE">Decline return request</option>
+          <option th:if="${rma.status().name() == 'AUTHORIZED'}" value="RECORD_RECEIPT">Record arrival in Service custody</option>
+          <option th:if="${rma.status().name() == 'RECEIVED'}" value="CLOSE">Close Service return record</option>
+        </select>
+        <label for="rmaCommandDetail">Reason or operator explanation</label>
+        <textarea class="form-control" id="rmaCommandDetail" name="detail" maxlength="240" required></textarea>
+        <button class="btn btn-primary mt-2" type="submit">Apply return action</button>
+      </form>
+    </section>
+    <p th:if="${!actorIsAdmin}">Viewer access is read-only; return actions are administrator-only.</p>
+    <p th:if="${actorIsAdmin and (rma.status().name() == 'DECLINED' or rma.status().name() == 'CLOSED')}"
+       th:text="${'This ' + rma.status().name().toLowerCase() + ' return record has no further actions.'}"></p>
+
+    <section aria-labelledby="rma-history-heading">
+      <h2 id="rma-history-heading">Append-only return history</h2>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Service return events in recorded order</caption>
+          <thead><tr><th scope="col">Event</th><th scope="col">Transition</th><th scope="col">Details</th>
+            <th scope="col">Actor</th><th scope="col">Occurred at (UTC)</th></tr></thead>
+          <tbody><tr th:each="event : ${rma.history()}">
+            <td th:text="${event.eventNumber()}"></td>
+            <td th:text="${(event.fromStatus() == null ? '—' : event.fromStatus().name())
+              + ' → ' + event.toStatus().name()}"></td>
+            <td th:text="${event.detail()}"></td>
+            <td th:text="${event.actorId()}"></td>
+            <td th:text="${event.occurredAt()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

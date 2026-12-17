@@ -19,10 +19,10 @@ Project, schedule, resource-allocation, change-request, milestone and snapshot m
 | PRJ-004 Exact amounts and hours | Budgets/costs use nonnegative exact `DECIMAL(19,2)` inputs; signed change-request deltas are exact at two decimals; planned, allocated and approved hours use exact `DECIMAL(9,2)`; excess precision is rejected rather than rounded. | `createsProjectWithExactBudgetAndIdempotentReplay`, `enforcesProjectParentAndTaskDateBoundariesAndExactHours`, `resourceAllocationsAreTaskBoundedExactIdempotentAndSearchable`, `changeRequestValidationAndRoleBoundariesAreEnforced`, `approvedWorkforceSnapshotsRollUpBudgetAndMarginWithBoundedCorrections` |
 | PRJ-005 Dependency graph | Self-links/cycles are rejected; exact duplicates replay; predecessor end must be strictly before successor start; graph changes serialize by project lock. | `dependencyEdgesAreIdempotentCycleSafeAndDateConstrained` |
 | PRJ-006 Task lifecycle | Only `PLANNED -> IN_PROGRESS -> COMPLETE` is allowed; predecessors must be complete before starting, and children before completing a parent. | `taskLifecycleEnforcesPredecessorAndChildCompletion` |
-| PRJ-007 Milestone approval | A milestone needs linked tasks and every linked task complete; accepted snapshots include task scope and cannot be changed. | `milestoneAcceptanceAndBillingPreviewAreTaskGatedTransactionalAndIdempotent`, `milestoneValidatesScopeDatesCurrencyAmountAndAdminRole` |
+| PRJ-007 Milestone approval | A milestone needs linked tasks and every linked task complete; accepted snapshots include task scope and cannot be changed. | `milestoneAcceptanceAndBillingPreviewAreTaskGatedTransactionalAndIdempotent`, `milestoneValidatesScopeDatesCurrencyAmountAndAdminRole`, `projectDetailRendersTaskAndMilestoneWorkflow` |
 | PRJ-008 Workforce source snapshots | Only immutable imported records with explicit Workforce source IDs and approval references are represented; exact retry is idempotent and corrections cannot reverse more than the original. | `approvedWorkforceSnapshotsRollUpBudgetAndMarginWithBoundedCorrections` |
-| PRJ-009 Cost estimates | Approved cost is the signed sum of snapshots; variance = cost − budget; remaining = budget − cost; estimated margin = accepted milestone amount − cost. No ledger effect. | `approvedWorkforceSnapshotsRollUpBudgetAndMarginWithBoundedCorrections` |
-| PRJ-010 Billing eligibility | One positive-amount preview per accepted milestone; same-key retry returns the original; no invoice, receivable or journal is created. | `milestoneAcceptanceAndBillingPreviewAreTaskGatedTransactionalAndIdempotent`, `milestoneValidatesScopeDatesCurrencyAmountAndAdminRole` |
+| PRJ-009 Cost estimates | Approved cost is the signed sum of snapshots; variance = cost − budget; remaining = budget − cost; estimated margin = accepted milestone amount − cost. No ledger effect. | `approvedWorkforceSnapshotsRollUpBudgetAndMarginWithBoundedCorrections`, `projectDetailRendersTaskAndMilestoneWorkflow` |
+| PRJ-010 Billing eligibility | One positive-amount preview per accepted milestone; same-key retry returns the original; no invoice, receivable or journal is created. | `milestoneAcceptanceAndBillingPreviewAreTaskGatedTransactionalAndIdempotent`, `milestoneValidatesScopeDatesCurrencyAmountAndAdminRole`, `projectDetailRendersTaskAndMilestoneWorkflow`, packaged restart replay |
 | PRJ-011 Search and paging | Literal project/task/milestone/allocation/change-request queries use stable ID order and bounded zero-based pages; cost snapshots are similarly paged. | `searchesProjectsLiterallyWithStableBoundedPages`, `resourceAllocationsAreTaskBoundedExactIdempotentAndSearchable`, `projectChangeRequestsApplyApprovedAdjustmentsAndPreserveBaseline`, `approvedWorkforceSnapshotsRollUpBudgetAndMarginWithBoundedCorrections` |
 | PRJ-012 Transaction and screens | Audit/history roll back with owned writes; portfolio and project detail render using shared UI fragments. | `auditAndProjectCreateRollBackTogether`, `resourceAllocationWriteRollsBackWithItsProjectRecord`, `projectChangeRequestsApplyApprovedAdjustmentsAndPreserveBaseline`, `portfolioRendersThroughThePublishedPlatformShell`, `projectDetailRendersTaskAndMilestoneWorkflow` |
 | PRJ-013 Resource allocation plans | Immutable references assign exact hours to active same-project tasks; dates fit the task and total allocated hours cannot exceed the estimate. Resource references are opaque and do not create or validate Workforce records. | `resourceAllocationsAreTaskBoundedExactIdempotentAndSearchable`, `resourceAllocationFormSubmitsAPlanningRecord` |
@@ -49,9 +49,9 @@ Still incomplete: direct Workforce approval/orchestration and source verificatio
 
 The contract proposals in `docs/agents/operations/handoff.md` remain `PROPOSED` until accepted and merged by consumers. Integration/Workflow must pass source approval evidence and exact IDs/currency. Finance/Integration own final posting. No cross-module write or accounting effect is implemented.
 
-Migrations `V17001`–`V17005` are append-only and use the Projects-reserved range. Fresh module database tests exercise these migrations. The current integrated migration head reaches `V22001`; applying these lower versions to a previously migrated persistent database needs an explicit Core/Integration migration-order plan. No out-of-order mode, repair, reset or rewrite is used. Upgrade verification and packaged module-path acceptance remain pending.
+Migrations `V17001`–`V17005` are append-only and use the Projects-reserved range. Fresh module database tests exercise these migrations. The current integrated migration head reaches `V22001`; applying these lower versions to a previously migrated persistent database needs an explicit Core/Integration migration-order plan. No out-of-order mode, repair, reset or rewrite is used. The packaged module-path restart scenario now exercises milestone billing replay and profitability persistence; upgrade from an older migration baseline remains KS-17-004 (#178).
 
-Verification performed: `./mvnw -pl erp-projects -am -Dtest=ProjectsServiceTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed 21 tests; module JaCoCo measured 952/1,042 lines covered (91.4%) and 334/400 branches covered (83.5%). `JdbcProjectsService` measured 832/844 lines (98.6%) and 323/378 branches (85.4%). `./mvnw -pl erp-projects -am compile javadoc:javadoc` succeeded with non-fatal documentation warnings. Final `./mvnw clean verify` passed all 23 reactor modules, including 13 acceptance tests (0 failures/errors/skips). JaCoCo 0.8.14 logs non-fatal instrumentation errors for JDK class-file major version 71. Persistent-database upgrade migration tests and packaged named-module launch remain unrun.
+Verification performed: `./mvnw -pl erp-projects -am -Dtest=ProjectsServiceTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed 21 tests; module JaCoCo measured 952/1,042 lines covered (91.4%) and 335/400 branches covered (83.8%). `JdbcProjectsService` measured 832/844 lines (98.6%) and 323/378 branches (85.4%). `./mvnw -pl erp-projects -am compile javadoc:javadoc` succeeded with non-fatal documentation warnings. A prior `./mvnw clean verify` passed all 23 reactor modules, including 13 acceptance tests (0 failures/errors/skips); JaCoCo 0.8.14 logged non-fatal instrumentation errors for JDK class-file major version 71. For KS-17-003, the focused Projects command passed 21 tests, `./mvnw -B -pl erp-app -am package` succeeded for 23 modules, and `packaged-safeguards.py` passed its file-database restart, replay, report and Viewer-denial checks. Persistent-database upgrade migration tests remain unrun.
 
 ## KS-17-001 safeguards regression evidence
 
@@ -71,7 +71,7 @@ Each service command commits independently; reads reload persisted rows. The aud
 spy injects only the final failure and leaves scheduling, arithmetic and JDBC real.
 No runtime algorithm, public signature or migration changes were needed.
 
-After building the distribution, run the real HTTP/file-database restart scenario:
+After building the distribution, run the real HTTP/file-database restart scenario. It covers task and budget safeguards plus milestone acceptance, billing-preview replay, and the profitability report:
 
 ```bash
 JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3 erp-projects/src/test/scripts/packaged-safeguards.py
@@ -80,7 +80,9 @@ JAVA_HOME="$(/usr/libexec/java_home -v 25)" python3 erp-projects/src/test/script
 This stdlib-only test uses the actual JPMS application on Operations port 8086,
 a temporary database and fictional records. It creates a customer/project/tasks,
 checks dependency replay/cycle rejection, approves a budget/end-date change,
-restarts the process, reloads exact current/baseline values, retries the original
-commands, and checks predecessor gating and Viewer denial. Both subprocesses are
-stopped and the temporary database is removed. It verifies restart of the current
-schema; upgrade from an older migration baseline remains KS-17-004 (#178).
+completes and accepts a milestone, and captures its non-posting billing preview.
+After process restart it checks exact current/baseline and profitability values,
+retries the accepted milestone and preview without duplicates, and verifies
+Viewer denial and report visibility. Both subprocesses are stopped and the
+temporary database is removed. It verifies restart of the current schema;
+upgrade from an older migration baseline remains KS-17-004 (#178).

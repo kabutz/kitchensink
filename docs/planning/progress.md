@@ -3,6 +3,51 @@
 
 AI-generated educational example. Not production software.
 
+Current role 03 is **QA (`qa`)**, with ownership `agent:qa`; the dated tables
+below retain their original role spelling. Follow the [QA rename rollout](qa-role-rename-rollout.md)
+before applying GitHub or host changes. Exactly eight implementation roles remain.
+
+## Canonical QA cutover — 2026-12-16
+
+PR #524 is merged; Planning applied the in-place `agent:qa` label rename after
+owner-confirmed pause. All 17 QA issue IDs and statuses/assignments/dependencies
+are preserved. The clean Mac `kitchensink-qa` / `feature/qa` home tracks merged
+`origin/master`; archives retain the #392 history. Canonical Planning tools
+prevent old label recreation. See [the verified rollout](qa-role-rename-rollout.md)
+and [after snapshot](reconciliation/2026-12-16-qa-role-after.json). Separately
+supplied Docker v7 host migration/Projects v2 role-option verification remain
+owner checks where not already completed.
+
+## Current refresh — 2026-12-16
+
+The current queues and review gates supersede the historical publication tables
+below. See [the integrated dependency/draft refresh](reconciliation-refresh-2026-12-16.md)
+and its saved native-graph snapshot. Source cutoff:
+`3a77b5b2c754cdfad08219c9b207a9f0065ed41f`.
+
+- Reconciled integrated Manufacturing/graph work and promoted the genuinely
+  unblocked Service registration, CRM packaged evidence and release-candidate
+  verification; agents have already completed/submitted these bounded tasks.
+- Completed user-approved forward-only repairs on existing PRs #289/#291/#488.
+  Projected integration verification passed: 39 Payables tests, 24 Treasury tests
+  and both corrected packaged acceptance cases. Issues #135/#143/#11 are review.
+- Distinguished authored proposals from remaining author work across the six
+  original draft PRs. Exact affected-owner acceptance remains required; removing
+  a draft flag never publishes an API.
+- Published #490/#491/#492 for actual WIP/payroll corrections and the missing
+  executable Treasury lifecycle; #498/#500 already submit the first two.
+- Published #501–#515 for actual appointment/approval-source reviews, concrete
+  Service/Quality/subscription author corrections and exact corrected-revision
+  asset/WIP/payroll reviews. These preserve all original implementation gates.
+- Core's explicit #477 acceptance releases only the bounded QA graph handoff
+  #479. Completed checkout REVISE reviews release the existing author correction
+  #483, while paid/refund producers and scenarios stay blocked.
+- Planning dependency reconciliation and draft triage are continuous standing
+  responsibilities. No master changes, PR merges, force pushes or application
+  business implementation were performed by Planning.
+
+## Historical publication baseline
+
 Live GitHub verification: master `8dada80c9d0b5e0014827f9fc43a6dc02abe8700`; 261 permanent issue mappings through issue #265.
 
 ## Published modules
@@ -55,3 +100,39 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - **[#255](https://github.com/kabutz/kitchensink/issues/255) [KS-30-005]** is limited to a named-module HTTP resource check for `/dashboard` and `/crm/accounts`, and a contrast fix for the unread-count badge (4.5:1 text, 3:1 edge). The previous 3.763:1 text measurement is baseline evidence, not a verified fix.
 - UI owns the badge CSS, focused UI tests and verification notes in `docs/ui-testing.md`; `docs/ui-design-system.md` records any token change. No domain regression, shared harness, restart scenario or global status edit is required. The launcher, routes and assets are already integrated; other UI leaves are not prerequisites.
+
+### Recall evidence and migration sequencing — 2026-12-15
+
+- Audited `WorkOrderService`, `InventoryService.traceBatch`, `FulfillmentService.shipmentStockEffects` and the explicitly non-authoritative Quality calculator proposal. Draft BOM material snapshots are not executed component-to-output genealogy, and physical shipment issue evidence alone does not establish delivery.
+- **[#162](https://github.com/kabutz/kitchensink/issues/162) [KS-15-004]** retains evidence-backed persisted recall/delivered-lot acceptance and remains blocked. Its corrected dependencies include #161, #154 and the new contract decision. No snapshot-only substitute or foreign-table adapter is authorized.
+- **[#336](https://github.com/kabutz/kitchensink/issues/336) [KS-14-005]** is a bounded, documentation-only Manufacturing/Quality contract decision, ready for dispatcher assignment. It must specify producer-owned public signatures, source identities/units, partial production, reversals, completeness and delivery/customer evidence, with affected-owner review. A proposal is not an available API; Planning must attach any resulting implementation leaves before #162 becomes ready.
+- **#154 [KS-14-004]** remains blocked for that decision and a scope/ownership audit; split execution/cost/genealogy work if the agreed implementation exceeds 1,000 production LOC. Its native prerequisites also record #153's MRP/migration predecessor.
+- PR **#335 merged during re-planning** at `3f46f9e`; `feature/planning` now includes that master revision. Quality V15001–V15002 and JDBC/JPMS configuration are integrated. Recheck the next unused migration at implementation time (V15003 is only a candidate). Core's #305 ordering policy and the Quality registration split tracked by #159 still gate canonical discovery and populated-database upgrade; do not enable outOfOrder in #162.
+- Verification: 30 manifests / 144 leaves form an acyclic combined graph; all 10 publisher tests pass; license check inspected 1,425 files with zero errors. No application implementation or Maven test run was needed for these planning changes.
+
+### Full blocked-backlog reconciliation — 2026-12-15
+
+- Audited all 82 blocked issues against integrated `a2e13184e51acdba656fe682c559585e868d0d1e`, actual producer APIs/migrations/tests and GitHub comments/native prerequisites/merged PRs, including squash merges.
+- Applied 51 blocked-to-ready promotions and removed 18 obsolete native edges. Published 36 bounded affected-owner/producer/residual leaves under #342; corrected Integration's five licensing backlog leaves and the unowned UI defect #312. Original acceptance remains in linked residual work; active/review assignments were preserved.
+- Executed `scripts/look-for-issues.sh`: 76 ready / 4 active / 48 blocked / 7 review across 135 owned actionable leaves; no owner/status cardinality errors. Manufacturing submitted #382 and claimed #357; Core claimed #305 and UI claimed #251 during reconciliation.
+- [Complete per-issue audit, queue counts and bottlenecks](reconciliation-audit.md); [reviewed plan](reconciliation/2026-12-15.json); [verified mutation journal](reconciliation/2026-12-15-applied.json); [observed final snapshot](reconciliation/2026-12-15-after.json). Reporting/Workflow bootstrap dependencies and true Inventory/production/financial ownership gates are explicit.
+- Continuous reconciliation is now part of `specs/agents/09-planning.md`. Validation: 22 planning safety tests pass; 31 manifests / 180 leaves and the full native graph are acyclic; license check passes for 1,435 files after adding the mandatory reporting-helper SPDX header. No application behavior or master changed.
+- Planning's independent history is preserved. The audit is also delivered from a clean review branch based on `origin/master` to avoid prior squash-integration conflicts without synchronization merge commits or rewriting published history.
+
+### Merge/review follow-up and final snapshot — 2026-12-15
+
+- Integrated evidence 772bd1a4362bd20c0939d1e8b13c287d708f0564; issue snapshot 2026-12-15T19:58:59Z. All 82 original blocked cases audited; 52 promoted; 38 native edges removed/replaced; 50 bounded work packages published.
+- Current counts: 65 ready / 6 active / 51 blocked / 24 review. All actionable leaves have exactly one valid owner/status; full native graph acyclic. Concurrent agents own the active/review transitions.
+- Recent owner merges released #151/#358/#359/#373/#374. Completed REVISE reviews now gate real corrected contracts, and actual booking/Service billing/Storefront financial residuals are explicit. #395 exact-SHA review follow-ups are coordinated without resetting claims.
+- [Final per-role counts, all promotions/removals, retained acceptance, top ten bottlenecks and PR priorities](reconciliation-audit.md); [machine-readable snapshot](reconciliation/2026-12-15-final.json). Historical sections above are superseded where marked.
+- Planning changes only; 22 tests pass; 31 manifests / 194 leaves and 140 reconciled nodes validate. License check: 1,455 files, zero errors; diff check passes. Final work is published on independent feature/planning without merge/reset/force-push.
+
+### Resumed reconciliation and workflow-safety follow-up — 2026-12-16
+
+- Integrated source 8139ca830872ba5d970bae2b1d1bd727b0f8cf10; snapshot 2026-12-16T05:05:53Z. All 82 original blockers audited; 52 original issues promoted across the audit; 57 native edges removed/replaced. Published 82 bounded owner-review/producer/residual leaves (32 in the resumed pass).
+- Final live queues: 35 ready / 2 active / 67 blocked / 47 review. Every role has ready work; every actionable leaf has exactly one valid owner/status. No native cycles. #417 was the sole new unowned leaf and is now bounded Core verification of the already integrated canonical sync implementation.
+- #443 already contains the build-graph correction; no duplicate fix was authorized. Actual shipment-date, WIP, payroll source-state, Service, holds, checkout/Sales/AR and test-harness capabilities retain explicit ownership/gates. Finance resumes original draft #289/#291 through append-only documentation repair.
+- Legacy preserved-home tooling is now verified/exported from origin/master before execution; all agents/prompts/docs inherit the guard, with 16 real-Git sync tests. Planning has 22 passing safety/publisher tests; combined 31-manifest / 226-leaf and 172-node overlay graphs are acyclic.
+- [Complete latest results and bottlenecks](reconciliation-audit.md); [current machine snapshot](reconciliation/2026-12-16-final.json). Earlier count snapshots remain historical. No application implementation or master merge by Planning.
+
+- Final delivery validation: 38 tests (22 planning + 16 synchronization), Bash syntax, graph and diff checks pass. License check: 1,470 files, zero errors.

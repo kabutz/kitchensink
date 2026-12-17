@@ -126,6 +126,86 @@
             <div class="table-responsive" th:if="${!#lists.isEmpty(depreciation.get(asset.id()))}"><table class="table table-sm"><thead><tr><th>Month</th><th class="text-end">Service days</th><th class="text-end">Depreciation</th><th class="text-end">Accumulated</th><th class="text-end">Closing carrying</th><th>Status</th><th>Action</th></tr></thead><tbody>
               <tr th:each="preview : ${depreciation.get(asset.id())}"><td th:text="${preview.periodStartsOn()}">Period</td><td class="text-end" th:text="${preview.serviceDays() + ' / ' + preview.periodDays()}">Days</td><td class="text-end" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(preview.depreciationAmount(), 1, 2)}">Amount</td><td class="text-end" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(preview.accumulatedDepreciation(), 1, 2)}">Accumulated</td><td class="text-end" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(preview.closingCarryingValue(), 1, 2)}">Carrying</td><td th:text="${preview.status()}">PREVIEW</td><td><form method="post" th:if="${preview.status().name() == 'PREVIEW'}" th:action="@{/assets/depreciation/{id}/approve(id=${preview.id()})}"><button class="btn btn-sm btn-outline-primary" type="submit">Accept preview</button></form></td></tr>
             </tbody></table></div>
+            <p th:if="${#lists.isEmpty(depreciation.get(asset.id()))}" class="text-secondary" role="status">No depreciation history.</p>
+
+            <h3 class="h5">Impairment history</h3>
+            <p class="text-secondary">Accepted impairments affect register calculations only; no journal is posted.</p>
+            <p th:if="${#lists.isEmpty(impairments.get(asset.id()))}" class="text-secondary" role="status">No impairment history.</p>
+            <div class="table-responsive" th:unless="${#lists.isEmpty(impairments.get(asset.id()))}">
+              <table class="table table-sm align-middle">
+                <caption class="visually-hidden" th:text="${'Impairment history for ' + asset.reference()}">Impairment history</caption>
+                <thead><tr><th scope="col">Effective month</th><th scope="col" class="text-end">Amount</th><th scope="col" class="text-end">Carrying after</th><th scope="col">Reference</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                <tbody>
+                  <tr th:each="preview : ${impairments.get(asset.id())}">
+                    <td th:text="${preview.effectiveOn()}">Effective month</td>
+                    <td class="text-end" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(preview.amount(), 1, 2)}">Amount</td>
+                    <td class="text-end" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(preview.carryingValueAfter(), 1, 2)}">Carrying value</td>
+                    <td th:text="${preview.reference()}">Reference</td>
+                    <td th:text="${preview.reason()}">Reason</td>
+                    <td th:text="${preview.status()}">PREVIEW</td>
+                    <td>
+                      <form method="post" th:if="${preview.status().name() == 'PREVIEW'}" th:action="@{/assets/impairments/{id}/approve(id=${preview.id()})}">
+                        <button class="btn btn-sm btn-outline-warning" type="submit">Accept for register</button>
+                      </form>
+                      <span th:if="${preview.status().name() == 'APPROVED_PREVIEW'}" class="text-secondary">Register only</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 class="h5">Estimate revision history</h3>
+            <p th:if="${#lists.isEmpty(revisions.get(asset.id()))}" class="text-secondary" role="status">No estimate revision history.</p>
+            <div class="table-responsive" th:unless="${#lists.isEmpty(revisions.get(asset.id()))}">
+              <table class="table table-sm">
+                <caption class="visually-hidden" th:text="${'Estimate revision history for ' + asset.reference()}">Estimate revisions</caption>
+                <thead><tr><th scope="col">Effective date</th><th scope="col" class="text-end">Residual</th><th scope="col">Useful life</th><th scope="col">Method</th><th scope="col">Annual rate</th><th scope="col">Reason</th></tr></thead>
+                <tbody>
+                  <tr th:each="revision : ${revisions.get(asset.id())}">
+                    <td th:text="${revision.effectiveOn()}">Effective date</td>
+                    <td class="text-end" th:text="${asset.currency() + ' ' + #numbers.formatDecimal(revision.residualValue(), 1, 2)}">Residual</td>
+                    <td th:text="${revision.usefulLifeMonths() + ' months'}">Useful life</td>
+                    <td th:text="${revision.method()}">Method</td>
+                    <td th:text="${revision.decliningAnnualRate() == null ? '—' : revision.decliningAnnualRate() + '%'}">Annual rate</td>
+                    <td th:text="${revision.reason()}">Reason</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 class="h5">Transfer history</h3>
+            <p th:if="${#lists.isEmpty(transfers.get(asset.id()))}" class="text-secondary" role="status">No transfer history.</p>
+            <div class="table-responsive" th:unless="${#lists.isEmpty(transfers.get(asset.id()))}">
+              <table class="table table-sm">
+                <caption class="visually-hidden" th:text="${'Transfer history for ' + asset.reference()}">Transfer history</caption>
+                <thead><tr><th scope="col">Effective date</th><th scope="col">From cost center</th><th scope="col">To cost center</th><th scope="col">Reason</th></tr></thead>
+                <tbody>
+                  <tr th:each="transfer : ${transfers.get(asset.id())}">
+                    <td th:text="${transfer.transferredOn()}">Effective date</td>
+                    <td th:text="${transfer.fromCostCenterId() == null ? 'Unassigned' : costCenterLabels.getOrDefault(transfer.fromCostCenterId(), 'Cost center ' + transfer.fromCostCenterId())}">From center</td>
+                    <td th:text="${transfer.toCostCenterId() == null ? 'Unassigned' : costCenterLabels.getOrDefault(transfer.toCostCenterId(), 'Cost center ' + transfer.toCostCenterId())}">To center</td>
+                    <td th:text="${transfer.reason()}">Reason</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 class="h5">Maintenance history</h3>
+            <p th:if="${#lists.isEmpty(maintenance.get(asset.id()))}" class="text-secondary" role="status">No maintenance history.</p>
+            <div class="table-responsive" th:unless="${#lists.isEmpty(maintenance.get(asset.id()))}">
+              <table class="table table-sm">
+                <caption class="visually-hidden" th:text="${'Maintenance history for ' + asset.reference()}">Maintenance history</caption>
+                <thead><tr><th scope="col">Service date</th><th scope="col">Category</th><th scope="col">Description</th><th scope="col">Payables source</th></tr></thead>
+                <tbody>
+                  <tr th:each="record : ${maintenance.get(asset.id())}">
+                    <td th:text="${record.servicedOn()}">Service date</td>
+                    <td th:text="${record.category()}">Category</td>
+                    <td th:text="${record.description()}">Description</td>
+                    <td th:text="${record.sourceReference()}">Payables source</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <div th:if="${disposals.get(asset.id()) != null}" class="alert alert-secondary"><span th:text="${'DISPOSAL PREVIEW: proceeds ' + asset.currency() + ' ' + #numbers.formatDecimal(disposals.get(asset.id()).proceeds(), 1, 2) + ', estimated gain/loss ' + asset.currency() + ' ' + #numbers.formatDecimal(disposals.get(asset.id()).estimatedGainLoss(), 1, 2) + '; NOT POSTED'}">Disposal preview</span></div>
           </div></div>
         </div>

@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This module contains evidence-backed installed-asset, diagnostic-ticket and RMA persistence, pure warranty-eligibility and business-time SLA calculations, and non-posting covered-charge candidates. Installed assets can be registered only from the exact serialized unit on a delivered Fulfillment shipment; Service resolves its Sales order, CRM customer, Catalog SKU and latest Inventory trace through public APIs. The operator supplies warranty dates with a cited evidence reference because Catalog does not publish a warranty term. Asset registration does not reserve or change stock, create a ticket, schedule a technician, estimate charges or bill.
+This module contains evidence-backed installed assets, diagnostic tickets, Service charge authorization and billable-work evidence, RMA persistence, Inventory-owned ticket part issues, pure warranty-eligibility and business-time SLA calculations, and non-posting covered-charge candidates. Installed assets can be registered only from the exact serialized unit on a delivered Fulfillment shipment; Service resolves its Sales order, CRM customer, Catalog SKU and latest Inventory trace through public APIs. The operator supplies warranty dates with a cited evidence reference because Catalog does not publish a warranty term. Asset registration does not reserve or change stock, create a ticket, schedule a technician, estimate charges or bill.
 
 ## Installed equipment (`SRV-ASSET-01`–`SRV-ASSET-08`)
 
@@ -18,9 +18,9 @@ This module contains evidence-backed installed-asset, diagnostic-ticket and RMA 
 
 - `ServiceTicketService.openTicket` requires an existing installed-asset snapshot and operator-supplied SLA target, working calendar and agreement reference. It snapshots warranty eligibility on the opening date in the calendar time zone and derives customer/equipment/source lineage from the asset.
 - `V16003` persists entity-scoped tickets, SLA/calendar snapshots, holiday/weekday rows and append-only event/note history. Asset and ticket writes share the `V16002` per-entity lock; ticket creation and event retries are idempotent and audit-transactional.
-- State commands are limited to `OPEN`, `IN_PROGRESS`, `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS` and terminal `CANCELLED`; waiting does not reserve stock, and completion explicitly does not claim parts use. No Inventory, Fulfillment, Manufacturing or accounting effect is performed.
-- `/service/tickets` provides bounded search/open forms; `/service/tickets/{id}` displays warranty/SLA snapshots, current business-time status, history, notes and allowed administrator transitions.
-- Ticket contracts are proposed in `docs/agents/manufacturing/service-ticket-contract.md`; remain PROPOSED pending owner review and Core's canonical module registration.
+- State commands include `OPEN`, `IN_PROGRESS`, `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS`, evidence-guarded `COMPLETED_WITH_PARTS` and terminal `CANCELLED`; waiting does not reserve stock. Parts completion requires the dedicated Service billable-work source operation and never uses a generic transition. No Fulfillment, Manufacturing or accounting effect is performed.
+- `/service/tickets` provides bounded search/open forms; `/service/tickets/{id}` displays warranty/SLA snapshots, current business-time status, history, notes and allowed generic administrator transitions. Billing authorization and source APIs remain service-only with no web route.
+- The ticket/source contract is documented in `docs/agents/manufacturing/service-ticket-contract.md`; Finance/Integration accepted the invoice boundary, while Receivables/Workflow implementation remains outstanding.
 
 ## Non-persisting estimate preview (`SRV-ESTIMATE-01`–`SRV-ESTIMATE-03`)
 
@@ -80,8 +80,8 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 ## Service RMA and covered-charge candidates (`SRV-RMA-01`–`SRV-RMA-11`)
 
 - `ServiceRmaService.openRma` creates a persisted RMA from a same-entity,
-  non-cancelled Service ticket. Completed `COMPLETED_NO_PARTS` tickets remain
-  valid sources for a later return. The RMA references the ticket through the
+  non-cancelled Service ticket. Completed `COMPLETED_NO_PARTS` and
+  `COMPLETED_WITH_PARTS` tickets remain valid sources for a later return. The RMA references the ticket through the
   public `ServiceTicketService`; customer, asset, serial, Sales order, shipment
   and warranty evidence remain owned by the immutable ticket snapshot.
 - The request must repeat the ticket's exact warranty snapshot. Part estimates
@@ -111,12 +111,17 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
   append-only `service_rma_event` tables. Exact decimal strings preserve input
   precision. Search is literal and entity-scoped over RMA/ticket reference,
   serial, customer and SKU with bounded 0–1000 paging, page sizes 1–100.
-- This is an explicit Service command/query entry point, not a module-owned
-  screen. Service remains outside the root reactor and canonical app, and
-  `V16005` is not in app Flyway discovery because the integrated database may
-  already be at `V25001`; Core/Integration must approve the fresh/upgrade path
-  before registration. No RMA HTTP route, Inventory return, repair work order,
-  carrier charge, customer billing or financial posting is claimed.
+- `/service/rmas` provides entity-scoped literal search, status filtering and
+  bounded paging; `/service/rmas/{id}` displays ticket lineage, immutable
+  warranty evidence, exact estimate/candidate allocations and append-only
+  history. Administrators may open requests from non-cancelled tickets and
+  apply only the action allowed by the current state; viewers can read but not
+  mutate. Ticket details link to the prefilled RMA form.
+- The workbench uses the existing Service, Catalog and Platform contracts.
+  RMA estimates remain provisional review values, and recording receipt means
+  Service custody only; no Inventory receipt, repair scheduling, customer
+  billing, carrier charge or financial posting is created. `V16005` remains
+  included in canonical app Flyway discovery for fresh and out-of-order upgrades.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -131,6 +136,94 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-RMA-09 file-backed persistence reload | `reloadsRmaEstimateAndHistoryAfterContextRestart` |
 | SRV-RMA-10 concurrent exact create serialization | `serializesConcurrentExactOpenRetries` |
 | SRV-RMA-11 exact labor/part and candidate conservation | `coveredChargeCandidatesConserveLaborAndPartEstimateExactly` |
+| SRV-RMA-UI-01–04 search, viewer access, opening, lifecycle and invalid requests | `ServiceRmaWorkbenchWebTest` |
+
+## Ticket-linked Inventory part consumption (`SRV-PARTS-01`–`SRV-PARTS-08`)
+
+- `ServicePartConsumptionService.consumeParts` accepts an administrator's
+  entity-owned ticket, source bin, movement date and bounded part lines. The
+  ticket must not be `CANCELLED`, `COMPLETED_NO_PARTS` or
+  `COMPLETED_WITH_PARTS`; `OPEN` starts work
+  after a successful issue, `WAITING_FOR_PARTS` resumes it, and an
+  `IN_PROGRESS` ticket remains in progress.
+- Each line resolves an active same-entity Catalog SKU and validates its unit
+  through `CatalogService.convertQuantity`. Inventory revalidates physical
+  bin/availability and owns unit conversion, lot/serial selection, FIFO layer
+  consumption, movement IDs and actual issue cost. Service writes no stock
+  balance, cost layer or issue line of its own.
+- A canonical UUID request key and SHA-256 fingerprint cover the ticket,
+  entity, bin, date, description and normalized part selections. An exact
+  retry returns the linked immutable Inventory movement without reissuing
+  stock, even if a SKU/bin is later inactive; changed payload reuse fails.
+  `V16007` supplies a collision-free compact `SVP` + base-36 sequence reference
+  within Inventory's 20-character bound.
+- The Service-owned `service_part_consumption` row links the request key,
+  ticket, bin/date and exact Inventory reference/movement ID. `consumption` and
+  paged `history` read movement details through `InventoryService.movement`;
+  `InventoryMovement` remains authoritative for actual quantities, lots,
+  serials, FIFO cost and line-level evidence.
+- Inventory issue, the optional ticket start/resume command, the Service link
+  and Platform audit share one entity-locked transaction. Validation, stock
+  shortage, ticket transition or audit failure rolls back every participant;
+  receipt/return, chargeable billing and accounting are separate operations.
+- `V16006` adds the entity/ticket-scoped immutable link and request fingerprint;
+  `V16007` adds the short-reference sequence. Both migrations are included in
+  canonical Flyway discovery and apply out of order on an existing `V25001`
+  baseline. Service is registered in the root reactor; no parts HTTP route is
+  claimed.
+
+| Rule | Test evidence |
+| --- | --- |
+| SRV-PARTS-01 exact FIFO issue, actual cost and ticket start | `postsFifoConsumptionAndRetriesWithoutReissuingStock` |
+| SRV-PARTS-02 explicit lot/serial selection | `consumesExplicitLotAndSerialSelectionsThroughInventory` |
+| SRV-PARTS-03 shortage rollback and ticket waiting/resume | `rollsBackPartialIssueAndRecoversAfterMissingStockArrives` |
+| SRV-PARTS-04 audit rollback and safe retry | `rollsBackInventoryAndTicketWhenServiceAuditFailsThenRecovers` |
+| SRV-PARTS-05 changed/inactive/Viewer/entity denial | `rejectsChangedRetryInactiveSkuAndViewerWithoutSideEffects` |
+| SRV-PARTS-06 bounded ticket history and detail ownership | `readsTicketConsumptionHistoryWithStablePaging` |
+| SRV-PARTS-07 concurrent exact issue retry | `serializesConcurrentExactConsumptionRetries` |
+| SRV-PARTS-08 file-backed link/movement reload | `reloadsServiceLinkAndInventoryMovementAfterFileDatabaseRestart` |
+
+## Customer-authorized completion evidence (`SRV-BILL-01`–`SRV-BILL-06`)
+
+- `ServiceChargeAuthorizationService` persists an entity/ticket/customer-bound
+  authorization with the approved source reference and revision, effective
+  date, evidence, functional currency and a revisioned CRM `BILLING` address
+  snapshot. Chargeable labor and Catalog part lines retain the approved unit
+  rate, net/gross basis, source revision, effective date and tax category;
+  covered/waived lines require explicit evidence and carry a zero rate.
+- Chargeable part authorization validates the same-entity Catalog SKU and
+  base unit. Every part line, including covered/waived lines, must resolve to
+  that same SKU/unit. The request's rate-source metadata is an immutable
+  caller-provided snapshot; Service does not depend on Pricing or infer a rate
+  from an estimate or Inventory FIFO cost.
+- `ServiceBillableWorkService.recordCompletion` stores actual labor/part
+  quantities, exact approved-rate extensions, completion evidence/date and
+  references to the Service part-consumption and posted Inventory movement
+  line. A part quantity cannot exceed its same-SKU, same-unit issue line.
+  `ServiceBillableWork.sourceKey()` returns `SERVICE:<id>`; `CHARGEABLE`,
+  `MIXED` and `NO_CHARGE` are derived from the actual completed lines.
+- Authorization, work source, ticket completion event and Platform audit use
+  the entity write lock and one transaction. Exact UUID/payload retries return
+  the immutable source; changed reuse fails. `COMPLETE_WITH_PARTS` is accepted
+  only through the dedicated guarded completion operation when the work source
+  contains a linked Inventory issue line; the generic transition command is
+  rejected. Work with no issued parts completes through the no-parts state.
+- `V16008` adds the Service-owned authorization, work-source and line tables,
+  composite entity/ticket constraints, and the parts-completion state. Service
+  records no invoice, tax result, payment, receivable or journal, and adds no
+  Workflow/Receivables dependency or HTTP route. The evidence is an operator
+  assertion, not independent proof of repair; invoice conversion, tax
+  selection, correction and cross-module rollback remain Finance/Workflow
+  work.
+
+| Rule | Test evidence |
+| --- | --- |
+| SRV-BILL-01 authorization and chargeable labor/parts snapshots | `recordsImmutableChargeableWorkAndRetriesWithoutDuplicatingCompletion` |
+| SRV-BILL-02 covered/no-charge and mixed completion | `recordsCoveredWorkAsNoChargeWithoutInventoryEffects`, `derivesMixedOutcomeFromCompletedChargeableAndCoveredLines` |
+| SRV-BILL-03 role, entity, address revision/customer and currency checks | `rejectsAuthorizationWithoutCurrentSameCustomerBillingEvidence` |
+| SRV-BILL-04 audit rollback and recovery | `rollsBackAuthorizationAndCompletionWhenAuditFailsThenRecovers` |
+| SRV-BILL-05 actual part issue-line quantity bound | `rejectsUnmatchedIssuedPartQuantityWithoutCompletingTicket` |
+| SRV-BILL-06 concurrent exact completion retry and file-backed reload | `serializesConcurrentExactBillableWorkCompletionRetries`, `recordsImmutableChargeableWorkAndRetriesWithoutDuplicatingCompletion` |
 
 ## Non-persisting technician dispatch eligibility preview (`SRV-DISPATCH-01`–`SRV-DISPATCH-03`)
 
@@ -147,8 +240,8 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 - `previewSchedule` reads active persisted plans independently of the search filter, with up to 500 plans and 10,000 occurrences. Before `asOf` is `OVERDUE`, on `asOf` is `DUE`, and after is `UPCOMING`; results sort by due date, plan reference and asset ID. Example: next due 2026-04-08, interval 7, `asOf` 2026-04-15 and horizon 2026-04-29 yields April 8 overdue, April 15 due, and April 22/29 upcoming.
 - The module page is `/service/maintenance`; an installed-asset detail links to plan creation, and `/service/maintenance/{planId}` shows details/history and admin completion/cancel actions. Search pagination is bounded to 20 results per page in the UI.
 - Recording completion is an operator assertion with cited evidence, not proof of technician dispatch or repair. These workflows do not create a service work order, ticket, technician assignment, parts reservation/consumption, warranty adjudication, estimate, asset-history entry or customer charge; those remain blocked on accepted Workforce, Inventory, Warranty and Finance/Workflow contracts.
-- `MaintenanceSchedulePlannerTest` covers pure recurrence, due-state boundaries, scope and output bounds. `MaintenancePlanServiceTest` covers persistence, idempotency, completion/cancellation transitions, concurrency, entity isolation, search/pagination, audit rollback, preview limits, migration startup and the module-owned pages. Root registration, upgrade from the previous integration revision and canonical-app security/CSRF remain unverified.
+- `MaintenanceSchedulePlannerTest` covers pure recurrence, due-state boundaries, scope and output bounds. `MaintenancePlanServiceTest` covers persistence, idempotency, completion/cancellation transitions, concurrency, entity isolation, search/pagination, audit rollback, preview limits, migration startup and the module-owned pages. Root page registration and fresh/`V25001`-baseline migration behavior are verified by the app's `UiWebTest` and `ServiceFlywayRegistrationTest`; canonical-app RMA CSRF is verified by `PlatformAdministrationReachabilityWebTest.serviceRmaFormRetainsCanonicalApplicationCsrfProtection`.
 
 ## Blocked integrations
 
-Authoritative technician roster/skill management and persisted dispatch, actual parts reservation/consumption rollback, repair/return outcomes, persisted estimate/customer-approval workflows and billing remain unimplemented. The dispatch and estimate previews do not replace these workflows. Parts effects require an accepted cross-module transaction boundary; billing remains a Finance/Workflow responsibility. The module declares dependencies on existing public APIs but remains unregistered in the root reactor/canonical application, so the module-owned routes are not yet exposed by the integrated application.
+Authoritative technician roster/skill management and persisted dispatch, repair work orders, persisted estimates, end-to-end customer-approval workflows and invoice conversion remain unimplemented. The dispatch and estimate previews do not replace these workflows. Service now persists an authorization and completed-work source, but invoice/tax conversion remains a Finance/Workflow responsibility. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket, maintenance and RMA pages, while no ticket-parts or billing route is claimed.

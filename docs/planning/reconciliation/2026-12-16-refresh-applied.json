@@ -1,0 +1,130 @@
+[
+  {
+    "number": 358,
+    "result": "reconciled",
+    "role": "core",
+    "status": "ready",
+    "dependencies": [],
+    "removed": [
+      151
+    ],
+    "added": [],
+    "reason": "Owner-merged #443 / 35ec0ed actually registers Manufacturing and fixes the documented acceptance graph. The prior material registration-file conflict is integrated. Resume the existing Service registration branch against current origin/master; preserve any unique work and use a safe fast-forward only where possible. Its own fresh/licensed-upgrade/schema proof is still required."
+  },
+  {
+    "number": 58,
+    "result": "reconciled",
+    "role": "integration",
+    "status": "ready",
+    "dependencies": [],
+    "removed": [
+      151
+    ],
+    "added": [],
+    "reason": "The actual Core graph correction from #443 is integrated. Independent review #476 verified its exact head with 48 selected tests, a 25-project reactor and packaged LateMigrationPolicyIT. The packaged CRM case can now be rerun at current master; this transition does not claim that rerun has passed."
+  },
+  {
+    "number": 246,
+    "result": "reconciled",
+    "role": "integration",
+    "status": "ready",
+    "dependencies": [],
+    "removed": [
+      151
+    ],
+    "added": [],
+    "reason": "The Core-owned acceptance graph mismatch that stopped packaging is fixed by integrated #443. Resume local archive/freeze/full verification at a precise candidate; retain every release gate and do not publish artifacts or skip tests."
+  },
+  {
+    "number": 11,
+    "result": "reconciled",
+    "role": "integration",
+    "status": "ready",
+    "dependencies": [],
+    "removed": [],
+    "added": [],
+    "reason": "The old graph prerequisite is fixed by integrated #443. Actual execution of PR #488 exposed an incorrect expectation that a transient flash message persists across restart, not an invoice-posting defect. A test-only correction now checks the public invoice list before/after preview and after restart/retry; both targeted packaged cases passed in the isolated current-master candidate. Resume the SAME PR/branch to apply that bounded correction, or let the owner-approved forward repair finish. Do not create a duplicate test branch. The published head remains incomplete until the correction is pushed."
+  },
+  {
+    "number": 479,
+    "result": "reconciled",
+    "role": "integration",
+    "status": "blocked",
+    "dependencies": [
+      477
+    ],
+    "removed": [
+      151
+    ],
+    "added": [],
+    "reason": "Manufacturing registration and the actual graph correction #151/#443 are integrated. The remaining real prerequisite is Core ownership handoff #477 for the explicitly bounded five-module QA harness reads; no duplicate graph fix or dependence on the old unmerged #389 is needed."
+  },
+  {
+    "number": 377,
+    "result": "reconciled",
+    "role": "manufacturing",
+    "status": "blocked",
+    "dependencies": [
+      490,
+      459,
+      460,
+      461
+    ],
+    "removed": [
+      361
+    ],
+    "added": [
+      490
+    ],
+    "reason": "Merged #425 is still a PROPOSED WIP/cost contract. Integration #461 completed with REVISE: overlength source types, missing bounded journal references, movement-line provenance and stale trace wording. New Finance correction 490 must be accepted and integrated, with affected-owner cost/quantity decisions preserved; a merged proposal is not an available or accepted implementation contract."
+  },
+  {
+    "number": 475,
+    "result": "reconciled",
+    "role": "operations",
+    "status": "blocked",
+    "dependencies": [
+      462,
+      491
+    ],
+    "removed": [
+      464
+    ],
+    "added": [
+      491
+    ],
+    "reason": "Integration review #464 is complete with REVISE, not acceptance. The merged payroll proposal has an invalid 31-character source type and unbounded journal references, and needs durable claim consumption plus mandatory posted/reversed and cancellation guards. Finance correction 491 and Operations acceptance remain prerequisites to implementing the actual Workforce source guards; do not treat simulations or proposed signatures as posted APIs."
+  },
+  {
+    "number": 144,
+    "result": "reconciled",
+    "role": "finance",
+    "status": "blocked",
+    "dependencies": [
+      492
+    ],
+    "removed": [
+      370
+    ],
+    "added": [
+      492
+    ],
+    "reason": "Merged #432 resolves compatibility only: existing SETTLED batches remain references to already-posted AP payments with no bank execution/cancellation. It does not satisfy original approval/execution/cancellation acceptance. The actual additive lifecycle/source/transaction contract is now explicitly tracked by 492; preserve all original #144 criteria and old behavior, and split actual producers before release."
+  },
+  {
+    "number": 310,
+    "result": "reconciled",
+    "role": "integration",
+    "status": "blocked",
+    "dependencies": [
+      246
+    ],
+    "removed": [
+      309
+    ],
+    "added": [
+      246
+    ],
+    "reason": "Technical source report #309/#438 is integrated, but explicitly leaves source-offer/license-route sufficiency and dependency correspondence gaps unresolved. The old graph failure is obsolete; current byte-level binary compliance needs the precise local release candidate #246 plus Heinz/appropriate legal acceptance of the source/offer policy and source URL. No legal sufficiency or publication clearance is inferred from a documentation merge."
+  }
+]

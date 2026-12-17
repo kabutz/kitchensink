@@ -58,7 +58,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -84,7 +84,9 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-QA-002",
@@ -112,7 +114,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -138,7 +140,11 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "external_depends_on": [],
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-QA-003",
@@ -166,7 +172,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -192,7 +198,11 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "external_depends_on": [],
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-QA-004",
@@ -220,7 +230,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -246,7 +256,11 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "external_depends_on": [],
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-QA-005",
@@ -274,7 +288,7 @@
       ],
       "role": "03",
       "coordination": [
-        "Junie QA owns independent verification"
+        "QA owns independent verification"
       ],
       "modules": [
         "module:acceptance-tests"
@@ -300,7 +314,11 @@
         "docs": 30
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "external_depends_on": [],
+      "reconciliation_native_dependencies": []
     }
   ]
 }

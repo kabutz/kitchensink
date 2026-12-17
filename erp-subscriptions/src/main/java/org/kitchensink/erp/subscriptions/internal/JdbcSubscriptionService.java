@@ -8,6 +8,7 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionBillingPreview;
+import org.kitchensink.erp.subscriptions.api.SubscriptionBillingSource;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContract;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
 import org.kitchensink.erp.subscriptions.api.SubscriptionDueContract;
@@ -547,6 +548,33 @@ public class JdbcSubscriptionService implements SubscriptionService {
                         """ + filter + " ORDER BY due_on DESC, id DESC LIMIT ? OFFSET ?",
                 PREVIEW_ROW, entityId, query, size, (long) page * size);
         return new SubscriptionPage<>(entries, total, (long) (page + 1) * size < total);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public SubscriptionBillingSource resolveBillingSource(Actor actor, long entityId, long previewId) {
+        platform.legalEntity(actor, entityId);
+        if (previewId < 1) {
+            throw new IllegalArgumentException("Billing preview ID must be positive");
+        }
+        return jdbc.query("""
+                        SELECT p.id, p.contract_id, p.contract_reference_snapshot, p.period_start, p.period_end,
+                               p.due_on, p.usage_units, p.amount, p.currency, p.status,
+                               c.account_id AS customer_account_id
+                        FROM subscription_billing_preview p
+                        JOIN subscription_contract c ON c.entity_id = p.entity_id AND c.id = p.contract_id
+                        WHERE p.entity_id = ? AND p.id = ?
+                        """, (rs, row) -> {
+                    SubscriptionBillingPreview preview = PREVIEW_ROW.mapRow(rs, row);
+                    return new SubscriptionBillingSource(entityId, rs.getLong("customer_account_id"), preview,
+                            "SUBSCRIPTION-" + entityId + "-" + preview.id());
+                }, entityId, previewId).stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Subscription billing preview not found in this entity"));
     }
 
     /**

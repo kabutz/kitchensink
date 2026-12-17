@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/10-*.md",
   "epic": {
     "id": "KS-10",
@@ -55,13 +55,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete shipment document lifecycle and cancellation controls",
-      "assessment": "Fulfillment has registered module, migration, public service, implementation and partial UI. Shipment/return orchestration and owner acceptance remain incomplete.",
+      "objective": "Verify current pick-wave/shipment cancellation lifecycle and entity/history invariants using a separately named Fulfillment test. Preserve existing states and cancellation contract; do not modify shared DistributionIT or invent post-dispatch cancellation.",
+      "assessment": "The sole recorded blocker was unmerged Procurement #290/shared DistributionIT overlap. #290 is merged and Fulfillment has independent module tests. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete shipment document lifecycle and cancellation controls without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify current pick-wave/shipment cancellation lifecycle and entity/history invariants using a separately named Fulfillment test. Preserve existing states and cancellation contract; do not modify shared DistributionIT or invent post-dispatch cancellation.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,18 @@
       ],
       "role": "05",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:fulfillment"
       ],
       "files": [
-        "erp-fulfillment/src/main/java"
+        "erp-fulfillment/src/main/java",
+        "erp-fulfillment/src/test"
       ],
       "acceptance": [
-        "Observable behavior for complete shipment document lifecycle and cancellation controls is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify current pick-wave/shipment cancellation lifecycle and entity/history invariants using a separately named Fulfillment test. Preserve existing states and cancellation contract; do not modify shared DistributionIT or invent post-dispatch cancellation.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete shipment document lifecycle and cancellation controls: positive, negative, duplicate and boundary behavior",
@@ -95,12 +93,16 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 180,
-        "tests": 320,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-10-002",
@@ -111,13 +113,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add return inspection, quarantine and refund handoff",
-      "assessment": "Fulfillment has registered module, migration, public service, implementation and partial UI. Shipment/return orchestration and owner acceptance remain incomplete.",
+      "objective": "Verify partial return quarantine excludes available stock until existing disposition, resalable/damaged branches, original issue lineage and exact/conflicting retries. Financial refund orchestration remains #208/#209; do not represent physical return as posted credit/refund.",
+      "assessment": "#290 is merged. Fulfillment already owns quarantined return receipt/inspection/disposition and exposes immutable physical effects; no refund posting is implied. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add return inspection, quarantine and refund handoff without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify partial return quarantine excludes available stock until existing disposition, resalable/damaged branches, original issue lineage and exact/conflicting retries. Financial refund orchestration remains #208/#209; do not represent physical return as posted credit/refund.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -131,18 +131,18 @@
       ],
       "role": "05",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:fulfillment"
       ],
       "files": [
-        "erp-fulfillment/src/main/java"
+        "erp-fulfillment/src/main/java",
+        "erp-fulfillment/src/test"
       ],
       "acceptance": [
-        "Observable behavior for add return inspection, quarantine and refund handoff is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify partial return quarantine excludes available stock until existing disposition, resalable/damaged branches, original issue lineage and exact/conflicting retries. Financial refund orchestration remains #208/#209; do not represent physical return as posted credit/refund.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add return inspection, quarantine and refund handoff: positive, negative, duplicate and boundary behavior",
@@ -151,12 +151,16 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 220,
-        "tests": 360,
-        "docs": 45
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-10-003",
@@ -212,7 +216,9 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-10-004",
@@ -268,7 +274,9 @@
         "docs": 25
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     }
   ]
 }

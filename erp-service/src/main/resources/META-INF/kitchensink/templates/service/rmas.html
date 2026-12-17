@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <title>Service returns (RMA) | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <h1>Service returns (RMA)</h1>
+    <p>Manage existing Service return requests and their recorded history. Estimates are provisional review values,
+      not approved charges, invoices, or accounting entries. Recording receipt means Service custody only; it does
+      not receive Inventory stock or schedule repair work.</p>
+    <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
+    <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
+    <nav aria-label="Service pages" class="mb-3">
+      <a th:href="@{/service/assets}">Installed equipment</a> ·
+      <a th:href="@{/service/tickets}">Service Desk</a> ·
+      <a th:href="@{/service/rmas}">Returns (RMA)</a>
+    </nav>
+
+    <section class="mb-4" aria-labelledby="rma-search-heading">
+      <h2 id="rma-search-heading">Search returns</h2>
+      <form method="get" th:action="@{/service/rmas}" class="row g-2">
+        <label for="rmaText">RMA, ticket, customer, SKU, or serial</label>
+        <input class="form-control" id="rmaText" name="text" maxlength="100" th:value="${text}">
+        <label for="rmaStatus">Status</label>
+        <select class="form-select" id="rmaStatus" name="status">
+          <option value="" th:selected="${status == ''}">All statuses</option>
+          <option th:each="rmaStatus : ${T(org.kitchensink.erp.service.api.ServiceRmaStatus).values()}"
+                  th:value="${rmaStatus.name()}" th:text="${rmaStatus.name()}"
+                  th:selected="${status == rmaStatus.name()}"></option>
+        </select>
+        <button class="btn btn-primary" type="submit">Search returns</button>
+      </form>
+      <p th:if="${#lists.isEmpty(rmas.entries())}">No Service returns match this search.</p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <caption>Entity-owned Service return records and source ticket snapshots</caption>
+          <thead><tr><th scope="col">RMA</th><th scope="col">Ticket</th><th scope="col">Customer</th>
+            <th scope="col">Serial</th><th scope="col">Status</th><th scope="col">Provisional estimate</th></tr></thead>
+          <tbody>
+          <tr th:each="rma : ${rmas.entries()}">
+            <td><a th:href="@{/service/rmas/{id}(id=${rma.id()})}" th:text="${rma.reference()}"></a></td>
+            <td><a th:href="@{/service/tickets/{id}(id=${rma.sourceTicket().id()})}"
+                   th:text="${rma.sourceTicket().reference()}"></a></td>
+            <td th:text="${rma.sourceTicket().customerReference() + ' — ' + rma.sourceTicket().customerName()}"></td>
+            <td th:text="${rma.sourceTicket().serialCode()}"></td>
+            <td th:text="${rma.status().name()}"></td>
+            <td th:text="${rma.estimatePreview().totalAmount().amount() + ' '
+              + rma.estimatePreview().totalAmount().currency().getCurrencyCode()}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="Service return pages">
+        <a th:if="${page > 0}" th:href="@{/service/rmas(text=${text},status=${status},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${rmas.hasNext()}" th:href="@{/service/rmas(text=${text},status=${status},page=${page + 1})}">Next</a>
+      </nav>
+    </section>
+
+    <section aria-labelledby="open-rma-heading">
+      <h2 id="open-rma-heading">Open a return request</h2>
+      <p>Use a same-entity, non-cancelled Service ticket. Enter the cited labor and part charge evidence and the
+        current entity currency (<span th:if="${actorIsAdmin}" th:text="${entityCurrency}"></span>). Warranty
+        eligibility is the ticket's immutable snapshot and is not a coverage decision.</p>
+      <form th:if="${actorIsAdmin}" method="post" th:action="@{/service/rmas}">
+        <input type="hidden" name="requestKey" th:value="${requestKey}">
+        <label for="rmaReference">RMA reference</label>
+        <input class="form-control" id="rmaReference" name="reference" maxlength="80" required>
+        <label for="rmaTicketId">Service ticket ID</label>
+        <input class="form-control" id="rmaTicketId" name="ticketId" type="number" min="1" required
+               th:value="${ticketId}">
+        <label for="rmaReason">Return reason</label>
+        <textarea class="form-control" id="rmaReason" name="reason" maxlength="240" required></textarea>
+        <label for="priceEvidenceReference">Price evidence reference</label>
+        <input class="form-control" id="priceEvidenceReference" name="priceEvidenceReference" maxlength="160" required>
+        <label for="rmaLaborHours">Estimated labor hours (enter zero when no labor is estimated)</label>
+        <input class="form-control" id="rmaLaborHours" name="laborHours" type="number" min="0" step="any" required>
+        <label for="rmaLaborHourlyCharge">Operator-entered labor charge per hour (<span th:text="${entityCurrency}"></span>)</label>
+        <input class="form-control" id="rmaLaborHourlyCharge" name="laborHourlyCharge" type="number"
+               min="0" step="any" required>
+        <label for="rmaParts">Part estimate lines</label>
+        <p>Optional lines use <code>lineNumber,skuId,quantity,unitCharge</code>. Use active Catalog SKUs from this
+          entity; quantities use each SKU's base unit, and charges use the displayed entity currency.</p>
+        <textarea class="form-control" id="rmaParts" name="parts" rows="4" maxlength="16000"></textarea>
+        <button class="btn btn-primary mt-2" type="submit">Open Service return request</button>
+      </form>
+      <p th:unless="${actorIsAdmin}">Viewer access is read-only. Only an administrator can open or change a Service RMA.</p>
+    </section>
+  </main>
+</body>
+</html>

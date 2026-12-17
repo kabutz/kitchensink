@@ -141,6 +141,7 @@ and retry tests cannot leave return records for later test methods.
 | Rules | Verified behavior | Test |
 | --- | --- | --- |
 | FF-WAVE-VALID-01 | Null/duplicate/oversized/missing reservation selections roll back; exact retries, short/over picks and partial-wave cancellation preserve active reservations | waveSelectionAndPickingBoundariesPreserveReservations |
+| FF-WAVE-CANCEL-01 | Open-wave cancellation releases Sales and Inventory reservations once; entity-scoped history/audit is stable on retry, and late wave cancellation leaves packed/in-transit shipment history unchanged | waveCancellationIsEntityScopedIdempotentAndPreservesShipmentHistory |
 | FF-PACK-VALID-01 | 0.4 + 0.6 units split across parcels; remove/correct/repack, quote weight retries, overpack refusal and frozen packing preserve stock | parcelContentCorrectionAndRateWeightRetriesPreservePhysicalStock |
 | FF-TRACK-VALID-01 | Manual exception resolution, invalid/missing delivery proof, exact delivery retries preserve one physical issue | manualExceptionAndDeliveryValidationPreserveShipmentIssue |
 | FF-FREIGHT-01 / FF-TRACKING-02 | Exact selected quote remains visible after dispatch; split reservations preserve remaining quantity; tracking search finds an older shipment off-page | splitShipmentRetainsFreightQuoteAndOffPageTracking |
@@ -150,6 +151,42 @@ These methods use committed service transactions and disposable contexts so roll
 retry and physical conservation are observable through public reads. Carrier rates
 are local simulation. Packing and tracking do not consume stock; confirmation does.
 Return disposition records physical effects; financial orchestration remains pending.
+
+## Delivered lot/serial evidence snapshots
+
+`openDeliveredEvidenceSnapshot(actor, entityId, asOf)` opens an entity-bound
+cursor with an inclusive persisted/carrier event cutoff and the highest
+tracking-event ID visible under the entity lock. Pass its token to
+`searchDeliveredEvidence(actor, entityId, skuId, batchCode, serialCode, token,
+page, size)` for every page. Each request rechecks Platform access and validates
+the exact Inventory identity through its public trace API; malformed or
+foreign-entity tokens, missing stock identities and invalid bounds fail
+explicitly. Tokens are stateless cursors, not access credentials.
+
+Only a current `DELIVERED` shipment line with an immutable Inventory issue
+allocation, matching persisted `DELIVERED` tracking event and matching delivery
+proof can appear. Confirmation, transit or recipient text alone is not delivery
+evidence. Inventory movement and Sales order/line links are revalidated through
+their public services. Customer account ID/name come from the Sales order
+snapshot; `recipientName` and `proofReference` remain separate delivery evidence.
+LOT uses its exact batch code and no serial; SERIAL requires the exact serial in
+both identity fields; BULK `@BULK` is `UNTRACEABLE`. A later return does not erase
+the historical delivery row; inspect Inventory movement evidence for linked
+return/reversal events.
+
+Pages are stable by tracking-event ID descending, shipment ID descending, then
+shipment line and movement line, and include exact total, `hasNext`, snapshot
+metadata and completeness. `COMPLETE` with total zero means no delivered match;
+`INCOMPLETE` means the exact total exceeds the 1,001-page bound, even if the last
+allowed page has `hasNext=false`. An Inventory identity with no movement evidence
+is `UNAVAILABLE`. Page sizes are 1–100 and page numbers 0–1000; no schema change
+or migration is required.
+
+`FUL-DELIVERY-EVIDENCE-01` / `FulfillmentServiceTest.deliveredEvidenceRequiresProofAndPreservesBackdatedSnapshotPages`
+verifies delivered-only filtering, lot and serial identity, Sales/Inventory
+lineage, account versus recipient, complete empty results, bulk untraceability,
+entity/token errors and unchanged pages when a backdated proof arrives after the
+snapshot.
 
 ## Public paging and entity read bounds
 

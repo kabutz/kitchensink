@@ -48,7 +48,7 @@ import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** JDBC persistence adapter for diagnostic-only tickets, immutable history and SLA monitoring. */
+/** JDBC persistence adapter for Service tickets, immutable history and SLA monitoring. */
 public class JdbcServiceTicketService implements ServiceTicketService {
     private static final String HEADER_COLUMNS = "entity_id, id, request_key, asset_id, customer_account_id, "
             + "customer_reference, customer_name, sku_id, sku_code, sku_name, serial_code, source_sales_order_id, "
@@ -185,6 +185,9 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         requireEntityAccess(actor, entityId);
         Objects.requireNonNull(request, "request");
         requirePositiveTicketId(ticketId);
+        if (request.command() == ServiceTicketCommand.COMPLETE_WITH_PARTS) {
+            throw new IllegalArgumentException("Parts completion requires a persisted billable-work source.");
+        }
         entityWriteLock.lock(entityId);
         TicketHeader header = findHeader(entityId, ticketId, true);
         TicketEvent existing = findEventByRequestKey(entityId, ticketId, request.requestKey());
@@ -203,6 +206,50 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         insertEvent(entityId, ticketId, nextEventNumber(entityId, ticketId), request.requestKey(),
                 request.command().name(), header.state(), next, request.detail(), actor.id(), clock.instant());
         platform.recordAuditEvent(actor, "Service ticket " + reference(ticketId) + " transitioned to " + next);
+        return loadTicket(entityId, ticketId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket completeWithParts(Actor actor, long entityId, long ticketId, long billableWorkId) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveTicketId(ticketId);
+        if (billableWorkId < 1) {
+            throw new IllegalArgumentException("A positive billable-work source identifier is required.");
+        }
+        entityWriteLock.lock(entityId);
+        Long sourceCount = jdbc.queryForObject("SELECT COUNT(*) FROM service_billable_work work"
+                + " JOIN service_billable_work_line line ON line.entity_id = work.entity_id"
+                + " AND line.billable_work_id = work.id WHERE work.entity_id = ? AND work.ticket_id = ?"
+                + " AND work.id = ? AND line.service_part_consumption_id IS NOT NULL", Long.class,
+                entityId, ticketId, billableWorkId);
+        if (sourceCount == null || sourceCount < 1) {
+            throw new IllegalArgumentException("Parts completion requires linked Inventory issue evidence.");
+        }
+        TicketHeader header = findHeader(entityId, ticketId, true);
+        String requestKey = "BILLABLE-WORK/" + billableWorkId;
+        String detail = "Billable work source " + billableWorkId;
+        TicketEvent existing = findEventByRequestKey(entityId, ticketId, requestKey);
+        if (existing != null) {
+            if (existing.eventType().equals(ServiceTicketCommand.COMPLETE_WITH_PARTS.name())
+                    && existing.detail().equals(detail)) {
+                return loadTicket(entityId, ticketId);
+            }
+            throw new IllegalArgumentException("Billable completion event key was already used differently.");
+        }
+        ServiceTicketState next = lifecycle.transition(header.state(), ServiceTicketCommand.COMPLETE_WITH_PARTS);
+        int changed = jdbc.update("UPDATE service_ticket SET state = ? WHERE entity_id = ? AND id = ? AND state = ?",
+                next.name(), entityId, ticketId, header.state().name());
+        if (changed != 1) {
+            throw new IllegalStateException("Service ticket state changed while applying billable completion.");
+        }
+        insertEvent(entityId, ticketId, nextEventNumber(entityId, ticketId), requestKey,
+                ServiceTicketCommand.COMPLETE_WITH_PARTS.name(), header.state(), next, detail, actor.id(),
+                clock.instant());
+        platform.recordAuditEvent(actor, "Service ticket " + reference(ticketId)
+                + " completed with billable work " + billableWorkId);
         return loadTicket(entityId, ticketId);
     }
 

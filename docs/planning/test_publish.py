@@ -59,7 +59,7 @@ class FixtureGitHub:
 
 class PublicationTest(unittest.TestCase):
     def setUp(self):
-        self.plan = json.loads((publish.HERE / "pilot.json").read_text())
+        self.plan = json.loads((publish.HERE / "fixtures/pilot.json").read_text())
         self.gh = FixtureGitHub(self.plan)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -69,6 +69,19 @@ class PublicationTest(unittest.TestCase):
     def apply(self):
         with redirect_stdout(io.StringIO()):
             return publish.publish(self.plan, self.gh, self.mapping)
+
+    def test_exactly_eight_canonical_roles_and_no_legacy_qa_label(self):
+        self.assertEqual(8, len(publish.ROLE_AGENTS))
+        self.assertEqual("qa", publish.ROLE_AGENTS["03"])
+        self.assertNotIn("junie-qa", publish.ROLE_AGENTS.values())
+        for record in publish.issues(self.plan):
+            self.assertNotIn("agent:junie-qa", record["labels"])
+
+    def test_old_ownership_label_requires_in_place_cutover_before_any_writes(self):
+        self.gh.labels.append(dict(name="agent:junie-qa"))
+        with self.assertRaisesRegex(ValueError, "cutover required"):
+            self.apply()
+        self.assertEqual([], self.gh.writes)
 
     def test_graph_rejects_cycles_unknown_ids_and_oversize(self):
         for field, value, error in [
@@ -119,7 +132,7 @@ class PublicationTest(unittest.TestCase):
         for i in ("KS-20", "KS-20-F1", "KS-20-F2", "KS-20-F3"):
             self.assertEqual([], labels.pop(i))
         for i, owners in labels.items():
-            self.assertEqual([{"KS-20-009": "agent:junie-qa", "KS-20-010": "agent:integration"}
+            self.assertEqual([{"KS-20-009": "agent:qa", "KS-20-010": "agent:integration"}
                               .get(i, "agent:core")], owners)
         self.plan["leaves"][0]["role"] = "Undecided"
         with self.assertRaisesRegex(ValueError, "primary role"):
@@ -149,7 +162,7 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual([], self.gh.writes)
 
     def test_assets_proposal_is_not_a_ready_queue_or_a_publishable_manifest(self):
-        self.plan = json.loads((publish.HERE / "assets.json").read_text())
+        self.plan = json.loads((publish.HERE / "fixtures/assets.json").read_text())
         self.plan["review_state"] = "proposed"
         records = {r["id"]: r for r in publish.issues(self.plan)}
         self.assertTrue(all("status:backlog" in r["labels"] for r in records.values()))
@@ -164,7 +177,7 @@ class PublicationTest(unittest.TestCase):
             publish.validate(self.plan)
 
     def test_approved_assets_ready_queue_leaves_decision_dependents_blocked(self):
-        self.plan = json.loads((publish.HERE / "assets.json").read_text())
+        self.plan = json.loads((publish.HERE / "fixtures/assets.json").read_text())
         records = {r["id"]: set(r["labels"]) for r in publish.issues(self.plan)}
         ready = {i for i, tags in records.items() if "status:ready" in tags}
         self.assertEqual({f"KS-19-{n:03d}" for n in range(1, 8)}, ready)

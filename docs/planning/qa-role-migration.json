@@ -1,0 +1,102 @@
+{
+  "repository": "kabutz/kitchensink",
+  "review_state": "approved",
+  "baseline": "cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2",
+  "spec": "specs/extras/qa-role-rename-planning-spec.md",
+  "epic": {
+    "id": "KS-INFRA",
+    "title": "Owner-authorized agent infrastructure migrations"
+  },
+  "features": [
+    {
+      "id": "KS-INFRA-F1",
+      "title": "Canonical QA role migration"
+    }
+  ],
+  "shared": {
+    "baseline_dependencies": "Owner-authorized mechanical migration; source cf28fda2b4af62ee1c902766b1bc3d5e2172a3d2. No application or unresolved contract prerequisites. Operational cutover is explicitly post-merge and paused-session only.",
+    "preserve": [
+      "Active/review claims, original acceptance through linked residual work, module ownership and published history"
+    ],
+    "completion": [
+      "Behavioral/source evidence at exact SHA, focused tests and licensing as applicable; dispatcher only claims"
+    ],
+    "exclusions": [
+      "No owner merge, business implementation by Planning, speculative interfaces or knowingly failing tests on master"
+    ]
+  },
+  "leaves": [
+    {
+      "id": "KS-INFRA-001",
+      "feature": "KS-INFRA-F1",
+      "title": "Rename existing QA role and infrastructure to canonical qa",
+      "role": "08",
+      "kind": "implementation",
+      "objective": "Implement the owner-authorized mechanical cross-role migration in specs/extras/qa-role-rename-planning-spec.md. Exactly eight roles; responsibilities/port/QA work IDs and active/review assignments unchanged.",
+      "assessment": "Repository implementation #524 merged as 83ac13aaacf2e51f21faa8e39323d0318fa9afa8; authorized GitHub/Mac operational cutover verified. Seventeen existing QA issue/label identities and all non-ownership metadata preserved; Planning tools canonical. Docker v7 host one-time migration and Projects v2 read-scope check remain owner-side actions.",
+      "spec_refs": [
+        "specs/extras/qa-role-rename-planning-spec.md",
+        "specs/agents/00-shared-contract.md"
+      ],
+      "requirements": [
+        "Follow the attached rename specification in full. Integration is explicitly authorized to mechanically edit all agent/IDE/GitHub instructions, README/developer docs, dispatcher/synchronizer/launcher/checkpoint/status scripts, planning publisher/reconciler/fixtures/manifests, current role lists and associated tests. Rename specs/agents/03-junie-qa.md to 03-qa.md and inspect legacy specs/junie-qa path; canonicalize live paths without changing responsibilities. Preserve role 03, port 8082 and KS-QA IDs.",
+        "Use qa / agent:qa / feature/qa / kitchensink-qa / 03-qa.md / ks-qa as live identifiers. Reject old dispatch names with explicit migration guidance before queue/lock lookups, or canonicalize to one queue if a short transition is essential. Never have two QA queues. Future publication must not recreate old label.",
+        "Enumerate intentional historical/migration references instead of blanket-rewriting dated snapshots or historical commits. Never rename Unix junie user, Junie product/CLI, kitchensink-junie Docker project, business Quality identifiers, issue numbers or existing issue/*/PR branches. Preserve v7 physical workspace/Maven volume compatibility keys and credentials. Do not copy/deploy a Docker package in this repository.",
+        "Add focused script tests for eight-role mappings, qa/old-name/invalid role handling, duplicate claims, no mutation on dry-run, canonical launcher output and home synchronization; preserve dirty/divergent/issue/planning skip guarantees. Run script/planning/graph/license/whitespace checks. No application Java/SQL/migration changes or routine Maven full-reactor run.",
+        "Provide a safe staged cutover/runbook and reusable preflight/apply verification if appropriate: no GitHub rename or QA worktree move before repo merge plus paused old claimers/publishers/QA. Snapshot item IDs/statuses/assignees/native deps; in-place label rename after merge; preserve unique refs remotely and #392/49e844b before canonical parking branch/worktree move. Owner alone merges; Planning coordinates host operations."
+      ],
+      "preserve": [
+        "All existing issues, assignees/statuses/native dependencies, PR heads, unpublished work and other agent refs",
+        "QA independence, eight roles, port 8082, home/issue lifecycle, no force push/reset/merge to master",
+        "Docker v7 separately supplied credentials/volume compatibility and seven other services"
+      ],
+      "exclude": [
+        "No application business functionality, ninth agent or QA responsibility changes",
+        "No PR merge, force push, hard reset, deletion of unreconciled history or host Docker deployment",
+        "No blanket historical replacements or label cutover before owner merge"
+      ],
+      "coordination": [
+        "Owner explicitly delegates repository implementation to Integration, with mechanical cross-owner handoff for these named files. Planning publishes/snapshots and owns GitHub/local migration; do not touch any live agent worktree. Use an isolated Integration migration checkout, dispatcher claim and one original issue branch/PR. Existing active/review tasks remain intact."
+      ],
+      "modules": [
+        "architecture"
+      ],
+      "files": [
+        "AGENTS.md",
+        ".github",
+        "specs/agents",
+        "specs/junie-qa",
+        "scripts/assign-issue.sh",
+        "scripts/look-for-issues.sh",
+        "scripts/sync-worktrees.sh",
+        "scripts/launch-junie-agents.sh",
+        "docs/planning",
+        "README-automatic-assignment.md",
+        "docs/agents/qa",
+        "specs/extras/qa-role-rename-planning-spec.md"
+      ],
+      "acceptance": [
+        "All live role references use canonical qa and its canonical spec/home/worktree/session; exactly eight roles, no duplicate QA queue or recreated old label.",
+        "Focused tests demonstrate canonical mapping, old-name rejection/one-queue alias, duplicate-claim protection, no dry-run mutation, macOS launcher and independent Linux synchronization safety. Existing business tests remain untouched.",
+        "PR documents exact remaining historical references and v7 cutover boundary, verified commands/results and #392 archive reconciliation. GitHub metadata/branch/worktree cutover occurs only after owner merges and paused-session preconditions hold."
+      ],
+      "regressions": [
+        "Deterministic isolated shell/planning tests; no live claim in qa --next --dry-run",
+        "Dirty/divergent/active issue/planning preservation; no other agents/master changes",
+        "Publisher/reconciler role set and current QA planning metadata; license and complete dependency graph"
+      ],
+      "priority": "P0",
+      "loc": {
+        "production": 350,
+        "tests": 300,
+        "docs": 220
+      },
+      "depends_on": [],
+      "external_depends_on": [],
+      "gates": [],
+      "reconciliation_dependencies": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T11:13:44.342259+00:00"
+    }
+  ]
+}

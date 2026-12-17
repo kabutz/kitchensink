@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/21-*.md",
   "epic": {
     "id": "KS-21",
@@ -100,7 +100,9 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-21-002",
@@ -156,7 +158,9 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-21-003",
@@ -167,13 +171,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Add persona ownership and order-history pagination",
-      "assessment": "Storefront catalog, cart, pricing/tax/coupon preview, checkout and repeat basket exist. Approved simulations do not create Sales, stock or payment effects.",
+      "objective": "Verify persona/entity-scoped searchCheckouts/rebuildCartFromCheckout with multiple personas and more than one page; retain non-posting APPROVED_PENDING_WORKFLOW behavior.",
+      "assessment": "Sales review #326 is merged; storefront persona-scoped checkout history is independently testable. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete add persona ownership and order-history pagination without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify persona/entity-scoped searchCheckouts/rebuildCartFromCheckout with multiple personas and more than one page; retain non-posting APPROVED_PENDING_WORKFLOW behavior.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +189,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:storefront"
       ],
       "files": [
-        "erp-storefront/src/main/java"
+        "erp-storefront/src/main/java",
+        "erp-storefront/src/test"
       ],
       "acceptance": [
-        "Observable behavior for add persona ownership and order-history pagination is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify persona/entity-scoped searchCheckouts/rebuildCartFromCheckout with multiple personas and more than one page; retain non-posting APPROVED_PENDING_WORKFLOW behavior.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Add persona ownership and order-history pagination: positive, negative, duplicate and boundary behavior",
@@ -207,12 +209,16 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 260,
-        "tests": 400,
-        "docs": 55
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-21-004",
@@ -223,13 +229,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify simulated payment, refund and restart behavior",
-      "assessment": "Storefront catalog, cart, pricing/tax/coupon preview, checkout and repeat basket exist. Approved simulations do not create Sales, stock or payment effects.",
+      "objective": "Verify failed simulation, exact/conflicting retry, cart persistence/rebuild and file restart with no reservation, paid order, payment or refund side effects. Full paid/refunded storefront journey remains KS-REC-032 and financial orchestration; this slice cannot claim it.",
+      "assessment": "Storefront intentionally exposes DECLINED and APPROVED_PENDING_WORKFLOW only; no refund API exists. Verification should assert that boundary, not invent payment/refund effects. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify simulated payment, refund and restart behavior without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify failed simulation, exact/conflicting retry, cart persistence/rebuild and file restart with no reservation, paid order, payment or refund side effects. Full paid/refunded storefront journey remains KS-REC-032 and financial orchestration; this slice cannot claim it.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +247,18 @@
       ],
       "role": "01",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:storefront"
       ],
       "files": [
-        "erp-storefront/src/main/java"
+        "erp-storefront/src/main/java",
+        "erp-storefront/src/test"
       ],
       "acceptance": [
-        "Observable behavior for verify simulated payment, refund and restart behavior is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify failed simulation, exact/conflicting retry, cart persistence/rebuild and file restart with no reservation, paid order, payment or refund side effects. Full paid/refunded storefront journey remains KS-REC-032 and financial orchestration; this slice cannot claim it.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify simulated payment, refund and restart behavior: positive, negative, duplicate and boundary behavior",
@@ -263,12 +267,17 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 220,
+        "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }

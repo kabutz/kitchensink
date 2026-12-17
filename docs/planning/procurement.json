@@ -1,7 +1,7 @@
 {
   "repository": "kabutz/kitchensink",
   "review_state": "approved",
-  "baseline": "8dada80c9d0b5e0014827f9fc43a6dc02abe8700",
+  "baseline": "a2e13184e51acdba656fe682c559585e868d0d1e",
   "spec": "specs/07-*.md",
   "epic": {
     "id": "KS-07",
@@ -49,19 +49,17 @@
     {
       "id": "KS-07-001",
       "feature": "KS-07-F1",
-      "title": "Complete three-way match and invoice exception workflows",
+      "title": "Verify Procurement-owned receipt evidence for invoice matching",
       "spec_refs": [
         "specs/07-*.md",
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Complete three-way match and invoice exception workflows",
-      "assessment": "Procurement supplier, requisition, RFQ, bid, PO, amendment, receipt and return slices exist. Receipts and returns do not yet post stock or accounting effects.",
+      "objective": "Verify public Procurement PO/receipt/return identity, quantity/units and immutable references used by matching; document available versus missing historical valuation fields and propose any needed producer follow-up, without duplicate matching state or journal writes. Invoice correction stays #136; posting handoff stays #98.",
+      "assessment": "Payables owns actual invoice match/exception workflows (#136); Procurement->Payables would violate the DAG. Existing PO/receipt public snapshots can be independently verified as producer evidence. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete complete three-way match and invoice exception workflows without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Verify public Procurement PO/receipt/return identity, quantity/units and immutable references used by matching; document available versus missing historical valuation fields and propose any needed producer follow-up, without duplicate matching state or journal writes. Invoice correction stays #136; posting handoff stays #98.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -75,18 +73,18 @@
       ],
       "role": "05",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:procurement"
       ],
       "files": [
-        "erp-procurement/src/main/java"
+        "erp-procurement/src/main/java",
+        "erp-payables/src/main/java"
       ],
       "acceptance": [
-        "Observable behavior for complete three-way match and invoice exception workflows is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Verify public Procurement PO/receipt/return identity, quantity/units and immutable references used by matching; document available versus missing historical valuation fields and propose any needed producer follow-up, without duplicate matching state or journal writes. Invoice correction stays #136; posting handoff stays #98.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Complete three-way match and invoice exception workflows: positive, negative, duplicate and boundary behavior",
@@ -95,12 +93,17 @@
       ],
       "priority": "P1",
       "loc": {
-        "production": 180,
-        "tests": 320,
+        "production": 0,
+        "tests": 220,
         "docs": 35
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "test",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-07-002",
@@ -156,7 +159,9 @@
         "docs": 45
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00"
     },
     {
       "id": "KS-07-003",
@@ -167,13 +172,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Finish procurement approval segregation and off-page actions",
-      "assessment": "Procurement supplier, requisition, RFQ, bid, PO, amendment, receipt and return slices exist. Receipts and returns do not yet post stock or accounting effects.",
+      "objective": "Make existing submit/decision operations reachable from paged document detail for requisitions/orders using unchanged current administrator/amount-limit authorization. Test actions beyond first page and denial/CSRF. Deliberate self-approval/role changes remain KS-REC-034.",
+      "assessment": "Procurement #96/#290 is integrated; off-page action reachability is independent of adopting a new segregation policy. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete finish procurement approval segregation and off-page actions without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Make existing submit/decision operations reachable from paged document detail for requisitions/orders using unchanged current administrator/amount-limit authorization. Test actions beyond first page and denial/CSRF. Deliberate self-approval/role changes remain KS-REC-034.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -187,18 +190,18 @@
       ],
       "role": "05",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:procurement"
       ],
       "files": [
-        "erp-procurement/src/main/java"
+        "erp-procurement/src/main/java",
+        "erp-procurement/src/main/resources"
       ],
       "acceptance": [
-        "Observable behavior for finish procurement approval segregation and off-page actions is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Make existing submit/decision operations reachable from paged document detail for requisitions/orders using unchanged current administrator/amount-limit authorization. Test actions beyond first page and denial/CSRF. Deliberate self-approval/role changes remain KS-REC-034.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Finish procurement approval segregation and off-page actions: positive, negative, duplicate and boundary behavior",
@@ -212,7 +215,12 @@
         "docs": 55
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "implementation",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-07-004",
@@ -223,13 +231,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Verify procurement-to-ledger contract handoff",
-      "assessment": "Procurement supplier, requisition, RFQ, bid, PO, amendment, receipt and return slices exist. Receipts and returns do not yet post stock or accounting effects.",
+      "objective": "Publish an immutable Procurement receipt/vendor-return source handoff proposal: event/line identity, actual quantities/units, price/FX availability, returned quantities and source dates; explicitly identify any missing valuation fields. Obtain Finance/Integration acceptance. No Procurement journal call, foreign-table write or claim of financial availability.",
+      "assessment": "Actual receipt/vendor-return public records and financial posting documentation exist; missing accepted handoff is a documentation/contract task that Logistics can perform without implementing Workflow. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
       "requirements": [
-        "Complete verify procurement-to-ledger contract handoff without bypassing module ownership",
-        "Preserve existing public APIs and observable behavior",
-        "Add exact monetary, state, entity, retry and permission regressions",
-        "Update Javadoc, module documentation and the implementation status"
+        "Publish an immutable Procurement receipt/vendor-return source handoff proposal: event/line identity, actual quantities/units, price/FX availability, returned quantities and source dates; explicitly identify any missing valuation fields. Obtain Finance/Integration acceptance. No Procurement journal call, foreign-table write or claim of financial availability.",
+        "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -243,18 +249,18 @@
       ],
       "role": "05",
       "coordination": [
-        "Coordinate with the owning module agent through public APIs"
+        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
       ],
       "modules": [
         "module:procurement"
       ],
       "files": [
-        "erp-procurement/src/main/java"
+        "erp-procurement/src/main/java",
+        "docs/financial-postings.md"
       ],
       "acceptance": [
-        "Observable behavior for verify procurement-to-ledger contract handoff is implemented and persisted",
-        "Valid, invalid, duplicate, entity and permission cases are covered",
-        "Focused tests and applicable packaged/restart verification pass"
+        "Publish an immutable Procurement receipt/vendor-return source handoff proposal: event/line identity, actual quantities/units, price/FX availability, returned quantities and source dates; explicitly identify any missing valuation fields. Obtain Finance/Integration acceptance. No Procurement journal call, foreign-table write or claim of financial availability.",
+        "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
         "Verify procurement-to-ledger contract handoff: positive, negative, duplicate and boundary behavior",
@@ -263,12 +269,17 @@
       ],
       "priority": "P2",
       "loc": {
-        "production": 300,
-        "tests": 440,
-        "docs": 25
+        "production": 0,
+        "tests": 0,
+        "docs": 80
       },
       "depends_on": [],
-      "gates": []
+      "gates": [],
+      "kind": "decision",
+      "external_depends_on": [],
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_native_dependencies": []
     }
   ]
 }

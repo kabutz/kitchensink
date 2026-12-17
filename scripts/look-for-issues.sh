@@ -1,9 +1,11 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 gh issue list --repo kabutz/kitchensink     --state open     --limit 1000     --json number,labels | jq -r '
     . as $issues |
     ["AGENT", "READY", "ACTIVE", "BLOCKED", "REVIEW", "TOTAL"],
     (
         ["core", "finance", "logistics", "manufacturing",
-         "operations", "integration", "junie-qa", "ui"][] as $agent |
+         "operations", "integration", "qa", "ui"][] as $agent |
         [$issues[] |
             select(any(.labels[]; .name == ("agent:" + $agent)))
         ] as $owned |
