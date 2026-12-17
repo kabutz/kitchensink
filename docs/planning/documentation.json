@@ -47,6 +47,31 @@
   },
   "leaves": [
     {
+      "id": "KS-27-005",
+      "feature": "KS-27-F2",
+      "title": "Repair packaged compatibility-report links and Javadoc guidance",
+      "spec_refs": ["specs/27-documentation-and-freeze.md", "specs/00-architecture.md"],
+      "objective": "Make the existing compatibility evidence reachable in the packaged distribution and update stale aggregate Javadoc guidance without claiming legal clearance.",
+      "assessment": "At master 6c3187aa3b839611603511f87685bee7043e9a69 the distribution copies THIRD-PARTY-NOTICES.md, which links docs/third-party-compatibility.md, but erp-app/pom.xml omits that report from its copied inventory. Merged #446 also records aggregate Javadoc evidence while docs/developer-guide.md says it was unverified. Open #551 modifies the same erp-app/pom.xml; wait for its integration and recheck overlap.",
+      "requirements": ["Include the existing compatibility report at the relative packaged path used by the notices and inventory; preserve its content and unresolved legal findings.", "Update developer guidance to distinguish the exact #245 historical result from any newer measured result, without claiming current success from old evidence."],
+      "preserve": ["All original notices, attributions, AGPL provenance and unresolved release/legal gates"],
+      "exclude": ["No new license interpretation or claim of binary distribution compliance.", "No unrelated package restructuring or reactor changes."],
+      "role": "01",
+      "coordination": ["Core owns app packaging. Integrate after #360/#551 and recheck for overlapping changes. Coordinate the bounded developer-guide edit with Integration."],
+      "modules": ["module:documentation"],
+      "files": ["erp-app/pom.xml", "docs/developer-guide.md", "erp-app/src/test"],
+      "acceptance": ["A packaged distribution contains docs/third-party-compatibility.md at the path linked from its copied notices and inventory; a focused packaged regression verifies the file and links.", "The developer guide records accurate source SHA and results for any stated Javadoc evidence, and keeps all legal and release limitations explicit."],
+      "regressions": ["Use existing distribution verification to inspect the built package, validate relative links and ensure required notices and license texts remain present."],
+      "priority": "P2",
+      "loc": {"production": 5, "tests": 45, "docs": 15},
+      "depends_on": [],
+      "external_depends_on": ["KS-REC-015"],
+      "gates": [],
+      "kind": "implementation",
+      "reconciliation_status": "blocked",
+      "reconciliation_native_dependencies": [360]
+    },
+    {
       "id": "KS-27-001",
       "feature": "KS-27-F1",
       "title": "Create repeatable source and baseline manifest measurement",
@@ -233,7 +258,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Recover the existing issue branch and preserve any unique history; identify a verified current origin/master release-candidate SHA. Prepare/test a reproducible local distribution archive plus freeze checklist; report full verification failures honestly. Binary publication/final freeze remain gated by #310/#311, with no tag/upload. Never reset/rebase an uncertain old branch; coordinate concrete provenance conflict if one remains. This may be completed as bounded archive/checklist review evidence using an isolated checkout of verified origin/master, without editing the uncertain old branch. Never carry unrelated old commits into a new PR; if code changes are needed, identify the exact provenance handoff first.",
-      "assessment": "The Core-owned acceptance graph mismatch that stopped packaging is fixed by integrated #443. Resume local archive/freeze/full verification at a precise candidate; retain every release gate and do not publish artifacts or skip tests.",
+      "assessment": "Integration recorded bounded local freeze evidence at 3a77b5b2c754cdfad08219c9b207a9f0065ed41f: full reactor and packaged checks passed, and two source archives were byte-identical. Closed #246; this does not certify current master or clear publication/legal gates #310/#311.",
       "requirements": [
         "Recover the existing issue branch and preserve any unique history; identify a verified current origin/master release-candidate SHA. Prepare/test a reproducible local distribution archive plus freeze checklist; report full verification failures honestly. Binary publication/final freeze remain gated by #310/#311, with no tag/upload. Never reset/rebase an uncertain old branch; coordinate concrete provenance conflict if one remains. This may be completed as bounded archive/checklist review evidence using an isolated checkout of verified origin/master, without editing the uncertain old branch. Never carry unrelated old commits into a new PR; if code changes are needed, identify the exact provenance handoff first.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -279,8 +304,8 @@
       "gates": [],
       "kind": "implementation",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T22:19:57Z",
       "reconciliation_native_dependencies": []
     }
   ]

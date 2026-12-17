@@ -56,7 +56,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics.",
-      "assessment": "Core #346 and Finance #347 both completed with REVISE: CURRENT-RESULT is cumulative through asOf, not the selected P&L range. #393 must revise and obtain accepted wording. The graph/read-snapshot design is conditionally accepted; no Reporting implementation exists.",
+      "assessment": "#546 integrated standalone ReportingService at master 6c3187aa3b839611603511f87685bee7043e9a69 and closed #216. Author reports five passing module regressions. Root/app registration remains #360.",
       "requirements": [
         "Implement the concrete standalone ReportingService.financialDashboard from the existing proposal after its two owner reviews. No schema/migration or broad KPI suite; Core registration is KS-REC-015. Preserve date/entity/currency/zero-data/repeatable-read semantics."
       ],
@@ -97,18 +97,12 @@
         "docs": 35
       },
       "depends_on": [],
-      "gates": [
-        "Core #346 and Finance #347 both completed with REVISE: CURRENT-RESULT is cumulative through asOf, not the selected P&L range. #393 must revise and obtain accepted wording. The graph/read-snapshot design is conditionally accepted; no Reporting implementation exists."
-      ],
+      "gates": [],
       "kind": "implementation",
-      "external_depends_on": [
-        "KS-REC-039"
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": [
-        393
-      ]
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T22:16:49Z",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-24-002",
@@ -319,7 +313,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
-      "assessment": "The Reporting query is absent, so current QA cannot assert its behavior. Complete unrelated workflow families are not a prerequisite for ledger query tests. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "#546 integrated Reporting at master 6c3187aa3b839611603511f87685bee7043e9a69. Existing tests cover dates, amounts, currency, zero-data, denial and concurrent snapshots. #220 was released for nonduplicate, independently populated cross-entity isolation; PR #550 is now in review. Operational reconciliation requires real producers.",
       "requirements": [
         "Verify Reporting statements against Accounting, exact date/currency/empty totals, repeatable-read and denial behavior after #216; operational reconciliation scope waits for real producers.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -364,12 +358,12 @@
         "KS-24-001"
       ],
       "gates": [
-        "The Reporting query is absent, so current QA cannot assert its behavior. Complete unrelated workflow families are not a prerequisite for ledger query tests."
+        "Operational reconciliation remains dependent on its actual producers."
       ],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_status": "review",
+      "reconciliation_observed_at": "2026-12-16T22:22:16Z",
       "reconciliation_native_dependencies": [
         216
       ]

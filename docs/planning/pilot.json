@@ -28,6 +28,39 @@
   },
   "leaves": [
     {
+      "id": "KS-20-012",
+      "feature": "KS-20-F2",
+      "title": "Specify and verify the existing renewal preview amount basis",
+      "spec_refs": ["specs/20-subscriptions.md", "specs/11-receivables.md"],
+      "objective": "Give future consumers an owner-published, evidence-backed description of the existing non-posting renewal amount without inventing invoice or tax behavior.",
+      "assessment": "At master 6c3187aa3b839611603511f87685bee7043e9a69 SubscriptionBillingPreview describes amount only as being in the contract currency. createPreview derives it from monthly fee, excess usage and minimum commitment, prorates against the actual scheduled cycle, and rounds in the currency; no tax is calculated. Finance #507 requests explicit producer documentation before the separate subscription invoice handoff can be accepted.",
+      "requirements": [
+        "Document the existing public preview amount as the non-posting pre-tax service charge, including the actual service-cycle and currency rounding semantics as verified from code. Describe due-date and inclusive service-day boundaries accurately; distinguish draft preview from invoice, tax or settlement.",
+        "Add focused behavioral regression examples for a full cycle and a partial cancellation, including minimum or usage and rounding, if not already covered by existing tests. Preserve existing outcomes and avoid duplicate tests. If the observed computation conflicts with the proposed wording, report the discrepancy rather than change the calculation under a documentation task.",
+        "Record exact integrated source evidence for the producer change on #366 and #379. The separately owned invoice source-type contract, explicit tax configuration, consumer acceptance and Workflow producer remain separate prerequisites."
+      ],
+      "loc": {"production": 0, "tests": 100, "docs": 45},
+      "depends_on": [],
+      "gates": [],
+      "modules": ["erp-subscriptions"],
+      "files": ["erp-subscriptions/src/main/java/org/kitchensink/erp/subscriptions/api/SubscriptionBillingPreview.java", "erp-subscriptions/src/main/java/org/kitchensink/erp/subscriptions/api/SubscriptionBillingSource.java", "erp-subscriptions/src/test/java", "erp-subscriptions/README.md"],
+      "acceptance": [
+        "Public documentation specifies the pre-tax amount basis and actual rounding/proration, without representing the preview as posted or asserting country-specific tax selection.",
+        "Cite existing or new observable tests proving independently calculated full-cycle and partial-cycle examples; preserve exact behavior and all passing regressions.",
+        "Do not mark #366, #379 or #210 complete or claim a consumer API or invoicing is available."
+      ],
+      "regressions": ["Run focused Subscriptions tests covering normal, minimum/usage, partial-cycle and currency precision behavior; report actual results."],
+      "preserve": ["Existing preview calculation, amount and persisted snapshots", "Subscription-only source ownership and immutable migrations"],
+      "exclude": ["No billing consumer, new amount field, tax policy, modified calculation, invoicing or Workflow implementation."],
+      "role": "01",
+      "coordination": ["Core owns Subscriptions; use dispatcher and recheck other Core branches touching these files."],
+      "priority": "P0",
+      "kind": "documentation",
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T22:43:00Z",
+      "reconciliation_native_dependencies": []
+    },
+    {
       "id": "KS-20-001",
       "feature": "KS-20-F1",
       "title": "Start contracts only for eligible CRM customers",

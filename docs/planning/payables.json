@@ -47,6 +47,39 @@
   },
   "leaves": [
     {
+      "id": "KS-12-005",
+      "feature": "KS-12-F1",
+      "title": "Prevent unsupported foreign-currency Payables journal postings",
+      "spec_refs": ["specs/12-payables.md", "specs/05-accounting.md", "specs/00-architecture.md"],
+      "objective": "Prevent new supplier invoice and payment journals from interpreting foreign-currency amounts as entity functional currency without an approved FX conversion and immutable booked-functional snapshot.",
+      "assessment": "At master 6c3187aa3b839611603511f87685bee7043e9a69 createExpenseInvoice and recordPayment accept any three-letter currency. postInvoice and recordPayment pass those document amounts directly to Accounting JournalLineRequest, which explicitly denotes functional currency, without an FX conversion or currency-equality check. Supplier-order invoices inherit the PO currency and use the same posting path. No open PR modifies erp-payables at this audit.",
+      "requirements": [
+        "Using actual Platform entity currency, prevent a new foreign-currency expense or purchase-order invoice post or payment journal from reaching Accounting without a supported, explicitly approved FX conversion and immutable booked-functional-currency evidence. A bounded fail-closed restriction is preferred over inventing rates, conversion or journals.",
+        "Preserve functional-currency behavior, existing draft visibility, existing posted data and exact replay semantics. Include payment-proposal execution through the actual recordPayment path and preserve all-or-nothing transactional behavior.",
+        "Inspect supplier credit, refund and any related journal paths for the same issue and document independently owned residual correction scope. Do not silently rewrite legacy records or block an established correction pathway without an accepted policy."
+      ],
+      "preserve": ["Existing invoice/payment source identities and exact replay semantics", "Accounting ownership, immutable migrations, posted documents and audit history"],
+      "exclude": ["No speculative FX conversion, rates, historic rebilling, invented journal authority or cross-module redesign.", "Do not claim this safety guard completes spec 12 foreign-currency support."],
+      "role": "04",
+      "coordination": ["Use dispatcher and recheck pending Payables PRs before implementation. This scope is disjoint from Receivables #557/#549; do not merge or modify their branches."],
+      "modules": ["erp-payables"],
+      "files": ["erp-payables/src/main/java/org/kitchensink/erp/payables/internal/JdbcPayablesService.java", "erp-payables/src/test/java", "erp-payables/README.md"],
+      "acceptance": [
+        "For a EUR entity, show that an approved USD 100.00 supplier expense or PO invoice cannot create an unconverted EUR 100.00 journal; refusal commits no invoice status, journal, history or success audit changes.",
+        "For a EUR entity, a new USD payment cannot create an unconverted EUR cash/AP journal. A refused payment-proposal execution leaves the entire proposal and all payments, allocations, journals and success audit effects unchanged.",
+        "Matching-currency invoices, payments and proposal execution still work. Exercise entity isolation, authorization, exact existing payment replay, changed-key conflict, failure rollback and previously persisted data; document the restriction and that historical cleanup and FX support remain separate."
+      ],
+      "regressions": ["Use independent expected amounts and entity currencies, test invoice/payment/proposal positive and negative paths with persistent state and journal assertions, and rerun affected existing replay, proposal and allocation tests."],
+      "priority": "P0",
+      "loc": {"production": 180, "tests": 320, "docs": 30},
+      "depends_on": [],
+      "gates": [],
+      "kind": "implementation",
+      "reconciliation_status": "ready",
+      "reconciliation_observed_at": "2026-12-16T22:54:39Z",
+      "reconciliation_native_dependencies": []
+    },
+    {
       "id": "KS-12-001",
       "feature": "KS-12-F1",
       "title": "Complete supplier invoice and credit replay safeguards",
