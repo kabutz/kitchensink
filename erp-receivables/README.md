@@ -17,6 +17,11 @@ or Accounting.
 Sales-sourced drafts snapshot customer, SKU, unit price and tax from the Sales
 order line and reject quantities above the current billable amount. Manual
 drafts resolve tax through Pricing and require a CRM customer identifier.
+Subscription-sourced drafts use `ReceivablesService.createSubscriptionInvoice`;
+they require an exclusive Pricing rule effective on the supplied invoice date
+and snapshot the supplied country code without treating Pricing rules as
+country-specific. They remain ordinary Receivables drafts; no Subscription or
+Workflow consumption is performed by this operation.
 Invoice retries are idempotent only when the entity, source key, document
 reference and normalized invoice payload all match; reusing a source key with a
 different reference or payload is rejected. Reference matching is checked
@@ -43,8 +48,8 @@ while pro forma.
 
 New invoice postings and payment receipts must use the legal entity's
 `PlatformService` functional currency. `postInvoice` rejects a foreign-currency
-manual or Sales draft before Accounting or Sales writes; a Sales rejection
-does not advance billed quantity. Foreign drafts remain readable, and
+manual, subscription or Sales draft before ledger or Sales side effects; a
+Sales rejection does not advance billed quantity. Foreign drafts remain readable, and
 converting a pro forma does not bypass the currency check. Posting previews
 remain non-posting views and do not imply FX conversion. Payables does not
 provide an exchange-rate conversion or an immutable functional-currency
@@ -222,3 +227,5 @@ local teaching identities, not production authentication.
 - `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints
 - `V11005__receivables_refund_idempotency.sql` — entity-unique refund references and retry payloads
 - `V11006__receivables_payment_allocation_references.sql` — entity-unique payment allocation events
+- `V11007__receivables_allocated_payment_refunds.sql` — append-only allocated payment refund links
+- `V11008__receivables_subscription_invoice_source.sql` — additive `SUBSCRIPTION` invoice source type

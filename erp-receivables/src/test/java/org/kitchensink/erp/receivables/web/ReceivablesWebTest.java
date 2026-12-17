@@ -9,7 +9,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.crm.api.AccountType;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.receivables.internal.ReceivablesTestApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -38,7 +47,13 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 @Import(ReceivablesTestCsrfAdvice.class)
 class ReceivablesWebTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
+
     @Autowired MockMvc mvc;
+    @Autowired CrmService crm;
+    @Autowired PricingService pricing;
+    @Autowired ReceivablesService receivables;
 
     /** Renders index/aging and posts payment-terms update with redirect. */
     @Test
@@ -73,5 +88,26 @@ class ReceivablesWebTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Dunning simulation")))
                 .andExpect(content().string(containsString("L1")));
+    }
+
+    /** Lists a subscription source while retaining the existing text and status filters. */
+    @Test
+    void invoiceListDisplaysSubscriptionSourceWithExistingFilters() throws Exception {
+        long customerId = crm.createAccount(ADMIN, 1, "WEB-SUB-CUSTOMER", "Web Subscription Customer",
+                AccountType.ORGANIZATION, null, "WEB-SUB-CUSTOMER-ID", null);
+        pricing.createTaxCategory(ADMIN, 1, "WEB-SUB-VAT", "Web subscription VAT");
+        pricing.createTaxRule(ADMIN, 1, "WEB-SUB-VAT", new BigDecimal("20"), false,
+                LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+        String reference = "WEB-SUB-INVOICE";
+        receivables.createSubscriptionInvoice(ADMIN, 1, reference, "WEB-SUB-SOURCE-KEY", customerId,
+                "EUR", DATE, "DE", List.of(new ManualInvoiceLineRequest(null, "Subscription service",
+                        BigDecimal.ONE, new BigDecimal("100.00"), "WEB-SUB-VAT")));
+
+        mvc.perform(get("/receivables").sessionAttr("persona", "viewer")
+                        .param("text", reference).param("status", "DRAFT"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Source")))
+                .andExpect(content().string(containsString("SUBSCRIPTION")))
+                .andExpect(content().string(containsString(reference)));
     }
 }

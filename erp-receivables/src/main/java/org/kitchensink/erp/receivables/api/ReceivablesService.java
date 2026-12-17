@@ -35,6 +35,16 @@ public interface ReceivablesService {
                              String countryCode, List<ManualInvoiceLineRequest> lines);
 
     /**
+     * Creates a draft subscription-sourced invoice for a CRM customer. Pricing rules are resolved
+     * by entity, category and invoice date; subscription amounts require an exclusive rule. The
+     * supplied country code is snapshotted but does not select a country-specific Pricing rule.
+     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     */
+    long createSubscriptionInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                   long crmAccountId, String currency, LocalDate invoiceDate,
+                                   String countryCode, List<ManualInvoiceLineRequest> lines);
+
+    /**
      * Creates a draft pro forma invoice (same args as {@link #createManualInvoice}) with
      * {@code proForma=true}. Idempotent on entity + sourceKey for an identical payload,
      * including the reference.
