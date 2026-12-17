@@ -137,9 +137,12 @@ AI-generated educational example. Not production software.
   `./scripts/check-licenses.sh` inspected 1,598 files with 0 errors;
   `git diff --check` passed. `./mvnw -B -pl erp-receivables -am package javadoc:javadoc`
   succeeded with non-blocking documentation warnings.
-- The extension is implemented on issue #485's branch and remains unavailable
-  in the integrated baseline pending review/owner merge. Checkout settlement,
-  shipping refund evidence and end-to-end acceptance #381/#406 remain gated.
+- Submitted as [PR #620](https://github.com/kabutz/kitchensink/pull/620)
+  targeting `master` with `Closes #485`; implementation commit is
+  `750548f28d565fbb08ce6ddbe561def5ec91d578`. GitHub reported no PR checks at
+  initial publication; review/owner merge are pending. The extension remains
+  unavailable in the integrated baseline. Checkout settlement, shipping
+  refund evidence and end-to-end acceptance #381/#406 remain gated.
 
 ### Payables public contract — AVAILABLE
 

@@ -16,12 +16,17 @@ AI-generated educational example. Not production software.
   modules, including **49 Receivables tests** with 0 failures, errors or skips.
   `scripts/check-licenses.sh` inspected 1,598 files with 0 errors;
   `git diff --check` passed; reactor Javadoc generation succeeded with warnings.
-- Status: implementation and regression coverage are complete on the assigned
-  branch; PR publication and `status:review` transition are pending. Full
-  checkout settlement and acceptance #381/#406 remain gated.
-- Next: finish the final diff review, publish only this issue branch, record
-  its PR/head in the Finance handoff, transition #485 to review, then park on
-  `feature/finance` and use the dispatcher for another independent issue.
+- PR: [#620](https://github.com/kabutz/kitchensink/pull/620) targets `master`
+  and closes #485. Implementation commit `750548f28d565fbb08ce6ddbe561def5ec91d578`
+  is pushed; the PR head will include this handoff/status update. GitHub
+  reported no checks at initial publication.
+- Status: implementation and regression coverage are complete; issue remains
+  `status:in-progress` until this documentation update is pushed, the final PR
+  head is verified and the issue transitions to review. Checkout settlement
+  and acceptance #381/#406 remain gated.
+- Next: push the handoff/status update, record the exact final PR head on #485,
+  transition it to review, then park on `feature/finance` and use the dispatcher
+  for another independent issue.
 
 ## Previous issue #29 checkpoint
 
