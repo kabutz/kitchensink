@@ -99,7 +99,8 @@ public class JdbcServicePartConsumptionService implements ServicePartConsumption
 
         ServiceTicket ticket = tickets.ticket(actor, entityId, ticketId);
         if (ticket.state() == ServiceTicketState.CANCELLED
-                || ticket.state() == ServiceTicketState.COMPLETED_NO_PARTS) {
+                || ticket.state() == ServiceTicketState.COMPLETED_NO_PARTS
+                || ticket.state() == ServiceTicketState.COMPLETED_WITH_PARTS) {
             throw new IllegalArgumentException("Parts cannot be issued against a cancelled or completed ticket.");
         }
         validateParts(actor, entityId, request.lines());

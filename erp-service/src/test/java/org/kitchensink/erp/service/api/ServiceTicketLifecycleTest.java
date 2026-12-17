@@ -8,13 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Verifies every diagnostic-only ticket transition and rejected command boundary. */
+/** Verifies every ticket transition and rejected command boundary. */
 class ServiceTicketLifecycleTest {
     private final ServiceTicketLifecycle lifecycle = new ServiceTicketLifecycle();
 
-    /** SRV-TICKET-STATE-01: documents the full supported state graph without parts completion. */
+    /** SRV-TICKET-STATE-01: documents the complete supported state graph. */
     @Test
-    void transitionsOnlyAlongThePublishedDiagnosticTicketGraph() {
+    void transitionsOnlyAlongThePublishedTicketGraph() {
         assertEquals(ServiceTicketState.IN_PROGRESS,
                 lifecycle.transition(ServiceTicketState.OPEN, ServiceTicketCommand.START_WORK));
         assertEquals(ServiceTicketState.CANCELLED,
@@ -25,6 +25,8 @@ class ServiceTicketLifecycleTest {
                 lifecycle.transition(ServiceTicketState.WAITING_FOR_PARTS, ServiceTicketCommand.RESUME_WORK));
         assertEquals(ServiceTicketState.COMPLETED_NO_PARTS,
                 lifecycle.transition(ServiceTicketState.IN_PROGRESS, ServiceTicketCommand.COMPLETE_NO_PARTS));
+        assertEquals(ServiceTicketState.COMPLETED_WITH_PARTS,
+                lifecycle.transition(ServiceTicketState.IN_PROGRESS, ServiceTicketCommand.COMPLETE_WITH_PARTS));
         assertEquals(ServiceTicketState.OPEN,
                 lifecycle.transition(ServiceTicketState.COMPLETED_NO_PARTS, ServiceTicketCommand.REOPEN));
     }
@@ -39,6 +41,8 @@ class ServiceTicketLifecycleTest {
                 ServiceTicketState.WAITING_FOR_PARTS,
                 new Transition(ServiceTicketState.IN_PROGRESS, ServiceTicketCommand.COMPLETE_NO_PARTS),
                 ServiceTicketState.COMPLETED_NO_PARTS,
+                new Transition(ServiceTicketState.IN_PROGRESS, ServiceTicketCommand.COMPLETE_WITH_PARTS),
+                ServiceTicketState.COMPLETED_WITH_PARTS,
                 new Transition(ServiceTicketState.WAITING_FOR_PARTS, ServiceTicketCommand.RESUME_WORK),
                 ServiceTicketState.IN_PROGRESS,
                 new Transition(ServiceTicketState.COMPLETED_NO_PARTS, ServiceTicketCommand.REOPEN),

@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.when;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -37,6 +39,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
+import org.kitchensink.erp.crm.api.AddressType;
+import org.kitchensink.erp.crm.api.CrmAddress;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
@@ -51,6 +55,12 @@ import org.kitchensink.erp.service.api.ServicePartConsumptionPage;
 import org.kitchensink.erp.service.api.ServicePartConsumptionRequest;
 import org.kitchensink.erp.service.api.ServicePartConsumptionService;
 import org.kitchensink.erp.service.api.ServicePartLineRequest;
+import org.kitchensink.erp.service.api.ServiceBillableWork;
+import org.kitchensink.erp.service.api.ServiceBillableWorkRequest;
+import org.kitchensink.erp.service.api.ServiceBillableWorkService;
+import org.kitchensink.erp.service.api.ServiceChargeAuthorization;
+import org.kitchensink.erp.service.api.ServiceChargeAuthorizationRequest;
+import org.kitchensink.erp.service.api.ServiceChargeAuthorizationService;
 import org.kitchensink.erp.service.api.ServiceSlaPolicy;
 import org.kitchensink.erp.service.api.ServiceTicketCommand;
 import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
@@ -76,7 +86,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Verifies actual ticket-linked Inventory issues, retries, cost snapshots and transaction recovery. */
+/** Verifies ticket-linked parts issues, billing evidence, retries and transaction recovery. */
 @SpringBootTest(classes = ServicePartConsumptionServiceTest.TestApplication.class, properties = {
         "spring.datasource.type=org.springframework.jdbc.datasource.DriverManagerDataSource",
         "spring.datasource.username=sa",
@@ -102,6 +112,9 @@ class ServicePartConsumptionServiceTest {
     @Autowired InventoryService inventory;
     @Autowired ServiceTicketService tickets;
     @Autowired ServicePartConsumptionService consumptions;
+    @Autowired ServiceChargeAuthorizationService authorizations;
+    @Autowired ServiceBillableWorkService billableWork;
+    @Autowired CrmService crm;
     @Autowired JdbcTemplate jdbc;
     @Autowired AuditFailureSwitch auditFailure;
 
@@ -113,6 +126,8 @@ class ServicePartConsumptionServiceTest {
     private long lotSkuId;
     private long serialSkuId;
     private long ticketId;
+    private long customerAccountId;
+    private long billingAddressId;
     private String suffix;
     private int nextReceiptNumber;
 
@@ -120,6 +135,9 @@ class ServicePartConsumptionServiceTest {
     @BeforeEach
     void setUp() {
         auditFailure.failServicePartsAudit = false;
+        auditFailure.failServiceAuthorizationAudit = false;
+        auditFailure.failServiceWorkAudit = false;
+        reset(crm);
         suffix = Integer.toString(RUN.incrementAndGet());
         nextReceiptNumber = 0;
         String entityCode = "PARTS-TEST-" + suffix;
@@ -138,6 +156,11 @@ class ServicePartConsumptionServiceTest {
         lotSkuId = createSku("LOT-PART", familyCode, categoryCode, TrackingPolicy.LOT);
         serialSkuId = createSku("SERIAL-PART", familyCode, categoryCode, TrackingPolicy.SERIAL);
         equipmentSkuId = createSku("SERVICE-EQUIPMENT", familyCode, categoryCode, TrackingPolicy.SERIAL);
+        customerAccountId = 300L + RUN.get();
+        billingAddressId = 80_000L + RUN.get();
+        when(crm.addresses(ADMIN, entityId, customerAccountId)).thenReturn(List.of(new CrmAddress(billingAddressId,
+                entityId, customerAccountId, AddressType.BILLING, "10 Service Road", "Suite 2", "Rotterdam",
+                "South Holland", "3011AA", "NL", 1)));
         long warehouseId = inventory.createWarehouse(ADMIN, entityId, "RWH", "Service returns warehouse", null);
         this.warehouseId = warehouseId;
         binId = inventory.createBin(ADMIN, entityId, warehouseId, "MAIN", "Main parts bin");
@@ -331,6 +354,211 @@ class ServicePartConsumptionServiceTest {
         assertEquals(new BigDecimal("2.000000"), onHand(bulkSkuId));
     }
 
+    /** SRV-BILL-01: actual labor and issued parts use approved rates and preserve customer/ticket snapshots. */
+    @Test
+    void recordsImmutableChargeableWorkAndRetriesWithoutDuplicatingCompletion() {
+        receive(bulkSkuId, "3", "4", null, null, List.of());
+        ServicePartConsumption consumption = consumptions.consumeParts(ADMIN, entityId, ticketId,
+                request("billable-parts", List.of(part(bulkSkuId, "2", null, List.of()))));
+        ServiceChargeAuthorizationRequest approvalRequest = authorizationRequest("billable-approval",
+                "WORK_AUTHORIZATION", 1, List.of(laborLine(1, "80.00"), partRate(2, bulkSkuId, "12.50")));
+
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, ticketId, approvalRequest);
+        ServiceBillableWorkRequest completion = workRequest("billable-completion", approval.id(), List.of(
+                new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("1.25"), null, null),
+                new ServiceBillableWorkRequest.Line(2, 2, new BigDecimal("2"), consumption.id(), 1)));
+        ServiceBillableWork source = billableWork.recordCompletion(ADMIN, entityId, ticketId, completion);
+
+        assertEquals("USD", approval.currency());
+        assertEquals(customerAccountId, approval.customerAccountId());
+        assertEquals(billingAddressId, approval.billTo().addressId());
+        assertEquals("Rotterdam", approval.billTo().city());
+        assertEquals("NL", approval.billTo().countryCode());
+        assertEquals("admin", approval.approvedBy());
+        assertEquals(NOW, approval.approvedAt());
+        assertEquals(0, source.lines().getFirst().extendedAmount().compareTo(new BigDecimal("100")));
+        assertEquals(0, source.lines().get(1).extendedAmount().compareTo(new BigDecimal("25")));
+        assertEquals(bulkSkuId, source.lines().get(1).catalogSkuId());
+        assertEquals(consumption.inventoryMovementId(), source.lines().get(1).inventoryMovementId());
+        assertEquals(1, source.lines().get(1).inventoryMovementLineNumber());
+        assertEquals(ServiceBillableWork.Outcome.CHARGEABLE, source.outcome());
+        assertEquals("SERVICE:" + source.id(), source.sourceKey());
+        assertEquals(ServiceTicketState.COMPLETED_WITH_PARTS,
+                tickets.ticket(ADMIN, entityId, ticketId).state());
+        assertEquals(1, tickets.ticket(ADMIN, entityId, ticketId).history().stream()
+                .filter(event -> event.eventType().equals("COMPLETE_WITH_PARTS")).count());
+        assertThrows(IllegalArgumentException.class,
+                () -> authorizations.authorization(ADMIN, entityId + 999, approval.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> billableWork.billableWork(ADMIN, entityId + 999, source.id()));
+
+        when(crm.addresses(ADMIN, entityId, customerAccountId)).thenReturn(List.of(new CrmAddress(billingAddressId,
+                entityId, customerAccountId, AddressType.BILLING, "Updated Road", "", "Rotterdam", "", "3011AA",
+                "NL", 2)));
+        assertEquals(approval, authorizations.authorize(ADMIN, entityId, ticketId, approvalRequest));
+        assertEquals(source, billableWork.recordCompletion(ADMIN, entityId, ticketId, completion));
+        ServiceBillableWorkRequest changed = workRequestWithKey(completion.requestKey(), approval.id(), List.of(
+                new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("1.25"), null, null),
+                new ServiceBillableWorkRequest.Line(2, 2, new BigDecimal("1.99"), consumption.id(), 1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> billableWork.recordCompletion(ADMIN, entityId, ticketId, changed));
+        ServiceChargeAuthorizationRequest changedApproval = authorizationRequest("billable-approval",
+                "WORK_AUTHORIZATION", 1, List.of(laborLine(1, "81.00"), partRate(2, bulkSkuId, "12.50")));
+        assertThrows(IllegalArgumentException.class,
+                () -> authorizations.authorize(ADMIN, entityId, ticketId, changedApproval));
+        assertThrows(IllegalArgumentException.class, () -> tickets.transition(ADMIN, entityId, ticketId,
+                transition("unlinked-parts-complete", ServiceTicketCommand.COMPLETE_WITH_PARTS, "Not allowed")));
+        assertEquals(1, countForEntity("service_charge_authorization"));
+        assertEquals(1, countForEntity("service_billable_work"));
+        assertEquals(2, countForEntity("service_billable_work_line"));
+        assertEquals(1, issueMovementCount());
+
+        jdbc.execute("SHUTDOWN");
+        assertEquals(approval, authorizations.authorization(ADMIN, entityId, approval.id()));
+        assertEquals(source, billableWork.billableWork(ADMIN, entityId, source.id()));
+    }
+
+    /** SRV-BILL-02: coverage authorization produces a zero-charge source without inventing invoice effects. */
+    @Test
+    void recordsCoveredWorkAsNoChargeWithoutInventoryEffects() {
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, ticketId,
+                authorizationRequest("covered-approval", "COVERAGE_DECISION", 1,
+                        List.of(coveredLaborLine(1))));
+        tickets.transition(ADMIN, entityId, ticketId,
+                transition("covered-start", ServiceTicketCommand.START_WORK, "Begin covered repair"));
+
+        ServiceBillableWork source = billableWork.recordCompletion(ADMIN, entityId, ticketId,
+                workRequest("covered-completion", approval.id(), List.of(
+                        new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("1.5"), null, null))));
+
+        assertEquals(ServiceBillableWork.Outcome.NO_CHARGE, source.outcome());
+        assertEquals(BigDecimal.ZERO, source.lines().getFirst().extendedAmount().stripTrailingZeros());
+        assertEquals(ServiceTicketState.COMPLETED_NO_PARTS, source.ticket().state());
+        assertEquals(0, issueMovementCount());
+        assertEquals(1, countForEntity("service_billable_work_line"));
+    }
+
+    /** SRV-BILL-02: mixed work derives its outcome from only the completed lines. */
+    @Test
+    void derivesMixedOutcomeFromCompletedChargeableAndCoveredLines() {
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, ticketId,
+                authorizationRequest("mixed-approval", "WORK_AUTHORIZATION", 1,
+                        List.of(laborLine(1, "80"), coveredLaborLine(2))));
+        tickets.transition(ADMIN, entityId, ticketId,
+                transition("mixed-start", ServiceTicketCommand.START_WORK, "Begin repair"));
+
+        ServiceBillableWork source = billableWork.recordCompletion(ADMIN, entityId, ticketId,
+                workRequest("mixed-completion", approval.id(), List.of(
+                        new ServiceBillableWorkRequest.Line(1, 1, BigDecimal.ONE, null, null),
+                        new ServiceBillableWorkRequest.Line(2, 2, BigDecimal.ONE, null, null))));
+
+        assertEquals(ServiceBillableWork.Outcome.MIXED, source.outcome());
+        assertEquals(0, source.lines().getFirst().extendedAmount().compareTo(new BigDecimal("80")));
+        assertEquals(0, source.lines().get(1).extendedAmount().signum());
+    }
+
+    /** SRV-BILL-03: authorization rejects unauthorized actors, stale/foreign addresses and non-functional currency. */
+    @Test
+    void rejectsAuthorizationWithoutCurrentSameCustomerBillingEvidence() {
+        ServiceChargeAuthorizationRequest valid = authorizationRequest("evidence-boundaries", "WORK_AUTHORIZATION",
+                1, List.of(laborLine(1, "80")));
+        assertThrows(SecurityException.class, () -> authorizations.authorize(VIEWER, entityId, ticketId, valid));
+        assertThrows(IllegalArgumentException.class, () -> authorizations.authorize(ADMIN, entityId + 999,
+                ticketId, valid));
+        assertThrows(IllegalArgumentException.class, () -> authorizations.authorize(ADMIN, entityId, ticketId,
+                authorizationRequest("wrong-currency", "WORK_AUTHORIZATION", 1, "EUR",
+                        List.of(laborLine(1, "80")))));
+        assertThrows(IllegalArgumentException.class, () -> authorizations.authorize(ADMIN, entityId, ticketId,
+                authorizationRequest("stale-address", "WORK_AUTHORIZATION", 2,
+                        List.of(laborLine(1, "80")))));
+
+        when(crm.addresses(ADMIN, entityId, customerAccountId)).thenReturn(List.of(new CrmAddress(billingAddressId,
+                entityId, customerAccountId + 1, AddressType.BILLING, "10 Service Road", "", "Rotterdam", "",
+                "3011AA", "NL", 1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> authorizations.authorize(ADMIN, entityId, ticketId, valid));
+        assertEquals(0, countForEntity("service_charge_authorization"));
+    }
+
+    /** SRV-BILL-04: authorization/work audit failures roll back every new row and the completion transition. */
+    @Test
+    void rollsBackAuthorizationAndCompletionWhenAuditFailsThenRecovers() {
+        ServiceChargeAuthorizationRequest approvalRequest = authorizationRequest("audit-authorization",
+                "WORK_AUTHORIZATION", 1, List.of(laborLine(1, "80")));
+        auditFailure.failServiceAuthorizationAudit = true;
+        assertThrows(IllegalStateException.class,
+                () -> authorizations.authorize(ADMIN, entityId, ticketId, approvalRequest));
+        assertEquals(0, countForEntity("service_charge_authorization"));
+        auditFailure.failServiceAuthorizationAudit = false;
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, ticketId, approvalRequest);
+        tickets.transition(ADMIN, entityId, ticketId,
+                transition("audit-start", ServiceTicketCommand.START_WORK, "Begin repair"));
+        ServiceBillableWorkRequest completion = workRequest("audit-completion", approval.id(), List.of(
+                new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("1.25"), null, null)));
+
+        auditFailure.failServiceWorkAudit = true;
+        assertThrows(IllegalStateException.class,
+                () -> billableWork.recordCompletion(ADMIN, entityId, ticketId, completion));
+        assertEquals(ServiceTicketState.IN_PROGRESS, tickets.ticket(ADMIN, entityId, ticketId).state());
+        assertEquals(0, countForEntity("service_billable_work"));
+        assertEquals(0, countForEntity("service_billable_work_line"));
+
+        auditFailure.failServiceWorkAudit = false;
+        ServiceBillableWork recovered = billableWork.recordCompletion(ADMIN, entityId, ticketId, completion);
+        assertEquals(ServiceTicketState.COMPLETED_NO_PARTS, recovered.ticket().state());
+        assertEquals(1, countForEntity("service_billable_work"));
+        assertEquals(1, countForEntity("service_billable_work_line"));
+    }
+
+    /** SRV-BILL-05: completed part quantities cannot exceed their exact posted ticket-linked issue line. */
+    @Test
+    void rejectsUnmatchedIssuedPartQuantityWithoutCompletingTicket() {
+        receive(bulkSkuId, "3", "4", null, null, List.of());
+        ServicePartConsumption consumption = consumptions.consumeParts(ADMIN, entityId, ticketId,
+                request("part-match", List.of(part(bulkSkuId, "2", null, List.of()))));
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, ticketId,
+                authorizationRequest("part-match-approval", "WORK_AUTHORIZATION", 1,
+                        List.of(partRate(1, bulkSkuId, "12.50"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.completeWithParts(ADMIN, entityId, ticketId, Long.MAX_VALUE));
+        ServiceBillableWorkRequest invalid = workRequest("part-match-completion", approval.id(), List.of(
+                new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("2.01"), consumption.id(), 1)));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> billableWork.recordCompletion(ADMIN, entityId, ticketId, invalid));
+        assertEquals(ServiceTicketState.IN_PROGRESS, tickets.ticket(ADMIN, entityId, ticketId).state());
+        assertEquals(0, countForEntity("service_billable_work"));
+    }
+
+    /** SRV-BILL-06: concurrent exact completion retries create one immutable work source and ticket event. */
+    @Test
+    void serializesConcurrentExactBillableWorkCompletionRetries() throws Exception {
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, ticketId,
+                authorizationRequest("concurrent-approval", "WORK_AUTHORIZATION", 1,
+                        List.of(laborLine(1, "80"))));
+        tickets.transition(ADMIN, entityId, ticketId,
+                transition("concurrent-start", ServiceTicketCommand.START_WORK, "Begin repair"));
+        ServiceBillableWorkRequest request = workRequest("concurrent-completion", approval.id(), List.of(
+                new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("1.25"), null, null)));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ServiceBillableWork> first = executor.submit(() -> completeWhenReleased(ready, start, request));
+            Future<ServiceBillableWork> second = executor.submit(() -> completeWhenReleased(ready, start, request));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(first.get(15, TimeUnit.SECONDS).id(), second.get(15, TimeUnit.SECONDS).id());
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
+        assertEquals(1, countForEntity("service_billable_work"));
+        assertEquals(1, tickets.ticket(ADMIN, entityId, ticketId).history().stream()
+                .filter(event -> event.eventType().equals("COMPLETE_NO_PARTS")).count());
+    }
+
     private long createSku(String code, String family, String category, TrackingPolicy policy) {
         long skuId = catalog.createProduct(ADMIN, entityId, code + "-" + suffix, code + " part", family, category,
                 "EA", policy, null, null, null, null, null, Map.of());
@@ -349,7 +577,7 @@ class ServicePartConsumptionServiceTest {
                         + "source_shipment_reference, coverage_starts_on, coverage_ends_on_inclusive, "
                         + "warranty_evidence_reference, registered_by, registered_at) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                entityId, assetId, "asset-parts-" + suffix, 300L + RUN.get(), "CUST-" + suffix, "Service customer",
+                entityId, assetId, "asset-parts-" + suffix, customerAccountId, "CUST-" + suffix, "Service customer",
                 equipmentSkuId, "SERVICE-EQUIPMENT-" + suffix, "Service equipment", serial,
                 1000L + RUN.get(), "SO-PARTS-" + suffix, 2000L + RUN.get(), "SHIP-PARTS-" + suffix,
                 Date.valueOf(coverageStarts), Date.valueOf(coverageEnds), "WARRANTY-PARTS-" + suffix,
@@ -367,8 +595,60 @@ class ServicePartConsumptionServiceTest {
     }
 
     private ServicePartConsumptionRequest request(String key, List<ServicePartLineRequest> lines) {
-        String requestKey = UUID.nameUUIDFromBytes((suffix + "-" + key).getBytes(StandardCharsets.UTF_8)).toString();
-        return new ServicePartConsumptionRequest(requestKey, binId, DATE, "Service ticket parts " + key, lines);
+        return new ServicePartConsumptionRequest(stableKey(key), binId, DATE, "Service ticket parts " + key, lines);
+    }
+
+    private ServiceChargeAuthorizationRequest authorizationRequest(String key, String sourceType,
+                                                                     int addressRevision,
+                                                                     List<ServiceChargeAuthorizationRequest.Line> lines) {
+        return authorizationRequest(key, sourceType, addressRevision, "USD", lines);
+    }
+
+    private ServiceChargeAuthorizationRequest authorizationRequest(String key, String sourceType,
+                                                                     int addressRevision, String currency,
+                                                                     List<ServiceChargeAuthorizationRequest.Line> lines) {
+        return new ServiceChargeAuthorizationRequest(stableKey("authorization-" + key), sourceType,
+                sourceType + "-" + suffix, "REV-1", DATE, "APPROVAL-EVIDENCE-" + suffix,
+                billingAddressId, addressRevision, currency, lines);
+    }
+
+    private ServiceChargeAuthorizationRequest.Line laborLine(int lineNumber, String rate) {
+        return new ServiceChargeAuthorizationRequest.Line(lineNumber,
+                ServiceChargeAuthorizationRequest.LineType.LABOR, "Repair labor", null, "HOUR",
+                new BigDecimal(rate), ServiceChargeAuthorizationRequest.PriceBasis.NET, "WORK_AUTHORIZATION",
+                "LABOR-RATE-" + suffix, "REV-1", DATE, "STANDARD",
+                ServiceChargeAuthorizationRequest.Disposition.CHARGEABLE, null);
+    }
+
+    private ServiceChargeAuthorizationRequest.Line partRate(int lineNumber, long skuId, String rate) {
+        return new ServiceChargeAuthorizationRequest.Line(lineNumber,
+                ServiceChargeAuthorizationRequest.LineType.PART, "Replacement part", skuId,
+                catalog.sku(ADMIN, entityId, skuId).unitCode(), new BigDecimal(rate),
+                ServiceChargeAuthorizationRequest.PriceBasis.NET, "PRICING_CONTRACT",
+                "PRICE-" + skuId, "REV-1", DATE, "STANDARD",
+                ServiceChargeAuthorizationRequest.Disposition.CHARGEABLE, null);
+    }
+
+    private ServiceChargeAuthorizationRequest.Line coveredLaborLine(int lineNumber) {
+        return new ServiceChargeAuthorizationRequest.Line(lineNumber,
+                ServiceChargeAuthorizationRequest.LineType.LABOR, "Covered repair labor", null, "HOUR",
+                BigDecimal.ZERO, null, null, null, null, null, null,
+                ServiceChargeAuthorizationRequest.Disposition.COVERED, "COVERAGE-EVIDENCE-" + suffix);
+    }
+
+    private ServiceBillableWorkRequest workRequest(String key, long authorizationId,
+                                                    List<ServiceBillableWorkRequest.Line> lines) {
+        return workRequestWithKey(stableKey("work-" + key), authorizationId, lines);
+    }
+
+    private ServiceBillableWorkRequest workRequestWithKey(String requestKey, long authorizationId,
+                                                           List<ServiceBillableWorkRequest.Line> lines) {
+        return new ServiceBillableWorkRequest(requestKey, authorizationId, "COMPLETION-EVIDENCE-" + suffix,
+                DATE, lines);
+    }
+
+    private String stableKey(String value) {
+        return UUID.nameUUIDFromBytes((suffix + "-" + value).getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     private ServicePartLineRequest part(long skuId, String quantity, String lotCode, List<String> serials) {
@@ -408,7 +688,7 @@ class ServicePartConsumptionServiceTest {
 
 
     private ServiceTicketTransitionRequest transition(String key, ServiceTicketCommand command, String detail) {
-        return new ServiceTicketTransitionRequest(key, command, detail);
+        return new ServiceTicketTransitionRequest(stableKey("transition-" + key), command, detail);
     }
 
     private ServicePartConsumption consumeWhenReleased(CountDownLatch ready, CountDownLatch start,
@@ -419,6 +699,15 @@ class ServicePartConsumptionServiceTest {
             throw new IllegalStateException("Concurrent parts issue was not released.");
         }
         return consumptions.consumeParts(ADMIN, entityId, ticketId, request);
+    }
+
+    private ServiceBillableWork completeWhenReleased(CountDownLatch ready, CountDownLatch start,
+                                                     ServiceBillableWorkRequest request) throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent Service completion was not released.");
+        }
+        return billableWork.recordCompletion(ADMIN, entityId, ticketId, request);
     }
 
     @SpringBootConfiguration(proxyBeanMethods = false)
@@ -446,10 +735,20 @@ class ServicePartConsumptionServiceTest {
                         } catch (InvocationTargetException exception) {
                             throw exception.getCause();
                         }
-                        if ("recordAuditEvent".equals(method.getName()) && auditFailureSwitch.failServicePartsAudit
-                                && args != null && args.length == 2 && args[1] instanceof String message
-                                && message.startsWith("Issued Inventory parts for Service ticket ")) {
-                            throw new IllegalStateException("Service parts audit unavailable");
+                        if ("recordAuditEvent".equals(method.getName()) && args != null && args.length == 2
+                                && args[1] instanceof String message) {
+                            if (auditFailureSwitch.failServicePartsAudit
+                                    && message.startsWith("Issued Inventory parts for Service ticket ")) {
+                                throw new IllegalStateException("Service parts audit unavailable");
+                            }
+                            if (auditFailureSwitch.failServiceAuthorizationAudit
+                                    && message.startsWith("Authorized Service charge evidence for ticket ")) {
+                                throw new IllegalStateException("Service authorization audit unavailable");
+                            }
+                            if (auditFailureSwitch.failServiceWorkAudit
+                                    && message.startsWith("Recorded Service billable work ")) {
+                                throw new IllegalStateException("Service work audit unavailable");
+                            }
                         }
                         return result;
                     });
@@ -471,5 +770,7 @@ class ServicePartConsumptionServiceTest {
 
     static class AuditFailureSwitch {
         volatile boolean failServicePartsAudit;
+        volatile boolean failServiceAuthorizationAudit;
+        volatile boolean failServiceWorkAudit;
     }
 }
