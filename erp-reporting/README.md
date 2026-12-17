@@ -50,3 +50,31 @@ internal service and route configuration through the module's auto-configuration
 metadata. Its business dependencies are Foundation, Platform, Accounting and
 Risk; Inventory remains private behind Risk's public API. No migration is
 required.
+
+## Overdue receivables and payables
+
+`ReportingService.overdueBalances` reads `RiskService.overdue` once for the
+session-selected entity and inclusive as-of date. `OverdueBalancesReport`
+retains the exact Risk rows and order, including zero buckets, and adds only
+separate AR and AP amount/document totals. No AR/AP net amount is calculated.
+The entity's functional currency is displayed as context only: the producer
+amounts are not converted, and the limitation note warns that legacy foreign-
+currency invoices may be represented in those amounts.
+
+The public report data consists of the authorized entity, as-of date, immutable
+source `OverdueBalance` rows (`ledger`, `bucketCode`, `amount`, and
+`documentCount`), separate ledger totals, and the limitation note. It owns no
+tables or migrations and reads no Receivables or Payables internals.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-AGING-01` | Use session entity authorization, an entity-timezone default date, and one read-only repeatable-read Risk query. | `delegatesExactRowsAndComputesSeparateTotalsInsideRepeatableRead`; `rendersSelectedEntityAsHtmlCsvAndPrintWithFormulaSafeText` |
+| `REPORT-AGING-02` | Preserve all Risk AR/AP buckets and sum amounts/counts separately without conversion. | `delegatesExactRowsAndComputesSeparateTotalsInsideRepeatableRead`; `servesTheRealRiskBucketsAsHtmlCsvAndPrint` |
+| `REPORT-AGING-03` | Keep HTML, print, and CSV rows, filters, totals, and limitation consistent; quote and formula-guard text cells. | `rendersSelectedEntityAsHtmlCsvAndPrintWithFormulaSafeText`; `servesTheRealRiskBucketsAsHtmlCsvAndPrint` |
+| `REPORT-AGING-04` | Preserve due-on-as-of and overdue-day bucket meanings supplied by the owning modules. | Receivables `agingAndCollectionsReflectExactBoundariesAndOpenBalances`; Payables `payableAgingBucketsUseExactDayBoundaries`; Reporting `delegatesExactRowsAndComputesSeparateTotalsInsideRepeatableRead` |
+
+`GET /reporting/overdue-balances` renders HTML,
+`GET /reporting/overdue-balances.csv` downloads the same Risk rows and
+`GET /reporting/overdue-balances/print` renders a print-friendly view. All use
+the optional `asOf` date; no entity ID is accepted from a request.
+No DSO/DPO cash-conversion metrics or collections actions are included.
