@@ -229,7 +229,7 @@ public class SubscriptionController {
     }
 
     /**
-     * Schedules a non-retroactive plan change.
+     * Records a non-retroactive plan change.
      *
      * @param contractId  contract identifier
      * @param planId      new plan identifier
@@ -243,7 +243,7 @@ public class SubscriptionController {
     public String changePlan(@RequestParam long contractId, @RequestParam long planId,
                              @RequestParam LocalDate effectiveOn, @RequestParam String reason,
                              HttpSession session, RedirectAttributes redirect) {
-        return perform(session, redirect, "Plan change scheduled.",
+        return perform(session, redirect, "Plan change recorded.",
                 actor -> subscriptions.changePlan(actor, entityId(session), contractId, planId, effectiveOn, reason));
     }
 
