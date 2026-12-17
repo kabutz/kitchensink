@@ -31,6 +31,9 @@ class AssignIssueTest(unittest.TestCase):
         self.git(self.root, "init", "--initial-branch=feature/core", str(self.repo))
         self.commit(self.repo)
         self.git(self.repo, "remote", "add", "origin", str(self.remote))
+        self.git(self.repo, "branch", "master")
+        self.git(self.repo, "push", "origin", "master")
+        self.git(self.repo, "fetch", "origin")
         self.git(self.repo, "branch", "issue/123-review-fix")
         self.git(self.repo, "push", "origin", "issue/123-review-fix")
 
@@ -58,7 +61,8 @@ class AssignIssueTest(unittest.TestCase):
         self.git(repo, "add", "baseline.txt")
         self.git(repo, "commit", "-m", "baseline")
 
-    def set_fixture(self, *, status="status:review", blocked=None, extra_issues=None):
+    def set_fixture(self, *, status="status:review", blocked=None, extra_issues=None, prs=None,
+                    timeline_prs=None):
         issue = {
             "number": 123,
             "title": "[KS-TEST] Resume review correction",
@@ -80,6 +84,9 @@ class AssignIssueTest(unittest.TestCase):
             "issues": [issue, *(extra_issues or [])],
             "children": [],
             "blocked": blocked or [],
+            "prs": prs or [],
+            "timeline_prs": (prs or []) if timeline_prs is None else timeline_prs,
+            "comments": [],
         }
         self.state_file.write_text(json.dumps(state))
         self.calls_file.write_text("")
@@ -111,22 +118,54 @@ with open(os.environ["DISPATCH_FIXTURE"], encoding="utf-8") as source:
 with open(os.environ["DISPATCH_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(json.dumps({"method": method, "path": path}) + "\\n")
 prefix = "repos/kabutz/kitchensink/issues"
-if path == prefix:
+if path == "repos/kabutz/kitchensink":
+    print(json.dumps({"full_name": "kabutz/kitchensink"}))
+elif path == prefix:
     print(json.dumps([state["issues"]]))
-elif path == prefix + "/123/sub_issues":
-    print(json.dumps([state["children"]]))
-elif path == prefix + "/123/dependencies/blocked_by":
-    print(json.dumps([state["blocked"]]))
-elif path == prefix + "/123/comments" and method == "POST":
-    print(json.dumps({"id": 456}))
-elif path == prefix + "/123" and method == "PATCH":
-    payload = json.loads(sys.stdin.read())
-    state["issue"]["labels"] = [{"name": label} for label in payload["labels"]]
-    with open(os.environ["DISPATCH_FIXTURE"], "w", encoding="utf-8") as target:
-        json.dump(state, target)
-    print(json.dumps(state["issue"]))
-elif path == prefix + "/123":
-    print(json.dumps(state["issue"]))
+elif path == prefix + "/123/timeline":
+    events = [{"event": "cross-referenced", "source": {"issue": {
+        "number": pr["number"],
+        "pull_request": {"url": f"https://api.github.com/repos/kabutz/kitchensink/pulls/{pr['number']}"},
+    }}} for pr in state["timeline_prs"]]
+    print(json.dumps([events]))
+elif path == "repos/kabutz/kitchensink/pulls":
+    print(json.dumps([[pr for pr in state["prs"] if pr["state"] == "open"]]))
+elif path.startswith("repos/kabutz/kitchensink/pulls/"):
+    number = int(path.rsplit("/", 1)[1])
+    pr = next((item for item in state["prs"] if item["number"] == number), None)
+    if pr is None:
+        print("unknown pull request", file=sys.stderr)
+        raise SystemExit(2)
+    print(json.dumps(pr))
+elif path.startswith(prefix + "/"):
+    tail = path[len(prefix) + 1:]
+    number = int(tail.split("/", 1)[0])
+    issue = next((item for item in state["issues"] if item["number"] == number), None)
+    if issue is None:
+        print("unknown issue", file=sys.stderr)
+        raise SystemExit(2)
+    if tail.endswith("/sub_issues"):
+        print(json.dumps([state.get("children_by_issue", {}).get(str(number), [])]))
+    elif tail.endswith("/dependencies/blocked_by"):
+        print(json.dumps([state.get("blocked_by_issue", {}).get(str(number), state["blocked"] if number == 123 else [])]))
+    elif tail.endswith("/comments") and method == "POST":
+        body = next((arg.removeprefix("body=") for arg in args if arg.startswith("body=")), "")
+        state["comments"].append(body)
+        with open(os.environ["DISPATCH_FIXTURE"], "w", encoding="utf-8") as target:
+            json.dump(state, target)
+        print(json.dumps({"id": 456}))
+    elif "/" not in tail and method == "PATCH":
+        payload = json.loads(sys.stdin.read())
+        if "labels" in payload:
+            issue["labels"] = [{"name": label} for label in payload["labels"]]
+        issue.update({key: value for key, value in payload.items() if key != "labels"})
+        if number == 123:
+            state["issue"] = issue
+        with open(os.environ["DISPATCH_FIXTURE"], "w", encoding="utf-8") as target:
+            json.dump(state, target)
+        print(json.dumps(issue))
+    elif "/" not in tail:
+        print(json.dumps(issue))
 else:
     print("unexpected GitHub API path: " + path, file=sys.stderr)
     raise SystemExit(2)
@@ -144,6 +183,19 @@ else:
 
     def calls(self):
         return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
+
+    def pr(self, number, *, state, head_ref, head_sha=None, merged_at=None, repo="kabutz/kitchensink"):
+        return {
+            "number": number,
+            "state": state,
+            "merged_at": merged_at,
+            "head": {
+                "ref": head_ref,
+                "sha": head_sha or self.git(self.repo, "rev-parse", "HEAD").stdout.strip(),
+                "repo": {"full_name": repo} if repo else None,
+            },
+            "base": {"ref": "master"},
+        }
 
     def test_resume_dry_run_preserves_review_and_existing_branch(self):
         before = self.git(self.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/issue/123-*").stdout
@@ -247,6 +299,146 @@ else:
         output = self.dispatch("--resume", code=1)
         self.assertIn("divergent local and remote tips", output)
         self.assertEqual("status:review", self.state()["issue"]["labels"][1]["name"])
+        self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
+
+    def test_open_pr_resumes_its_branch_without_creating_a_duplicate(self):
+        self.set_fixture(prs=[self.pr(456, state="open", head_ref="issue/123-review-fix")],
+                         timeline_prs=[])
+
+        output = self.dispatch("--resume")
+
+        self.assertIn("existing PR #456", output)
+        self.assertIn("issue/123-review-fix", output)
+        self.assertEqual("status:in-progress", next(label["name"] for label in self.state()["issue"]["labels"] if label["name"].startswith("status:")))
+        self.assertIn("existing PR #456", "\n".join(self.state()["comments"]))
+        self.assertFalse(any("/pulls" in call["path"] and call["method"] != "GET" for call in self.calls()))
+
+    def test_merged_pr_gets_a_new_correction_branch_from_origin_master(self):
+        old_branch = "issue/123-review-fix"
+        self.git(self.repo, "switch", old_branch)
+        (self.repo / "original-work.txt").write_text("preserve prior work\n")
+        self.git(self.repo, "add", "original-work.txt")
+        self.git(self.repo, "commit", "-m", "original implementation")
+        original_sha = self.git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.git(self.repo, "push", "origin", old_branch)
+        self.git(self.repo, "switch", "feature/core")
+        master_sha = self.git(self.repo, "rev-parse", "origin/master").stdout.strip()
+        self.set_fixture(prs=[self.pr(456, state="closed", head_ref=old_branch,
+                                      head_sha=original_sha, merged_at="2026-12-01T00:00:00Z")])
+
+        output = self.dispatch("--resume")
+
+        branch = "issue/123-correction-pr-456"
+        self.assertIn("merged PR #456", output)
+        self.assertEqual(branch, self.git(self.repo, "branch", "--show-current").stdout.strip())
+        self.assertEqual(master_sha, self.git(self.repo, "rev-parse", branch).stdout.strip())
+        self.assertEqual(original_sha, self.git(self.repo, "rev-parse", old_branch).stdout.strip())
+        self.assertEqual("status:in-progress", next(label["name"] for label in self.state()["issue"]["labels"] if label["name"].startswith("status:")))
+        self.assertIn("#456", "\n".join(self.state()["comments"]))
+
+    def test_closed_unmerged_pr_recovers_its_original_head(self):
+        old_branch = "issue/123-review-fix"
+        self.git(self.repo, "switch", old_branch)
+        (self.repo / "original-work.txt").write_text("preserve prior work\n")
+        self.git(self.repo, "add", "original-work.txt")
+        self.git(self.repo, "commit", "-m", "original implementation")
+        original_sha = self.git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.git(self.repo, "push", "origin", old_branch)
+        self.git(self.remote, "update-ref", "refs/pull/457/head", original_sha)
+        self.git(self.repo, "switch", "feature/core")
+        self.git(self.repo, "branch", "-D", old_branch)
+        self.git(self.remote, "update-ref", "-d", f"refs/heads/{old_branch}")
+        self.git(self.repo, "reflog", "expire", "--expire=now", "--all")
+        self.git(self.repo, "gc", "--prune=now")
+        self.set_fixture(prs=[self.pr(457, state="closed", head_ref=old_branch,
+                                      head_sha=original_sha)])
+
+        output = self.dispatch("--resume")
+
+        branch = "issue/123-recovery-pr-457"
+        self.assertIn("closed PR #457", output)
+        self.assertEqual(branch, self.git(self.repo, "branch", "--show-current").stdout.strip())
+        self.assertEqual(original_sha, self.git(self.repo, "rev-parse", "HEAD").stdout.strip())
+
+    def test_unrecoverable_closed_pr_requires_evidence_then_documents_fresh_work(self):
+        old_branch = "issue/123-review-fix"
+        self.git(self.repo, "branch", "-D", old_branch)
+        self.git(self.remote, "update-ref", "-d", f"refs/heads/{old_branch}")
+        missing_sha = "a" * 40
+        self.set_fixture(prs=[self.pr(457, state="closed", head_ref=old_branch,
+                                      head_sha=missing_sha)])
+
+        output = self.dispatch("--resume", code=1)
+
+        self.assertIn("--fresh", output)
+        self.assertEqual("status:review", next(label["name"] for label in self.state()["issue"]["labels"] if label["name"].startswith("status:")))
+        self.assertFalse(any(name.startswith("issue/123-") for name in self.git(
+            self.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/"
+        ).stdout.splitlines()))
+
+        output = self.dispatch("--resume", "--fresh", "--evidence", "Reviewer requested the documented correction.")
+
+        branch = "issue/123-fresh-pr-457"
+        self.assertIn("missing commits are documented", output)
+        self.assertEqual(branch, self.git(self.repo, "branch", "--show-current").stdout.strip())
+        self.assertEqual(self.git(self.repo, "rev-parse", "origin/master").stdout.strip(),
+                         self.git(self.repo, "rev-parse", "HEAD").stdout.strip())
+        comment = "\n".join(self.state()["comments"])
+        self.assertIn(missing_sha, comment)
+        self.assertIn("Reviewer requested the documented correction.", comment)
+
+    def test_satisfied_acceptance_closes_issue_without_creating_branch(self):
+        old_branch = "issue/123-review-fix"
+        self.git(self.repo, "branch", "-D", old_branch)
+        self.git(self.remote, "update-ref", "-d", f"refs/heads/{old_branch}")
+        self.set_fixture()
+
+        output = self.dispatch("--complete", "--evidence", "Acceptance verified in origin/master.")
+
+        self.assertIn("Completed #123 against origin/master", output)
+        self.assertEqual("closed", self.state()["issue"]["state"])
+        self.assertEqual("completed", self.state()["issue"]["state_reason"])
+        self.assertFalse(any(name.startswith("issue/123-") for name in self.git(
+            self.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/"
+        ).stdout.splitlines()))
+        self.assertIn("Acceptance verified in origin/master.", "\n".join(self.state()["comments"]))
+
+    def test_blocked_unrecoverable_correction_does_not_block_next_ready_issue(self):
+        old_branch = "issue/123-review-fix"
+        self.git(self.repo, "branch", "-D", old_branch)
+        self.git(self.remote, "update-ref", "-d", f"refs/heads/{old_branch}")
+        ready = {
+            "number": 124,
+            "title": "Independent ready work",
+            "state": "open",
+            "state_reason": None,
+            "locked": False,
+            "pull_request": None,
+            "html_url": "https://github.com/kabutz/kitchensink/issues/124",
+            "assignees": [],
+            "labels": [{"name": "agent:core"}, {"name": "status:ready"}, {"name": "type:implementation"}, {"name": "priority:p1"}],
+        }
+        self.set_fixture(extra_issues=[ready], prs=[self.pr(457, state="closed", head_ref=old_branch,
+                                                            head_sha="a" * 40)])
+
+        self.dispatch("--resume", code=1)
+        result = subprocess.run([str(DISPATCHER), "core", "--next", "--dry-run"], cwd=self.repo,
+                                env=self.env, text=True, capture_output=True)
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Issue #124", result.stdout + result.stderr)
+        self.assertEqual("status:review", next(label["name"] for label in self.state()["issue"]["labels"] if label["name"].startswith("status:")))
+
+    def test_multiple_open_issue_prs_are_ambiguous_and_not_claimed(self):
+        self.set_fixture(prs=[
+            self.pr(456, state="open", head_ref="issue/123-review-fix"),
+            self.pr(458, state="open", head_ref="issue/123-another-fix"),
+        ])
+
+        output = self.dispatch("--resume", code=1)
+
+        self.assertIn("multiple open PRs", output)
+        self.assertEqual("status:review", next(label["name"] for label in self.state()["issue"]["labels"] if label["name"].startswith("status:")))
         self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
 
 
