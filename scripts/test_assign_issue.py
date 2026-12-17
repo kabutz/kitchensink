@@ -167,10 +167,28 @@ else:
         self.assertEqual(1, methods.count("POST"))
         self.assertEqual(before, self.git(self.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/issue/123-*").stdout)
 
+    def test_next_dry_run_still_offers_ready_work(self):
+        self.set_fixture(status="status:ready")
+        result = subprocess.run([str(DISPATCHER), "core", "--next", "--dry-run"],
+                                cwd=self.repo, env=self.env, text=True, capture_output=True)
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Issue #123", result.stdout + result.stderr)
+        self.assertIn("New-issue branch suggestion", result.stdout + result.stderr)
+        self.assertEqual("status:ready", self.state()["issue"]["labels"][1]["name"])
+        self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
+
     def test_unresolved_dependency_does_not_claim_slot(self):
         self.set_fixture(blocked=[{"number": 456, "title": "Prerequisite", "state": "open", "state_reason": None}])
 
         self.assertIn("unresolved native dependencies", self.dispatch("--resume", code=1))
+        self.assertEqual("status:review", self.state()["issue"]["labels"][1]["name"])
+        self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
+
+    def test_dirty_worktree_does_not_resume(self):
+        (self.repo / "uncommitted.txt").write_text("preserve\n")
+
+        self.assertIn("worktree is dirty", self.dispatch("--resume", code=1))
         self.assertEqual("status:review", self.state()["issue"]["labels"][1]["name"])
         self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
 

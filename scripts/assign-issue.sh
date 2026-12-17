@@ -18,7 +18,7 @@ Roles: core ui qa finance logistics manufacturing operations integration
 --next: choose highest priority (p0 first), then lowest issue number.
 --dry-run: validate and print proposed assignment; do not change GitHub.
 --resume: resume an actionable review correction on its existing branch; no new issue or branch is created.
-Before --resume, verify requested changes remain outstanding on the exact PR head; a pending review alone is not actionable.
+Before --resume, verify requested changes remain outstanding on the exact PR head and no reviewer has an active claim on that PR; a pending review alone is not actionable.
 Exit 3: no ready issue; exit 4: role already has work in progress.
 Submitted issues in status:review do not block new independent work.
 Run from any KitchenSink worktree. The owner and authorized role agents
@@ -197,7 +197,7 @@ url=$(jq -r '.html_url' <<< "$issue")
 
 print_prompt() {
     if $resume; then
-        resume_instructions="Resume the actionable review correction on existing branch $branch. Use --resume only after confirming exact-head reviewer feedback still requests changes; a pending review by itself is not actionable. Do not create another issue or branch. Fetch origin, verify the branch commit/PR and reviewer feedback, and recover this branch only if it is not checked out in another worktree. If the branch or feedback is ambiguous, stop and preserve the issue without creating a replacement. No Planning or owner authorization is required for this safe correction."
+        resume_instructions="Resume the actionable review correction on existing branch $branch. Use --resume only after confirming exact-head reviewer feedback still requests changes and no reviewer has an active claim on that PR; a pending review by itself is not actionable. Do not create another issue or branch. Fetch origin, verify the branch commit/PR and reviewer feedback, and recover this branch only if it is not checked out in another worktree. If the branch or feedback is ambiguous, stop and preserve the issue without creating a replacement. No Planning or owner authorization is required for this safe correction."
     else
         resume_instructions="Start from verified origin/master on branch $branch ONLY if no implementation branch for this issue exists. For an incomplete active/resumed issue, inspect assignment comments, PR heads and local/remote issue/$number-* refs (fetch origin first). Recover that existing branch, even if its title/slug changed. Do not create a duplicate, overwrite or reset existing work. Home feature/$role is a parking branch, never an implementation base; new issues branch from origin/master."
     fi
@@ -243,8 +243,8 @@ branch before using --next; no Planning or owner authorization is required. Do
 not wait for full CI, review or merge. Prior PRs may remain under review. Never
 base a new issue on an unmerged PR. One active implementation issue per role.
 A blocked correction does not occupy the slot; use --next for unrelated ready
-work. If no ready work exists, remain on the home branch with a clean working
-tree and stop. Stop and reconcile uncertain status.
+work. If no eligible correction or ready work exists, remain on the home branch
+with a clean working tree and stop. Stop and reconcile uncertain status.
 Synchronization skips dirty worktrees, active issue branches, divergent/ahead
 homes and planning. Never create merge commits, force-push or hard-reset.
 Independent Docker clones must coordinate claims through one owner-controlled

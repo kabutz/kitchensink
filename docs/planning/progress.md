@@ -290,7 +290,7 @@ The first five ready issues per role are live in GitHub and can be selected with
 ## Review-correction resumption and queue audit — 2026-12-17
 
 - Updated `AGENTS.md`, the shared contract, all eight implementation-role specifications, the Planning specification, dispatcher, startup prompts and dispatcher README. An author may now resume actionable exact-head feedback on their own `status:review` issue through `--resume` without Planning/owner permission; the dispatcher checks role/status, active slot, dependencies, clean checkout, unique branch ownership and refuses divergent local/remote tips. It creates no issue or branch; blocked corrections remain pending while unrelated ready issues remain dispatchable.
-- The targeted review audit found #610's exact-head Integration REVISE evidence complete; closed the review-only issue as completed and verified the result. PRs #615/#616 are merged and their issues #473/#336 are closed. #364 remains an outstanding Operations proposal correction after #592 REVISE, but PR #547's issue branch is deleted and no local/remote `issue/364-*` ref is recoverable; no status change or replacement branch was made. Operations also has a different active issue, so #364 cannot safely be resumed now. These are recovery/active-slot constraints, not a Planning-authorization gate.
+- #610's bounded Integration REVISE on PR #603 was already closed as completed by `kabutz-juppies2` at 12:09:52Z. After verifying Manufacturing's exact-head REVISE was recorded on #396, Planning closed the completed review-only #612 as `completed` at 12:18:18Z. PRs #615/#616 are merged and issues #473/#336 are closed. After #592 REVISE, Operations resumed #364 and submitted open PR #617 from remote branch `issue/364-source-kind-identity-correction` at head `9a18ecedb2ef719b093916ab3d7fd1904901f19e`; #364 is now `status:review` awaiting exact-revision owner decisions. #361 is under correction PR #614; #492 and #98 remain blocked by native owner-review dependencies #602 and #600. These are review/contract gates, not Planning-authorization blockers. No implementation branch was changed by Planning.
 - `scripts/look-for-issues.sh` after reconciliation reports the following live snapshot; concurrent claims changed during the audit and were preserved:
 
   | Agent | Ready | Active | Blocked | Review |
@@ -298,11 +298,11 @@ The first five ready issues per role are live in GitHub and can be selected with
   | Core | 1 | 1 | 5 | 0 |
   | Finance | 0 | 1 | 4 | 2 |
   | Logistics | 0 | 0 | 5 | 1 |
-  | Manufacturing | 0 | 0 | 5 | 1 |
-  | Operations | 2 | 1 | 2 | 0 |
+  | Manufacturing | 0 | 0 | 5 | 0 |
+  | Operations | 1 | 1 | 2 | 1 |
   | Integration | 0 | 0 | 22 | 0 |
   | QA | 0 | 0 | 4 | 0 |
   | UI | 0 | 0 | 1 | 0 |
 
-  No new work packages or ready promotions were justified. Empty queues remain gated by actual producer, decision, or cross-module dependencies.
-- Verification: 8 isolated dispatcher tests and 28 Planning tests pass; `publish.py --check-all` validates 32 manifests/269 leaves; offline reconciliation validates 82 audited blockers/207 nodes acyclic; license check covers 1,578 files with zero errors; shell syntax and `git diff --check` pass. GitHub mutations were limited to closing completed review-only #610; no active implementation assignment was changed.
+  No new work packages or ready promotions were justified. Empty queues remain gated by actual producer, decision, or cross-module dependencies. The only open-issue body matching explicit Planning/permission language was Integration #531: its committed branch cannot be published because the existing token lacks required `workflow` scope. This is a genuine publication-permission blocker, not a review-resumption gate; no credentials were inspected or changed, and it does not prevent unrelated dispatch.
+- Verification: 10 isolated dispatcher tests and 28 Planning tests pass; `publish.py --check-all` validates 32 manifests/269 leaves; offline reconciliation validates 82 audited blockers/207 nodes acyclic; license check covers 1,578 files with zero errors; shell syntax and `git diff --check` pass. GitHub mutations were limited to closing completed review-only #612 and updating PR #574's description; no active implementation assignment or implementation branch was changed by Planning.
