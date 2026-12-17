@@ -1214,6 +1214,42 @@ skips. The test expects Viewer fallback immediately after creating entity two,
 although PL-022 grants Viewer access by default; no Platform or acceptance-test
 files changed for issue #192.
 
+## Complete checkout financial source — issue #404
+
+The accepted #483 proposal now has a Storefront-owned source producer/read API.
+The complete-source overload requires an unmerged same-entity customer, current
+billing and shipping address revisions, and target currency equal to the
+entity's functional currency. It stores version-1 customer/address, pricing,
+tax, shipping and source/target FX evidence in the V21003 extension tables;
+earlier simulation rows are not reconstructed. Reads require the original
+persona/entity, exact request retries return the immutable source, and changed
+payloads fail. Approval remains `APPROVED_PENDING_WORKFLOW`; the source API
+creates no Sales order, payment or stock reservation. The web checkout still
+uses the original simulation API. The Sales consumer, Workflow orchestration,
+settlement, allocated refund and full end-to-end paid/refunded scenario remain
+separate work packages and are not implemented or verified by #404.
+
+`./mvnw -B -pl erp-storefront -am test` passed all eight reactor modules;
+Storefront reported 16 tests with zero failures, errors or skips. The source
+tests cover persisted readback, both foreign- and same-currency quotes,
+functional-currency and missing-FX rejection, CRM address immutability,
+catalog-lifecycle retry, legacy and persona/entity denial, declined attempts,
+changed/exact retries, rollback and concurrent exact creation.
+
+`./mvnw -B -pl erp-storefront -am package javadoc:javadoc` succeeded. The
+focused app command
+`./mvnw -B -pl erp-app -am -Dtest=ManufacturingFlywayRegistrationTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed its 1/1 test across the
+27-module reactor and applied all configured migrations, including V21003.
+Root `./mvnw -B verify` did not reach Storefront: it stopped in the unchanged
+`erp-risk` module when `RiskServiceTest.missingFxMarkedExplicitly` errored at
+`RiskServiceTest.java:522`; `JdbcPayablesService.requireFunctionalCurrency`
+rejects the test's USD AP invoice in the EUR entity despite the FX rate set by
+the test. No Risk or Payables files were changed, and the focused app migration
+test separately passed. Full root verification and packaged paid/refunded
+acceptance remain outstanding; the latter also requires the separate
+Sales/Workflow/Receivables owner work.
+
 ## Issue #80 fiscal-close and reversal controls
 
 Accounting now rejects a reversal date earlier than its original journal.

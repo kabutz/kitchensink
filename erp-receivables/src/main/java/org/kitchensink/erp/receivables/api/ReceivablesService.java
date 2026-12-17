@@ -188,6 +188,37 @@ public interface ReceivablesService {
     void refundUnallocated(Actor actor, long entityId, long paymentId, String refundReference,
                            BigDecimal amount, String reason);
 
+    /**
+     * Atomically credits exact invoice-line quantities from an inspected Sales return, reverses the
+     * selected referenced payment allocation, and refunds the resulting cash amount. Credit cents
+     * are allocated cumulatively from the posted invoice line's saved net and tax snapshots; current
+     * Pricing is not consulted. This operation does not accept or prorate shipping. The credit note
+     * and refund use {@code refundDate} and commit together with their allocation and source evidence.
+     * Exact entity/reference retries return the saved result; changed requests reject.
+     * @param actor selected administrator
+     * @param entityId owning legal entity
+     * @param refundReference entity-scoped idempotency reference
+     * @param request exact payment, invoice, return, allocation and credit-line identities
+     * @return the immutable posted credit and allocated-refund result
+     * @throws IllegalArgumentException for missing, foreign, mismatched, uninspected or over-allocated
+     *                                  source records, or a conflicting retry
+     * @throws SecurityException if the actor cannot write to the entity
+     */
+    ReceivableAllocatedPaymentRefund refundAllocatedPayment(
+            Actor actor, long entityId, String refundReference, ReceivableAllocatedRefundRequest request);
+
+    /**
+     * Reads one committed allocated-payment refund by its entity-scoped reference.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param refundReference entity-scoped refund reference
+     * @return the saved allocated-refund evidence
+     * @throws IllegalArgumentException if no refund exists for the reference
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    ReceivableAllocatedPaymentRefund allocatedPaymentRefund(Actor actor, long entityId,
+                                                             String refundReference);
+
     /** Reads append-only payment lifecycle events. */
     List<ReceivableHistory> paymentHistory(Actor actor, long entityId, long paymentId);
 
