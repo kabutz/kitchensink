@@ -4,11 +4,11 @@
 AI-generated educational example. Not production software.
 
 - **Work package:** KS-REC-081 / issue #483
-- **Status:** **PROPOSED — pending exact-revision Finance and Integration acceptance. NOT AVAILABLE.**
-- **Source review:** issue #403 comment 7752114226, reviewed at `8532fe172531cb61cbc5079e4691a8e99114764e`. PR #520's corrected head `81728e04423d927cffb2620ae63fbb946f4db056` was merged as `5454613b02ca34c4d1b3f9d959670675dbff28fc`; Finance #558 issued REVISE on that exact revision, while Integration #559 accepted only its Integration-owned boundary. This correction requires exact-revision review by both owners.
-- **Integrated code checked for this correction:** `4d389963fa7057126ac525de37c9bb259b250e2f`. `LegalEntity.currency` is the entity's functional currency, `JournalLineRequest` accepts functional-currency amounts, and `ReceivablesService.postInvoice` rejects a non-functional invoice currency without implicit FX conversion.
+- **Status:** **PROPOSED — accepted as a proposal by Finance (#589) and Integration (#590) for PR #584's exact revision; NOT AVAILABLE until the required source, Sales consumer, Workflow, settlement/refund and end-to-end capabilities are integrated and verified.**
+- **Source review:** issue #403 comment 7752114226, reviewed at `8532fe172531cb61cbc5079e4691a8e99114764e`. PR #520's corrected head `81728e04423d927cffb2620ae63fbb946f4db056` was merged as `5454613b02ca34c4d1b3f9d959670675dbff28fc`; Finance #558 issued REVISE on that earlier revision, while Integration #559 accepted only its Integration-owned boundary. The corrected PR #584 head `70edcf64959fda15df62186549f3ce980e7699a5` was merged as `c4435eb4b1ffea34e70cc31bc8e0b92781dfc75d`; Finance #589 and Integration #590 accepted that exact proposal revision.
+- **Integrated code checked for the functional-currency proposal:** `4d389963fa7057126ac525de37c9bb259b250e2f`. `LegalEntity.currency` is the entity's functional currency, `JournalLineRequest` accepts functional-currency amounts, and `ReceivablesService.postInvoice` rejects a non-functional invoice currency without implicit FX conversion.
 
-This document records the Core author correction to the bounded Storefront-to-Sales/Receivables/Workflow contract after the Finance and Integration reviews. Finance #558 requires the first consumer path to use the legal entity's functional currency; Integration #559 accepted its own boundary only. This correction does not implement APIs, migrations, Workflow registration, settlement or refunds. The earlier source investigation remains valid evidence, but neither it nor prior partial acceptance makes this revision available to consumers. Do not copy its proposals into `docs/financial-postings.md` as accepted policy until the approval gate below is satisfied.
+This document records the Core proposal for the bounded Storefront-to-Sales/Receivables/Workflow contract. Finance #589 and Integration #590 accepted the exact PR #584 proposal revision; those decisions accept the proposed boundaries but do not implement APIs, migrations, Workflow registration, settlement or refunds, or make the contract available to consumers. The proposal remains unavailable until the required owner implementations and downstream capabilities are integrated and verified. Do not describe the proposal as implemented or available in `docs/financial-postings.md`.
 
 ## Scope and preserved acceptance
 
@@ -249,13 +249,14 @@ Until that contract and producer API are accepted and integrated, no partial all
 - The source and Sales order retain their original snapshots. Subsequent Sales amendments, cancellations, shipment returns, AR credit and journal corrections use their own owning APIs and append-only histories. Never reset, edit or silently reprice the checkout to recover a failure.
 - Storefront owns any future source-evidence migration in its reserved V21001–V21999 block; Sales owns its order-source snapshot in V09001–V09999; Receivables owns credit/refund records in V11001–V11999; Workflow owns consumption state in V23001–V23999. Core owns root/app/JPMS/Flyway registration and graph consistency only when the modules and owner-accepted contracts are ready. This issue creates no migration, module, registration or shared `docs/financial-postings.md` entry.
 
-## Approval and availability gate
+## Proposal acceptance and availability
 
-| Owner | Corrected-revision state |
+| Owner | Proposal-acceptance state |
 |---|---|
-| Core / Storefront / Sales | Author correction published for review; this is not self-acceptance or an implementation claim. |
-| Finance / Receivables | **REVISE on prior exact revision (#558); pending review of this correction.** Finance requires target and functional currency equality for the first consumer path. |
-| Integration / Workflow | **ACCEPT of prior exact revision's Integration boundary only (#559); pending review of this correction.** This does not accept Finance-owned currency semantics or make the contract available. |
+| Core | The accepted proposal content was merged in PR #584; this status correction does not claim implementation. |
+| Storefront / Sales | Source and consumer APIs remain unimplemented and gated on their owner issues #404/#484. |
+| Finance / Receivables | **ACCEPT as proposal** — issue #589 accepted PR #584's exact revision, including the functional-currency constraint. |
+| Integration / Workflow | **ACCEPT as proposal** — issue #590 accepted PR #584's exact revision and its Integration-owned boundary. |
 | Logistics / Fulfillment | Existing return-receipt and quarantine ownership remains unchanged; no new fulfillment API is accepted here. |
 
-Finance and Integration must explicitly **ACCEPT** the exact corrected document commit on the linked issues before anyone marks this contract **AVAILABLE**; any **REVISE** keeps it pending. Acceptance of an earlier SHA, issue readiness, or merge of this document alone is insufficient. Even after document acceptance, source/consumer/refund APIs and Workflow registration remain unavailable until their owner implementation issues are integrated and verified. Do not change #404/#484/#485, #207, #381 or #406 status as part of this document correction.
+Finance #589 and Integration #590 accepted the exact PR #584 proposal revision (`70edcf64959fda15df62186549f3ce980e7699a5`, integrated as `c4435eb4b1ffea34e70cc31bc8e0b92781dfc75d`). This proposal acceptance does not make the contract **AVAILABLE**: the source and Sales consumer APIs, Workflow registration, settlement/refund capabilities and full end-to-end behavior remain gated on their owner implementations being integrated and verified. Do not change #404/#484/#485, #207, #381 or #406 status as part of this documentation correction.
