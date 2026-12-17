@@ -290,19 +290,37 @@ The first five ready issues per role are live in GitHub and can be selected with
 ## Review-correction resumption and queue audit — 2026-12-17
 
 - Updated `AGENTS.md`, the shared contract, all eight implementation-role specifications, the Planning specification, dispatcher, startup prompts and dispatcher README. An author may now resume actionable exact-head feedback on their own `status:review` issue through `--resume` without Planning/owner permission; the dispatcher checks role/status, active slot, dependencies, clean checkout, unique branch ownership and refuses divergent local/remote tips. It creates no issue or branch; blocked corrections remain pending while unrelated ready issues remain dispatchable.
-- #610's bounded Integration REVISE on PR #603 was already closed as completed by `kabutz-juppies2` at 12:09:52Z. After verifying Manufacturing's exact-head REVISE was recorded on #396, Planning closed the completed review-only #612 as `completed` at 12:18:18Z. PRs #615/#616 are merged and issues #473/#336 are closed. After #592 REVISE, Operations resumed #364 and submitted open PR #617 from remote branch `issue/364-source-kind-identity-correction` at head `9a18ecedb2ef719b093916ab3d7fd1904901f19e`; #364 is now `status:review` awaiting exact-revision owner decisions. #361 is under correction PR #614; #492 and #98 remain blocked by native owner-review dependencies #602 and #600. These are review/contract gates, not Planning-authorization blockers. No implementation branch was changed by Planning.
-- `scripts/look-for-issues.sh` after reconciliation reports the following live snapshot; concurrent claims changed during the audit and were preserved:
+- #610's bounded Integration REVISE on PR #603 was already closed as completed by `kabutz-juppies2`; after verifying Manufacturing's exact-head REVISE was recorded on #396, Planning closed completed review-only #612. PRs #615/#616 are merged and issues #473/#336 are closed. PRs #614/#617 have since merged, but #361/#364 remain open in review pending exact-revision owner acceptance; their corrections remain proposals, not APIs. PR #618 is open against #396. #492 is now closed after bounded exact-revision decisions. #98 remains open in review: Finance and Integration accepted PR #586's metadata-only scope, but Integration recorded a documentation-status/provenance correction. Its issue branch has been deleted, so the dispatcher correctly cannot safely resume it; no replacement branch or issue was created. #532's missing native edge to its required blocked Integration prerequisite #531 was added and verified. #531 remains blocked by missing workflow publication scope; #254 by absent browser capability and safe populated fixtures; #218 by unresolved report/metric selection. These are real evidence/environment/decision gates, not Planning-permission blockers.
+- `scripts/look-for-issues.sh` after the latest concurrent changes reports the following live snapshot; claims were preserved:
 
   | Agent | Ready | Active | Blocked | Review |
   |---|---:|---:|---:|---:|
   | Core | 1 | 1 | 5 | 0 |
-  | Finance | 0 | 1 | 4 | 2 |
-  | Logistics | 0 | 0 | 5 | 1 |
+  | Finance | 1 | 1 | 3 | 1 |
+  | Logistics | 1 | 0 | 4 | 1 |
   | Manufacturing | 0 | 0 | 5 | 0 |
-  | Operations | 1 | 1 | 2 | 1 |
+  | Operations | 0 | 1 | 2 | 2 |
   | Integration | 0 | 0 | 22 | 0 |
   | QA | 0 | 0 | 4 | 0 |
   | UI | 0 | 0 | 1 | 0 |
 
-  No new work packages or ready promotions were justified. Empty queues remain gated by actual producer, decision, or cross-module dependencies. The only open-issue body matching explicit Planning/permission language was Integration #531: its committed branch cannot be published because the existing token lacks required `workflow` scope. This is a genuine publication-permission blocker, not a review-resumption gate; no credentials were inspected or changed, and it does not prevent unrelated dispatch.
-- Verification: 10 isolated dispatcher tests and 28 Planning tests pass; `publish.py --check-all` validates 32 manifests/269 leaves; offline reconciliation validates 82 audited blockers/207 nodes acyclic; license check covers 1,578 files with zero errors; shell syntax and `git diff --check` pass. GitHub mutations were limited to closing completed review-only #612 and updating PR #574's description; no active implementation assignment or implementation branch was changed by Planning.
+  Live repository total: 100 open issues (44 backlog, 46 blocked, 3 in progress, 3 ready, 4 review) and two open PRs (#618 and draft #574). No new work packages or ready promotions were justified. Empty queues remain gated by actual producer, decision, or cross-module dependencies. The only open-issue body matching explicit Planning/permission language was Integration #531: its committed branch cannot be published because the existing token lacks required `workflow` scope. This is a genuine publication-permission blocker, not a review-resumption gate; no credentials were inspected or changed, and it does not prevent unrelated dispatch.
+- Verification: 10 isolated dispatcher tests and 28 Planning tests pass; `publish.py --check-all` validates 32 manifests/269 leaves; offline reconciliation validates 82 audited blockers/207 nodes acyclic; license check covers 1,578 files with zero errors; shell syntax and `git diff --check` pass. The first dependency POST for #532 returned HTTP 422 because it used `issue_number`; the retry used the required internal `issue_id`, and a fresh GET verifies exactly one blocker, #531. GitHub mutations were closing completed review-only #612, adding the justified #532 dependency and updating PR #574's description; no active implementation assignment or implementation branch was changed by Planning. No credentials were inspected or changed.
+
+## Final queue refresh after concurrent submissions — 2026-12-17
+
+- This later live read supersedes the earlier queue table above. Repository snapshot: **100 open issues** (44 backlog, 46 blocked, 3 in progress, 1 ready, 6 review); **4 open PRs**: #619, #620, #618 and draft #574. Open implementation issues: 30 blocked, 2 in progress, 1 ready, 2 in review.
+
+  | Agent | Ready | Active | Blocked | Review |
+  |---|---:|---:|---:|---:|
+  | Core | 0 | 1 | 5 | 1 |
+  | Finance | 0 | 1 | 3 | 2 |
+  | Logistics | 1 | 0 | 4 | 1 |
+  | Manufacturing | 0 | 0 | 5 | 0 |
+  | Operations | 0 | 1 | 2 | 2 |
+  | Integration | 0 | 0 | 22 | 0 |
+  | QA | 0 | 0 | 4 | 0 |
+  | UI | 0 | 0 | 1 | 0 |
+
+- Concurrent submissions: PR #619 implements Core #404; PR #620 implements Finance #485; both are open. #406 remains behind six native prerequisites (#404, #207, #208, #209, #484 and #485), so these two merges would release two direct edges but not the whole Workflow gate. #619 records a full-reactor `RiskServiceTest.missingFxMarkedExplicitly` failure alongside passing targeted checks; #620 records 49 passing focused Receivables tests. PR #618 is the corrected appointment contract for #396, with 17 focused Service tests passing, but still requires exact owner acceptance. No PR was merged or altered by Planning.
+- The only ready implementation issue is Logistics #474. Seven roles have no ready issue because remaining leaves are genuinely blocked, active, or in review; no new work was invented. The stale Documentation correction on #98 is legitimate, but its original issue branches have been deleted, so `--resume` correctly refuses rather than fabricating a continuation branch; Logistics can take #474 meanwhile. #361/#364 have merged correction proposals but remain in review pending exact-revision decisions. No module-completion claim or percentage is made.
