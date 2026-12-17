@@ -90,6 +90,17 @@
         <input id="optionalLineNumbers" name="optionalLineNumbers" maxlength="100" class="form-control"></div>
       <div class="col-auto align-self-end"><button class="btn btn-primary">Record customer acceptance</button></div>
     </form>
+    <p class="text-muted" th:if="${revision.status().name() == 'APPROVED' and businessDate.isAfter(revision.validThrough())}">
+      Expire this approved revision before cancelling the quotation.
+    </p>
+    <form th:if="${revision.status().name() == 'DRAFT' or revision.status().name() == 'SUBMITTED'
+                  or revision.status().name() == 'REJECTED' or revision.status().name() == 'EXPIRED'
+                  or (revision.status().name() == 'APPROVED' and !businessDate.isAfter(revision.validThrough()))}"
+          method="post" th:action="@{/quotations/{id}/cancel(id=${quote.id()})}" class="row g-2 mt-2">
+      <div class="col"><label for="cancellationReason">Immediate quote withdrawal reason</label>
+        <input id="cancellationReason" name="reason" required maxlength="240" class="form-control"></div>
+      <div class="col-auto align-self-end"><button class="btn btn-outline-danger">Cancel quotation</button></div>
+    </form>
     <p th:if="${revision.status().name() == 'APPROVED' or revision.status().name() == 'REJECTED'
                 or revision.status().name() == 'EXPIRED'}">
       <a th:href="@{/quotations/{id}/revise(id=${quote.id()})}">Create next quote revision</a>

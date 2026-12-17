@@ -59,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Verifies licensed quotation history and accepted conversion data across a file-H2 no-op module upgrade. */
+/** Verifies licensed quotation state across an additive file-H2 migration, cancellation and restart. */
 class QuotationFileDatabaseUpgradeTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
@@ -75,26 +75,37 @@ class QuotationFileDatabaseUpgradeTest {
     @TempDir
     Path directory;
 
-    /** A licensed V08001 file database has no pending migrations and preserves exact quote/acceptance state. */
+    /** A licensed V08001 file database preserves quote state through V08002 cancellation migration and restart. */
     @Test
-    void licensedQuotationBaselineSurvivesNoOpUpgradeAndRestart() throws Exception {
+    void licensedQuotationBaselineUpgradesWithCancellationTableAndRestart() throws Exception {
         Path database = directory.resolve("quotation-baseline");
         PersistedQuotationState sourceState;
         List<MigrationHistory> sourceHistory;
         List<String> sourceSchema;
-        try (ConfigurableApplicationContext source = open(database, "--spring.flyway.target=08001")) {
+        List<MigrationHistory> upgradedHistory;
+        List<String> upgradedSchema;
+        long cancelledQuoteId;
+        List<QuotationHistory> cancellationHistory;
+        int cancellationAuditCount;
+        try (ConfigurableApplicationContext source = open(database)) {
             sourceState = persistQuotationState(source.getBean(QuotationService.class),
                     source.getBean(PlatformService.class), source.getBean(CrmService.class),
                     source.getBean(CatalogService.class), source.getBean(PricingService.class),
                     source.getBean(JdbcTemplate.class));
-            Flyway flyway = source.getBean(Flyway.class);
-            sourceHistory = migrationHistory(flyway);
-            sourceSchema = schema(database);
-            assertEquals("V08001__quotation_revisions_and_acceptance.sql",
-                    sourceHistory.getLast().script());
-            assertTrue(sourceHistory.stream().allMatch(MigrationHistory::successful));
-            assertEquals(0, flyway.info().pending().length);
         }
+        restoreV08001Baseline(database);
+        Flyway sourceBaseline = Flyway.configure()
+                .dataSource(databaseUrl(database), "sa", "")
+                .locations(MIGRATION_LOCATIONS.split(","))
+                .validateOnMigrate(true)
+                .outOfOrder(false)
+                .load();
+        sourceHistory = migrationHistory(sourceBaseline);
+        sourceSchema = schema(database);
+        assertEquals("V08001__quotation_revisions_and_acceptance.sql", sourceHistory.getLast().script());
+        assertTrue(sourceHistory.stream().allMatch(MigrationHistory::successful));
+        assertEquals(1, sourceBaseline.info().pending().length);
+        assertEquals("V08002__quotation_cancellation.sql", sourceBaseline.info().pending()[0].getScript());
 
         Flyway currentUpgrade = Flyway.configure()
                 .dataSource(databaseUrl(database), "sa", "")
@@ -102,24 +113,29 @@ class QuotationFileDatabaseUpgradeTest {
                 .validateOnMigrate(true)
                 .outOfOrder(false)
                 .load();
-        currentUpgrade.validate();
-        assertEquals(0, currentUpgrade.info().pending().length,
-                "Current Quotation migrations should be a no-op over the licensed V08001 baseline");
+        assertEquals(1, currentUpgrade.info().pending().length,
+                "V08002 should be the only pending migration over the licensed V08001 baseline");
+        assertEquals("V08002__quotation_cancellation.sql", currentUpgrade.info().pending()[0].getScript());
         currentUpgrade.migrate();
         currentUpgrade.validate();
         assertEquals(0, currentUpgrade.info().pending().length);
-        assertEquals(sourceHistory, migrationHistory(currentUpgrade),
-                "No-op upgrade changed Flyway rank, version, checksum or state");
-        assertEquals(sourceSchema, schema(database), "No-op upgrade changed schema DDL");
+        upgradedHistory = migrationHistory(currentUpgrade);
+        upgradedSchema = schema(database);
+        assertEquals(sourceHistory, upgradedHistory.subList(0, sourceHistory.size()),
+                "Upgrade changed the licensed migration history");
+        assertEquals("V08002__quotation_cancellation.sql", upgradedHistory.getLast().script());
+        List<String> missingSchema = sourceSchema.stream().filter(statement -> !upgradedSchema.contains(statement)).toList();
+        assertTrue(missingSchema.isEmpty(), "Upgrade changed existing schema DDL: " + missingSchema);
+        assertTrue(upgradedSchema.stream().anyMatch(statement -> statement.contains("QUOTATION_CANCELLATION")));
 
         try (ConfigurableApplicationContext target = open(database)) {
             QuotationService quotations = target.getBean(QuotationService.class);
             PlatformService platform = target.getBean(PlatformService.class);
             JdbcTemplate jdbc = target.getBean(JdbcTemplate.class);
             Flyway flyway = target.getBean(Flyway.class);
-            assertEquals(sourceHistory, migrationHistory(flyway));
-            assertEquals(sourceSchema, schema(database));
-            assertPersistedQuotationState(quotations, platform, jdbc, sourceState);
+            assertEquals(upgradedHistory, migrationHistory(flyway));
+            assertEquals(upgradedSchema, schema(database));
+            assertPersistedQuotationState(quotations, platform, jdbc, sourceState, sourceState.auditCount());
 
             int auditBeforeRetry = platform.audit(ADMIN).size();
             quotations.acceptRevision(ADMIN, 1, sourceState.quoteId(), 2, "BASE", List.of(2));
@@ -157,6 +173,36 @@ class QuotationFileDatabaseUpgradeTest {
                     () -> quotations.quote(ADMIN, 1, rolledBackQuoteId.get()));
             assertEquals(1, quotations.searchQuotes(ADMIN, 1, "QT-PERSIST-QUOTE", null, 0, 10).total());
             assertEquals(auditBeforeRollback, platform.audit(ADMIN).size());
+
+            cancelledQuoteId = quotations.createQuote(ADMIN, 1, "QT-PERSIST-CANCEL", sourceState.customerId(),
+                    TODAY.plusDays(2), sourceState.priceBookId(), "DE", "BASE",
+                    List.of(line("BASE", "Persistent cancellation", sourceState.requiredSkuId(), "1", false, "10")));
+            int historyBeforeCancellation = quotations.history(ADMIN, 1, cancelledQuoteId).size();
+            int auditBeforeCancellation = platform.audit(ADMIN).size();
+            quotations.cancelQuote(ADMIN, 1, cancelledQuoteId, "Persisted customer withdrawal");
+            cancellationHistory = quotations.history(ADMIN, 1, cancelledQuoteId);
+            cancellationAuditCount = platform.audit(ADMIN).size();
+            assertEquals(QuotationStatus.CANCELLED, quotations.quote(ADMIN, 1, cancelledQuoteId).status());
+            assertEquals(historyBeforeCancellation + 1, cancellationHistory.size());
+            assertEquals(auditBeforeCancellation + 1, cancellationAuditCount);
+        }
+
+        try (ConfigurableApplicationContext restarted = open(database)) {
+            QuotationService quotations = restarted.getBean(QuotationService.class);
+            PlatformService platform = restarted.getBean(PlatformService.class);
+            JdbcTemplate jdbc = restarted.getBean(JdbcTemplate.class);
+            Flyway flyway = restarted.getBean(Flyway.class);
+            assertEquals(upgradedHistory, migrationHistory(flyway));
+            assertPersistedQuotationState(quotations, platform, jdbc, sourceState, cancellationAuditCount);
+            assertEquals(QuotationStatus.CANCELLED, quotations.quote(ADMIN, 1, cancelledQuoteId).status());
+            assertEquals(QuotationStatus.CANCELLED,
+                    quotations.revision(ADMIN, 1, cancelledQuoteId, 1).status());
+            assertEquals(cancellationHistory, quotations.history(ADMIN, 1, cancelledQuoteId));
+            assertEquals(TODAY, jdbc.queryForObject("SELECT cancelled_on FROM quotation_cancellation "
+                    + "WHERE entity_id = 1 AND quote_id = ?", LocalDate.class, cancelledQuoteId));
+            quotations.cancelQuote(ADMIN, 1, cancelledQuoteId, "Persisted customer withdrawal");
+            assertEquals(cancellationHistory, quotations.history(ADMIN, 1, cancelledQuoteId));
+            assertEquals(cancellationAuditCount, platform.audit(ADMIN).size());
         }
     }
 
@@ -264,7 +310,8 @@ class QuotationFileDatabaseUpgradeTest {
      * @param expected source database state
      */
     private void assertPersistedQuotationState(QuotationService quotations, PlatformService platform,
-                                               JdbcTemplate jdbc, PersistedQuotationState expected) {
+                                               JdbcTemplate jdbc, PersistedQuotationState expected,
+                                               int expectedAuditCount) {
         assertEquals(expected.quote(), quotations.quote(VIEWER, expected.entityId(), expected.quoteId()));
         assertEquals(QuotationStatus.ACCEPTED, expected.quote().status());
         assertEquals(2, expected.quote().currentRevision());
@@ -312,7 +359,7 @@ class QuotationFileDatabaseUpgradeTest {
         assertEquals(1, expected.conversions().size());
         assertEquals(1, quotations.searchQuotes(VIEWER, expected.entityId(), "QT-PERSIST-QUOTE",
                 null, 0, 10).total());
-        assertEquals(expected.auditCount(), platform.audit(ADMIN).size());
+        assertEquals(expectedAuditCount, platform.audit(ADMIN).size());
     }
 
     /**
@@ -399,7 +446,10 @@ class QuotationFileDatabaseUpgradeTest {
                 statements.add(result.getString(1).trim());
             }
         }
-        return statements.stream().sorted().toList();
+        return statements.stream()
+                .filter(statement -> !statement.startsWith("--"))
+                .sorted()
+                .toList();
     }
 
     /**
@@ -409,6 +459,18 @@ class QuotationFileDatabaseUpgradeTest {
      */
     private static String databaseUrl(Path database) {
         return "jdbc:h2:file:" + database.toAbsolutePath().normalize();
+    }
+
+    /** Restores the disposable current database to its licensed pre-cancellation V08001 baseline. */
+    private static void restoreV08001Baseline(Path database) throws Exception {
+        try (Connection connection = DriverManager.getConnection(databaseUrl(database), "sa", "");
+             Statement statement = connection.createStatement()) {
+            statement.execute("DROP TABLE quotation_cancellation");
+            int removed = statement.executeUpdate("DELETE FROM \"flyway_schema_history\" WHERE \"version\" = '08002'");
+            if (removed != 1) {
+                throw new IllegalStateException("Expected exactly one V08002 history row to remove");
+            }
+        }
     }
 
     /** One applied versioned migration row from Flyway's schema history. */

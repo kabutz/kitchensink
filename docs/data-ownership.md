@@ -351,7 +351,8 @@ real recall remain unimplemented pending accepted source-lineage and Inventory
 availability contracts.
 
 Quotations owns its `quotation_*` policy, quote/revision, line, alternative,
-acceptance, conversion-eligibility and history tables introduced by V08001.
+acceptance, conversion-eligibility and history tables introduced by V08001,
+plus the quote-level cancellation record introduced by V08002.
 Quote records are entity-scoped; customer and SKU references are validated
 through CRM and Catalog APIs, and their names, SKU codes, descriptions,
 quantities and priced amounts are copied into revision or acceptance
@@ -362,6 +363,10 @@ thresholds and lifecycle changes commit with Platform audit events.
 Revisions and accepted lines are immutable through the service. Conversion
 eligibility records are idempotent by entity/reference and exact normalized
 payload, and cumulative converted quantities are serialized by the quote row.
+Cancellation records bind once to the current unaccepted revision; reads project
+that revision as `CANCELLED` without changing the V08001 status constraint or
+accepted/conversion snapshots. Cancellation, lifecycle history and Platform
+audit commit under the same quote-row lock and local transaction.
 Quotations does not write CRM, Catalog, Pricing, Inventory, Accounting or
 Sales-owned tables. Acceptance is not a Sales order; conversion previews do
 not reserve stock or post financial entries. Workflow prompt 23 is the future
