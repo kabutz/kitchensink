@@ -56,7 +56,13 @@ class AccountingWebTest {
                 .andExpect(content().string(containsString("Cash")))
                 .andExpect(content().string(containsString("Account mappings")))
                 .andExpect(content().string(containsString("Post a batch")))
-                .andExpect(content().string(containsString("ACCOUNTS_RECEIVABLE")));
+                .andExpect(content().string(containsString("ACCOUNTS_RECEIVABLE")))
+                .andExpect(content().string(containsString("PAYROLL_EXPENSE")))
+                .andExpect(content().string(containsString("ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE")))
+                .andExpect(content().string(containsString("NET_PAYROLL_PAYABLE")))
+                .andExpect(content().string(containsString("EMPLOYEE_REIMBURSEMENT_EXPENSE")))
+                .andExpect(content().string(containsString("EMPLOYEE_REIMBURSEMENT_PAYABLE")))
+                .andExpect(content().string(containsString("6100")));
         mvc.perform(get("/accounting/reports").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Financial statements")))
