@@ -560,3 +560,182 @@ approve the broader account-role mappings, posting contracts or transaction
 map. No positive-proceeds source API, Assets journal-evidence API, account-role
 mapping, migration, or Workflow registration is available. This
 documentation-only reconciliation did not run application tests or builds.
+
+## Append-only proposal: Receivables-owned asset-disposal proceeds (#643)
+
+This section is the documentation-only proposal requested by #643. It
+specializes the future Receivables producer boundary identified above; it does
+not accept the broader fixed-asset posting map or make any API, mapping,
+migration or posting path available. All contracts and examples below remain
+**PROPOSED** until exact-revision owner review and implementation are complete.
+
+### Ownership, source and identity
+
+Receivables owns the durable customer obligation, its invoice and tax
+snapshots, open balance, payment allocations, status history and the link to
+its Accounting journal. Accounting owns the journal and ledger posting. Assets
+remains the authority for the confirmed operational disposal:
+`AssetService.confirmDisposal(...)` returns the entity-scoped
+`AssetDisposalPreview.id`. Workflow must verify that exact confirmed disposal
+and an approved buyer-obligation source through public APIs, then orchestrate
+the Receivables and Assets effects in one transaction. Receivables must not
+query Assets or Workflow tables; Assets must not create or assert AR. The
+existing module graph already permits Workflow to call both modules without
+adding a reverse dependency.
+
+Use a dedicated Receivables operation and additive invoice source type
+`ASSET_DISPOSAL`, not `createManualInvoice` or the current generic revenue
+posting path. The current `SALES` and `MANUAL` source types post Dr `AR` / Cr
+`REVENUE` / Cr `OUTPUT_VAT`, so reusing either would misclassify proceeds.
+The disposal operation posts Dr `AR` for the gross amount owed, Cr
+`ASSET_DISPOSAL_CLEARING` for net proceeds, and Cr `OUTPUT_VAT` for any
+explicitly resolved tax. `ASSET_DISPOSAL_CLEARING` is already proposed in this
+decision; this contract adds no account role.
+
+The immutable evidence identity is its Receivables invoice ID and is linked to
+exactly one `(entityId, confirmedDisposalId)`. Store the accepted buyer
+obligation reference, CRM customer ID and name/reference snapshots, net
+proceeds, currency, effective date, tax category/rate/amount, gross amount,
+invoice due date, status, source journal ID and creation time. The obligation
+reference must identify the approved sale/contract evidence; the disposal
+preview's estimated proceeds alone is not proof that a buyer owes that amount.
+The invoice reference and source key are unique within the entity. An exact
+retry for `(entityId, sourceKey)` returns the same invoice ID; a changed
+customer, disposal, obligation reference, amount, currency, date or tax input
+rejects without a second invoice or journal. A second source key cannot create
+a second receivable for the same confirmed disposal.
+
+### Candidate public contract (PROPOSED, not implemented)
+
+The candidate API remains in `org.kitchensink.erp.receivables.api` and uses
+Receivables-owned IDs and snapshots. Workflow supplies the exact disposal ID
+only after public Assets verification; Receivables independently validates the
+entity, customer, actor, and its local source identity/idempotency payload.
+Workflow remains responsible for validating the disposal and buyer-obligation
+source through their owning public APIs.
+
+```java
+public interface ReceivablesService {
+    long createAssetDisposalReceivable(
+            Actor actor, long entityId, String reference, String sourceKey,
+            long confirmedDisposalId, String buyerObligationReference,
+            long crmAccountId, BigDecimal netProceeds, String currency,
+            LocalDate effectiveDate, String taxCategoryCode);
+
+    void postAssetDisposalReceivable(Actor actor, long entityId, long invoiceId);
+
+    void cancelDraftAssetDisposalReceivable(
+            Actor actor, long entityId, long invoiceId, String reason);
+
+    AssetDisposalReceivable assetDisposalReceivable(
+            Actor actor, long entityId, long invoiceId);
+
+    AssetDisposalReceivable assetDisposalReceivableForDisposal(
+            Actor actor, long entityId, long confirmedDisposalId);
+}
+```
+
+`AssetDisposalReceivable` is a proposed immutable view over that Receivables
+invoice, with the invoice ID serving as the stable evidence ID. Its status is
+`DRAFT`, `POSTED`, `PARTIALLY_SETTLED`, `SETTLED`, `CANCELLED` or `REVERSED`;
+settlement status is derived from the posted invoice's open balance and
+append-only allocation history. `POSTED` evidence freezes its buyer, disposal,
+obligation, amount, currency, tax and effective-date snapshots. A draft can be
+cancelled with a reason and remains queryable; it has no journal or open
+balance. The existing Receivables `allocatePayment` operation can target the
+posted invoice ID, so ordinary same-entity payment receipts, allocations,
+statements, aging and collections continue to use their existing public APIs.
+
+### Tax, amount and period rules
+
+`netProceeds` means the same tax-exclusive consideration recorded by the
+confirmed disposal and used to calculate its gain or loss. The customer owes
+`grossAmount = netProceeds + taxAmount`; tax must not be included in the
+clearing credit or in the disposal gain/loss formula. Resolve the supplied
+entity tax category using the existing dated Pricing tax-rule boundary and
+persist its category, rate and amount as immutable snapshots. A missing,
+ambiguous or unsupported tax rule is an error, not an implicit zero-tax
+decision. A zero-tax case requires an explicit effective zero-rate/exempt
+rule. This proposal uses tax-exclusive rates; a tax-inclusive disposal quote
+must be rejected until a separate accepted contract defines how it maps to
+the confirmed net proceeds. There is no implied tax-law classification or
+automatic FX conversion.
+
+The invoice currency must equal the entity's functional currency and the
+evidence must use exact currency cents. `effectiveDate` is the confirmed
+disposal/obligation date, and the Pricing rule is selected for that date. The
+Receivables due date is snapshotted from entity payment terms at posting. The
+effective date's Accounting and Platform periods must both be open; closed
+periods reject without partial evidence or journal, and the service must not
+silently shift the invoice date. Any later authorized correction uses an
+explicit date in an open period and preserves the original event and journal.
+The posting must use the active same-entity `AR`, `OUTPUT_VAT` when applicable,
+and proposed `ASSET_DISPOSAL_CLEARING` mappings.
+
+### Worked ledger and settlement examples
+
+The following deterministic examples extend #29 examples 012/013. They use
+one entity, EUR, explicit zero-rate tax rules unless stated otherwise, and no
+prior impairment. They are proposal fixtures, not statutory tax/accounting
+advice or evidence that these postings are available.
+
+| Case | Receivables evidence and settlement | Asset disposal journal and reconciliation |
+| --- | --- | --- |
+| 012 — gain, unpaid | Confirmed disposal `D-012`; approved buyer obligation `SALE-012`; net proceeds `350.00`, tax `0.00`, gross AR `350.00`. Post Dr `AR 350.00`, Cr `ASSET_DISPOSAL_CLEARING 350.00`. | Cost `1,200.00`, accumulated depreciation `900.00`, NBV `300.00`: Dr accumulated depreciation `900.00`, Dr clearing `350.00`, Cr fixed-asset cost `1,200.00`, Cr disposal gain `50.00`. Each journal balances; clearing nets to `0.00`. A later `350.00` customer payment posts Dr `CASH` / Cr `AR`; it does not change the asset journal or clearing. |
+| 012T — taxable proceeds | For the same `350.00` net proceeds and an explicit tax-exclusive `20.00%` rule, tax is `70.00`, gross AR is `420.00`. Post Dr `AR 420.00`, Cr clearing `350.00`, Cr `OUTPUT_VAT 70.00`. | The disposal journal remains the 012 journal with `350.00` proceeds and `50.00` gain. Clearing nets to zero; the tax is not gain and is not included in the clearing amount. |
+| 013 — loss, partial receipt | Confirmed disposal `D-013`; approved buyer obligation `SALE-013`; net/gross `250.00`, tax `0.00`. Post Dr `AR 250.00`, Cr clearing `250.00`. A `200.00` receipt allocated to the invoice leaves `50.00` open; a later `50.00` receipt closes it. | Cost `1,200.00`, accumulated depreciation `900.00`, NBV `300.00`: Dr accumulated depreciation `900.00`, Dr clearing `250.00`, Dr disposal loss `50.00`, Cr fixed-asset cost `1,200.00`. Clearing nets to zero. A `300.00` payment against this `250.00` invoice may allocate only `250.00`; the remaining `50.00` stays unapplied and cannot alter the disposal proceeds. |
+| 018 — zero proceeds | Confirmed proceeds `0.00` create no disposal receivable, buyer AR, tax line or clearing line. No customer receipt is implied. | Retain example 018 unchanged: Dr accumulated depreciation `900.00`, Dr disposal loss `300.00`, Cr fixed-asset cost `1,200.00`; no clearing, receivable or cash effect. |
+
+### Cancellation, credit and reversal boundaries
+
+- An exact create retry returns its saved invoice/evidence ID without another
+  invoice, tax snapshot, journal or audit effect. A conflicting retry, foreign
+  entity/customer/disposal ID, duplicate disposal claim, currency mismatch,
+  missing obligation reference, invalid amount or unavailable account/period
+  rejects before writes. A draft cancellation records its reason and history;
+  it never posts a journal and does not erase the idempotency record.
+- Partial settlement is supported through existing invoice allocations; the
+  residual remains open. Over-allocation is rejected. An excess receipt stays
+  unapplied. Settlement posts Dr `CASH` / Cr `AR` only and never credits
+  clearing again or changes the asset's gain/loss.
+- A posted evidence record cannot be cancelled or edited. A credit note that
+  changes consideration must debit clearing (and debit `OUTPUT_VAT` for the
+  credited tax) and credit AR; it cannot use the ordinary revenue-credit
+  path. Because this would reopen clearing against the posted disposal journal,
+  Workflow must coordinate the credit with an accepted reversal/adjustment of
+  that exact Assets disposal journal in one transaction. Until such disposal
+  correction behavior is separately accepted and integrated, reject posted
+  credits/reversals that would leave the clearing account or customer balance
+  inconsistent. If any amount has already been settled, reversing the exact
+  payment allocation and any resulting cash refund also requires its accepted
+  public Receivables refund path; do not synthesize cash or erase allocations.
+- Illustrative full reversal of the unpaid 012 case in a later open period:
+  the Receivables credit posts Dr clearing `350.00`, Cr AR `350.00`; the
+  linked Accounting reversal of the asset disposal journal posts Dr fixed-asset
+  cost `1,200.00`, Dr disposal gain `50.00`, Cr accumulated depreciation
+  `900.00`, Cr clearing `350.00`. Both reversal journals balance and offset
+  their respective originals; clearing again nets to zero, AR is zero, and no
+  cash is created. This is a required future Workflow/Assets correction
+  scenario, not an available disposal-reversal API. Use Accounting's linked
+  reversal contract, preserve original records and dates, and never backdate
+  into a closed period.
+
+### Persistence, module edges and remaining gates
+
+Implementation requires an additive Receivables migration in its reserved
+`V11001`–`V11999` block for the source identity, immutable buyer/disposal/tax
+snapshots, entity-scoped idempotency/uniqueness and lifecycle history. Any
+foreign keys are Receivables-local only; do not add a foreign key or query to
+an Assets or Workflow table. Receivables keeps its existing Pricing and
+Accounting dependencies; Workflow uses their public APIs and owns cross-module
+transaction orchestration. No applied migration is edited. This proposal does
+not add application code, a migration, account mapping, Core registration or
+an API, and it does not unblock #263 or authorize the broader #29 posting map.
+
+After this proposal's PR merges, request exact-revision decisions on the
+Receivables producer boundary from Operations/Assets, Integration/Workflow and
+Core. Until those owners accept the contract, the required tax/obligation
+evidence and linked disposal correction semantics are resolved, and the
+producer plus required Workflow integration are implemented and integrated,
+all signatures above remain **PROPOSED** and positive-proceeds disposal
+posting remains blocked.
