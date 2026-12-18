@@ -30,7 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, subscriptions |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |

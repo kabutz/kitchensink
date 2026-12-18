@@ -13,6 +13,7 @@ import org.kitchensink.erp.quotations.config.QuotationConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.service.config.ServiceConfiguration;
+import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
 import org.kitchensink.erp.workflow.config.WorkflowConfiguration;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -24,7 +25,7 @@ import org.springframework.context.annotation.Import;
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         QuotationConfiguration.class, SalesConfiguration.class, FulfillmentConfiguration.class,
-        ServiceConfiguration.class, ReceivablesConfiguration.class, WorkflowConfiguration.class})
+        ServiceConfiguration.class, ReceivablesConfiguration.class, SubscriptionConfiguration.class, WorkflowConfiguration.class})
 public class ShipmentPostingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
     public ShipmentPostingWorkflowTestApplication() {}
