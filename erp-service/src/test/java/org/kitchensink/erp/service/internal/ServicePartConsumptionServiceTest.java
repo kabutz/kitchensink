@@ -56,6 +56,7 @@ import org.kitchensink.erp.service.api.ServicePartConsumptionRequest;
 import org.kitchensink.erp.service.api.ServicePartConsumptionService;
 import org.kitchensink.erp.service.api.ServicePartLineRequest;
 import org.kitchensink.erp.service.api.ServiceBillableWork;
+import org.kitchensink.erp.service.api.ServiceBillableInvoiceLink;
 import org.kitchensink.erp.service.api.ServiceBillableWorkRequest;
 import org.kitchensink.erp.service.api.ServiceBillableWorkService;
 import org.kitchensink.erp.service.api.ServiceChargeAuthorization;
@@ -413,6 +414,21 @@ class ServicePartConsumptionServiceTest {
         assertEquals(2, countForEntity("service_billable_work_line"));
         assertEquals(1, issueMovementCount());
 
+        List<ServiceBillableInvoiceLink.Line> invoiceLines = List.of(
+                new ServiceBillableInvoiceLink.Line(1, 1, 31),
+                new ServiceBillableInvoiceLink.Line(2, 2, 32));
+        ServiceBillableInvoiceLink link = billableWork.linkInvoice(ADMIN, entityId, source.id(),
+                40_000L + RUN.get(), source.sourceKey(), invoiceLines);
+        assertEquals(ServiceBillableInvoiceLink.Outcome.INVOICED, link.outcome());
+        assertEquals(invoiceLines, link.lines());
+        assertEquals(link, billableWork.linkInvoice(ADMIN, entityId, source.id(),
+                40_000L + RUN.get(), source.sourceKey(), invoiceLines.reversed()));
+        assertEquals(link, billableWork.invoiceLink(ADMIN, entityId, source.id()).orElseThrow());
+        assertThrows(IllegalArgumentException.class, () -> billableWork.linkInvoice(ADMIN, entityId, source.id(),
+                50_000L + RUN.get(), source.sourceKey(), invoiceLines));
+        assertThrows(SecurityException.class, () -> billableWork.recordNoCharge(VIEWER, entityId,
+                source.id(), source.sourceKey()));
+
         jdbc.execute("SHUTDOWN");
         assertEquals(approval, authorizations.authorization(ADMIN, entityId, approval.id()));
         assertEquals(source, billableWork.billableWork(ADMIN, entityId, source.id()));
@@ -436,6 +452,16 @@ class ServicePartConsumptionServiceTest {
         assertEquals(ServiceTicketState.COMPLETED_NO_PARTS, source.ticket().state());
         assertEquals(0, issueMovementCount());
         assertEquals(1, countForEntity("service_billable_work_line"));
+        ServiceBillableInvoiceLink link = billableWork.recordNoCharge(ADMIN, entityId, source.id(),
+                source.sourceKey());
+        assertEquals(ServiceBillableInvoiceLink.Outcome.NO_CHARGE, link.outcome());
+        assertEquals(null, link.invoiceId());
+        assertTrue(link.lines().isEmpty());
+        assertEquals(link, billableWork.recordNoCharge(ADMIN, entityId, source.id(), source.sourceKey()));
+        assertEquals(link, billableWork.invoiceLink(ADMIN, entityId, source.id()).orElseThrow());
+        assertThrows(IllegalArgumentException.class, () -> billableWork.linkInvoice(ADMIN, entityId,
+                source.id(), 50_000L + RUN.get(), source.sourceKey(),
+                List.of(new ServiceBillableInvoiceLink.Line(1, 1, 1))));
     }
 
     /** SRV-BILL-02: mixed work derives its outcome from only the completed lines. */

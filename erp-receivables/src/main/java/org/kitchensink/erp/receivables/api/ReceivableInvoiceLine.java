@@ -4,10 +4,12 @@ package org.kitchensink.erp.receivables.api;
 
 import java.math.BigDecimal;
 
-/** Immutable invoice line with commercial and tax snapshots. */
+/** Immutable invoice line with commercial and tax snapshots.
+ * @param taxRuleId effective Pricing rule identifier, or {@code null} for legacy sources without a rule reference
+ */
 public record ReceivableInvoiceLine(int lineNumber, Integer salesOrderLineNumber, Long shipmentId,
                                     Long skuId, String skuCode, String description,
                                     BigDecimal quantity, BigDecimal unitPrice,
-                                    String taxCategory, BigDecimal taxRate, boolean taxInclusive,
+                                    String taxCategory, Long taxRuleId, BigDecimal taxRate, boolean taxInclusive,
                                     BigDecimal netAmount, BigDecimal taxAmount, BigDecimal grossAmount,
                                     BigDecimal creditedQuantity) {}

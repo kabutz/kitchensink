@@ -2,6 +2,8 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.service.api;
 
+import java.util.List;
+import java.util.Optional;
 import org.kitchensink.erp.foundation.api.Actor;
 
 /** Records immutable completed Service work and exposes it for future Workflow coordination. */
@@ -12,4 +14,43 @@ public interface ServiceBillableWorkService {
 
     /** Reads one same-entity immutable completed-work source and its Service-owned evidence. */
     ServiceBillableWork billableWork(Actor actor, long entityId, long billableWorkId);
+
+    /**
+     * Persists the single immutable Receivables link for a chargeable work source.
+     * The caller must first verify the same-entity posted SERVICE invoice and its source key.
+     * Exact retries return the saved link; a changed invoice or mapping is rejected.
+     *
+     * @param actor administrator performing the Workflow handoff
+     * @param entityId owning entity
+     * @param billableWorkId completed-work source
+     * @param invoiceId posted Receivables invoice
+     * @param sourceKey source-owned stable key
+     * @param lines exact Service-to-Receivables line and tax-rule mapping
+     * @return existing or newly persisted immutable link
+     * @throws IllegalArgumentException if the source, invoice identity or line mapping conflicts
+     * @throws SecurityException if the actor is not an administrator
+     */
+    ServiceBillableInvoiceLink linkInvoice(Actor actor, long entityId, long billableWorkId,
+                                           long invoiceId, String sourceKey,
+                                           List<ServiceBillableInvoiceLink.Line> lines);
+
+    /** Persists the authorized no-invoice outcome when every completed-work extension is zero.
+     * @param actor administrator performing the Workflow handoff
+     * @param entityId owning entity
+     * @param billableWorkId completed-work source
+     * @param sourceKey source-owned stable key
+     * @return existing or newly persisted no-charge evidence
+     * @throws IllegalArgumentException if any source line has a nonzero charge or a link already conflicts
+     * @throws SecurityException if the actor is not an administrator
+     */
+    ServiceBillableInvoiceLink recordNoCharge(Actor actor, long entityId, long billableWorkId,
+                                              String sourceKey);
+
+    /** Reads the immutable billing outcome for one same-entity work source.
+     * @param actor persona with access to the entity
+     * @param entityId owning entity
+     * @param billableWorkId completed-work source
+     * @return the invoice or no-charge result, if Workflow has processed the source
+     */
+    Optional<ServiceBillableInvoiceLink> invoiceLink(Actor actor, long entityId, long billableWorkId);
 }

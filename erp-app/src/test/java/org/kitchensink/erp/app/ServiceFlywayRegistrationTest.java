@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ServiceFlywayRegistrationTest {
     private static final String SERVICE_LOCATION = "classpath:META-INF/kitchensink/service/db/migration";
     private static final Set<String> SERVICE_VERSIONS =
-            Set.of("16001", "16002", "16003", "16004", "16005", "16006", "16007");
+            Set.of("16001", "16002", "16003", "16004", "16005", "16006", "16007", "16008", "16009");
 
     @TempDir
     Path temporary;
@@ -120,8 +120,8 @@ class ServiceFlywayRegistrationTest {
     private static Map<String, MigrationInfo> serviceMigrations(Flyway flyway) {
         Map<String, MigrationInfo> migrations = new TreeMap<>();
         for (MigrationInfo migration : flyway.info().applied()) {
-            if (migration.getVersion() != null && migration.getScript() != null
-                    && migration.getScript().toLowerCase(Locale.ROOT).contains("service")) {
+            String script = migration.getScript() == null ? "" : migration.getScript().toLowerCase(Locale.ROOT);
+            if (migration.getVersion() != null && script.contains("service") && !script.contains("receivables")) {
                 migrations.put(migration.getVersion().getVersion(), migration);
             }
         }

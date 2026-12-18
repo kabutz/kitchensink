@@ -42,6 +42,7 @@ import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
 import org.kitchensink.erp.receivables.api.ReceivableDebitLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableDebitStatus;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -189,6 +190,36 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("0.00"), cash.creditTotal());
         assertEquals(new BigDecimal("252.00"), cash.debitBalance());
         assertEquals(BigDecimal.ZERO, cash.creditBalance());
+    }
+
+    /** A Workflow-owned Service source creates one typed, idempotent invoice with a tax-rule snapshot. */
+    @Test
+    void createsServiceInvoiceWithStableSourceAndEffectiveTaxRuleId() {
+        String reference = "AR-SERVICE-" + suffix;
+        long serviceWorkId = 50_000L + RUN.get();
+        List<ManualInvoiceLineRequest> lines = List.of(new ManualInvoiceLineRequest(null,
+                "Approved service labor", new BigDecimal("2.50"), new BigDecimal("80.00"),
+                "VAT20-" + suffix));
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+
+        long invoiceId = receivables.createServiceInvoice(ADMIN, 1, reference, serviceWorkId,
+                accountId, "EUR", DATE, "DE", lines);
+
+        assertEquals(invoiceId, receivables.createServiceInvoice(ADMIN, 1, reference, serviceWorkId,
+                accountId, "EUR", DATE, "DE", lines));
+        var draft = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(ReceivableInvoiceSourceType.SERVICE, draft.sourceType());
+        assertEquals("SERVICE:" + serviceWorkId, draft.sourceKey());
+        assertEquals(ReceivableInvoiceStatus.DRAFT, draft.status());
+        assertEquals(taxRuleId, draft.lines().getFirst().taxRuleId());
+        assertEquals(new BigDecimal("200.00"), draft.netAmount());
+        assertEquals(new BigDecimal("40.00"), draft.taxAmount());
+        assertEquals(new BigDecimal("240.00"), draft.grossAmount());
+        assertThrows(IllegalArgumentException.class, () -> receivables.createServiceInvoice(ADMIN, 1,
+                reference + "-CHANGED", serviceWorkId, accountId, "EUR", DATE, "DE", lines));
+
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertEquals(ReceivableInvoiceStatus.POSTED, receivables.invoice(VIEWER, 1, invoiceId).status());
     }
 
     /** A USD manual draft cannot post into the EUR ledger or alter saved invoices. */

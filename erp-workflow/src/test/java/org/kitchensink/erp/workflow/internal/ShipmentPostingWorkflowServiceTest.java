@@ -79,6 +79,8 @@ class ShipmentPostingWorkflowServiceTest {
             + "classpath:META-INF/kitchensink/quotations/db/migration,"
             + "classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,"
+            + "classpath:META-INF/kitchensink/service/db/migration,"
+            + "classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration";
     private static final AtomicInteger RUN = new AtomicInteger();
 
