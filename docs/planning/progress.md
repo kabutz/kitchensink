@@ -237,3 +237,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - #310 promoted (#668 closed via PR #672; #667 merged). #29's PR #674, #506's PR #647 and #364's PR #673 are merged, but their revised text had no exact-blob decisions; published review leaves #675/#676 (#506 blob `423de8d4…`: Manufacturing/Quality, Integration), #677/#678 (#364 blob `2f0d9925…`: Core, Integration) and #679–#682 (#29 consolidated blob `c9e95314…`: Finance, Core, Integration, Operations). All ready/P0 decision leaves; acceptance is a proposed boundary, never API availability.
 - Not releasable by Planning: #396 (correction branch `1b10a85` pushed; PR still unpublished after failed `POST /pulls` — Operations should retry), #361 reviews #669–#671, #254, #218, #531.
+
+### Review round 2 — 2026-12-18 (master `f9332ab`)
+
+- Round-one reviews worked: #361 got Logistics ACCEPT, Manufacturing/Integration REVISE; #29 got Finance/Core REVISE (stale V05003 migration plan), Operations ACCEPT. Finance corrected both texts (PRs #683, #684), changing the pinned blobs (`finished-receipt-cost-source-proposal.md` → `5553c688…`; `fixed-asset-posting-decision.md` → `fd1cdd86…`).
+- Retargeted unstarted #681 to the new #29 blob; published exact-blob re-reviews #685–#687 (#361: Logistics, Manufacturing, Integration) and #688–#690 (#29: Finance, Core, Operations). No native edge freed; all other blockers re-read unchanged. Earlier decisions are never reused for a new blob.
