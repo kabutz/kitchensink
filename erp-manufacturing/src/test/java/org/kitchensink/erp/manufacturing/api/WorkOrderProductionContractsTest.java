@@ -51,6 +51,17 @@ class WorkOrderProductionContractsTest {
         assertThrows(IllegalArgumentException.class, () -> new ComponentIssueSelection(0, 70, 1));
     }
 
+    /** Confirms Inventory movement descriptions remain within the 240-character publication boundary. */
+    @Test
+    void acceptsMaximumInventoryDescriptionAndRejectsOverlengthEvidence() {
+        ProductionIssueSnapshot atLimit = new ProductionIssueSnapshot(70, 1, "MFGI-RUN-1", "ISSUE", "WO-30",
+                DATE, "POSTED", "D".repeat(240), List.of(issueLine(1, "BATCH-A", "1")));
+        assertEquals(240, atLimit.description().length());
+        assertThrows(IllegalArgumentException.class, () -> new ProductionIssueSnapshot(71, 1,
+                "MFGI-RUN-2", "ISSUE", "WO-30", DATE, "POSTED", "D".repeat(241),
+                List.of(issueLine(1, "BATCH-A", "1"))));
+    }
+
     /** Confirms run records and pages retain ordered immutable snapshots and reject invalid lines. */
     @Test
     void copiesRunLinesAndValidatesRunPageBounds() {
