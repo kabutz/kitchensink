@@ -256,7 +256,6 @@ public class ReportingController {
         }
     }
 
-
     private FinancialDashboard query(HttpSession session, LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         Actor actor = actor(session);
         long entityId = entityId(session);
