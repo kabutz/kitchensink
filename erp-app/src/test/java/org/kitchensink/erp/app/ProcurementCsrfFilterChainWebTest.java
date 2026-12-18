@@ -42,6 +42,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
 class ProcurementCsrfFilterChainWebTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final String VIEWER_ID = "qa-csrf-viewer";
+    private static final String APPROVER_ID = "qa-csrf-approver";
     private static final LocalDate ORDER_DATE = LocalDate.of(2025, 1, 15);
     private static final LocalDate REQUIRED_BY = LocalDate.of(2035, 1, 15);
     private static final Pattern CSRF_INPUT = Pattern.compile("name=\"_csrf\"\\s+value=\"([^\"]+)\"");
@@ -65,6 +66,7 @@ class ProcurementCsrfFilterChainWebTest {
                 .findFirst().orElseThrow().id();
         platform.createLocalPersona(ADMIN, VIEWER_ID, "Procurement CSRF viewer", Actor.Role.VIEWER);
         platform.setPersonaEntityAccess(ADMIN, entityId, VIEWER_ID, true);
+        platform.createLocalPersona(ADMIN, APPROVER_ID, "Procurement CSRF approver", Actor.Role.ADMIN);
 
         long supplierId = crm.createAccount(ADMIN, entityId, "QA-CSRF-SUPPLIER", "CSRF test supplier",
                 AccountType.ORGANIZATION, null, null, "QA-CSRF-VENDOR");
@@ -85,6 +87,7 @@ class ProcurementCsrfFilterChainWebTest {
                         "QA-CSRF-EA", new BigDecimal("20.00"), "Above configured approval limit")));
 
         MockHttpSession adminSession = session("admin", entityId);
+        MockHttpSession approverSession = session(APPROVER_ID, entityId);
         String requisitionPath = "/procurement/requisitions/" + requisitionId;
         String requisitionSubmit = requisitionPath + "/submit";
         String requisitionDecision = requisitionPath + "/decision";
@@ -109,19 +112,19 @@ class ProcurementCsrfFilterChainWebTest {
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
         assertEquals("SUBMITTED", procurement.requisition(ADMIN, entityId, requisitionId).status());
 
+        assertCsrfRejected(post(requisitionDecision).session(approverSession)
+                        .param("decision", "APPROVE").param("note", "Within configured limit"),
+                entityId, "REQUISITION", requisitionId, "SUBMITTED");
+        assertCsrfRejected(post(requisitionDecision).session(approverSession).param("_csrf", "malformed-token")
+                        .param("decision", "APPROVE").param("note", "Within configured limit"),
+                entityId, "REQUISITION", requisitionId, "SUBMITTED");
         token = csrfToken(adminSession, requisitionPath);
-        assertCsrfRejected(post(requisitionDecision).session(adminSession)
-                        .param("decision", "APPROVE").param("note", "Within configured limit"),
-                entityId, "REQUISITION", requisitionId, "SUBMITTED");
-        assertCsrfRejected(post(requisitionDecision).session(adminSession).param("_csrf", "malformed-token")
-                        .param("decision", "APPROVE").param("note", "Within configured limit"),
-                entityId, "REQUISITION", requisitionId, "SUBMITTED");
         assertViewerRejected(adminSession, post(requisitionDecision).session(adminSession).param("_csrf", token)
                         .param("decision", "APPROVE").param("note", "Viewer must not approve"),
                 entityId, "REQUISITION", requisitionId, "SUBMITTED");
 
-        token = csrfToken(adminSession, requisitionPath);
-        mockMvc.perform(post(requisitionDecision).session(adminSession).param("_csrf", token)
+        token = csrfToken(approverSession, requisitionPath);
+        mockMvc.perform(post(requisitionDecision).session(approverSession).param("_csrf", token)
                         .param("decision", "APPROVE").param("note", "Within configured limit"))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
         assertEquals("APPROVED", procurement.requisition(ADMIN, entityId, requisitionId).status());
@@ -142,21 +145,21 @@ class ProcurementCsrfFilterChainWebTest {
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
         assertEquals("SUBMITTED", procurement.purchaseOrder(ADMIN, entityId, orderId).status());
 
-        token = csrfToken(adminSession, orderPath);
-        assertCsrfRejected(post(orderDecision).session(adminSession).param("decision", "APPROVE")
+        assertCsrfRejected(post(orderDecision).session(approverSession).param("decision", "APPROVE")
                         .param("note", "Exceeds configured limit"),
                 entityId, "ORDER", orderId, "SUBMITTED");
-        assertCsrfRejected(post(orderDecision).session(adminSession).param("_csrf", "malformed-token")
+        assertCsrfRejected(post(orderDecision).session(approverSession).param("_csrf", "malformed-token")
                         .param("decision", "APPROVE").param("note", "Exceeds configured limit"),
                 entityId, "ORDER", orderId, "SUBMITTED");
+        token = csrfToken(adminSession, orderPath);
         assertViewerRejected(adminSession, post(orderDecision).session(adminSession).param("_csrf", token)
                         .param("decision", "REJECT").param("note", "Viewer must not reject"),
                 entityId, "ORDER", orderId, "SUBMITTED");
 
-        token = csrfToken(adminSession, orderPath);
+        token = csrfToken(approverSession, orderPath);
         List<ProcurementHistory> historyBeforeLimitedApproval =
                 procurement.history(ADMIN, entityId, "ORDER", orderId);
-        mockMvc.perform(post(orderDecision).session(adminSession).param("_csrf", token)
+        mockMvc.perform(post(orderDecision).session(approverSession).param("_csrf", token)
                         .param("decision", "APPROVE").param("note", "Exceeds configured limit"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString(
