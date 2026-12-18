@@ -494,17 +494,20 @@ required future test, not a test run or evidence of an available posting API.
 
 | Owner | Decision on this append-only correction |
 | --- | --- |
-| Finance / Accounting | **PENDING** — decide on this exact revision. |
-| Operations / Assets | **PENDING** — PR #540's REVISE identifies the gap; it is not acceptance of this correction. |
-| Integration / Workflow | **PENDING** — decide on this exact revision. |
-| Core | **PENDING** — decide on this exact revision. |
+| Finance / Accounting | **ACCEPT as a proposed boundary** — #29 comment [7817478652](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7817478652). |
+| Operations / Assets | **ACCEPT as a proposed boundary** — #29 comment [7807631395](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7807631395), review issue #608. |
+| Integration / Workflow | **ACCEPT as a proposed boundary** — #29 comment [7804748421](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7804748421), review issue #607. |
+| Core | **ACCEPT as a proposed boundary** — #29 comment [7802169141](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7802169141), review issue #606. |
 
-The positive-proceeds due-evidence producer also remains unnamed and
-unintegrated; Operations and the affected owner must identify and accept that
-public contract before Workflow consumes it. Until all exact-revision
-decisions and required producer APIs are integrated, #29 and dependent
-posting/Workflow work remain blocked. No application API, migration,
-registration, posting behavior or test result is claimed here.
+The positive-proceeds evidence producer is assigned to Receivables by the
+owner decision in #29 comment
+[7815977929](https://github.com/kabutz/kitchensink/issues/29#issuecomment-7815977929),
+with its documentation proposal tracked separately in #643. This identifies
+ownership but does not accept the broader fixed-asset posting proposal or make
+the proposed producer available. Until the applicable exact-revision decisions
+and required producer APIs are integrated, #29 and dependent posting/Workflow
+work remain blocked. No application API, migration, registration, posting
+behavior or test result is claimed here.
 
 ## Append-only reconciliation: PR #604 decisions and positive-proceeds owner (#29)
 
@@ -543,12 +546,13 @@ future accepted Receivables source contract linked to the operational
 and cannot assert a receivable, cash receipt or journal.
 
 Issue #643, **Specify Receivables-owned asset-disposal proceeds evidence**, is
-the separate documentation proposal for that producer. It is currently ready,
-not integrated, and defines no available API. Until that proposal is accepted
-and its producer is implemented and integrated, positive-proceeds disposal
-posting remains blocked; #263 remains blocked on #643. The explicit `0.00`
-disposal in example 018 is unchanged: it needs no proceeds evidence and creates
-no clearing, receivable or cash effect.
+the separate documentation proposal for that producer. PR #657 merged the
+proposal into master, but #643 remains open in review for exact-revision
+acceptance; its proposed API is not implemented or available to consumers.
+Until the proposal is accepted and its producer is implemented and integrated,
+positive-proceeds disposal posting remains blocked; #263 remains blocked on
+#643. The explicit `0.00` disposal in example 018 is unchanged: it needs no
+proceeds evidence and creates no clearing, receivable or cash effect.
 
 Do not substitute a current Receivables `SALES` or `MANUAL` invoice for this
 evidence: those posting paths credit revenue (and may post output VAT), rather
