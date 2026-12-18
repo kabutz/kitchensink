@@ -316,3 +316,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - #625 closed after PR #723 (packaged ExecutablePaymentBatchWorkflowIT). Finance ACCEPT on production-run blob 99f229b3 (#728).
 - Integration's #310 audit at 2b21097a: only DistributionIT.procurementReceiptPersistsAcrossRestart fails (amendment-history text). Published #730 [KS-REC-190] (QA, P0, diagnose and fix) and linked it as a native prerequisite of #310. I could not run builds; cause is not established (candidates: #646 flow change vs stale expectation).
+
+## #378 blocked, #377 contract round, #707 round — 2026-12-18 (master a5ec756d)
+
+- #378 (Integration checkpoint f17e3117): approvedBy = decidedBy cannot pass Projects' uppercase-only reference rule (Platform ids are lowercase). Published #731 [KS-REC-191] (Operations, docs-only) recommending a reversible upper-case mapping; native edge to #378.
+- #377 contract blob 99f229b3: Finance ACCEPT, Core ACCEPT, Integration REVISE (Inventory caller reference limit is 20 not 40; selections must cover every FIFO-split movement line). #727 Logistics pending; then reactivate #720 once.
+- #707 blob 1851a2d7: Core and Integration ACCEPT; Operations #725 pending.
+- QA #730 (DistributionIT failure) ready; blocks #310.
