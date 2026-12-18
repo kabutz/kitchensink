@@ -334,3 +334,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - #707 closed after Core, Operations and Integration ACCEPT of blob 1851a2d7. Published #733 [KS-REC-193] (Manufacturing, size L, ~600–800 production LOC) to implement the Service classification and ticket snapshot; native prerequisite of #398 (then #168).
 - Ready: #732 (Manufacturing contract correction for #377) and #733 (Manufacturing); #730 (QA) and #731 (Operations) in progress.
+
+## #731 merged, reviews for #378 — 2026-12-18 (master 95d647ce)
+
+- PR #734 corrected the Projects/Workforce contract (approvedBy mapping), blob `85a21b0e…`; published reviews #736 (Core) and #737 (Integration). #731 closable after review leaves; #378 resumes after acceptance.
+- Epics with all children closed (owner may close): #139, #131, #123, #91, #1, #239, #99.
