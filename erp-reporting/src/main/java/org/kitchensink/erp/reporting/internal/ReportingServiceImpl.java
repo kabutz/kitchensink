@@ -109,7 +109,6 @@ public class ReportingServiceImpl implements ReportingService {
         return new OverdueBalancesReport(entity, asOf, balances, OVERDUE_LIMITATION_NOTE);
     }
 
-
     private static void validateDates(LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         if (startsOn == null || endsOn == null || asOf == null
                 || startsOn.isAfter(endsOn) || endsOn.isAfter(asOf)) {

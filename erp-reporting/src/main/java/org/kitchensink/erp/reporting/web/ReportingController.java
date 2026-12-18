@@ -249,7 +249,6 @@ public class ReportingController {
         }
     }
 
-
     private FinancialDashboard query(HttpSession session, LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         Actor actor = actor(session);
         long entityId = entityId(session);
@@ -282,7 +281,6 @@ public class ReportingController {
                 ? LocalDate.now(ZoneId.of(platform.entityTimeZone(actor, entityId))) : asOf;
         return reporting.overdueBalances(actor, entityId, reportAsOf);
     }
-
 
     private static void addDashboardModel(FinancialDashboard dashboard, Model model) {
         model.addAttribute("dashboard", dashboard);

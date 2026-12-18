@@ -68,5 +68,4 @@ public interface ReportingService {
      * @throws SecurityException if the actor cannot access the entity
      */
     OverdueBalancesReport overdueBalances(Actor actor, long entityId, LocalDate asOf);
-
 }
