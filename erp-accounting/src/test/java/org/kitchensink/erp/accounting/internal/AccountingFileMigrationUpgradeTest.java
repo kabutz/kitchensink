@@ -170,6 +170,8 @@ class AccountingFileMigrationUpgradeTest {
                 "spring.main.banner-mode=off"));
         if (atV05002) {
             properties.add("spring.flyway.target=05002");
+        } else {
+            properties.add("spring.flyway.target=05003");
         }
         return new SpringApplicationBuilder(AccountingTestApplication.class)
                 .web(WebApplicationType.NONE)

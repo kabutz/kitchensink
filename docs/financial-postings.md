@@ -158,3 +158,24 @@ and issue movements. Return authorization only reserves the permitted return
 quantity against shipped units; approval does not receive stock, refund cash
 or post a credit. Workflow prompt 23 is the integration boundary for Sales
 returns, Receivables invoicing and coordinated financial/stock effects.
+
+## Accepted payroll and employee reimbursement account roles — KS-REC-148
+
+The following Accounting roles identify accounts for approved payroll and
+employee reimbursement snapshots; they do not themselves authorize or create
+journals:
+
+| Role | Account type | Payroll run | Reimbursement run |
+| --- | --- | --- | --- |
+| `PAYROLL_EXPENSE` | `EXPENSE` | Debit gross payroll. | — |
+| `ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE` | `LIABILITY` | Credit illustrative withholding; this is not a tax determination. | — |
+| `NET_PAYROLL_PAYABLE` | `LIABILITY` | Credit net payroll. | — |
+| `EMPLOYEE_REIMBURSEMENT_EXPENSE` | `EXPENSE` | — | Debit the approved reimbursement total. |
+| `EMPLOYEE_REIMBURSEMENT_PAYABLE` | `LIABILITY` | — | Credit the same total. |
+
+Each entity must explicitly map these roles through `AccountingService.mapAccount`;
+they are not inferred from generic `EXPENSE`, trade `ACCOUNTS_PAYABLE` or
+`CASH` accounts, and an unmapped role fails closed. The demo chart seeds
+dedicated accounts for entity 1 only; those accounts are not automatically
+mapped. Journal posting, tax, employer contributions and cash settlement remain
+outside this mapping contract.
