@@ -305,3 +305,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Manufacturing blocked #377 (no code): Manufacturing→Inventory edge not in integrated map, #336 contract contradicts itself on transaction owner, and no accepted labor/overhead/receipt-cost source exists. My promotion was premature (I had not read the contract's transaction section).
 - Owner decision (Heinz): Workflow orchestrates. Published #720 [KS-REC-183] (Manufacturing, docs-only) to correct the contract, define the Workflow edges and Manufacturing API, and split #377 (component-issue first; finished receipt after a cost source). Native edge #720→#377. #380/#209/#154 remain blocked.
 - #707 corrected blob `203826d2…`: Operations ACCEPT (#715); Core REVISE (#716, searchTickets snapshot semantics in r2 §7); Integration #717 pending. Will reactivate #707 once #717 lands so one correction covers both.
+
+## #718 merged, #378 narrowed and released; contract re-reviews — 2026-12-18 (master 30a10cb9)
+
+- #718 merged (PR #719): Projects `sourceKind` discriminator integrated. #378 promoted to ready (Integration), narrowed to expense-claim import (time entries lack an immutable cost amount).
+- PR #721 (r3) changed the Service skill-snapshot contract to blob `1851a2d7…`; #717 retargeted (Integration) and published #724 (Core), #725 (Operations) as KS-REC-184/185.
+- PR #722 merged the Workflow-orchestrated production-run contract, blob `99f229b3…`; published reviews #726 Core, #727 Logistics, #728 Finance, #729 Integration (KS-REC-186..189). #377 remains blocked; slices 1a/1b follow on acceptance. Slice 2 (finished receipt) needs an owner decision on the labor/overhead source.
