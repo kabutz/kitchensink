@@ -261,3 +261,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #698 changed the #506 contract to blob `0c55fcbb…`; published #704 (Manufacturing) and #705 (Integration) as KS-REC-173/174. Earlier REVISE decisions apply to earlier blobs only.
 - Ready: finance #490; integration #310; core #702; manufacturing #704; integration #703, #705.
 - Still gated: #29 (Finance must correct the Workflow migration number), #361 close (owner), #254, #218, #531.
+
+## #396 closed, #397 released — 2026-12-18 (master 2b21097a)
+
+- Owner closed #396 after Integration and Core ACCEPT of blob `71366b54…`. #397 had no remaining native blockers; verified Workforce main source has no appointment API and no open PR touches erp-workforce; promoted to ready (Operations).
+- #398 and #168 remain blocked behind #397. #506 (ACCEPT by Manufacturing, Integration), #361 and #379 await owner closure.
