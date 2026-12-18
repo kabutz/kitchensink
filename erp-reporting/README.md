@@ -36,6 +36,7 @@ requests at most 100 projects per page (zero-based pages 0 through 1000),
 preserves Projects row order, and reports only the metadata supplied by the
 owner API. Currency totals are calculated from the current page and grouped by
 project currency; values are never converted or combined across currencies.
+This report adds only the Projects public API edge and persists no reporting data.
 
 The report displays project reference/name, the captured customer label,
 status, budget, approved cost snapshots, budget variance, remaining budget,
@@ -77,6 +78,12 @@ queries.
 the same optional `asOf` and `daysSinceLastMovement` filters; entity IDs are
 never accepted from the request.
 
+Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
+internal service and route configuration through the module's auto-configuration
+metadata. Its business dependencies are Foundation, Platform, Accounting and
+Risk; Inventory remains private behind Risk's public API. No migration is
+required.
+
 ## Overdue receivables and payables
 
 `ReportingService.overdueBalances` reads `RiskService.overdue` once for the
@@ -104,9 +111,3 @@ tables or migrations and reads no Receivables or Payables internals.
 `GET /reporting/overdue-balances/print` renders a print-friendly view. All use
 the optional `asOf` date; no entity ID is accepted from a request. No DSO/DPO
 cash-conversion metrics or collections actions are included.
-
-Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
-internal service and route configuration through the module's auto-configuration
-metadata. Its business dependencies are Foundation, Platform, Accounting, Risk,
-and Projects; Inventory remains private behind Risk's public API. No migration
-is required.
