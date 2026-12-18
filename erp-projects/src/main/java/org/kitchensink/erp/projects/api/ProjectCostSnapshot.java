@@ -13,6 +13,7 @@ import java.time.LocalDate;
  * @param projectId owning project
  * @param taskId optional same-project task
  * @param type time, expense or correction kind
+ * @param sourceKind explicit kind of the Workforce source; part of its identity
  * @param sourceDocumentId Workforce source document identifier
  * @param sourceLineId Workforce source line identifier
  * @param sourceReference Workforce source reference
@@ -29,7 +30,8 @@ import java.time.LocalDate;
  * @param createdAt snapshot creation instant
  */
 public record ProjectCostSnapshot(long id, long entityId, long projectId, Long taskId,
-                                 ProjectCostSnapshotType type, long sourceDocumentId, long sourceLineId,
+                                 ProjectCostSnapshotType type, ProjectCostSourceKind sourceKind,
+                                 long sourceDocumentId, long sourceLineId,
                                  String sourceReference, String resourceReference, String description,
                                  LocalDate serviceDate, BigDecimal quantity, BigDecimal amount, String currency,
                                  Long correctsSnapshotId, String approvalReference, String approvedBy,

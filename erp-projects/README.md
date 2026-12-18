@@ -49,7 +49,7 @@ Still incomplete: direct Workforce approval/orchestration and source verificatio
 
 The contract proposals in `docs/agents/operations/handoff.md` remain `PROPOSED` until accepted and merged by consumers. Integration/Workflow must pass source approval evidence and exact IDs/currency. Finance/Integration own final posting. No cross-module write or accounting effect is implemented.
 
-Migrations `V17001`–`V17005` are append-only and use the Projects-reserved range. Fresh module database tests exercise these migrations. The current integrated migration head reaches `V22001`; applying these lower versions to a previously migrated persistent database needs an explicit Core/Integration migration-order plan. No out-of-order mode, repair, reset or rewrite is used. The packaged module-path restart scenario now exercises milestone billing replay and profitability persistence; upgrade from an older migration baseline remains KS-17-004 (#178).
+Migrations `V17001`–`V17006` are append-only and use the Projects-reserved range. Fresh module database tests exercise these migrations. The current integrated migration head reaches `V22001`; applying these lower versions to a previously migrated persistent database needs an explicit Core/Integration migration-order plan. No out-of-order mode, repair, reset or rewrite is used. The packaged module-path restart scenario now exercises milestone billing replay and profitability persistence; upgrade from an older migration baseline remains KS-17-004 (#178).
 
 Verification performed: `./mvnw -pl erp-projects -am -Dtest=ProjectsServiceTest -Dsurefire.failIfNoSpecifiedTests=false verify` passed 21 tests; module JaCoCo measured 952/1,042 lines covered (91.4%) and 335/400 branches covered (83.8%). `JdbcProjectsService` measured 832/844 lines (98.6%) and 323/378 branches (85.4%). `./mvnw -pl erp-projects -am compile javadoc:javadoc` succeeded with non-fatal documentation warnings. A prior `./mvnw clean verify` passed all 23 reactor modules, including 13 acceptance tests (0 failures/errors/skips); JaCoCo 0.8.14 logged non-fatal instrumentation errors for JDK class-file major version 71. For KS-17-003, the focused Projects command passed 21 tests, `./mvnw -B -pl erp-app -am package` succeeded for 23 modules, and `packaged-safeguards.py` passed its file-database restart, replay, report and Viewer-denial checks. Persistent-database upgrade migration tests remain unrun.
 
@@ -86,3 +86,12 @@ retries the accepted milestone and preview without duplicates, and verifies
 Viewer denial and report visibility. Both subprocesses are stopped and the
 temporary database is removed. It verifies restart of the current schema;
 upgrade from an older migration baseline remains KS-17-004 (#178).
+
+## Cost snapshot source kind (V17006)
+
+Approved cost snapshots are keyed by `(entityId, sourceModule, sourceKind, sourceDocumentId, sourceLineId)`, so a
+Workforce time entry and an expense claim with the same numeric ID are distinct sources. `recordApprovedTimeSnapshot`
+requires `ProjectCostSourceKind.TIME_ENTRY` and `recordApprovedExpenseSnapshot` requires `EXPENSE_CLAIM`; a mismatched
+or missing kind is rejected. Corrections carry kind `CORRECTION` and keep their own source IDs. `V17006` backfills legacy
+rows from `cost_type` only (`TIME`→`TIME_ENTRY`, `EXPENSE`→`EXPENSE_CLAIM`, `CORRECTION`→`CORRECTION`). Projects still
+has no Workforce dependency and no import path; time entries still lack an immutable cost amount.

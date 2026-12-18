@@ -27,6 +27,7 @@ import org.kitchensink.erp.projects.api.ProjectBillingPreviewStatus;
 import org.kitchensink.erp.projects.api.ProjectChangeRequest;
 import org.kitchensink.erp.projects.api.ProjectChangeRequestStatus;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshot;
+import org.kitchensink.erp.projects.api.ProjectCostSourceKind;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshotType;
 import org.kitchensink.erp.projects.api.ProjectCostSummary;
 import org.kitchensink.erp.projects.api.ProjectMilestone;
@@ -119,6 +120,7 @@ public class JdbcProjectsService implements ProjectsService {
         Long corrects = rs.wasNull() ? null : correctedId;
         return new ProjectCostSnapshot(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("project_id"),
                 task, ProjectCostSnapshotType.valueOf(rs.getString("cost_type")),
+                ProjectCostSourceKind.valueOf(rs.getString("source_kind")),
                 rs.getLong("source_document_id"), rs.getLong("source_line_id"), rs.getString("source_reference"),
                 rs.getString("resource_reference"), rs.getString("description"),
                 rs.getDate("service_date").toLocalDate(), rs.getBigDecimal("quantity"),
@@ -926,7 +928,7 @@ public class JdbcProjectsService implements ProjectsService {
     @Override
     @Transactional
     public ProjectCostSnapshot recordApprovedTimeSnapshot(Actor actor, long entityId, long projectId, long taskId,
-                                                           long timesheetId, long timesheetLineId,
+                                                           ProjectCostSourceKind sourceKind, long timesheetId, long timesheetLineId,
                                                            String timesheetReference, String employeeReference,
                                                            LocalDate serviceDate, BigDecimal hours,
                                                            BigDecimal costAmount, String currency,
@@ -938,10 +940,11 @@ public class JdbcProjectsService implements ProjectsService {
         Project project = requireProject(entityId, projectId);
         requireActive(project);
         requireTask(entityId, projectId, taskId);
+        requireSourceKind(sourceKind, ProjectCostSourceKind.TIME_ENTRY);
         String person = reference(employeeReference);
         BigDecimal exactHours = hours(hours);
         BigDecimal cost = amount(costAmount, "Approved time cost");
-        return writeCostSnapshot(actor, project, taskId, ProjectCostSnapshotType.TIME, timesheetId,
+        return writeCostSnapshot(actor, project, taskId, ProjectCostSnapshotType.TIME, sourceKind, timesheetId,
                 timesheetLineId, text(timesheetReference, 80, "Timesheet reference"), person,
                 serviceDate, exactHours, cost, currency, null, approvalReference, approvedBy, idempotencyKey);
     }
@@ -949,7 +952,8 @@ public class JdbcProjectsService implements ProjectsService {
     @Override
     @Transactional
     public ProjectCostSnapshot recordApprovedExpenseSnapshot(Actor actor, long entityId, long projectId,
-                                                              Long taskId, long claimId, long claimLineId,
+                                                              Long taskId, ProjectCostSourceKind sourceKind,
+                                                              long claimId, long claimLineId,
                                                               String claimReference, String expenseCategory,
                                                               LocalDate incurredOn, BigDecimal amount,
                                                               String currency, String approvalReference,
@@ -962,8 +966,9 @@ public class JdbcProjectsService implements ProjectsService {
         if (taskId != null) {
             requireTask(entityId, projectId, taskId);
         }
+        requireSourceKind(sourceKind, ProjectCostSourceKind.EXPENSE_CLAIM);
         BigDecimal cost = amount(amount, "Approved expense amount");
-        return writeCostSnapshot(actor, project, taskId, ProjectCostSnapshotType.EXPENSE, claimId,
+        return writeCostSnapshot(actor, project, taskId, ProjectCostSnapshotType.EXPENSE, sourceKind, claimId,
                 claimLineId, text(claimReference, 80, "Expense claim reference"), null,
                 incurredOn, null, cost, currency, null, approvalReference, approvedBy, idempotencyKey,
                 text(expenseCategory, 160, "Expense category"));
@@ -1010,7 +1015,7 @@ public class JdbcProjectsService implements ProjectsService {
         if (!byKey.isEmpty()) {
             ProjectCostSnapshot existing = byKey.getFirst();
             if (sameCostPayload(existing, projectId, original.taskId(), ProjectCostSnapshotType.CORRECTION,
-                    correctionDocumentId, correctionLineId, correctionSource, original.resourceReference(),
+                    ProjectCostSourceKind.CORRECTION, correctionDocumentId, correctionLineId, correctionSource, original.resourceReference(),
                     description, original.serviceDate(), signedHours, signedAmount, original.currency(),
                     original.id(), approval, approver)) {
                 return existing;
@@ -1034,7 +1039,7 @@ public class JdbcProjectsService implements ProjectsService {
             }
         }
         return writeCostSnapshot(actor, project, original.taskId(), ProjectCostSnapshotType.CORRECTION,
-                correctionDocumentId, correctionLineId, correctionSource,
+                ProjectCostSourceKind.CORRECTION, correctionDocumentId, correctionLineId, correctionSource,
                 original.resourceReference(), original.serviceDate(), signedHours, signedAmount,
                 original.currency(), original.id(), approval, approver, correctionKey, description);
     }
@@ -1077,20 +1082,22 @@ public class JdbcProjectsService implements ProjectsService {
     }
 
     private ProjectCostSnapshot writeCostSnapshot(Actor actor, Project project, Long taskId,
-                                                   ProjectCostSnapshotType type, long sourceDocumentId,
+                                                   ProjectCostSnapshotType type, ProjectCostSourceKind sourceKind,
+                                                   long sourceDocumentId,
                                                    long sourceLineId, String sourceReference,
                                                    String resourceReference, LocalDate serviceDate,
                                                    BigDecimal quantity, BigDecimal amount, String currency,
                                                    Long correctsSnapshotId, String approvalReference,
                                                    String approvedBy, String idempotencyKey) {
-        return writeCostSnapshot(actor, project, taskId, type, sourceDocumentId, sourceLineId, sourceReference,
-                resourceReference, serviceDate, quantity, amount, currency, correctsSnapshotId,
+        return writeCostSnapshot(actor, project, taskId, type, sourceKind, sourceDocumentId, sourceLineId,
+                sourceReference, resourceReference, serviceDate, quantity, amount, currency, correctsSnapshotId,
                 approvalReference, approvedBy, idempotencyKey,
                 type == ProjectCostSnapshotType.TIME ? "Approved Workforce time" : "Approved Workforce expense");
     }
 
     private ProjectCostSnapshot writeCostSnapshot(Actor actor, Project project, Long taskId,
-                                                   ProjectCostSnapshotType type, long sourceDocumentId,
+                                                   ProjectCostSnapshotType type, ProjectCostSourceKind sourceKind,
+                                                   long sourceDocumentId,
                                                    long sourceLineId, String sourceReference,
                                                    String resourceReference, LocalDate serviceDate,
                                                    BigDecimal quantity, BigDecimal amount, String currency,
@@ -1116,7 +1123,7 @@ public class JdbcProjectsService implements ProjectsService {
                 """, COST_SNAPSHOT_ROW, project.entityId(), key);
         if (!byKey.isEmpty()) {
             ProjectCostSnapshot existing = byKey.getFirst();
-            if (sameCostPayload(existing, project.id(), taskId, type, sourceDocumentId, sourceLineId,
+            if (sameCostPayload(existing, project.id(), taskId, type, sourceKind, sourceDocumentId, sourceLineId,
                     sourceReference, resourceReference, description, serviceDate, quantity, amount, currency,
                     correctsSnapshotId, approval, approver)) {
                 return existing;
@@ -1125,18 +1132,18 @@ public class JdbcProjectsService implements ProjectsService {
         }
         if (exists("""
                 SELECT id FROM projects_cost_snapshot
-                WHERE entity_id = ? AND source_module = 'WORKFORCE'
+                WHERE entity_id = ? AND source_module = 'WORKFORCE' AND source_kind = ?
                     AND source_document_id = ? AND source_line_id = ?
-                """, project.entityId(), sourceDocumentId, sourceLineId)) {
+                """, project.entityId(), sourceKind.name(), sourceDocumentId, sourceLineId)) {
             throw new IllegalArgumentException("Workforce source line already has a project cost snapshot.");
         }
         Instant now = clock.instant();
         long snapshotId = insert("""
                 INSERT INTO projects_cost_snapshot (entity_id, project_id, task_id, cost_type, source_module,
-                    source_document_id, source_line_id, source_reference, resource_reference, description,
+                    source_kind, source_document_id, source_line_id, source_reference, resource_reference, description,
                     service_date, quantity, amount, currency, corrects_snapshot_id, approval_reference,
                     approved_by, idempotency_key, created_by, created_at)
-                VALUES (?, ?, ?, ?, 'WORKFORCE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, 'WORKFORCE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, statement -> {
             statement.setLong(1, project.entityId());
             statement.setLong(2, project.id());
@@ -1146,29 +1153,30 @@ public class JdbcProjectsService implements ProjectsService {
                 statement.setLong(3, taskId);
             }
             statement.setString(4, type.name());
-            statement.setLong(5, sourceDocumentId);
-            statement.setLong(6, sourceLineId);
-            statement.setString(7, text(sourceReference, 80, "Source reference"));
-            statement.setString(8, resourceReference);
-            statement.setString(9, description);
-            statement.setObject(10, serviceDate);
+            statement.setString(5, sourceKind.name());
+            statement.setLong(6, sourceDocumentId);
+            statement.setLong(7, sourceLineId);
+            statement.setString(8, text(sourceReference, 80, "Source reference"));
+            statement.setString(9, resourceReference);
+            statement.setString(10, description);
+            statement.setObject(11, serviceDate);
             if (quantity == null) {
-                statement.setNull(11, java.sql.Types.DECIMAL);
+                statement.setNull(12, java.sql.Types.DECIMAL);
             } else {
-                statement.setBigDecimal(11, quantity);
+                statement.setBigDecimal(12, quantity);
             }
-            statement.setBigDecimal(12, amount);
-            statement.setString(13, currency);
+            statement.setBigDecimal(13, amount);
+            statement.setString(14, currency);
             if (correctsSnapshotId == null) {
-                statement.setNull(14, java.sql.Types.BIGINT);
+                statement.setNull(15, java.sql.Types.BIGINT);
             } else {
-                statement.setLong(14, correctsSnapshotId);
+                statement.setLong(15, correctsSnapshotId);
             }
-            statement.setString(15, approval);
-            statement.setString(16, approver);
-            statement.setString(17, key);
-            statement.setString(18, actor.id());
-            statement.setObject(19, offset(now));
+            statement.setString(16, approval);
+            statement.setString(17, approver);
+            statement.setString(18, key);
+            statement.setString(19, actor.id());
+            statement.setObject(20, offset(now));
         });
         addEvent(project.entityId(), project.id(), "COST_SNAPSHOT_RECORDED",
                 type + " cost snapshot " + snapshotId + " recorded from Workforce.", actor, now);
@@ -1178,12 +1186,13 @@ public class JdbcProjectsService implements ProjectsService {
     }
 
     private boolean sameCostPayload(ProjectCostSnapshot existing, long projectId, Long taskId,
-                                    ProjectCostSnapshotType type, long sourceDocumentId, long sourceLineId,
-                                    String sourceReference, String resourceReference, String description,
+                                    ProjectCostSnapshotType type, ProjectCostSourceKind sourceKind,
+                                    long sourceDocumentId, long sourceLineId, String sourceReference, String resourceReference, String description,
                                     LocalDate serviceDate, BigDecimal quantity, BigDecimal amount, String currency,
                                     Long correctsSnapshotId, String approvalReference, String approvedBy) {
         return existing.projectId() == projectId && java.util.Objects.equals(existing.taskId(), taskId)
-                && existing.type() == type && existing.sourceDocumentId() == sourceDocumentId
+                && existing.type() == type && existing.sourceKind() == sourceKind
+                && existing.sourceDocumentId() == sourceDocumentId
                 && existing.sourceLineId() == sourceLineId && existing.sourceReference().equals(sourceReference)
                 && java.util.Objects.equals(existing.resourceReference(), resourceReference)
                 && existing.description().equals(description) && existing.serviceDate().equals(serviceDate)
@@ -1192,6 +1201,12 @@ public class JdbcProjectsService implements ProjectsService {
                 && java.util.Objects.equals(existing.correctsSnapshotId(), correctsSnapshotId)
                 && existing.approvalReference().equals(approvalReference)
                 && existing.approvedBy().equals(approvedBy);
+    }
+
+    private void requireSourceKind(ProjectCostSourceKind actual, ProjectCostSourceKind expected) {
+        if (actual != expected) {
+            throw new IllegalArgumentException("Source kind must be " + expected + " for this snapshot command.");
+        }
     }
 
     private Project requireProject(long entityId, long projectId) {

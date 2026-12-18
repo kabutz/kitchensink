@@ -28,6 +28,7 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.ProjectStatus;
+import org.kitchensink.erp.projects.api.ProjectCostSourceKind;
 import org.kitchensink.erp.projects.api.ProjectTaskStatus;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.projects.api.ProjectCostSummary;
@@ -350,7 +351,7 @@ class ReportingProjectMarginTest {
     /** Records a Projects-owned snapshot through its public approved-expense contract. */
     private void recordExpense(long entityId, long projectId, BigDecimal amount, String currency) {
         int sourceId = SOURCE_SEQUENCE.incrementAndGet();
-        projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, null, sourceId, 1,
+        projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, null, ProjectCostSourceKind.EXPENSE_CLAIM, sourceId, 1,
                 "WFEX-REPORT-" + sourceId, "TRAVEL", START.plusDays(3), amount, currency,
                 "WF-APP-REPORT-" + sourceId, "ADMIN-EDU", "reporting-expense:" + sourceId);
     }

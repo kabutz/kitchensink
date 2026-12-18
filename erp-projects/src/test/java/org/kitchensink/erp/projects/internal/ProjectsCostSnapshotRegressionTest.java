@@ -11,6 +11,7 @@ import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshot;
+import org.kitchensink.erp.projects.api.ProjectCostSourceKind;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshotType;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -120,7 +122,7 @@ class ProjectsCostSnapshotRegressionTest {
         assertThrows(SecurityException.class, () -> projects.searchCostSnapshots(VIEWER, euroEntity, euroProject,
                 0, 10));
         assertThrows(SecurityException.class, () -> projects.recordApprovedTimeSnapshot(VIEWER, euroEntity,
-                euroProject, euroTask, 904, 1, "WFTS-VIEWER-904", "EMP-EDU-01", START.plusDays(2),
+                euroProject, euroTask, ProjectCostSourceKind.TIME_ENTRY, 904, 1, "WFTS-VIEWER-904", "EMP-EDU-01", START.plusDays(2),
                 BigDecimal.ONE, BigDecimal.ONE, "EUR", "WF-APP-904", "ADMIN-EDU", "viewer-snapshot"));
     }
 
@@ -199,10 +201,69 @@ class ProjectsCostSnapshotRegressionTest {
         assertEquals(1, projects.costSummary(ADMIN, entityId, projectId).snapshotCount());
     }
 
+    @Test
+    void sameNumericSourceIdsOfDifferentKindsCoexistAndStayDistinct() {
+        long entityId = newEntity("EUR");
+        long projectId = createProject(entityId);
+        long taskId = task(entityId, projectId);
+        String timeKey = "same-id-time:" + UUID.randomUUID();
+        String expenseKey = "same-id-expense:" + UUID.randomUUID();
+        ProjectCostSnapshot time = timeSnapshot(entityId, projectId, taskId, 441, 441,
+                "WT-441", new BigDecimal("2.25"), new BigDecimal("90.00"), "EUR", timeKey);
+        ProjectCostSnapshot expense = expenseSnapshot(entityId, projectId, taskId, 441, 441,
+                "WC-441", new BigDecimal("30.00"), "EUR", expenseKey);
+
+        assertEquals(ProjectCostSourceKind.TIME_ENTRY, time.sourceKind());
+        assertEquals(ProjectCostSourceKind.EXPENSE_CLAIM, expense.sourceKind());
+        assertNotEquals(time.id(), expense.id());
+        // Exact replays return their own snapshot, not the other kind's.
+        assertEquals(time, timeSnapshot(entityId, projectId, taskId, 441, 441,
+                "WT-441", new BigDecimal("2.25"), new BigDecimal("90.00"), "EUR", timeKey));
+        assertEquals(expense, expenseSnapshot(entityId, projectId, taskId, 441, 441,
+                "WC-441", new BigDecimal("30.00"), "EUR", expenseKey));
+        // Same-kind duplicates under a second key and reuse of a key for another kind conflict.
+        assertThrows(IllegalArgumentException.class, () -> timeSnapshot(entityId, projectId, taskId, 441, 441,
+                "WT-441", new BigDecimal("2.25"), new BigDecimal("90.00"), "EUR", "other:" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> expenseSnapshot(entityId, projectId, taskId, 441, 441,
+                "WC-441", new BigDecimal("30.00"), "EUR", "other:" + UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> expenseSnapshot(entityId, projectId, taskId, 441, 441,
+                "WT-441", new BigDecimal("30.00"), "EUR", timeKey));
+        // A correction has its own source identity even when its numbers equal an original's.
+        ProjectCostSnapshot correction = correction(entityId, projectId, time, 441, "WTC-441",
+                new BigDecimal("-1.00"), new BigDecimal("-40.00"), "same-id-correction:" + UUID.randomUUID());
+        assertEquals(ProjectCostSourceKind.CORRECTION, correction.sourceKind());
+        assertEquals(3, projects.searchCostSnapshots(ADMIN, entityId, projectId, 0, 10).entries().size());
+        assertEquals(new BigDecimal("80.00"), projects.costSummary(ADMIN, entityId, projectId)
+                .approvedCostAmount());
+        // The same numeric IDs remain independent in another entity.
+        long otherEntity = newEntity("EUR");
+        long otherProject = createProject(otherEntity);
+        assertEquals(ProjectCostSourceKind.EXPENSE_CLAIM, expenseSnapshot(otherEntity, otherProject,
+                task(otherEntity, otherProject), 441, 441, "WC-441", new BigDecimal("30.00"), "EUR",
+                expenseKey).sourceKind());
+    }
+
+    @Test
+    void commandsRejectMismatchedOrMissingSourceKindWithoutWriting() {
+        long entityId = newEntity("EUR");
+        long projectId = createProject(entityId);
+        long taskId = task(entityId, projectId);
+        assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN, entityId,
+                projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, 1, 1, "WT-1", "EMP-EDU-01",
+                START.plusDays(2), BigDecimal.ONE, BigDecimal.ONE, "EUR", "WF-APP-1", "ADMIN-EDU", "k1"));
+        assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN, entityId,
+                projectId, taskId, null, 1, 1, "WT-1", "EMP-EDU-01", START.plusDays(2), BigDecimal.ONE,
+                BigDecimal.ONE, "EUR", "WF-APP-1", "ADMIN-EDU", "k2"));
+        assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedExpenseSnapshot(ADMIN, entityId,
+                projectId, taskId, ProjectCostSourceKind.CORRECTION, 1, 1, "WC-1", "TRAVEL", START.plusDays(3),
+                BigDecimal.ONE, "EUR", "WF-APP-1", "ADMIN-EDU", "k3"));
+        assertTrue(projects.searchCostSnapshots(ADMIN, entityId, projectId, 0, 10).entries().isEmpty());
+    }
+
     private ProjectCostSnapshot timeSnapshot(long entityId, long projectId, long taskId,
                                              long documentId, long lineId, String sourceReference,
                                              BigDecimal hours, BigDecimal cost, String currency, String key) {
-        return projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId, documentId, lineId,
+        return projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, documentId, lineId,
                 sourceReference, "EMP-EDU-01", START.plusDays(2), hours, cost, currency,
                 "WF-APP-" + documentId, "ADMIN-EDU", key);
     }
@@ -210,7 +271,7 @@ class ProjectsCostSnapshotRegressionTest {
     private ProjectCostSnapshot expenseSnapshot(long entityId, long projectId, Long taskId,
                                                 long documentId, long lineId, String sourceReference,
                                                 BigDecimal amount, String currency, String key) {
-        return projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, taskId, documentId, lineId,
+        return projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, documentId, lineId,
                 sourceReference, "TRAVEL", START.plusDays(3), amount, currency,
                 "WF-APP-" + documentId, "ADMIN-EDU", key);
     }
