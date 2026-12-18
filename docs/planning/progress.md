@@ -227,3 +227,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - The author correction already exists: Finance's PR #651 (merge `f2b61a5`) appended the Inventory disposition-authority / fail-closed section answering REVISE decisions #638–#640. Those decisions applied to blob `56597bd6…` only. The revised blob is `0dafa174c4a00b8cff38548921fa028119214dc6` at master `6636d03`.
 - Planning cannot author or accept the contract. Published exact-blob review leaves #669 (Logistics), #670 (Manufacturing), #671 (Integration), all ready/P0; no reviewer was active on the new blob. #361 stays in review; #154/#209/#377/#380/#490 remain blocked until all owners ACCEPT, producers are implemented and #490's Finance correction follows.
+
+### #144 status reconciliation — 2026-12-18
+
+- Finance reported #144 as `status:review` with local commit `3aaeaea` and no remote branch/PR. That commit was PR #650, merged 2026-12-17 as `3e44f59` (ancestor of master `6636d03`); the remote branch was deleted at merge and the PR used `Refs #144`, so the issue stayed open. Closed #144 as completed with evidence; no split or continuation needed.
+- Promoted #625 (Integration, Workflow payment-batch orchestration): #624 (PR #635 Payables reservation APIs), #207 (PR #655) and #144 (PR #650) are all integrated. Observed: integration 2 ready plus 1 active; finance 0 ready, 3 review, 2 blocked (#30, #490).
