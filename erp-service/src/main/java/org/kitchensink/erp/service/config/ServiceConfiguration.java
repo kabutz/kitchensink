@@ -13,12 +13,14 @@ import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.MaintenancePlanService;
 import org.kitchensink.erp.service.api.ServiceRmaService;
 import org.kitchensink.erp.service.api.ServicePartConsumptionService;
+import org.kitchensink.erp.service.api.ServiceSkillMappingService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
 import org.kitchensink.erp.service.internal.JdbcMaintenancePlanService;
 import org.kitchensink.erp.service.internal.JdbcServiceBillingEvidenceService;
 import org.kitchensink.erp.service.internal.JdbcServicePartConsumptionService;
 import org.kitchensink.erp.service.internal.JdbcServiceRmaService;
+import org.kitchensink.erp.service.internal.JdbcServiceSkillMappingService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
 import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
 import org.kitchensink.erp.service.web.MaintenancePlanController;
@@ -101,10 +103,24 @@ public class ServiceConfiguration {
     }
 
     /**
+     * Creates immutable entity-scoped Service skill classification revisions.
+     * @param jdbc transaction-aware Service persistence
+     * @param platform entity access and shared audit
+     * @param entityWriteLock shared same-entity Service write serialization
+     * @return the administrator-only mapping publisher and reader
+     */
+    @Bean
+    public ServiceSkillMappingService serviceSkillMappingService(JdbcTemplate jdbc, PlatformService platform,
+                                                                 ServiceEntityWriteLock entityWriteLock) {
+        return new JdbcServiceSkillMappingService(jdbc, platform, entityWriteLock);
+    }
+
+    /**
      * Creates persisted entity-scoped diagnostic tickets and SLA monitoring.
      * @param jdbc transaction-aware local persistence
      * @param platform entity access and shared audit
      * @param installedAssets public Service asset read contract
+     * @param skillMappings public Service classification read contract
      * @param entityWriteLock shared same-entity transaction lock
      * @param clock deterministic UTC timestamp source
      * @return ticket commands, search, history and SLA queries
@@ -112,9 +128,10 @@ public class ServiceConfiguration {
     @Bean
     public ServiceTicketService serviceTicketService(JdbcTemplate jdbc, PlatformService platform,
                                                      InstalledAssetService installedAssets,
+                                                     ServiceSkillMappingService skillMappings,
                                                      ServiceEntityWriteLock entityWriteLock,
                                                      @Qualifier("serviceClock") Clock clock) {
-        return new JdbcServiceTicketService(jdbc, platform, installedAssets, entityWriteLock, clock);
+        return new JdbcServiceTicketService(jdbc, platform, installedAssets, skillMappings, entityWriteLock, clock);
     }
 
     /**

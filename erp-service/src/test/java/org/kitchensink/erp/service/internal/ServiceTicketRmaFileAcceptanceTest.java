@@ -4,13 +4,17 @@ package org.kitchensink.erp.service.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -28,6 +32,11 @@ import java.util.Currency;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,10 +66,15 @@ import org.kitchensink.erp.service.api.ServiceRmaService;
 import org.kitchensink.erp.service.api.ServiceRmaStatus;
 import org.kitchensink.erp.service.api.ServiceRmaTransitionRequest;
 import org.kitchensink.erp.service.api.ServiceSlaPolicy;
+import org.kitchensink.erp.service.api.ServiceSkillMappingEntry;
+import org.kitchensink.erp.service.api.ServiceSkillMappingRevision;
+import org.kitchensink.erp.service.api.ServiceSkillMappingService;
 import org.kitchensink.erp.service.api.ServiceTicket;
 import org.kitchensink.erp.service.api.ServiceTicketCommand;
 import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketSkillRequirement;
+import org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot;
 import org.kitchensink.erp.service.api.ServiceTicketState;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
 import org.kitchensink.erp.service.api.WarrantyCoverageStatus;
@@ -105,6 +119,7 @@ class ServiceTicketRmaFileAcceptanceTest {
     private PlatformService platform;
     private CatalogService catalog;
     private ServiceTicketService tickets;
+    private ServiceSkillMappingService skillMappings;
     private ServiceRmaService rmas;
     private Path databaseFile;
     private CatalogSku sku;
@@ -239,6 +254,193 @@ class ServiceTicketRmaFileAcceptanceTest {
         assertEquals(closed, rmas.transition(ADMIN, ENTITY_ID, requested.id(), close));
     }
 
+    /** Verifies complete replacement revisions, exact replay, retained aliases and entity isolation. */
+    @Test
+    void publishesOrderedEntityScopedSkillRevisionsWithStableIdempotency() {
+        List<ServiceSkillMappingEntry> entries = List.of(
+                mapping("mechanical_failure", requirement("WELD-TIG", "ADVANCED")), mapping("LEAK"));
+        ServiceSkillMappingRevision first = skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-first", entries);
+
+        assertEquals("1", first.revision());
+        assertEquals(List.of("LEAK", "MECHANICAL_FAILURE"),
+                first.entries().stream().map(ServiceSkillMappingEntry::issueCode).toList());
+        assertThrows(SecurityException.class,
+                () -> skillMappings.publishRevision(VIEWER, ENTITY_ID, "viewer-map", entries));
+        assertEquals(first, skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-first", entries));
+        assertThrows(IllegalArgumentException.class, () -> skillMappings.publishRevision(ADMIN, ENTITY_ID,
+                "mapping-first", List.of(mapping("MECHANICAL_FAILURE", requirement("MOTOR", "BASIC")))));
+        assertEquals(first, skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-alias", entries));
+        assertThrows(IllegalArgumentException.class, () -> skillMappings.publishRevision(ADMIN, ENTITY_ID,
+                "mapping-alias", List.of(mapping("MECHANICAL_FAILURE", requirement("MOTOR", "BASIC")))));
+
+        ServiceSkillMappingRevision second = skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-second",
+                List.of(mapping("MECHANICAL_FAILURE", requirement("MOTOR", "BASIC"))));
+        assertEquals("2", second.revision());
+        assertEquals(second, skillMappings.activeRevision(ADMIN, ENTITY_ID).orElseThrow());
+        assertEquals(first, skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-first", entries));
+        assertTrue(skillMappings.activeRevision(ADMIN, OTHER_ENTITY_ID).isEmpty());
+        assertEquals("1", skillMappings.publishRevision(ADMIN, OTHER_ENTITY_ID, "mapping-first",
+                List.of(mapping("LEAK"))).revision());
+        assertEquals(second, skillMappings.activeRevision(ADMIN, ENTITY_ID).orElseThrow());
+        assertThrows(SecurityException.class, () -> skillMappings.activeRevision(VIEWER, OTHER_ENTITY_ID));
+        verify(platform, times(4)).recordAuditEvent(eq(ADMIN), anyString());
+        verify(platform, times(2)).recordAuditEvent(eq(ADMIN), contains("entity 17 revision 1 entries 2"));
+    }
+
+    /** Verifies resolved, explicit no-skill and unresolved snapshots survive publication and ticket lifecycle. */
+    @Test
+    void capturesMappingSnapshotsAtOpenAndReturnsThemUnchangedFromSearchAndTransitions() {
+        ServiceTicket unresolvedBeforePublish = tickets.openTicket(ADMIN, ENTITY_ID,
+                ticketRequest("skill-ticket-before-map"));
+        assertEquals(ServiceTicketSkillSnapshot.MappingStatus.UNRESOLVED,
+                unresolvedBeforePublish.skillSnapshot().mappingStatus());
+
+        ServiceSkillMappingRevision first = skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-snapshot-1",
+                List.of(mapping("MECHANICAL_FAILURE", requirement("WELD-TIG", "INTERMEDIATE"),
+                                requirement("ELEC_HV", "BASIC")), mapping("NO_SKILL")));
+        ServiceTicket mapped = tickets.openTicket(ADMIN, ENTITY_ID, ticketRequest("skill-ticket-mapped"));
+        ServiceTicket noSkill = tickets.openTicket(ADMIN, ENTITY_ID,
+                ticketRequest("skill-ticket-empty", "NO_SKILL"));
+        ServiceTicket unmatched = tickets.openTicket(ADMIN, ENTITY_ID,
+                ticketRequest("skill-ticket-unmatched", "UNMAPPED_ISSUE"));
+
+        assertEquals(ServiceTicketSkillSnapshot.MappingStatus.RESOLVED, mapped.skillSnapshot().mappingStatus());
+        assertEquals(first.revision(), mapped.skillSnapshot().mappingRevision());
+        assertEquals(List.of("ELEC_HV", "WELD-TIG"), mapped.skillSnapshot().requirements().stream()
+                .map(ServiceTicketSkillRequirement::skillReference).toList());
+        assertEquals(ServiceTicketSkillSnapshot.MappingStatus.RESOLVED, noSkill.skillSnapshot().mappingStatus());
+        assertEquals(first.revision(), noSkill.skillSnapshot().mappingRevision());
+        assertTrue(noSkill.skillSnapshot().requirements().isEmpty());
+        assertEquals(ServiceTicketSkillSnapshot.MappingStatus.UNRESOLVED, unmatched.skillSnapshot().mappingStatus());
+
+        skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-snapshot-2",
+                List.of(mapping("MECHANICAL_FAILURE", requirement("MOTOR", "ADVANCED")), mapping("NO_SKILL")));
+        ServiceTicket changed = tickets.openTicket(ADMIN, ENTITY_ID, ticketRequest("skill-ticket-after-map"));
+        assertEquals(mapped.skillSnapshot(), tickets.ticket(VIEWER, ENTITY_ID, mapped.id()).skillSnapshot());
+        assertEquals("2", changed.skillSnapshot().mappingRevision());
+        assertEquals(List.of("MOTOR"), changed.skillSnapshot().requirements().stream()
+                .map(ServiceTicketSkillRequirement::skillReference).toList());
+        ServiceTicket transitioned = tickets.transition(ADMIN, ENTITY_ID, mapped.id(),
+                ticketCommand("skill-ticket-start", ServiceTicketCommand.START_WORK, "Diagnosis started"));
+        assertEquals(mapped.skillSnapshot(), transitioned.skillSnapshot());
+
+        List<ServiceTicket> searchResults = tickets.searchTickets(VIEWER, ENTITY_ID, "", "", 0, 10).entries();
+        for (ServiceTicket result : searchResults) {
+            assertEquals(tickets.ticket(VIEWER, ENTITY_ID, result.id()), result);
+        }
+        assertTrue(searchResults.stream().anyMatch(ticket -> ticket.id() == unresolvedBeforePublish.id()));
+        assertTrue(searchResults.stream().anyMatch(ticket -> ticket.id() == noSkill.id()));
+
+        context.close();
+        openContext();
+        assertEquals(transitioned, tickets.ticket(VIEWER, ENTITY_ID, mapped.id()));
+        assertEquals(noSkill, tickets.ticket(VIEWER, ENTITY_ID, noSkill.id()));
+        assertEquals(unresolvedBeforePublish, tickets.ticket(VIEWER, ENTITY_ID, unresolvedBeforePublish.id()));
+        assertEquals("2", skillMappings.activeRevision(VIEWER, ENTITY_ID).orElseThrow().revision());
+    }
+
+    /** Verifies failed Platform audit writes roll back both revisions and newly captured ticket snapshots. */
+    @Test
+    void rollsBackSkillRevisionAndTicketSnapshotWhenAuditFails() {
+        doThrow(new IllegalStateException("Audit unavailable"))
+                .when(platform).recordAuditEvent(eq(ADMIN), anyString());
+        assertThrows(IllegalStateException.class, () -> skillMappings.publishRevision(ADMIN, ENTITY_ID,
+                "mapping-audit-failure", List.of(mapping("MECHANICAL_FAILURE", requirement("MOTOR", "BASIC")))));
+        assertEquals(0, count("service_skill_mapping_revision"));
+        assertEquals(0, count("service_skill_mapping_request"));
+        assertEquals(0, count("service_skill_mapping_entry"));
+
+        doNothing().when(platform).recordAuditEvent(eq(ADMIN), anyString());
+        skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-ticket-audit", List.of(
+                mapping("MECHANICAL_FAILURE", requirement("MOTOR", "BASIC"))));
+        doThrow(new IllegalStateException("Audit unavailable"))
+                .when(platform).recordAuditEvent(eq(ADMIN), anyString());
+        assertThrows(IllegalStateException.class,
+                () -> tickets.openTicket(ADMIN, ENTITY_ID, ticketRequest("ticket-snapshot-audit-failure")));
+        assertEquals(0, count("service_ticket"));
+        assertEquals(0, count("service_ticket_skill_snapshot"));
+        assertEquals(0, count("service_ticket_skill_snapshot_requirement"));
+    }
+
+    /** Verifies concurrent publications allocate distinct, consecutive revisions under the entity lock. */
+    @Test
+    void serializesConcurrentMappingPublicationsIntoMonotonicRevisions() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<ServiceSkillMappingRevision> first = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent mapping test did not start");
+                }
+                return skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-concurrent-a",
+                        List.of(mapping("MECHANICAL_FAILURE", requirement("SKILL-A", "BASIC"))));
+            });
+            Future<ServiceSkillMappingRevision> second = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent mapping test did not start");
+                }
+                return skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-concurrent-b",
+                        List.of(mapping("MECHANICAL_FAILURE", requirement("SKILL-B", "ADVANCED"))));
+            });
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            Set<String> revisions = Set.of(first.get(30, TimeUnit.SECONDS).revision(),
+                    second.get(30, TimeUnit.SECONDS).revision());
+            assertEquals(Set.of("1", "2"), revisions);
+            assertEquals("2", skillMappings.activeRevision(ADMIN, ENTITY_ID).orElseThrow().revision());
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    /** Verifies ticket opening and mapping publication serialize into one complete old-or-new snapshot. */
+    @Test
+    void serializesTicketOpeningWithConcurrentMappingPublication() throws Exception {
+        skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-before-race",
+                List.of(mapping("MECHANICAL_FAILURE", requirement("SKILL-OLD", "BASIC"))));
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<ServiceTicket> opening = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent ticket test did not start");
+                }
+                return tickets.openTicket(ADMIN, ENTITY_ID, ticketRequest("ticket-mapping-race"));
+            });
+            Future<ServiceSkillMappingRevision> publishing = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent mapping test did not start");
+                }
+                return skillMappings.publishRevision(ADMIN, ENTITY_ID, "mapping-during-race",
+                        List.of(mapping("MECHANICAL_FAILURE", requirement("SKILL-NEW", "ADVANCED"))));
+            });
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            ServiceTicket ticket = opening.get(30, TimeUnit.SECONDS);
+            assertEquals("2", publishing.get(30, TimeUnit.SECONDS).revision());
+            String snapshotRevision = ticket.skillSnapshot().mappingRevision();
+            if ("1".equals(snapshotRevision)) {
+                assertEquals(List.of("SKILL-OLD"), ticket.skillSnapshot().requirements().stream()
+                        .map(ServiceTicketSkillRequirement::skillReference).toList());
+            } else {
+                assertEquals("2", snapshotRevision);
+                assertEquals(List.of("SKILL-NEW"), ticket.skillSnapshot().requirements().stream()
+                        .map(ServiceTicketSkillRequirement::skillReference).toList());
+            }
+            assertEquals(ticket, tickets.ticket(VIEWER, ENTITY_ID, ticket.id()));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+    }
+
     /** Starts Service configuration and its Flyway migrations against the same disposable file database. */
     private void openContext() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
@@ -272,6 +474,7 @@ class ServiceTicketRmaFileAcceptanceTest {
         context.register(ServiceConfiguration.class, TransactionConfiguration.class);
         context.refresh();
         tickets = context.getBean(ServiceTicketService.class);
+        skillMappings = context.getBean(ServiceSkillMappingService.class);
         rmas = context.getBean(ServiceRmaService.class);
     }
 
@@ -294,10 +497,25 @@ class ServiceTicketRmaFileAcceptanceTest {
 
     /** Builds an evidenced ticket command with deterministic UTC business time. */
     private static ServiceTicketOpenRequest ticketRequest(String requestKey) {
-        return new ServiceTicketOpenRequest(requestKey, ASSET_ID, "MECHANICAL_FAILURE",
+        return ticketRequest(requestKey, "MECHANICAL_FAILURE");
+    }
+
+    /** Builds an evidenced ticket command with a selected issue code and deterministic UTC business time. */
+    private static ServiceTicketOpenRequest ticketRequest(String requestKey, String issueCode) {
+        return new ServiceTicketOpenRequest(requestKey, ASSET_ID, issueCode,
                 "Customer reports recurring motor failure", new ServiceSlaPolicy(Duration.ofHours(4)),
                 new BusinessHoursCalendar(ZoneId.of("UTC"), EnumSet.allOf(DayOfWeek.class),
                         LocalTime.of(9, 0), LocalTime.of(17, 0), Set.of()), "SLA-EVIDENCE-365");
+    }
+
+    /** Creates one immutable Service mapping entry for the acceptance tests. */
+    private static ServiceSkillMappingEntry mapping(String issueCode, ServiceTicketSkillRequirement... requirements) {
+        return new ServiceSkillMappingEntry(issueCode, List.of(requirements));
+    }
+
+    /** Creates one validated skill requirement for the acceptance tests. */
+    private static ServiceTicketSkillRequirement requirement(String reference, String minimumLevel) {
+        return new ServiceTicketSkillRequirement(reference, minimumLevel);
     }
 
     /** Builds an idempotent ticket transition with its required explanation. */

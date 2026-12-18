@@ -142,6 +142,8 @@ class InstalledAssetServiceTest {
     @BeforeEach
     void resetFixtures() {
         jdbc.update("DELETE FROM service_ticket_event");
+        jdbc.update("DELETE FROM service_ticket_skill_snapshot_requirement");
+        jdbc.update("DELETE FROM service_ticket_skill_snapshot");
         jdbc.update("DELETE FROM service_ticket_holiday");
         jdbc.update("DELETE FROM service_ticket_working_day");
         jdbc.update("DELETE FROM service_ticket");
