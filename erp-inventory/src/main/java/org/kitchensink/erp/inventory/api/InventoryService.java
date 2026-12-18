@@ -207,6 +207,28 @@ public interface InventoryService {
                        long destinationBinId, BigDecimal quantity, LocalDate date, boolean restockable,
                        String reason);
 
+    /**
+     * Places a quality hold on unreserved, unheld stock of one bin/SKU/batch. {@code batchCode} is the
+     * lot code (LOT), the serial (SERIAL, exactly one base unit) or {@code @BULK}. The hold lowers
+     * availability only; on-hand and FIFO cost are unchanged. {@code holdReference} is the entity-scoped
+     * idempotency key: an exact retry returns the original hold, a changed request is rejected. The
+     * {@code sourceReference} is unique per entity and stock identity. Joins the caller's transaction.
+     */
+    InventoryQualityHold placeQualityHold(Actor actor, long entityId, String holdReference,
+                                          long skuId, long binId, String batchCode,
+                                          BigDecimal quantity, String unitCode,
+                                          String sourceReference, String reason);
+    /**
+     * Releases part or all of the remaining held quantity back to availability. Each partial release uses
+     * its own hold-scoped {@code releaseReference}; an exact retry returns the hold unchanged, a changed
+     * payload is rejected, and cumulative releases cannot exceed the remaining held quantity.
+     */
+    InventoryQualityHold releaseQualityHold(Actor actor, long entityId, long holdId,
+                                            String releaseReference, BigDecimal quantity,
+                                            String unitCode, String sourceReference, String reason);
+    /** Reads a hold with its append-only hold/release events. */
+    InventoryQualityHold qualityHold(Actor actor, long entityId, long holdId);
+
     /** Sets or clears the bin/SKU low-stock threshold. */
     void setReorderPoint(Actor actor, long entityId, long binId, long skuId, BigDecimal threshold);
     /** Searches current stock with available, reserved, transit and reorder quantities. */
