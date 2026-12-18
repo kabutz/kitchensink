@@ -14,6 +14,9 @@ import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.service.config.ServiceConfiguration;
 import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
+import org.kitchensink.erp.payables.config.PayablesConfiguration;
+import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
+import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
 import org.kitchensink.erp.workflow.config.WorkflowConfiguration;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -25,8 +28,8 @@ import org.springframework.context.annotation.Import;
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         QuotationConfiguration.class, SalesConfiguration.class, FulfillmentConfiguration.class,
-        ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class,
-        WorkflowConfiguration.class})
+        ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class, ProcurementConfiguration.class, PayablesConfiguration.class,
+        TreasuryConfiguration.class, WorkflowConfiguration.class})
 public class ShipmentPostingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
     public ShipmentPostingWorkflowTestApplication() {}

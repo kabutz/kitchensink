@@ -5,15 +5,19 @@ package org.kitchensink.erp.workflow.config;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.service.api.ServiceBillableWorkService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.WorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkforcePostingWorkflowServiceImpl;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -63,5 +67,18 @@ public class WorkflowConfiguration {
     public WorkforcePostingWorkflowService workforcePostingWorkflowService(
             PlatformService platform, AccountingService accounting, WorkforceService workforce) {
         return new WorkforcePostingWorkflowServiceImpl(platform, accounting, workforce);
+    }
+
+    /** Creates the executable payment-batch coordinator.
+     * @param jdbc transaction-aware JDBC access for the entity serialization lock
+     * @param platform entity authorization and audit trail
+     * @param payables owner of reservations, payments and reversals
+     * @param treasury owner of executable batch state and results
+     * @return public payment-batch workflow commands
+     */
+    @Bean
+    public WorkflowService workflowService(JdbcTemplate jdbc, PlatformService platform,
+                                           PayablesService payables, TreasuryService treasury) {
+        return new WorkflowServiceImpl(jdbc, platform, payables, treasury);
     }
 }
