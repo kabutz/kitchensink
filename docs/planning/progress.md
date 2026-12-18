@@ -339,3 +339,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - PR #734 corrected the Projects/Workforce contract (approvedBy mapping), blob `85a21b0e…`; published reviews #736 (Core) and #737 (Integration). #731 closable after review leaves; #378 resumes after acceptance.
 - Epics with all children closed (owner may close): #139, #131, #123, #91, #1, #239, #99.
+
+## #732 merged, production-run re-reviews — 2026-12-18 (master 48d4a1b7)
+
+- PR #735 corrected the production-run contract (blob `adb8b338…`: 12-char request key, line bijection). Published #738 (Integration) and #739 (Logistics) as KS-REC-196/197. Finance/Core ACCEPT applies to blob 99f229b3 only. #377 stays blocked pending acceptance; then slices 1a/1b replace it.
+- Ready: core #736, integration #737/#738, logistics #739. Active: manufacturing #733, qa #730.
