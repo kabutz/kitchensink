@@ -755,3 +755,152 @@ evidence and linked disposal correction semantics are resolved, and the
 producer plus required Workflow integration are implemented and integrated,
 all signatures above remain **PROPOSED** and positive-proceeds disposal
 posting remains blocked.
+
+## Append-only correction for Core and Integration REVISE decisions
+
+This addendum responds to the exact-revision Core and Integration decisions on
+the preceding proposal. It is appended without changing or removing the
+earlier record. It supersedes any earlier statement in this file that proposes
+Workflow `V23001` for fixed-asset persistence, or that implies existing direct
+Payables/Receivables credit paths are already guarded by Workflow. Finance and
+Operations decisions on an earlier document blob do not carry forward to this
+revision.
+
+### Workflow migration and verification correction
+
+Workflow `V23001__shipment_cost_posting.sql` is already integrated and
+immutable. The fixed-asset Workflow-owned invoice-posting gate, line-capacity
+and allocation records, and source-to-journal posting evidence require a new,
+append-only Workflow migration `V23002` in
+`erp-workflow/src/main/resources/META-INF/kitchensink/workflow/db/migration/`.
+Do not edit, reuse, or claim `V23001` for this work. `V23002` and its schema
+remain proposed; this decision does not create or apply a migration.
+
+Core's registration and upgrade verification must retain the canonical
+validated, out-of-order Flyway policy and Workflow migration location. Extend
+the registration coverage to discover and apply both `V23001` and `V23002`,
+verify a fresh database and an upgrade from a populated database already at
+Demo Data `V25001`, preserve the pre-existing migration history and checksums,
+and compare the resulting Workflow schemas. Include the relevant proposed
+`V05005` Accounting and `V19002` Assets migrations in the integrated migration
+set; do not use `repair`, rewrite an applied migration, or suppress validation.
+These are acceptance requirements, not completed verification results.
+
+### Transaction, isolation, and lock order
+
+Every fixed-asset allocation command must execute in one database transaction
+at `READ_COMMITTED`, with child Payables, Accounting, and Assets calls joining
+that transaction (no independent `REQUIRES_NEW`). Use persisted, entity-scoped
+Workflow rows as database serialization points, not JVM locks: create/find
+the unique invoice gate `(entityId, invoiceId)` and lock it with
+`SELECT ... FOR UPDATE`; then create/find and lock the unique line-capacity
+row `(entityId, invoiceId, lineNumber)` the same way. Only after both locks
+are held may Workflow re-read the invoice and line through Payables' public
+contract and sum committed allocations. The locked capacity row serializes
+all Workflow writers for that aggregate; its unique key and the per-asset
+unique identity protect concurrent creation and exact replay. Do not rely on
+an aggregate query, a process-local lock, or predicate/gap-lock behavior to
+prevent over-allocation.
+
+The required lock order for this command is:
+
+1. Workflow invoice-posting gate `(entityId, invoiceId)`.
+2. Workflow AP-line capacity `(entityId, invoiceId, lineNumber)`.
+3. Payables' entity and invoice rows, in that order.
+4. Accounting journal/source locks and posting.
+5. Assets source/evidence lock and evidence write.
+
+Keep this order for every path that needs more than one of these locks; do not
+call back to an earlier owner after acquiring a later lock. The direct
+`PayablesService.postInvoice` path does not acquire Workflow's gate or line
+lock. It does lock the Payables entity then invoice row and posts Accounting
+in its transaction. Therefore Workflow must re-read invoice status after its
+gate and line locks. If it sees `POSTED`, it reuses the invoice's existing
+journal evidence and performs only the eligible net reclassification. If it
+sees `APPROVED`, it may call `postInvoice` once. If a concurrent direct post
+wins the Payables row lock after that read, the current Payables command
+rejects the now-`POSTED` invoice; Workflow must let that failure roll back the
+entire transaction, including any capacity or allocation state. A later
+transaction re-reads the committed `POSTED` invoice and can proceed without
+posting AP or tax again. Do not describe the current `postInvoice` command as
+idempotent for `POSTED`: it currently accepts only `APPROVED` invoices.
+
+The line lock, source re-read, Payables call, Accounting post, Assets evidence
+write, and allocation/result persistence must remain within that same
+`READ_COMMITTED` transaction. A rollback, failed mapping/period check, failed
+source re-read, or lock-order conflict must leave no consumed capacity,
+partial journal/evidence, or success result. Add deterministic concurrency
+coverage for competing allocations and a direct `postInvoice` race, including
+rollback and bounded deadlock detection; a direct post that wins may cause the
+Workflow attempt to roll back and be retried, but can never consume allocation
+capacity on its own.
+
+### Credit-path enforcement boundary
+
+The previous “fail closed” language does not mean that Workflow can intercept
+or prevent a direct Payables or Receivables credit: neither owner currently
+calls Workflow, and Workflow's gate/line tables are not those modules' guards.
+Until an owner-approved guard contract is implemented, the proposed safe
+boundary is detection by Workflow before each subsequent allocation,
+capitalization reversal, or disposal-credit/reversal operation. Re-read the
+source through its owning public API; if a posted credit changes or makes
+uncertain the eligible AP-line amount or the linked disposal receivable and
+clearing evidence, reject the Workflow operation without changing allocation,
+asset evidence, or journals. If the owner API cannot establish that state,
+block rather than assume the source is unchanged. This check does not undo or
+retroactively prevent a separately posted credit.
+
+Payables and Finance own reconciliation of an AP credit that affects an
+allocated line; Receivables owns reconciliation of a disposal-receivable
+credit, with Finance and Workflow coordinating any required clearing/journal
+correction. Operations owns any resulting Assets evidence correction. Do not
+silently reduce prior allocations, rewrite posted records, synthesize a
+compensating journal, or claim a global pre-credit guard. A stronger
+pre-posting guard is a separate owner-approved contract and prerequisite.
+
+### Required Workflow wiring
+
+The following is the proposed wiring for any later implementation; this
+decision does not change module code or make the service available:
+
+- Add `erp-assets` as a direct dependency of `erp-workflow/pom.xml` and
+  `requires org.kitchensink.erp.assets` in
+  `erp-workflow/src/main/java/module-info.java`. The Payables Maven dependency
+  and `requires org.kitchensink.erp.payables` are already present at the
+  current baseline; retain them. Keep Accounting, Platform, Payables, and
+  Assets as public-contract dependencies. Do not add a reverse Workflow edge
+  to `erp-assets` or `erp-payables`.
+- Add a public `FixedAssetPostingWorkflowService` contract under
+  `org.kitchensink.erp.workflow.api`, its implementation under
+  `org.kitchensink.erp.workflow.internal`, and a bean in the existing
+  `WorkflowConfiguration` using `PlatformService`, `PayablesService`,
+  `AccountingService`, `AssetService`, and transaction-aware JDBC access as
+  required. Preserve the existing
+  `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`
+  registration for `WorkflowConfiguration`.
+- The root aggregator already includes `erp-workflow`; `erp-app/pom.xml`
+  already depends on it and `erp-app/src/main/java/module-info.java` already
+  requires `org.kitchensink.erp.workflow`. Keep that composition. The
+  canonical `application.properties` already lists the Workflow Flyway
+  location with validation and out-of-order discovery enabled. Boot discovers
+  `WorkflowConfiguration` from the existing auto-configuration registration;
+  do not introduce a duplicate app-side import.
+- Extend the Workflow Surefire JPMS test reads for the new Assets and Payables
+  API use as required (`--add-reads=org.kitchensink.erp.workflow=org.kitchensink.erp.assets`
+  and `--add-reads=org.kitchensink.erp.workflow=org.kitchensink.erp.payables`),
+  retaining existing test reads. Extend
+  `WorkflowServiceRegistrationTest` to assert the new bean and module reads,
+  discover `V23002`, and verify fresh and populated-upgrade schema/history
+  equivalence. Workflow tests must also cover the specified credit detection,
+  lock order, concurrent direct-post race, rollback, and deadlock behavior.
+
+### Exact-revision decisions requested
+
+Core and Integration are asked to record **ACCEPT** or **REVISE** for this
+addendum against the exact document blob in the correction PR and on issue
+#29; cite that blob SHA in each decision. Finance and Operations are also
+asked to confirm their decisions against that same blob because earlier
+acceptances applied only to the earlier revision. Until the affected owners
+accept the exact revision and the separate producer/API prerequisites are
+resolved, the complete proposal remains **PROPOSED**, all proposed contracts
+remain unavailable, and positive-proceeds disposal posting remains blocked.
