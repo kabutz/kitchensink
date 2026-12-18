@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -34,6 +35,7 @@ class ServiceFlywayRegistrationTest {
     private static final String SERVICE_LOCATION = "classpath:META-INF/kitchensink/service/db/migration";
     private static final Set<String> SERVICE_VERSIONS =
             Set.of("16001", "16002", "16003", "16004", "16005", "16006", "16007", "16008", "16009");
+    private static final Pattern SERVICE_VERSION_RANGE = Pattern.compile("16\\d{3}");
 
     @TempDir
     Path temporary;
@@ -117,11 +119,16 @@ class ServiceFlywayRegistrationTest {
                 .load();
     }
 
+    /**
+     * Selects applied migrations in Service's reserved {@code V16xxx} version range. Selecting by
+     * script-name substring wrongly matched other modules' scripts such as
+     * {@code V18008__workforce_service_appointments.sql}; any genuine new Service version still
+     * falls inside the range and is caught by the exact expected-set assertions.
+     */
     private static Map<String, MigrationInfo> serviceMigrations(Flyway flyway) {
         Map<String, MigrationInfo> migrations = new TreeMap<>();
         for (MigrationInfo migration : flyway.info().applied()) {
-            String script = migration.getScript() == null ? "" : migration.getScript().toLowerCase(Locale.ROOT);
-            if (migration.getVersion() != null && script.contains("service") && !script.contains("receivables")) {
+            if (migration.getVersion() != null && SERVICE_VERSION_RANGE.matcher(migration.getVersion().getVersion()).matches()) {
                 migrations.put(migration.getVersion().getVersion(), migration);
             }
         }
