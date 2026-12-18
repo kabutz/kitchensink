@@ -3,12 +3,13 @@
 
 AI-generated educational example. Not production software.
 
-**Status: PROPOSED — no cross-module import is available.** This is the
-corrected Operations proposal for #364, based on integrated source
-`c1f4f541ac0cf8abb8db1cb2f090198af559df22`. Core #591 ACCEPTed the previous
-document blob `f1d4cb4ba7088c96668719427d87090461152c60` at
+**Status: PROPOSED — no Projects/Workforce cost-import workflow is available.**
+This is the corrected Operations proposal for #364, checked against current
+integrated source `6636d03faf1ed8214a277aa14c34f797d38af96c`. Core #591
+accepted the previous document blob
+`f1d4cb4ba7088c96668719427d87090461152c60` at
 `da322b95a298a3b22bebc2bc5fd9f1908d1220ab` within its stated scope;
-Integration #592 REVISEd that same revision because Projects source uniqueness
+Integration #592 revised that same revision because Projects source uniqueness
 does not distinguish overlapping Workforce time-entry and expense-claim IDs.
 This correction addresses that finding; neither prior decision accepts this
 exact revision. Request fresh exact-revision decisions from Core, Integration,
@@ -32,11 +33,14 @@ Projects, and Workforce before treating this contract as accepted.
   and cross-module transaction. Projects and Workforce remain independent;
   no foreign-table access or reverse dependency is allowed.
 
-At this baseline, no `erp-workflow` module is registered (`#207` remains
-blocked), and `#378` remains blocked. Current modules require an `ADMIN` actor
-for source and cost writes; pass the authenticated administrator through both
-public APIs. There is no accepted synthetic integration principal or
-separation-of-duties guarantee.
+The `erp-workflow` module is registered and included in the application's JPMS
+graph, but it has no JPMS dependency on Projects or Workforce and exports no
+cost-source import API. Therefore it does not provide the Projects/Workforce
+orchestration needed by `#378`, which remains blocked pending accepted
+semantics and actual source/coordinator capabilities. Both modules require an
+`ADMIN` actor for source and cost writes; pass the authenticated administrator
+through their public APIs. There is no accepted synthetic integration
+principal or separation-of-duties guarantee.
 
 ## Source kind, identity, and approval evidence
 
@@ -171,7 +175,8 @@ contract is accepted.
 Workforce has no expense correction/reversal producer. Expense corrections
 remain unsupported; do not use a manual Projects correction as Workforce
 evidence. The missing time cost basis, reversal contract, explicit expense
-target path, and Workflow registration are residual gates for `#378`.
+target path, and Projects/Workforce Workflow import path are residual gates
+for `#378`.
 
 ## Replay and transaction contract
 
@@ -187,20 +192,21 @@ same numeric document/line IDs remain distinct. A correction/reversal, once
 supported, has its own source ID and key and links to the original snapshot;
 it never edits or deletes that snapshot.
 
-Once registered and accepted, Workflow must validate approval, entity, target,
-and reversal history through public APIs, call the appropriate Projects
-snapshot command, and persist its relationship/history and audit within one
-shared-database Spring `PROPAGATION_REQUIRED` transaction. No `REQUIRES_NEW`,
+Once an accepted Projects/Workforce Workflow coordinator is implemented, it
+must validate approval, entity, target, and reversal history through public
+APIs, call the appropriate Projects snapshot command, and persist its
+relationship/history and audit within one shared-database Spring
+`PROPAGATION_REQUIRED` transaction. No `REQUIRES_NEW`,
 foreign-table write, or unapproved compensation is permitted. Failure after a
 Projects or Workflow write rolls back those writes and audit together; the
 Workforce approved source remains unchanged. Exact retry after rollback may
 succeed; retry after commit returns the same result. The current Projects and
-Workforce transactions/tests are module-local, and no registered Workflow
-exists to establish this cross-module behavior.
+Workforce transactions/tests are module-local. The registered Workflow module
+does not coordinate these modules or establish this cross-module behavior.
 
 ## Evidence and required future tests
 
-Reviewed at current baseline `c1f4f541ac0cf8abb8db1cb2f090198af559df22`:
+Reviewed at current integrated baseline `6636d03faf1ed8214a277aa14c34f797d38af96c`:
 `V18001__workforce_core.sql` gives time entries and expense claims independent
 identity columns. `V17003__projects_approved_cost_snapshots.sql` and
 `JdbcProjectsService` omit source kind from the source key. The existing
@@ -226,6 +232,7 @@ a new migration, never by editing `V17003`. Also cover missing time cost basis; 
 and concurrent reversal; unsupported expense correction; and injected failure
 after source validation, Projects snapshot, Workflow link, and audit. Verify
 the source remains unchanged, all local writes roll back, exact retry succeeds,
-and persisted snapshots/links reload. Keep `#378` and `#207` blocked until the
-affected owners accept this exact contract and the actual cost producer,
-reversal boundary, target flow, and Workflow are integrated.
+and persisted snapshots/links reload. Keep `#378` blocked until the affected
+owners accept this exact contract and the actual cost producer, reversal
+boundary, target flow, and Projects/Workforce Workflow integration are
+available.
