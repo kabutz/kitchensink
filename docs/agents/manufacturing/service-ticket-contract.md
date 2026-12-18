@@ -564,3 +564,70 @@ This exact blob requires Operations, Core and Integration `ACCEPT` or
 `REVISE` decisions recorded on #398. Until accepted and implemented, #398
 remains blocked for the Service snapshot; the proposal is not an available
 API, and nothing here authorizes a Service-to-Workforce edge.
+
+
+### Correction r2 to the #707 proposal (append-only; supersedes earlier text where it conflicts)
+
+Status: **PROPOSED, revision 2.** It responds to the exact-blob **REVISE**
+decisions on blob `0074c35f32f808b819b51caf1d647a23ed95b55f` by Operations
+(#710), Core (#711) and Integration (#712). The text above is preserved; where it
+conflicts with this correction, this correction governs. No application code,
+migration or API is added, and #398 stays blocked on the Service snapshot until
+this correction is accepted and implemented. Baseline: `origin/master`
+`21e30c2c`.
+
+1. **Skill-reference alphabet (blocking, all three reviews).** The Service
+   `skillReference` is exactly `[A-Z0-9][A-Z0-9_-]{0,39}`: 1–40 characters,
+   **no `.`**. This deliberately mirrors the integrated Workforce rule
+   (`JdbcWorkforceService.reference()`, column `VARCHAR(40)`) and replaces the
+   earlier `[A-Z0-9][A-Z0-9_.-]*`. It is a Service-side validation, not a
+   Workforce change. The `issueCode` classification key keeps its own
+   `[A-Z0-9][A-Z0-9._-]{0,39}` alphabet; the `.` is legitimate there only.
+   Because neither module may depend on the other, Service and Workforce must
+   each carry the same shared test vector (accepted: `A`, `WELD-TIG`,
+   `ELEC_HV`, a 40-character code; rejected: `WELD.TIG`, empty, lowercase,
+   leading `-`/`_`, 41 characters) so the two rules cannot drift silently.
+   Service still cannot verify that Workforce knows a code; an unknown but
+   syntactically valid skill yields an availability failure at booking, not at
+   publication.
+2. **Publish rules, split (Core 1).** `publishRevision` is keyed by the
+   entity-scoped `idempotencyKey`: (a) same key and same entry set returns the
+   original revision unchanged; (b) same key and a different set throws
+   `IllegalArgumentException`; (c) a new key with a set identical to the active
+   revision returns the active revision and creates no new revision; (d) a new
+   key with a different set creates revision *n+1* under the Service entity
+   write lock. The earlier "idempotent on the caller key" sentence is replaced
+   by (a)–(d).
+3. **Audit text (Core 2).** `recordAuditEvent` is not entity-scoped, so the
+   Service audit description for a publish must contain the entity id, the new
+   (or returned) revision and the entry count, not the full row set, and must
+   fit the Platform description limit.
+4. **Pre-migration tickets (Core 3).** `UNRESOLVED` is represented by an
+   **explicit back-filled snapshot header row** (status `UNRESOLVED`, null
+   revision, no requirement rows) written by `V16010` for every existing
+   ticket, and `openTicket` writes a header for every new ticket (also
+   `UNRESOLVED` when the issue code is unmapped or no revision exists). Loading
+   a ticket treats a missing header as `UNRESOLVED` as well, identically, so a
+   partially migrated or hand-inserted row can never be read as bookable.
+5. **Closed level token set (Core 4).** The stored level token set is closed:
+   `BASIC`, `INTERMEDIATE`, `ADVANCED` (today's `WorkforceSkillLevel` names).
+   Adding a Workforce level requires a coordinated revision of this contract
+   and of Workflow's by-name mapping; an unknown stored token is invalid data,
+   not a default.
+6. **Snapshot ordering inside `openTicket` (Integration, Planning).** Under the
+   Service entity write lock, `openTicket` first performs the existing
+   request-key replay check and returns the stored ticket (with its original
+   snapshot) for an exact retry; only a genuinely new ticket reads the active
+   revision and writes its snapshot. A mapping publish racing `openTicket`
+   serializes on the same lock, so a ticket sees either the old or the new
+   revision, never a mix.
+7. **Implementation-issue notes.** The Service implementation issue must also
+   cover: sequencing with the separate `ServiceTicketTransitionGuard` change
+   that touches the same service class; the publish-versus-`openTicket` race
+   test; and a decision that `searchTickets` rows omit the skill snapshot
+   (returning `UNRESOLVED`-agnostic cheap rows, no N+1), with the snapshot
+   returned by `ticket(...)` and `transition(...)` only. This narrows the
+   earlier statement that `searchTickets` returns the snapshot.
+
+Exact-blob re-review of the corrected section is requested from Operations,
+Core and Integration on #398 after merge.
