@@ -242,3 +242,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Round-one reviews worked: #361 got Logistics ACCEPT, Manufacturing/Integration REVISE; #29 got Finance/Core REVISE (stale V05003 migration plan), Operations ACCEPT. Finance corrected both texts (PRs #683, #684), changing the pinned blobs (`finished-receipt-cost-source-proposal.md` → `5553c688…`; `fixed-asset-posting-decision.md` → `fd1cdd86…`).
 - Retargeted unstarted #681 to the new #29 blob; published exact-blob re-reviews #685–#687 (#361: Logistics, Manufacturing, Integration) and #688–#690 (#29: Finance, Core, Operations). No native edge freed; all other blockers re-read unchanged. Earlier decisions are never reused for a new blob.
+
+### Integration handoff reconciliation — 2026-12-18 (master `d9b9d062`)
+
+- Integration merged #691 (#375), #692 (#379) and #694 (#625, non-closing); #693 merged the #396 contract. #361: Manufacturing and Integration ACCEPT blob `5553c688…`; Logistics re-review #685 is the last open decision. #29: Finance/Operations ACCEPT but Core/Integration REVISE `fd1cdd86…` (Workflow migration must be V23002, gate lock-order and direct-path rule, Workflow wiring); #29 had been closed at 12:36Z, so it was reopened to preserve the gate on #30/#31, and Finance resumes the correction.
+- #310 re-promoted: the reporting→projects doc edge that broke `ModuleRegistrationConsistencyTest` is fixed on master. Published #695/#696 (Core, Integration) exact-blob reviews of the #396 contract blob `5810f19d…`. Observed ready: logistics #685, integration #310 plus these two reviews.
