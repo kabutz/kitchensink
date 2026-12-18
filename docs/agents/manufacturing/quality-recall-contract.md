@@ -469,3 +469,99 @@ verification versus its producer supplement; cost-source table) and
 **Integration** (Workflow coordinator, transaction, slice 1b). Record each
 ACCEPT/REVISE on #377. Until they accept it, #377 and its successors stay
 blocked and nothing here is `AVAILABLE`.
+
+## Correction: Inventory references and complete FIFO genealogy — issue #732 (PROPOSED)
+
+Status: **PROPOSED; append-only and docs only.** This correction amends the
+Workflow-orchestrated production-run proposal above, reviewed at blob
+`99f229b35170b15118da0f0402f3670b23868603`. Where it conflicts with that
+proposal, this section governs request-key/reference bounds, per-bin reference
+ordinals and descriptions, complete movement-line selection, and optional
+evidence-port wiring. It adds no application code, API, module edge, migration,
+or posting behavior; all proposed APIs remain unavailable.
+
+### 1. Caller reference bound
+
+`InventoryService.issue` validates its caller-supplied reference through
+`JdbcInventoryService.code()`. The implementation's `CODE` pattern,
+`[A-Z0-9][A-Z0-9_-]{0,19}` (`erp-inventory/src/main/java/org/kitchensink/erp/inventory/internal/JdbcInventoryService.java`,
+`CODE` declaration), accepts 1–20 characters. The separate 1–40-character
+`MOVEMENT_REFERENCE` pattern is for generated references and does not widen
+this caller-reference limit.
+
+Keep the deterministic reference format `MFGI-<requestKey>-<n>`, with `n` the
+1-based ordinal of a bin sorted by bin ID. A run may issue to at most 99 bins;
+its ordinals are the contiguous values `1..k`. Workflow rejects more than 99
+bins before posting any movement. Restrict `requestKey` to 1–12 characters
+matching `[A-Z0-9][A-Z0-9-]*`, and validate it in Workflow before the first
+Inventory call. For `n <= 99`, the longest reference is
+`5 + 12 + 1 + 2 = 20` characters. Reject a 13-character key before calling
+Inventory rather than relying on Inventory to reject the generated reference.
+
+### 2. Complete FIFO movement-line genealogy
+
+Inventory FIFO may allocate one requested component from several batches,
+creating several movement lines for that component. One Manufacturing material
+line may therefore map to multiple Inventory movement lines. For every issue
+movement created by the Workflow run, the selected `(material line, movement
+ID, line number)` tuples must be a bijection with all lines in that
+entity-scoped `InventoryService.movement` snapshot: every created movement is
+represented, every movement line is selected exactly once, and every selection
+resolves to exactly one line. Reject an omitted movement, missing or duplicate
+line, extra selection, or foreign-entity selection. Continue validating the
+material SKU and base unit, and retain the unique `(entity, movement, line)`
+constraint as an additional duplicate-link safeguard.
+Workflow retains every movement ID returned by its `issue` calls and ensures
+the set of IDs represented by the selections equals that set before invoking
+Manufacturing. Manufacturing verifies the complete lines for those IDs through
+the evidence port below.
+
+Workflow's stateless `ProductionIssueEvidence` adapter continues to delegate
+to the public `InventoryService.movement(actor, entityId, movementId)` API and
+to return the authoritative entity-scoped snapshot, not caller-asserted line
+data. It may translate only the movement-not-found result to `Optional.empty()`.
+Manufacturing receives this port as an optional Spring dependency (for example,
+`ObjectProvider<ProductionIssueEvidence>`); if it is absent,
+`recordComponentIssueRun` fails closed with `IllegalStateException` before
+persisting. Under Workflow's outer transaction, any failure also rolls back
+the previously issued movement.
+
+### 3. Contiguous references and deterministic retries
+
+For `k` bins, Workflow issues exactly once per bin in ascending bin-ID order
+with the contiguous reference set `MFGI-<requestKey>-1` through
+`MFGI-<requestKey>-k`; it must not skip or reuse an ordinal. Each call also
+supplies a deterministic description derived from stable request data and the
+bin ordinal. Inventory's exact-retry check includes the bin, date, description,
+and items, so a retry of the same request must produce the same description
+and items as well as the same reference. A changed payload under the same key
+continues to fail rather than being treated as an exact retry.
+
+### 4. Preserved boundaries and required future tests
+
+The accepted design remains unchanged: Workflow is the sole orchestrator; the
+proposed edges are Workflow → Manufacturing and Workflow → Inventory, with no
+Manufacturing → Inventory edge; the Workflow coordinator remains stateless;
+and lock order remains `legal_entity` → Inventory stock rows → Manufacturing
+work-order row. The Finance-approved slice-2 gate is unchanged: finished
+receipt and completion remain blocked until persisted, accepted actual labor
+and overhead cost sources are defined. No zero, standard, or preview cost is
+substituted.
+
+The future slice 1a/1b behavioral tests must cover a 12-character request key
+with ordinal 99 producing a 20-character reference, rejection of a 13-character
+key, a FIFO split across at least two batch movement lines linked to one
+material line, and rejection of incomplete and duplicate line selections.
+Slice 1b also verifies every created movement is represented, contiguous
+per-bin references, and an identical description on an exact retry. These
+tests are requirements for the future implementations; this documentation-only
+correction does not claim them as implemented or run application tests.
+
+### 5. Review request
+
+Request exact-blob re-reviews of this correction on #377 from **Integration**
+(Workflow issue calls, retry descriptions and transaction) and **Logistics**
+(Inventory reference bound and FIFO movement-line evidence). Request Core or
+Finance re-review only if a later change affects their accepted areas. This
+correction remains `PROPOSED`; #377 and its successor slices remain blocked
+until the required decisions and dependencies are resolved.
