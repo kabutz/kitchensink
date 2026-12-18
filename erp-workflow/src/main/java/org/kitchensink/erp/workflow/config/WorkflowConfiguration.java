@@ -5,8 +5,13 @@ package org.kitchensink.erp.workflow.config;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.service.api.ServiceBillableWorkService;
+import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,5 +34,19 @@ public class WorkflowConfiguration {
             JdbcTemplate jdbc, PlatformService platform, FulfillmentService fulfillment,
             AccountingService accounting) {
         return new JdbcShipmentPostingWorkflowService(jdbc, platform, fulfillment, accounting);
+    }
+
+    /** Creates the atomic Service-to-Receivables handoff.
+     * @param platform entity authorization and functional currency
+     * @param pricing invoice-date tax authority
+     * @param receivables invoice creation and posting owner
+     * @param service completed-work and invoice-link owner
+     * @return public Service billing workflow operations
+     */
+    @Bean
+    public ServiceBillingWorkflowService serviceBillingWorkflowService(
+            PlatformService platform, PricingService pricing, ReceivablesService receivables,
+            ServiceBillableWorkService service) {
+        return new ServiceBillingWorkflowServiceImpl(platform, pricing, receivables, service);
     }
 }

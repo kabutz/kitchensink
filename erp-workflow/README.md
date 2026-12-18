@@ -27,5 +27,49 @@ the COGS expense and inventory asset accounts. Journal references are `S` plus u
 Migration `V23001__shipment_cost_posting.sql` is owned by Workflow under
 `META-INF/kitchensink/workflow/db/migration/`. Core issue #207 registers the
 module in the root reactor and canonical application, including discovery of
-this migration and the module's auto-configuration. No additional Workflow
-screens or cross-module orchestration are implied by registration.
+this migration and the module's auto-configuration. The Service invoice
+handoff below is a separate API-only Workflow slice with no additional screen.
+
+## Service invoice handoff
+
+`ServiceBillingWorkflowService.completeAndBillServiceWork` accepts only an
+administrator, a same-entity in-progress Service ticket, and a stable completion
+request. It creates or exactly replays the immutable `ServiceBillableWork`
+source through Service's public API inside the shared transaction, preserving
+the approved customer, bill-to snapshot, invoice date, currency, charge
+dispositions and completed line quantities.
+
+For a chargeable source, Workflow resolves the effective `PricingTaxRule` for
+each explicit category on the Service invoice date, verifies its net/gross
+basis against the authorization, and creates a Receivables `SERVICE` invoice
+with source key `SERVICE:<workId>`. It verifies every resulting quantity,
+amount, tax snapshot and `taxRuleId`, posts the invoice, then asks Service to
+persist the invoice ID and exact Service-line/Receivables-line/tax-rule map.
+All owner calls share one transaction: a closed period, invalid mapping,
+posting failure or link conflict rolls the invoice, journal and Service link
+back together.
+
+If the completed source's total customer charge is zero, Workflow instead
+records a Service-owned `NO_CHARGE` outcome. It creates no Receivables draft,
+tax calculation, invoice, journal or ledger entry. Exact retries read the
+immutable Service outcome; changed invoice IDs, line mappings or outcomes are
+rejected. The Service link is the durable query source; Workflow adds no
+duplicate result table or cross-module SQL query.
+
+`ServiceBillableInvoiceLink` is persisted by Service migration
+`V16009__service_billable_invoice_link.sql`. Receivables adds a typed `SERVICE`
+invoice source and `tax_rule_id` invoice-line snapshot in `V11009`–`V11010`.
+Receivables retains ownership of the invoice, posting and journal; Service
+retains ownership of its source and link; Workflow coordinates only their
+published APIs. No billing UI route, worklog, DSO/DPO report, FX conversion or
+automatic correction workflow is included.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-SERVICE-BILL-01` | `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry` |
+| `WF-SERVICE-BILL-02` zero charge creates no financial document | `ServiceBillingWorkflowTest.recordsNoChargeWithoutCreatingInvoiceOrJournal` |
+| `WF-SERVICE-BILL-03` invoice tax-rule snapshot and line correspondence | `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry`; `ReceivablesServiceTest.createsServiceInvoiceWithStableSourceAndEffectiveTaxRuleId` |
+| `WF-SERVICE-BILL-04` rollback on a closed period or posting failure | `ServiceBillingWorkflowTest.closedFiscalPeriodRollsBackInvoiceAndServiceLink`; `rollsBackInvoiceAndLinkWhenAccountingPostFailsThenRetries` |
+| `WF-SERVICE-BILL-05` concurrent exact requests post once | `ServiceBillingWorkflowTest.concurrentExactBillingRequestsCreateOneInvoice` |
+| `WF-SERVICE-BILL-06` file-H2 persistence reload | `ServiceBillingWorkflowTest.invoiceAndServiceLinkSurviveFileDatabaseReload` |
+| `WF-SERVICE-BILL-07` role/entity boundaries and tax-rule refusal | `ServiceBillingWorkflowTest.deniesViewerAndForeignEntityRequests`, `ServiceBillingWorkflowTest.rejectsMissingInvoiceDateTaxRule` |

@@ -9,5 +9,7 @@ public enum ReceivableInvoiceSourceType {
     /** Manual / milestone / pro forma style invoice. */
     MANUAL,
     /** Draft invoice sourced from subscription billing. */
-    SUBSCRIPTION
+    SUBSCRIPTION,
+    /** Posted from an immutable, verified Service billable-work source by Workflow. */
+    SERVICE
 }

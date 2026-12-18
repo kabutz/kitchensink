@@ -35,6 +35,27 @@ public interface ReceivablesService {
                              String countryCode, List<ManualInvoiceLineRequest> lines);
 
     /**
+     * Creates a draft with the distinct Service source type and stable {@code SERVICE:<workId>} source key.
+     * Workflow must verify the completed Service source and provide its approved lines before calling.
+     *
+     * @param actor administrator creating the invoice draft
+     * @param entityId owning legal entity
+     * @param reference stable invoice reference
+     * @param serviceBillableWorkId immutable Service source identifier
+     * @param crmAccountId approved same-entity customer
+     * @param currency transaction currency, which must match the entity for posting
+     * @param invoiceDate explicit document and tax-rule effective date
+     * @param countryCode approved Service bill-to country snapshot
+     * @param lines chargeable source lines with explicit Pricing tax categories
+     * @return existing or newly created invoice ID for an identical source payload
+     * @throws IllegalArgumentException if the source, customer, amount, tax rule, or idempotent payload is invalid
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createServiceInvoice(Actor actor, long entityId, String reference, long serviceBillableWorkId,
+                              long crmAccountId, String currency, LocalDate invoiceDate,
+                              String countryCode, List<ManualInvoiceLineRequest> lines);
+
+    /**
      * Creates a draft subscription-sourced invoice for a CRM customer. Pricing rules are resolved
      * by entity, category and invoice date; subscription amounts require an exclusive rule. The
      * supplied country code is snapshotted but does not select a country-specific Pricing rule.

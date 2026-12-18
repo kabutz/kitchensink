@@ -207,7 +207,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     orderLine.taxInclusive());
             built.add(new BuiltLine(++lineNumber, request.salesOrderLineNumber(), request.shipmentId(),
                     orderLine.skuId(), orderLine.skuCode(), orderLine.description(), quantity,
-                    orderLine.unitPrice(), orderLine.taxCategory(), orderLine.taxRate(),
+                    orderLine.unitPrice(), orderLine.taxCategory(), null, orderLine.taxRate(),
                     orderLine.taxInclusive(), amounts));
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
@@ -223,6 +223,17 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return createCustomerInvoice(actor, entityId, reference, sourceKey, crmAccountId, currency,
                 invoiceDate, countryCode, requestedLines, ReceivableInvoiceSourceType.MANUAL,
                 false, false);
+    }
+
+    @Override
+    @Transactional
+    public long createServiceInvoice(Actor actor, long entityId, String reference, long serviceBillableWorkId,
+                                    long crmAccountId, String currency, LocalDate invoiceDate,
+                                    String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
+        authorizeWrite(actor, entityId);
+        return createCustomerInvoice(actor, entityId, reference, serviceSourceKey(serviceBillableWorkId),
+                crmAccountId, currency, invoiceDate, countryCode, requestedLines,
+                ReceivableInvoiceSourceType.SERVICE, false, false);
     }
 
     @Override
@@ -252,8 +263,13 @@ public final class JdbcReceivablesService implements ReceivablesService {
                                        boolean exclusiveTaxRequired) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
+        if (proForma && sourceType != ReceivableInvoiceSourceType.MANUAL
+                || sourceType == ReceivableInvoiceSourceType.SALES) {
+            throw new IllegalArgumentException("Manual and Service source types cannot create pro forma invoices.");
+        }
         String ref = code(reference, 40, "invoice reference");
-        String key = code(sourceKey, 60, "invoice source key");
+        String key = sourceType == ReceivableInvoiceSourceType.SERVICE
+                ? serviceSourceKeyFromValue(sourceKey) : code(sourceKey, 60, "invoice source key");
         LocalDate date = requiredDate(invoiceDate, "invoice date");
         String currencyCode = currency(currency);
         String country = country(countryCode);
@@ -305,7 +321,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
             }
             LineAmounts amounts = taxAmounts(quantity, unitPrice, tax.ratePercent(), tax.inclusive());
             built.add(new BuiltLine(++lineNumber, null, null, skuId, skuCode, description, quantity,
-                    unitPrice, taxCategory, tax.ratePercent(), tax.inclusive(), amounts));
+                    unitPrice, taxCategory, tax.id(), tax.ratePercent(), tax.inclusive(), amounts));
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
                 sourceType, null, currencyCode, date, country, built, proForma);
@@ -1755,12 +1771,12 @@ public final class JdbcReceivablesService implements ReceivablesService {
         for (BuiltLine line : lines) {
             jdbc.update("INSERT INTO receivables_invoice_line (entity_id, invoice_id, line_number, "
                             + "sales_order_line_number, shipment_id, sku_id, sku_code, description, quantity, "
-                            + "unit_price, tax_category, tax_rate, tax_inclusive, net_amount, tax_amount, "
+                            + "unit_price, tax_category, tax_rule_id, tax_rate, tax_inclusive, net_amount, tax_amount, "
                             + "gross_amount, credited_quantity) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
                     entityId, invoiceId, line.lineNumber(), line.salesOrderLineNumber(), line.shipmentId(),
                     line.skuId(), line.skuCode(), line.description(), line.quantity(), line.unitPrice(),
-                    line.taxCategory(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
+                    line.taxCategory(), line.taxRuleId(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
                     line.amounts().tax(), line.amounts().gross());
         }
         appendInvoiceHistory(actor, entityId, invoiceId, null, ReceivableInvoiceStatus.DRAFT.name(),
@@ -1787,6 +1803,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                         rs.getBigDecimal("quantity").setScale(6, RoundingMode.UNNECESSARY),
                         rs.getBigDecimal("unit_price").setScale(6, RoundingMode.UNNECESSARY),
                         rs.getString("tax_category"),
+                        (Long) rs.getObject("tax_rule_id"),
                         rs.getBigDecimal("tax_rate").setScale(4, RoundingMode.UNNECESSARY),
                         rs.getBoolean("tax_inclusive"),
                         rs.getBigDecimal("net_amount").setScale(2, RoundingMode.HALF_UP),
@@ -2426,6 +2443,21 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return normalized;
     }
 
+    private String serviceSourceKey(long billableWorkId) {
+        if (billableWorkId < 1) {
+            throw new IllegalArgumentException("Service billable-work source identifier must be positive.");
+        }
+        return "SERVICE:" + billableWorkId;
+    }
+
+    private String serviceSourceKeyFromValue(String sourceKey) {
+        String value = required(sourceKey, 60, "Service invoice source key");
+        if (!value.matches("SERVICE:[1-9][0-9]{0,18}")) {
+            throw new IllegalArgumentException("Service invoice source key must be SERVICE:<positive work ID>.");
+        }
+        return value;
+    }
+
     private String currency(String value) {
         String normalized = required(value, 3, "currency").toUpperCase(Locale.ROOT);
         if (!normalized.matches("[A-Z]{3}")) {
@@ -2518,7 +2550,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
     private record BuiltLine(int lineNumber, Integer salesOrderLineNumber, Long shipmentId, Long skuId,
                              String skuCode, String description, BigDecimal quantity, BigDecimal unitPrice,
-                             String taxCategory, BigDecimal taxRate, boolean taxInclusive,
+                             String taxCategory, Long taxRuleId, BigDecimal taxRate, boolean taxInclusive,
                              LineAmounts amounts) {}
 
     private record BuiltCreditLine(int lineNumber, int invoiceLineNumber, Long skuId, String skuCode,

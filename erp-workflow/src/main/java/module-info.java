@@ -6,6 +6,9 @@ module org.kitchensink.erp.workflow {
     requires org.kitchensink.erp.platform;
     requires org.kitchensink.erp.fulfillment;
     requires org.kitchensink.erp.accounting;
+    requires org.kitchensink.erp.pricing;
+    requires transitive org.kitchensink.erp.receivables;
+    requires transitive org.kitchensink.erp.service;
     requires spring.beans;
     requires spring.context;
     requires spring.core;

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
@@ -67,12 +68,15 @@ class ReceivablesSubscriptionMigrationUpgradeTest {
         int sourceMigrationCount = source.info().applied().length;
 
         Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        List<String> pendingVersions = Arrays.stream(upgrade.info().pending())
+                .map(info -> info.getVersion().toString()).toList();
+        assertEquals(List.of("11008", "11009", "11010"), pendingVersions);
         assertEquals(1, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
 
         assertEquals(0, upgrade.info().pending().length);
-        assertEquals(sourceMigrationCount + 1, upgrade.info().applied().length);
+        assertEquals(sourceMigrationCount + pendingVersions.size(), upgrade.info().applied().length);
         assertEquals(legacyInvoices, legacyInvoices(jdbc, entityId));
 
         long subscriptionInvoiceId = insertInvoice(jdbc, entityId, "AR-UPGRADE-SUBSCRIPTION",

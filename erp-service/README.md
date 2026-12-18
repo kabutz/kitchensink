@@ -20,7 +20,7 @@ This module contains evidence-backed installed assets, diagnostic tickets, Servi
 - `V16003` persists entity-scoped tickets, SLA/calendar snapshots, holiday/weekday rows and append-only event/note history. Asset and ticket writes share the `V16002` per-entity lock; ticket creation and event retries are idempotent and audit-transactional.
 - State commands include `OPEN`, `IN_PROGRESS`, `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS`, evidence-guarded `COMPLETED_WITH_PARTS` and terminal `CANCELLED`; waiting does not reserve stock. Parts completion requires the dedicated Service billable-work source operation and never uses a generic transition. No Fulfillment, Manufacturing or accounting effect is performed.
 - `/service/tickets` provides bounded search/open forms; `/service/tickets/{id}` displays warranty/SLA snapshots, current business-time status, history, notes and allowed generic administrator transitions. Billing authorization and source APIs remain service-only with no web route.
-- The ticket/source contract is documented in `docs/agents/manufacturing/service-ticket-contract.md`; Finance/Integration accepted the invoice boundary, while Receivables/Workflow implementation remains outstanding.
+- The ticket/source contract is documented in `docs/agents/manufacturing/service-ticket-contract.md`; Finance/Integration accepted the invoice boundary, implemented by the Workflow/Receivables handoff described below.
 
 ## Non-persisting estimate preview (`SRV-ESTIMATE-01`–`SRV-ESTIMATE-03`)
 
@@ -212,9 +212,7 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
   composite entity/ticket constraints, and the parts-completion state. Service
   records no invoice, tax result, payment, receivable or journal, and adds no
   Workflow/Receivables dependency or HTTP route. The evidence is an operator
-  assertion, not independent proof of repair; invoice conversion, tax
-  selection, correction and cross-module rollback remain Finance/Workflow
-  work.
+  assertion, not independent proof of repair.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -224,6 +222,28 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 | SRV-BILL-04 audit rollback and recovery | `rollsBackAuthorizationAndCompletionWhenAuditFailsThenRecovers` |
 | SRV-BILL-05 actual part issue-line quantity bound | `rejectsUnmatchedIssuedPartQuantityWithoutCompletingTicket` |
 | SRV-BILL-06 concurrent exact completion retry and file-backed reload | `serializesConcurrentExactBillableWorkCompletionRetries`, `recordsImmutableChargeableWorkAndRetriesWithoutDuplicatingCompletion` |
+
+## Workflow billing link (`SRV-BILL-07`–`SRV-BILL-08`)
+
+- `ServiceBillableWorkService.linkInvoice` records one immutable link from a
+  same-entity completed-work source to the already-posted Receivables invoice
+  and preserves every chargeable Service-line / Receivables-line / tax-rule
+  correspondence. `invoiceLink` reads that evidence through Service's public
+  API; Service does not query Receivables tables or verify the foreign invoice.
+- `recordNoCharge` persists an explicit `NO_CHARGE` outcome only when every
+  completed-work extension is zero. It records no invoice ID or invoice lines.
+  Exact link/no-charge retries return their saved result; changed invoice IDs,
+  line mappings, source keys or outcome re-use fail closed.
+- `V16009__service_billable_invoice_link.sql` owns the append-only Service link
+  and line-correspondence tables. The migration stores only the foreign
+  Receivables invoice ID and tax-rule IDs; it adds no Service dependency on
+  Receivables, no update/delete command, and no UI route.
+
+| Rule | Test evidence |
+| --- | --- |
+| SRV-BILL-07 immutable invoice link and exact line/tax mapping | `recordsImmutableChargeableWorkAndRetriesWithoutDuplicatingCompletion` |
+| SRV-BILL-08 explicit no-charge result and changed-outcome rejection | `recordsCoveredWorkAsNoChargeWithoutInventoryEffects` |
+| Cross-module post/link rollback and persistence | Workflow `ServiceBillingWorkflowTest.rollsBackInvoiceAndLinkWhenAccountingPostFailsThenRetries`, `invoiceAndServiceLinkSurviveFileDatabaseReload` |
 
 ## Non-persisting technician dispatch eligibility preview (`SRV-DISPATCH-01`–`SRV-DISPATCH-03`)
 
@@ -244,4 +264,4 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 
 ## Blocked integrations
 
-Authoritative technician roster/skill management and persisted dispatch, repair work orders, persisted estimates, end-to-end customer-approval workflows and invoice conversion remain unimplemented. The dispatch and estimate previews do not replace these workflows. Service now persists an authorization and completed-work source, but invoice/tax conversion remains a Finance/Workflow responsibility. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket, maintenance and RMA pages, while no ticket-parts or billing route is claimed.
+Authoritative technician roster/skill management and persisted dispatch, repair work orders, persisted estimates, and correction workflows remain unimplemented. The dispatch and estimate previews do not replace these workflows. Service billing stays API-only: Workflow coordinates Receivables invoice creation/posting and records the immutable source-to-invoice or no-charge outcome through Service's public link API. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket, maintenance and RMA pages, while no ticket-parts or billing route is claimed.

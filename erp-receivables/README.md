@@ -44,6 +44,29 @@ Print layout: `/receivables/invoices/{id}/print` (read-only, print CSS).
 Operator: Create pro forma on `/receivables`; detail badge + Convert; Post hidden
 while pro forma.
 
+## Service-source invoices
+
+`ReceivablesService.createServiceInvoice` creates a manual-form invoice draft
+with the distinct `SERVICE` source type and the stable `SERVICE:<workId>` key.
+Workflow is responsible for validating the completed Service source, approved
+charge lines, same-entity customer, and Service-owned source-to-invoice link;
+Receivables owns invoice identity, tax calculation, posting, open balance and
+the accounting journal. Receivables has no dependency on Service and does not
+read Service tables.
+
+The invoice date selects the current effective Pricing tax rule for each
+explicit Service tax category. `ReceivableInvoiceLine.taxRuleId` snapshots the
+resolved rule ID alongside category, rate, inclusive treatment, net, tax and
+gross values. Service-source retries remain idempotent on entity/source key and
+the normalized invoice payload. These changes do not infer a rate, customer,
+bill-to address or source key in Receivables.
+
+| Rule | Test evidence |
+| --- | --- |
+| AR-SERVICE-01 distinct `SERVICE` type/key and exact retry | `ReceivablesServiceTest.createsServiceInvoiceWithStableSourceAndEffectiveTaxRuleId` |
+| AR-SERVICE-02 invoice-date tax-rule ID and amount snapshot | `ReceivablesServiceTest.createsServiceInvoiceWithStableSourceAndEffectiveTaxRuleId`; Workflow `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry` |
+| AR-SERVICE-03 posting remains owned by Receivables and Accounting | Workflow `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry` |
+
 ## Functional-currency posting boundary
 
 New invoice postings and payment receipts must use the legal entity's
@@ -227,5 +250,7 @@ local teaching identities, not production authentication.
 - `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints
 - `V11005__receivables_refund_idempotency.sql` — entity-unique refund references and retry payloads
 - `V11006__receivables_payment_allocation_references.sql` — entity-unique payment allocation events
-- `V11007__receivables_allocated_payment_refunds.sql` — append-only allocated payment refund links
+- `V11007__receivables_allocated_payment_refunds.sql` — refund references retain exact allocation evidence
 - `V11008__receivables_subscription_invoice_source.sql` — additive `SUBSCRIPTION` invoice source type
+- `V11009__receivables_service_source.sql` — add the Service invoice source type without removing `SUBSCRIPTION`
+- `V11010__receivables_tax_rule_snapshot.sql` — preserve Pricing rule IDs on invoice lines

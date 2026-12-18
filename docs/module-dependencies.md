@@ -30,7 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| workflow | foundation, platform, fulfillment, accounting |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
@@ -80,7 +80,7 @@ posting and packaged-acceptance requirements are tracked in
 `docs/agents/operations/status.md`. Subscriptions owns immutable entity-scoped service plans,
 CRM-linked contracts, effective-dated rate snapshots, usage, lifecycle history
 and non-posting renewal previews. These previews do not create receivables or
-journals; Workflow and Receivables own any future invoice/posting integration.
+journals; Workflow and Receivables own future Subscription invoice/posting integration.
 Storefront reads Catalog, CRM and Inventory through their public APIs and uses
 Pricing for authoritative quote calculations. It currently has no Sales edge:
 approved simulations remain pending and create neither Sales orders nor
@@ -88,7 +88,9 @@ Inventory reservations until Workflow owns checkout orchestration.
 Service records installed-asset lineage, tickets, maintenance plans, RMAs and
 ticket-linked parts through Service-owned tables and public module APIs; it
 delegates physical stock issues to Inventory and does not write Inventory
-tables directly.
+tables directly. Service also exposes completed billable work and owns the
+immutable invoice/no-charge link created by Workflow; it does not depend on
+Receivables or create invoices itself.
 Third-party JPMS edges are omitted from this first-party graph.
 
 ## Registered Quality module
@@ -110,10 +112,12 @@ queries without owning migrations or depending on Workflow.
 ## Registered Workflow module
 
 Core registers the standalone Workflow module and application composition for
-the implemented shipment-posting slice. Its configuration is discovered from
+the implemented shipment-posting and Service-billing slices. Its configuration is discovered from
 `AutoConfiguration.imports`; the public API is exported by the named module,
 and the app includes the Workflow JPMS dependency and `V23001` Flyway location.
-The direct edges are Foundation, Platform, Fulfillment and Accounting only.
+The shipment workflow consumes Fulfillment effects and Accounting journals;
+the Service workflow consumes Service, Pricing and Receivables public APIs.
+Only owner-specific module migrations are discovered by their own modules.
 The accepted contract and current slice are recorded in
 `docs/agents/integration/workflow-shipment-posting-contract.md`; other
 cross-module workflows remain separate, unimplemented work packages.

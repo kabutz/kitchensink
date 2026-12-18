@@ -11,15 +11,18 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.AddressType;
@@ -29,6 +32,7 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryMovementLine;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.service.api.ServiceBillableWork;
+import org.kitchensink.erp.service.api.ServiceBillableInvoiceLink;
 import org.kitchensink.erp.service.api.ServiceBillableWorkRequest;
 import org.kitchensink.erp.service.api.ServiceBillableWorkService;
 import org.kitchensink.erp.service.api.ServiceChargeAuthorization;
@@ -83,6 +87,15 @@ public class JdbcServiceBillingEvidenceService
             new java.math.BigDecimal(rs.getString("extended_amount")),
             nullableLong(rs, "service_part_consumption_id"), nullableLong(rs, "inventory_movement_id"),
             nullableInteger(rs, "movement_line_number"));
+    private static final RowMapper<InvoiceLinkRow> INVOICE_LINK_ROW = (rs, row) -> new InvoiceLinkRow(
+            rs.getLong("entity_id"), rs.getLong("billable_work_id"), rs.getLong("id"),
+            rs.getString("source_key"), ServiceBillableInvoiceLink.Outcome.valueOf(rs.getString("outcome")),
+            nullableLong(rs, "receivable_invoice_id"), rs.getString("currency"),
+            rs.getDate("invoice_date").toLocalDate(), rs.getString("linked_by"),
+            rs.getTimestamp("linked_at").toInstant());
+    private static final RowMapper<ServiceBillableInvoiceLink.Line> INVOICE_LINK_LINE_ROW = (rs, row) ->
+            new ServiceBillableInvoiceLink.Line(rs.getInt("service_line_number"),
+                    rs.getInt("receivable_line_number"), rs.getLong("tax_rule_id"));
 
     private final JdbcTemplate jdbc;
     private final ServiceEntityWriteLock entityWriteLock;
@@ -233,6 +246,81 @@ public class JdbcServiceBillingEvidenceService
         requireRead(actor, entityId);
         requirePositive(billableWorkId, "Service billable-work source");
         return assembleWork(actor, findWorkRow(entityId, billableWorkId));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceBillableInvoiceLink linkInvoice(Actor actor, long entityId, long billableWorkId,
+                                                 long invoiceId, String sourceKey,
+                                                 List<ServiceBillableInvoiceLink.Line> lines) {
+        Objects.requireNonNull(lines, "lines");
+        requireWrite(actor, entityId);
+        requirePositive(billableWorkId, "Service billable-work source");
+        requirePositive(invoiceId, "Receivables invoice");
+        entityWriteLock.lock(entityId);
+        ServiceBillableWork work = assembleWork(actor, findWorkRow(entityId, billableWorkId));
+        validateSourceKey(work, sourceKey);
+        List<ServiceBillableInvoiceLink.Line> orderedLines = lines.stream()
+                .map(line -> Objects.requireNonNull(line, "line"))
+                .sorted(Comparator.comparingInt(ServiceBillableInvoiceLink.Line::serviceLineNumber)).toList();
+        validateInvoiceLines(work, orderedLines);
+
+        InvoiceLinkRow existing = findInvoiceLinkRow(entityId, billableWorkId);
+        if (existing != null) {
+            ServiceBillableInvoiceLink link = assembleInvoiceLink(existing);
+            if (link.outcome() != ServiceBillableInvoiceLink.Outcome.INVOICED
+                    || link.invoiceId() != invoiceId || !link.sourceKey().equals(sourceKey)
+                    || !link.lines().equals(orderedLines)) {
+                throw new IllegalArgumentException("Service work already has a different Receivables link.");
+            }
+            return link;
+        }
+
+        long linkId = insertInvoiceLink(actor, work, sourceKey, ServiceBillableInvoiceLink.Outcome.INVOICED,
+                invoiceId);
+        insertInvoiceLinkLines(entityId, linkId, invoiceId, orderedLines);
+        platform.recordAuditEvent(actor, "Linked Service billable work " + billableWorkId
+                + " to Receivables invoice " + invoiceId);
+        return assembleInvoiceLink(findInvoiceLinkRow(entityId, billableWorkId));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceBillableInvoiceLink recordNoCharge(Actor actor, long entityId, long billableWorkId,
+                                                      String sourceKey) {
+        requireWrite(actor, entityId);
+        requirePositive(billableWorkId, "Service billable-work source");
+        entityWriteLock.lock(entityId);
+        ServiceBillableWork work = assembleWork(actor, findWorkRow(entityId, billableWorkId));
+        validateSourceKey(work, sourceKey);
+        if (work.lines().stream().anyMatch(line -> line.extendedAmount().signum() != 0)) {
+            throw new IllegalArgumentException("A Service source with a nonzero extension cannot be recorded as no-charge.");
+        }
+
+        InvoiceLinkRow existing = findInvoiceLinkRow(entityId, billableWorkId);
+        if (existing != null) {
+            ServiceBillableInvoiceLink link = assembleInvoiceLink(existing);
+            if (link.outcome() != ServiceBillableInvoiceLink.Outcome.NO_CHARGE
+                    || !link.sourceKey().equals(sourceKey)) {
+                throw new IllegalArgumentException("Service work already has a different billing outcome.");
+            }
+            return link;
+        }
+
+        insertInvoiceLink(actor, work, sourceKey, ServiceBillableInvoiceLink.Outcome.NO_CHARGE, null);
+        platform.recordAuditEvent(actor, "Recorded no-charge Service billable work " + billableWorkId);
+        return assembleInvoiceLink(findInvoiceLinkRow(entityId, billableWorkId));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ServiceBillableInvoiceLink> invoiceLink(Actor actor, long entityId, long billableWorkId) {
+        requireRead(actor, entityId);
+        requirePositive(billableWorkId, "Service billable-work source");
+        return Optional.ofNullable(findInvoiceLinkRow(entityId, billableWorkId)).map(this::assembleInvoiceLink);
     }
 
     private ServiceChargeAuthorization.BillTo billingAddress(Actor actor, long entityId, ServiceTicket ticket,
@@ -443,6 +531,72 @@ public class JdbcServiceBillingEvidenceService
                 .orElseThrow(() -> new IllegalArgumentException("Service billable-work source not found."));
     }
 
+    private void validateSourceKey(ServiceBillableWork work, String sourceKey) {
+        if (sourceKey == null || !work.sourceKey().equals(sourceKey)) {
+            throw new IllegalArgumentException("Service billing source key does not match the immutable work source.");
+        }
+    }
+
+    private void validateInvoiceLines(ServiceBillableWork work, List<ServiceBillableInvoiceLink.Line> lines) {
+        Map<Integer, ServiceChargeAuthorizationRequest.Line> authorizationLines = new HashMap<>();
+        work.authorization().lines().forEach(line -> authorizationLines.put(line.lineNumber(), line));
+        Set<Integer> expectedServiceLines = new HashSet<>();
+        for (ServiceBillableWork.Line line : work.lines()) {
+            ServiceChargeAuthorizationRequest.Line authorizationLine =
+                    authorizationLines.get(line.authorizationLineNumber());
+            if (authorizationLine == null) {
+                throw new IllegalStateException("Service work references a missing authorization line.");
+            }
+            if (authorizationLine.disposition() == ServiceChargeAuthorizationRequest.Disposition.CHARGEABLE) {
+                expectedServiceLines.add(line.lineNumber());
+            }
+        }
+        if (expectedServiceLines.isEmpty()
+                || work.lines().stream().noneMatch(line -> line.extendedAmount().signum() > 0)
+                || lines.size() != expectedServiceLines.size()
+                || lines.stream().anyMatch(line -> !expectedServiceLines.remove(line.serviceLineNumber()))
+                || !expectedServiceLines.isEmpty()) {
+            throw new IllegalArgumentException("Service invoice lines must match every charged work line exactly once.");
+        }
+    }
+
+    private long insertInvoiceLink(Actor actor, ServiceBillableWork work, String sourceKey,
+                                   ServiceBillableInvoiceLink.Outcome outcome, Long invoiceId) {
+        return insertGenerated("INSERT INTO service_billable_invoice_link (entity_id, billable_work_id, "
+                        + "source_key, outcome, receivable_invoice_id, currency, invoice_date, linked_by, linked_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                work.entityId(), work.id(), sourceKey, outcome.name(), invoiceId, work.authorization().currency(),
+                Date.valueOf(work.invoiceDate()), actor.id(), Timestamp.from(clock.instant()));
+    }
+
+    private void insertInvoiceLinkLines(long entityId, long linkId, long invoiceId,
+                                        List<ServiceBillableInvoiceLink.Line> lines) {
+        for (ServiceBillableInvoiceLink.Line line : lines) {
+            jdbc.update("INSERT INTO service_billable_invoice_line_link (entity_id, link_id, "
+                            + "receivable_invoice_id, service_line_number, receivable_line_number, tax_rule_id) "
+                            + "VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, linkId, invoiceId, line.serviceLineNumber(), line.receivableInvoiceLineNumber(),
+                    line.taxRuleId());
+        }
+    }
+
+    private InvoiceLinkRow findInvoiceLinkRow(long entityId, long billableWorkId) {
+        return jdbc.query("SELECT entity_id, id, billable_work_id, source_key, outcome, receivable_invoice_id, "
+                        + "currency, invoice_date, linked_by, linked_at FROM service_billable_invoice_link "
+                        + "WHERE entity_id = ? AND billable_work_id = ?",
+                INVOICE_LINK_ROW, entityId, billableWorkId).stream().findFirst().orElse(null);
+    }
+
+    private ServiceBillableInvoiceLink assembleInvoiceLink(InvoiceLinkRow row) {
+        List<ServiceBillableInvoiceLink.Line> lines = jdbc.query("SELECT service_line_number, "
+                        + "receivable_line_number, tax_rule_id FROM service_billable_invoice_line_link "
+                        + "WHERE entity_id = ? AND link_id = ? ORDER BY service_line_number",
+                INVOICE_LINK_LINE_ROW, row.entityId(), row.id());
+        return new ServiceBillableInvoiceLink(row.entityId(), row.billableWorkId(), row.sourceKey(),
+                row.outcome(), row.invoiceId(), row.currency(), row.invoiceDate(), row.linkedAt(), row.linkedBy(),
+                lines);
+    }
+
     private Long findId(String sql, Object... args) {
         return jdbc.query(sql, (rs, row) -> rs.getLong("id"), args).stream().findFirst().orElse(null);
     }
@@ -616,4 +770,8 @@ public class JdbcServiceBillingEvidenceService
     private record PendingLine(int lineNumber, ServiceChargeAuthorizationRequest.Line authorizationLine,
                                java.math.BigDecimal actualQuantity, java.math.BigDecimal extendedAmount,
                                Long consumptionId, Long movementId, Integer movementLineNumber) {}
+
+    private record InvoiceLinkRow(long entityId, long billableWorkId, long id, String sourceKey,
+                                  ServiceBillableInvoiceLink.Outcome outcome, Long invoiceId, String currency,
+                                  LocalDate invoiceDate, String linkedBy, Instant linkedAt) {}
 }
