@@ -674,3 +674,119 @@ owners accept this clarified boundary and the required producer/runtime work is
 integrated, the proposal remains **PROPOSED**, no WIP operation may be presented
 as posted or final, and #361/#377 remain gated. This documentation-only review
 correction did not run application tests.
+
+## Append-only correction: mixed production/return stream and WIP-link race (#361)
+
+This correction responds to Manufacturing review #670 and Integration review
+#671 of proposal blob `0dafa174c4a00b8cff38548921fa028119214dc6`, verified at
+`origin/master` `c538e8f`. It resolves Finance's proposed source-line cost
+boundary and WIP-link ordering without changing the prior review history or
+making any API available. It supersedes earlier statements in this proposal
+that a WIP-linked source line must be exclusively `PRODUCTION` or `RETURN`,
+that the opposite disposition is rejected while quantity remains, and the
+exclusive-mode result in example 019. Inventory remains the sole authority for
+the source-line disposition state; Workflow remains the owner of the persisted
+WIP event and cross-module transaction.
+
+### Mixed WIP-linked source-line dispositions
+
+Finance proposes that a WIP-linked issue line may fund both accepted production
+allocations and returns of unused material. One Inventory-owned cumulative
+quantity and source-cost stream must govern all production allocations and
+WIP-linked returns for `(entityId, issueMovementId, issueLineNumber)`; there is
+no exclusive mode bit and no independently spendable production or return
+counter. The sum of committed production and WIP-return quantities cannot
+exceed the original issue-line quantity.
+
+Under the same Inventory source-line lock, each new event uses the total
+quantity committed by both event types before it:
+`A(q) = HALF_UP(extendedCost × q ÷ sourceLineQuantity, 2)` and
+`eventCost = A(cumulativeQuantityAfter) - A(cumulativeQuantityBefore)`. Persist
+the committed event order, quantity and allocated cents with its stable event
+identity. An exact retry returns its saved result without advancing the stream;
+a changed retry rejects. A concurrent production allocation and WIP-linked
+return serialize through this same state, so neither the quantity nor allocated
+cents can be spent twice.
+
+Both restockable and non-restockable WIP-linked returns advance the shared
+quantity and source-cost stream. A restockable return receives its calculated
+increment as physical Inventory value and credits WIP by that amount. A
+non-restockable return still has zero physical return value, but its source-cost
+increment is included once in the accepted scrap disposition; zero physical
+value does not erase the source cost. Production allocations use their
+calculated increment in the accepted good-output, scrap and remaining-WIP
+allocation. Any unreported quantity and its residual cents remain in WIP.
+Ordinary returns for issue lines that have no WIP link retain Inventory's
+existing return-only cumulative calculation and behavior.
+
+The mixed-use rounding example is deterministic. For `5 EA / EUR 50.00`, a
+production allocation of `4 EA` receives `EUR 40.00`; a later restockable return
+of the unused `1 EA` receives `EUR 10.00`, and total disposition is exactly
+`EUR 50.00`. If the return commits first, it receives `EUR 10.00` and the later
+four-unit production allocation receives `EUR 40.00`. For `2 EA / EUR 0.01`,
+whichever one-unit event commits first receives `EUR 0.01` because
+`A(1)=EUR 0.01`; the other one-unit event receives `EUR 0.00` because
+`A(2)-A(1)=EUR 0.00`. Reversing event order changes which event receives the
+cent, not the total. The zero-cent increment is the exact result of allocating
+the source's rounded cents once, not a zero-cost substitute for missing cost
+evidence. Persisted order is therefore part of the immutable source allocation
+evidence.
+
+### WIP-link establishment and ordinary-return serialization
+
+Workflow owns and persists the WIP source event; Inventory owns the source-line
+lock, its WIP-link/disposition gate, and physical returns. Workflow must
+establish the exact WIP link through an Inventory-owned operation that acquires
+the same source-line lock used by ordinary `receiveReturn` and by the shared
+disposition stream. The Workflow event, Inventory link state and any first
+disposition must participate in the same transaction. Inventory validates the
+link through the proposed `InventoryWipSourceVerifier`; caller-controlled
+references, source types and memo text are never proof of a WIP link.
+
+Before accepting a WIP link for an existing issue line, Inventory checks under
+that lock whether any ordinary return has already committed against the line.
+If one exists, reject the link and roll back the Workflow event; do not import
+or independently combine the ordinary return-only cents into the WIP stream.
+This makes late linkage safe without requiring that every future WIP link be
+created with the original issue. If Workflow obtains the lock first, it records
+the link atomically and later ordinary returns are classified as WIP-linked
+and rejected by the ordinary public `receiveReturn` path. Only an authorized
+WIP-specific return command may then return unused quantity through the shared
+stream. If an ordinary return obtains the lock and commits first, subsequent
+WIP-link establishment rejects. A concurrent race must never commit both an
+ordinary return and a WIP link for the same source line.
+
+The ordinary `receiveReturn` service and `/inventory/returns` route must
+classify the source line under the shared lock before looking up a saved return
+by reference, including on an exact retry. A WIP-linked source cannot bypass
+the gate through the ordinary service or HTTP route. Preserve the existing
+proposed verifier-before-retry rule, entity isolation, deterministic order for
+multiple line locks, and atomic rollback of the Workflow event, Inventory link
+and physical effect, Manufacturing snapshot, WIP update, Accounting journal,
+provenance and audit.
+
+### Required correction regressions and remaining approvals
+
+Future regression evidence must cover both `5 EA / EUR 50.00` mixed-use orders
+and both one-unit orders for `2 EA / EUR 0.01`; prove total allocated quantity
+and cents never exceed the issue source, exact retries do not advance either,
+and the persisted order determines the cent assignment. Concurrent production
+and authorized WIP-return requests must serialize through the same stream.
+Also test a committed ordinary return followed by a rejected WIP-link attempt,
+and a deterministic race between ordinary service/HTTP returns and WIP-link
+establishment: if the return commits first, the link fails; if the link commits
+first, ordinary return rejects before its saved-result lookup. Assert that
+rejected link, return or allocation leaves no partial movement, stock layer,
+WIP state, journal or audit event, and that ordinary return behavior remains
+unchanged for positively verified unlinked lines.
+
+Finance proposes allowing mixed production and unused-material returns with
+this single source-cost stream. Manufacturing must accept the production/run
+allocation genealogy and partial-return semantics; Logistics/Inventory must
+accept the shared Inventory-owned state and lock; Integration/Workflow must
+accept link establishment, event authorization and transaction ordering; Core
+must accept any required composition wiring. Until these owners accept this
+exact correction and the required producer/runtime work is integrated, all
+signatures and behavior remain **PROPOSED**, not `AVAILABLE`, and #361/#377
+remain gated. These are future acceptance tests; no application tests or
+posting implementation are claimed here.
