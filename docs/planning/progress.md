@@ -289,3 +289,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Operations (#710), Core (#711), Integration (#712) all REVISE blob `0074c35f…`: Service `skillReference` allows `.` but Workforce `reference()` rejects it; Core adds idempotency, audit-scope, pre-migration and snapshot-order clarifications. Reactivated #707 (status:ready) for Manufacturing's correction; re-reviews to follow on the new blob.
 - #160 in progress (Manufacturing). #490 awaiting owner closure; #29 awaiting Finance.
+
+## #160 merged, #707 correction re-reviews — 2026-12-18 (master ec25af6c)
+
+- #160 merged via PR #713 (Quality quarantine/release driving Inventory holds). #162 still blocked by #380 ← #377 ← #490.
+- PR #714 corrected the Service skill-snapshot contract to blob `203826d2…`; published exact-blob re-reviews #715 (Operations), #716 (Core), #717 (Integration) as KS-REC-179/180/181.
