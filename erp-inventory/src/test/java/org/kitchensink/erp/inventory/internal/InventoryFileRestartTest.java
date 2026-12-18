@@ -34,7 +34,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Proves the licensed Inventory migration baseline survives a file-H2 close and current-module reopen. */
+/** Proves current Inventory migrations and data survive a file-H2 close and reopen; see the hold upgrade test for V06001. */
 class InventoryFileRestartTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
@@ -44,7 +44,7 @@ class InventoryFileRestartTest {
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/inventory/db/migration";
 
-    /** INV-RESTART-01: no-op upgrade from the licensed V06001 baseline preserves data and retry behavior. */
+    /** INV-RESTART-01: reopening the fully migrated file database is a no-op and preserves data and retry behavior. */
     @Test
     void fileDatabaseReopenPreservesInventoryEvidenceWithoutNewMigrations(@TempDir Path temporaryDirectory) {
         Path database = temporaryDirectory.resolve("inventory-baseline");
@@ -52,7 +52,7 @@ class InventoryFileRestartTest {
         List<MigrationHistory> sourceHistory;
         long otherEntityId;
 
-        try (ConfigurableApplicationContext source = start(database, true)) {
+        try (ConfigurableApplicationContext source = start(database)) {
             InventoryService inventory = source.getBean(InventoryService.class);
             CatalogService catalog = source.getBean(CatalogService.class);
             PlatformService platform = source.getBean(PlatformService.class);
@@ -96,7 +96,7 @@ class InventoryFileRestartTest {
             assertEquals(0, flyway.info().pending().length);
         }
 
-        try (ConfigurableApplicationContext target = start(database, false)) {
+        try (ConfigurableApplicationContext target = start(database)) {
             InventoryService inventory = target.getBean(InventoryService.class);
             PlatformService platform = target.getBean(PlatformService.class);
             JdbcTemplate jdbc = target.getBean(JdbcTemplate.class);
@@ -104,7 +104,7 @@ class InventoryFileRestartTest {
 
             List<MigrationHistory> targetHistory = migrationHistory(jdbc);
             assertEquals(sourceHistory, targetHistory,
-                    "Reopening current Inventory after licensed V06001 must be a no-op schema upgrade.");
+                    "Reopening current Inventory must not apply or rewrite any migration.");
             assertEquals(0, flyway.info().pending().length);
 
             RestartEvidence targetEvidence = evidence(inventory, sourceEvidence.entityId(), sourceEvidence.skuId(),
@@ -140,7 +140,7 @@ class InventoryFileRestartTest {
         }
     }
 
-    private static ConfigurableApplicationContext start(Path database, boolean licensedBaseline) {
+    private static ConfigurableApplicationContext start(Path database) {
         List<String> properties = new ArrayList<>(List.of(
                 "spring.datasource.url=jdbc:h2:file:" + database.toAbsolutePath().normalize()
                         + ";DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=1000",
@@ -150,9 +150,6 @@ class InventoryFileRestartTest {
                 "spring.aop.proxy-target-class=false",
                 "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
                 "spring.main.banner-mode=off"));
-        if (licensedBaseline) {
-            properties.add("spring.flyway.target=06001");
-        }
         return new SpringApplicationBuilder(InventoryTestApplication.class)
                 .web(WebApplicationType.NONE)
                 .properties(properties.toArray(String[]::new))

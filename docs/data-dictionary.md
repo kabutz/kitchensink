@@ -147,7 +147,9 @@ until public source contracts are integrated by workflow in prompt 23.
 Journal input rejects overprecision instead of rounding; report translation
 is the sole operation that rounds per-line results, to cents HALF_UP.
 
-Inventory tables are created by V06001 and owned by `erp-inventory`:
+Inventory tables are created by V06001 and owned by `erp-inventory`. V06002 appends
+`inventory_balance.quality_held` (check `reserved + quality_held <= on_hand`) and the
+`inventory_quality_hold` and append-only `inventory_quality_hold_event` tables:
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |

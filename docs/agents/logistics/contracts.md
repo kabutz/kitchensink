@@ -818,3 +818,17 @@ the real producer, verifier, and posting integration are available, this
 proposal remains **PROPOSED**. Issues #376 and #160 remain blocked. No
 API, schema, migration, permission, or runtime behavior is available from this
 document.
+
+## Append-only status: Inventory quality-hold/release implementation (#376)
+
+**Status: Inventory side AVAILABLE once this change is merged; receipt gate still PROPOSED.**
+`InventoryService.placeQualityHold`, `releaseQualityHold` and `qualityHold`, with
+`InventoryBalance.qualityHeld` and migration `V06002__inventory_quality_hold.sql`, implement the
+availability, reservation/consumption enforcement, partial release, idempotency and source/history
+rules of the #412 proposal as written (signatures as in that proposal; `InventoryQualityHold` and
+`InventoryQualityHoldEvent` are the public snapshots). Not implemented and not claimed: the
+inspection-required receipt marker/verifier, `postReceiptWithQualityHolds`, the guard on ordinary
+`postReceipt`, Workflow/Quality orchestration, override or scrap disposition, and restockable returns.
+Issue #160 and those pieces remain blocked on their own owners. Until the pre-commit held receipt
+command exists, a caller that posts a receipt and then places a hold still has the reservation race
+described above; this change does not make that sequence quarantine.

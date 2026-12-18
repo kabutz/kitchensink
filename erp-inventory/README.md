@@ -57,7 +57,8 @@ event shares a local transaction. Entity-row locking serializes balance
 mutations, including concurrent issue attempts. These local personas are a
 teaching convenience, not production authentication.
 
-The module migration is `V06001__inventory_stock_control.sql`. See
+The module migrations are `V06001__inventory_stock_control.sql` and the append-only
+`V06002__inventory_quality_hold.sql` (quality holds, see below). See
 `docs/business-rules.md` for rule-to-test evidence,
 `docs/data-dictionary.md` for schema ownership,
 `docs/data-ownership.md` for transaction and integration boundaries, and
@@ -410,14 +411,14 @@ accounting eligibility or shared presentation change is introduced.
 ## File-backed restart and migration-upgrade evidence
 
 `InventoryFileRestartTest.fileDatabaseReopenPreservesInventoryEvidenceWithoutNewMigrations`
-creates a disposable file-H2 source using the licensed
-`V06001__inventory_stock_control.sql` baseline, writes representative Platform,
-Catalog and Inventory data through public services, closes the source context,
-then reopens the same file with the current module migration set. It compares
-source/target `flyway_schema_history` rows (rank, version, description, type,
-script, checksum and success) and verifies there are no pending migrations.
-`V06001` remains the only Inventory migration, so the current target is an
-explicit no-op schema upgrade; no migration or runtime DDL is introduced.
+creates a disposable file-H2 database with the current migration set, writes
+representative Platform, Catalog and Inventory data through public services,
+closes the context, then reopens the same file. It compares source/target
+`flyway_schema_history` rows (rank, version, description, type, script, checksum
+and success) and verifies there are no pending migrations, so reopening is a no-op.
+`InventoryQualityHoldUpgradeTest` separately builds a file database at the licensed
+`V06001` baseline, upgrades it to `V06002`, and proves existing balances gain zero
+held quantity and that holds and partial releases survive a reopen.
 
 The restart assertions preserve entity/SKU/warehouse/bin and document IDs,
 posted receipt state and `DRAFT → POSTED` history, active reservation allocation,
@@ -425,3 +426,29 @@ issue movement lines, on-hand/reserved/available `9/2/7`, receipt/issue values
 `45.00/4.50` and FIFO valuation `40.50`. Exact receipt, reservation and issue
 retries return their original IDs; changed and insufficient issue retries leave
 stock/history untouched. Viewer writes and foreign-entity reads remain denied.
+
+## Quality holds (#376)
+
+Inventory alone owns held quantity. `placeQualityHold`, `releaseQualityHold` and
+`qualityHold` implement the Inventory side of the accepted `docs/agents/logistics/contracts.md`
+hold/release boundary (KS-REC-011, #506). Availability is `onHand - reserved - qualityHeld`
+and `0 <= reserved + qualityHeld <= onHand` (also a database check constraint).
+Reservations, issues, transfer dispatch, negative adjustments and negative count
+variances all use the held-aware check, so held stock cannot be spent; holds and
+releases never change on-hand quantity, FIFO layers or cost and post no journal.
+
+* A hold targets one `(entity, bin, SKU, batch)`: the lot code (LOT), the serial (SERIAL, exactly
+  one base unit) or `@BULK`. Quantity is converted to SKU base units through Catalog.
+* `holdReference` is the entity-scoped idempotency key. An exact retry returns the original hold
+  with no new event or audit; any changed payload is rejected. The line-level `sourceReference` is
+  unique per entity and stock identity, so a new key cannot duplicate a finding.
+* Each partial release has a hold-scoped `releaseReference` with the same retry rules, and
+  cumulative releases cannot exceed the remaining held quantity. Events are append-only
+  (`inventory_quality_hold_event`) with actor and time. Writes are ADMIN-only and entity-scoped,
+  serialize on the entity lock and the balance row, and join the caller's transaction.
+
+Out of scope here (still proposed or owned elsewhere): the inspection-required receipt marker and
+verifier, the pre-commit held receipt post, Workflow/Quality orchestration, any override or scrap
+disposition, and restockable returns. No Inventory-to-Quality dependency exists.
+Tests: `InventoryQualityHoldTest` (availability, retries, serial/lot, authorization, rollback,
+concurrent reserve/release) and `InventoryQualityHoldUpgradeTest` (file-H2 upgrade and restart).
