@@ -32,6 +32,8 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
+import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
@@ -65,12 +67,14 @@ class WorkflowServiceRegistrationTest {
         assertTrue(settings.locations().contains(WORKFLOW_LOCATION), "Canonical Flyway locations omit Workflow");
 
         assertNotNull(context.getBean(ShipmentPostingWorkflowService.class));
+        assertNotNull(context.getBean(WorkforcePostingWorkflowService.class));
         Module workflowModule = ShipmentPostingWorkflowService.class.getModule();
         assertTrue(workflowModule.isNamed());
         assertEquals("org.kitchensink.erp.workflow", workflowModule.getName());
         assertTrue(workflowModule.canRead(PlatformService.class.getModule()));
         assertTrue(workflowModule.canRead(FulfillmentService.class.getModule()));
         assertTrue(workflowModule.canRead(AccountingService.class.getModule()));
+        assertTrue(workflowModule.canRead(WorkforceService.class.getModule()));
         assertTrue(workflowModule.canRead(Actor.class.getModule()));
         assertFalse(workflowModule.canRead(KitchenSinkApplication.class.getModule()));
         assertEquals(MigrationState.SUCCESS, workflowMigration(appFlyway).getState());

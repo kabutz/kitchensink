@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk |
+| reporting | foundation, platform, accounting, risk, projects |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -30,7 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
@@ -55,7 +55,8 @@ permission to access another module's internal packages or tables. The current
 feature modules use public APIs and keep their own persistence. Procurement's
 Inventory dependency remains reserved for future Workflow procurement
 integration; its receipts and returns do not currently create stock movements.
-The registered Workflow slice posts shipment stock-cost effects only.
+Workflow's current slices coordinate shipment stock-cost posting, Service
+billing, and approved Workforce payroll and reimbursement posting.
 Quotations' Inventory
 dependency is likewise reserved for future orchestration; quote acceptance
 does not reserve stock. Inventory owns physical quantities and cost layers.
@@ -68,19 +69,20 @@ from Accounting, Receivables and Payables; Risk consumes public read APIs only.
 Finance module implementation and ownership evidence is recorded in
 `docs/agents/finance/handoff.md`. Demo Data is registered as an opt-in,
 fictional seed module; it writes through public module commands in a shared
-transaction and owns only its seed manifest. Workflow coordinates the accepted
-shipment-confirmation and stock-cost posting slice through Fulfillment and
-Accounting.
-Reporting is registered as a read-only consumer of public Foundation, Platform
-and Accounting APIs. Projects owns its project/task and cost-snapshot records;
-Workforce owns workforce operations and illustrative non-posting payroll;
-Assets owns its asset register and non-posting accounting previews. These
-modules are registered and present, but their remaining workflow, financial
-posting and packaged-acceptance requirements are tracked in
-`docs/agents/operations/status.md`. Subscriptions owns immutable entity-scoped service plans,
-CRM-linked contracts, effective-dated rate snapshots, usage, lifecycle history
-and non-posting renewal previews. These previews do not create receivables or
-journals; Workflow and Receivables own future Subscription invoice/posting integration.
+transaction and owns only its seed manifest. Workflow coordinates shipment
+confirmation and stock-cost posting with Fulfillment and Accounting, Service
+billing through Service, Pricing and Receivables, and approved payroll and
+reimbursement posting through Workforce and Accounting.
+Reporting is registered as a read-only consumer of public Foundation, Platform,
+Accounting, Risk and Projects APIs. Projects owns its project/task and
+cost-snapshot records. Workforce owns workforce operations and immutable
+payroll and reimbursement snapshots; payroll calculations are illustrative,
+and Workflow posts only approved snapshots to Accounting. Assets owns its asset
+register and non-posting accounting previews. Subscriptions owns immutable
+entity-scoped service plans, CRM-linked contracts, effective-dated rate
+snapshots, usage, lifecycle history and non-posting renewal previews. These
+previews do not create receivables or journals; Workflow and Receivables own
+future Subscription invoice/posting integration.
 Storefront reads Catalog, CRM and Inventory through their public APIs and uses
 Pricing for authoritative quote calculations. It currently has no Sales edge:
 approved simulations remain pending and create neither Sales orders nor
@@ -106,21 +108,24 @@ own plan/results.
 
 Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
-from the named module; the read-only dashboard composes Platform and Accounting
-queries without owning migrations or depending on Workflow.
+from the named module; the read-only dashboard composes Platform, Accounting,
+Risk and Projects public queries without owning migrations or depending on
+Workflow.
 
 ## Registered Workflow module
 
 Core registers the standalone Workflow module and application composition for
-the implemented shipment-posting and Service-billing slices. Its configuration is discovered from
+the implemented shipment-posting, Service-billing, and Workforce-posting
+slices. Its configuration is discovered from
 `AutoConfiguration.imports`; the public API is exported by the named module,
 and the app includes the Workflow JPMS dependency and `V23001` Flyway location.
 The shipment workflow consumes Fulfillment effects and Accounting journals;
-the Service workflow consumes Service, Pricing and Receivables public APIs.
-Only owner-specific module migrations are discovered by their own modules.
-The accepted contract and current slice are recorded in
-`docs/agents/integration/workflow-shipment-posting-contract.md`; other
-cross-module workflows remain separate, unimplemented work packages.
+the Service workflow consumes Service, Pricing and Receivables public APIs;
+the Workforce workflow posts approved payroll and reimbursement snapshots
+through Accounting and records durable markers through Workforce's API. It
+adds no Workflow-owned persistence; owner-specific module migrations remain
+discovered by their owning modules. The shipment contract is recorded in
+`docs/agents/integration/workflow-shipment-posting-contract.md`.
 
 ## Shared public contracts
 

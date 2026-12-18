@@ -64,6 +64,36 @@ retains ownership of its source and link; Workflow coordinates only their
 published APIs. No billing UI route, worklog, DSO/DPO report, FX conversion or
 automatic correction workflow is included.
 
+## Workforce payroll and reimbursement posting
+
+`WorkforcePostingWorkflowService` posts only approved immutable payroll and
+reimbursement snapshots through Accounting's public journal API. Payroll uses
+the entity-mapped `PAYROLL_EXPENSE`,
+`ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE`, and `NET_PAYROLL_PAYABLE` roles;
+reimbursement uses `EMPLOYEE_REIMBURSEMENT_EXPENSE` and
+`EMPLOYEE_REIMBURSEMENT_PAYABLE`. All role mappings must be configured for the
+entity; absent or inactive mappings fail closed. Payroll amounts come from the
+stored line snapshots, and reimbursement posts the exact claim total. No tax,
+cash settlement, FX conversion, or payment is inferred.
+
+Each posting records the Accounting journal ID/date through Workforce's
+source-owner API, which also consumes reimbursement claims under its unique
+entity/claim guard. Workflow, Accounting, Workforce, and Platform audit writes
+share one REQUIRED transaction. Source references are `RUN:<runId>`; the
+entity-scoped journal references are `WP` plus base-36 payroll run ID or `WR`
+plus base-36 reimbursement run ID. Results are derived from the durable
+Workforce markers and Accounting journals; Workflow adds no duplicate result
+table. Reversals use Accounting's linked reversal API, retain the original
+markers, and never release consumed claims.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-WORKFORCE-POST-01` approved payroll snapshot creates one balanced journal and exact retries reuse it | `WorkforcePostingWorkflowServiceTest.postsPayrollRunOnceUsingMappedRolesAndExactSourceTotals` |
+| `WF-WORKFORCE-POST-02` reimbursement posts exact approved claim total and consumes claims | `WorkforcePostingWorkflowServiceTest.postsReimbursementOnceAndKeepsClaimsConsumedAfterReversal` |
+| `WF-WORKFORCE-POST-03` administrator, source-state, role-map, currency and period guards fail closed | `WorkforcePostingWorkflowServiceTest.rejectsUnauthorizedUnapprovedUnmappedAndClosedPeriodPosting` |
+| `WF-WORKFORCE-POST-04` a post-marker/audit failure rolls back journal, source marker and claim consumption | `WorkforcePostingWorkflowServiceTest.auditFailureRollsBackReimbursementJournalAndClaimConsumption` |
+| `WF-WORKFORCE-POST-05` postings and reversals use stable source identities, concurrent exact retries and later open periods | `WorkforcePostingWorkflowServiceTest.postsPayrollRunOnceUsingMappedRolesAndExactSourceTotals`; `reversesPayrollInLaterPeriodAfterSourcePeriodCloses`; `concurrentExactPayrollReversalsShareOneReversal`; `postsReimbursementOnceAndKeepsClaimsConsumedAfterReversal` |
+
 | Rule | Test evidence |
 | --- | --- |
 | `WF-SERVICE-BILL-01` | `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry` |
