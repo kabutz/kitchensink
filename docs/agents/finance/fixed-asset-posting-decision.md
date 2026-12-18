@@ -78,18 +78,30 @@ contra balances and un-settled proceeds remain independently auditable.
 
 These are proposed additions, not current enum values. Accounting owns the
 API and persistence change. The role check was introduced in `V05002`; the
-current Accounting migration head is `V05003`. A future append-only
-`V05004` must extend the check without editing an applied migration. Mapping
-defaults, if supplied, must be configurable chart mappings, not embedded in
-posting code. The canonical application already enables
-`spring.flyway.out-of-order=true` with migration and checksum validation.
-Core owns registration and migration discovery; it must verify that a fresh
-install and an upgrade from the prior integrated database (including one
-already at Demo Data `V25001`) produce equivalent schemas. This follows the
-existing migration policy; it neither requests a Flyway setting change nor
-authorizes a migration or registration in this decision issue. Never use
-`repair`, `baseline`, `clean`, or ignored validation to bypass migration
-history.
+current Accounting migration head is `V05004`, integrated by PR #663
+(`f9a97d44e6f8300f61a395173ab787d8b743a9c5`). That migration widens `role` to
+`VARCHAR(64)` and adds the payroll/reimbursement roles. A future append-only
+`V05005` must preserve the existing column and role values while extending the
+`ck_account_mapping_role` check with these eight proposed roles; never reuse
+or edit `V05004`. Update `AccountRole` and
+`JdbcAccountingService.validateRoleType` / `expectedType` for each proposed
+`AccountType`. Mapping defaults, if supplied, must be configurable chart
+mappings, not embedded in posting code.
+
+The canonical application already enables `spring.flyway.out-of-order=true`
+with migration and checksum validation. Accounting verification must retain
+the existing migration coverage, test every proposed role's expected type and
+reject wrong-type mappings, and extend `AccountingFileMigrationUpgradeTest`
+with a file-H2 upgrade from the integrated `V05004` schema through `V05005`,
+preserving the chart, seeded payroll/reimbursement accounts, any explicitly
+configured mappings, journals and migration history. Core owns
+registration and migration discovery; it must verify that a fresh install and
+an upgrade from the prior integrated database (including one already at Demo
+Data `V25001`) produce equivalent schemas with `V05005`, `V19002` and
+`V23001`. This follows the existing migration policy; it neither requests a
+Flyway setting change nor authorizes a migration or registration in this
+decision issue. Never use `repair`, `baseline`, `clean`, or ignored validation
+to bypass migration history.
 
 ## Eligible sources and amount rules
 
@@ -288,10 +300,10 @@ Required ownership and release work:
 
 | Owner | Required decision or implementation before availability |
 | --- | --- |
-| Finance / Accounting | Add the proposed eight roles in `V05004` and expose mappings without hard-coded account IDs; preserve the current `V05003` head and applied migrations. |
+| Finance / Accounting | Add the proposed eight roles in append-only `V05005`, update role-type validation and expose mappings without hard-coded account IDs; preserve `V05004` and its applied roles/migrations. |
 | Operations / Assets | Accept source and dimension semantics; identify `AssetDisposalPreview.id` as the confirmed operational disposal identity; add entity-scoped posted-evidence/status APIs and immutable journal/source evidence, with an additive Assets migration (proposed `V19002`) if persistence is needed. |
 | Integration / Workflow | Own the single transaction, serialized line capacity, per-asset idempotency, and result API; consume separately accepted proceeds evidence for positive disposal proceeds and coordinate its producing public contract before Workflow migration (proposed `V23001`) and registration are approved. |
-| Core | Own module/app registration and verify the existing out-of-order, validated migration policy for `V05004`, `V19002`, and `V23001` on fresh and upgraded databases, including those already at `V25001`. |
+| Core | Own module/app registration and verify the existing out-of-order, validated migration policy for `V05005`, `V19002`, and `V23001` on fresh and upgraded databases, including those already at `V25001`. |
 
 No migration or registration is created by this decision issue. Preserve
 applied migrations. Before any proposed lower-numbered migration is
