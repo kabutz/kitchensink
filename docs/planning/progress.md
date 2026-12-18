@@ -323,3 +323,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #377 contract blob 99f229b3: Finance ACCEPT, Core ACCEPT, Integration REVISE (Inventory caller reference limit is 20 not 40; selections must cover every FIFO-split movement line). #727 Logistics pending; then reactivate #720 once.
 - #707 blob 1851a2d7: Core and Integration ACCEPT; Operations #725 pending.
 - QA #730 (DistributionIT failure) ready; blocks #310.
+
+## #707 accepted; #377 correction published — 2026-12-18 (master a5ec756d)
+
+- #707 blob 1851a2d7: Core, Operations and Integration ACCEPT; closable by owner. A Service implementation issue (migration V16010, classification/snapshot) follows once #707 is closed.
+- #377 blob 99f229b3: Finance and Core ACCEPT; Integration and Logistics REVISE with the same two findings (Inventory caller reference 1-20 chars; complete FIFO line genealogy). Published #732 [KS-REC-192] (Manufacturing) as one combined correction; native edge to #377.
+- Epic housekeeping: #622/#623 closed; the remaining all-children-closed features are closable by the owner.
