@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 - **Work package:** KS-REC-029 / issue #366
 - **Related work:** Subscription source issue #13; consumer/workflow issue #210
 - **Audited baseline:** `ed47e4991010d52e21ec0405a837dcb84ca5d187`
-- **Status:** PROPOSED consumer and tax semantics; no subscription-specific invoice operation is available.
+- **Status:** Receivables exposes a subscription-sourced draft operation; the automated consumer and Workflow outcome remain unimplemented.
 
 ## Current public boundary
 
@@ -15,23 +15,24 @@ AI-generated educational example. Not production software.
 | Subscription contract | `org.kitchensink.erp.subscriptions.api.SubscriptionContract` stores entity-scoped `accountId`, contract reference and currency snapshot. Contract creation requires a same-entity, unmerged CRM account with a customer identifier. | No billing address, tax country, tax category, invoice amount basis, invoice ID or consumed state. |
 | Billing preview | `SubscriptionBillingPreview` stores preview/contract IDs, contract reference, service `periodStart`/`periodEnd`, scheduled `dueOn`, usage, amount, currency and `PREVIEW` status. V20001 constrains status to `PREVIEW`. | No tax rate, country/category, net/tax/gross split, tax-inclusive flag, bill-to address, Receivables link or consumption record. The amount is not a tax determination. |
 | Billing source | `SubscriptionService.resolveBillingSource(Actor, long entityId, long previewId)` returns a read-only `SubscriptionBillingSource(entityId, accountId, preview, sourceKey)`. It validates entity access and rejects a missing/foreign preview; it does not write or consume it. | It does not revalidate the customer's current CRM state or select a tax location/category. Its key is not proof that an invoice exists. |
-| Receivables | `ReceivablesService.createManualInvoice` creates a `MANUAL` draft with explicit CRM account, currency, invoice date, country code and per-line tax category; `postInvoice` is separate. `ReceivableInvoice` owns invoice ID, source key, current customer snapshots, tax snapshots, status and journal ID. | There is no `SUBSCRIPTION` source type or subscription-specific invoice API. `countryCode` is saved on the invoice but is not used by current Pricing tax-rule lookup. |
+| Receivables | `ReceivablesService.createSubscriptionInvoice` creates a `SUBSCRIPTION` draft with explicit CRM account, currency, invoice date, country code and per-line tax category; it requires an exclusive, effective Pricing rule and posting remains separate. `ReceivableInvoice` owns invoice ID, source key, current customer snapshots, tax snapshots, status and journal ID. | No Subscription or Workflow consumer, source-consumption outcome, or country-specific Pricing lookup is provided. |
 | Pricing and CRM | `PricingService.taxRule(Actor, long, String categoryCode, LocalDate asOf)` resolves an entity/category/date rule with explicit `inclusive` semantics. CRM exposes entity-owned accounts and addresses. | Pricing tax rules are not country-specific. The subscription source has no selected billing address; CRM can have multiple address records and does not provide a subscription tax-country choice. |
 | Workflow | The module is not registered. Issue #210 is `status:blocked`; #13 is now integrated, but this consumer handoff and other prerequisites remain outstanding. | No cross-module invoice creation, source-consumption result, or retry/rollback operation is available. |
 
 The producer lookup was integrated by #13 in commit
 `6ebc16953d86a9e04a5f8940185294d41129262b` (current source is in the audited
 `origin/master` baseline above).
-That API availability is separate from acceptance of the consumer's customer,
-tax, invoice and reversal semantics. Do not add a Subscriptions-to-Receivables
-dependency or treat the preview as posted, invoiced or consumed.
+That API availability is separate from implementation of the consumer. The
+customer, tax, invoice and reversal semantics were accepted through #366/#507;
+do not add a Subscriptions-to-Receivables dependency or treat the preview as
+posted, invoiced or consumed.
 
-## Finance proposal: eligibility, amount and tax
+## Accepted Finance contract: eligibility, amount and tax
 
 1. **Customer:** use exactly `SubscriptionBillingSource.accountId` in the same
    entity. At contract creation, Subscriptions verifies a customer identifier
    and that the CRM account is not merged. On the first invoice creation,
-   `ReceivablesService.createManualInvoice` validates the current same-entity
+   `ReceivablesService.createSubscriptionInvoice` validates the current same-entity
    CRM customer and rejects a missing customer identifier or merged account.
    An exact source-key retry returns the existing invoice before re-resolving
    CRM; it creates no new customer/invoice effect. If no invoice exists and
@@ -43,16 +44,16 @@ dependency or treat the preview as posted, invoiced or consumed.
    currency. Subscription plan creation already enforces that equality and
    plan changes retain it. Revalidate it against the entity when consuming;
    no FX conversion or currency inference is part of this source contract.
-3. **Amount basis:** Finance proposes that `SubscriptionBillingPreview.amount`
-   is the service charge **before tax (net)**: the current renewal calculation
-   applies plan fee, usage, minimum commitment and proration, but no tax. The
-   public DTO currently says only “amount in the contract currency” and has
-   no `amountBasis`; therefore this net interpretation is a proposal, not an
-   available contract. If accepted, document it in the Subscriptions API and
-   require an exclusive Pricing tax rule. Reject an inclusive rule rather
-   than reinterpret the source amount as gross.
+3. **Amount basis:** the accepted #366/#507 decision treats
+   `SubscriptionBillingPreview.amount` as the service charge **before tax
+   (net)**: the current renewal calculation applies plan fee, usage, minimum
+   commitment and proration, but no tax. The public DTO currently says only
+   “amount in the contract currency” and has no `amountBasis`; the future
+   consumer must apply the accepted net interpretation and require an exclusive
+   Pricing tax rule. Reject an inclusive rule rather than reinterpret the
+   source amount as gross.
 4. **Tax eligibility:** a preview is invoice-eligible only after the consumer
-   has an explicit, Finance-approved tax `countryCode` and line
+   has an explicit tax `countryCode` and line
    `taxCategoryCode`, and Pricing has a rule for that category on the chosen
    invoice date. Neither value is in the contract, plan, preview or source.
    Do not infer either from currency, plan code/name, a Catalog SKU, entity
@@ -60,20 +61,17 @@ dependency or treat the preview as posted, invoiced or consumed.
    illustrative country fallback). Missing or ambiguous tax inputs block
    invoice creation.
 5. **Tax limitation:** Receivables requires and snapshots `countryCode`, but
-   `PricingTaxRule` is currently selected by entity, category and date only;
-   it is not selected by country. An explicit country therefore does not by
-   itself establish jurisdiction-specific tax treatment. This proposal does
-   not invent a country-to-category/rate mapping or claim statutory tax
-   correctness. Finance, Core and Integration must accept how the illustrative
-   Pricing rule relates to the explicit country before the consumer is
-   considered available.
+   `PricingTaxRule` is selected by entity, category and date only; it is not
+   selected by country. The accepted #366/#507 semantics treat country as an
+   explicit invoice snapshot, not a country-to-category/rate mapping, and do
+   not claim statutory tax correctness.
 6. **Zero amount:** subscription plans allow zero fees and previews can
    therefore have `amount = 0.00`. Propose a Workflow-owned, idempotent
    `NO_CHARGE` outcome for that source key, with no Receivables invoice,
    tax calculation or journal. Do not fabricate a zero-value invoice or
    equate a no-charge outcome with a posted invoice.
 
-## Proposed stable key and invoice linkage
+## Stable key and invoice linkage
 
 Use the exact producer-supplied key
 `SUBSCRIPTION-<entityId>-<previewId>`; do not rebuild it from contract text or
@@ -83,8 +81,8 @@ Receivables' 60-character source-key limit. For example,
 `entityId=7`, `previewId=2405` yields `SUBSCRIPTION-7-2405`. Different persisted
 period previews have different IDs and therefore distinct source keys.
 
-For one subscription preview, the proposed future consumer uses the existing
-`ReceivablesService.createManualInvoice(Actor, long entityId, String reference,
+For one subscription preview, the proposed future consumer uses
+`ReceivablesService.createSubscriptionInvoice(Actor, long entityId, String reference,
 String sourceKey, long crmAccountId, String currency, LocalDate invoiceDate,
 String countryCode, List<ManualInvoiceLineRequest>)`, then
 `ReceivablesService.postInvoice(Actor, long entityId, long invoiceId)` in the
@@ -96,13 +94,12 @@ subscription SKU. Keep the invoice reference stable on every retry (a
 reserved, bounded `SUB-<previewId>` reference is proposed); Receivables
 includes the reference and the full invoice payload in its idempotency check.
 
-The current Receivables source type for this existing API is `MANUAL`; this
-proposal does not add a new enum value, API or migration. The `SUBSCRIPTION-`
-source-key namespace records provenance while `Receivables` remains the
-owner of the invoice, source key, tax snapshots, posting status and journal
-link. If the owners require a distinct subscription source type for reporting,
-that is a separately approved Receivables contract/change, not an adapter in
-this issue.
+The invoice uses the `SUBSCRIPTION` source type. The producer operation does
+not depend on the Subscriptions module and does not create a consumer outcome;
+`Receivables` remains the owner of the invoice, source key, tax snapshots,
+posting status and journal link. The `SUBSCRIPTION-` source-key namespace
+continues to identify a specific producer preview and is not itself proof of
+consumption.
 
 The key is entity-scoped and idempotent: an exact retry returns the original
 invoice ID, including when it is already `POSTED`; a changed reference,
@@ -130,13 +127,12 @@ and does not mutate the subscription's `PREVIEW` status.
 
 For an illustrative persisted preview `entityId=7`, `previewId=2405`, contract
 `SUB-42`, period `2026-01-01` through `2026-01-31`, and amount EUR `36.00`, the
-source key is `SUBSCRIPTION-7-2405`. The source supplies no tax country,
-category or amount-basis flag, so the Finance proposal does **not** create an
-invoice yet. After owner acceptance, an invoice request may use account ID
-from that source, EUR `36.00` as the proposed net line amount, `invoiceDate`
-from the billing date policy below, and only explicit accepted tax inputs.
-Receivables then snapshots the effective Pricing rate and inclusive flag; the
-preview itself remains unchanged.
+source key is `SUBSCRIPTION-7-2405`. The source supplies no tax country or
+category, so it cannot create an invoice by itself. A future consumer must
+supply explicit accepted tax inputs and may use account ID from that source,
+EUR `36.00` as the accepted net line amount, and `invoiceDate` from the billing
+date policy below. Receivables then snapshots the effective exclusive Pricing
+rate; the preview itself remains unchanged.
 
 ## Invoice date, closed periods and corrections
 
@@ -177,16 +173,16 @@ preview itself remains unchanged.
 
 | Owner / capability | State |
 | --- | --- |
-| Core producer | `resolveBillingSource` is **AVAILABLE** in integrated commit `6ebc16953d86a9e04a5f8940185294d41129262b`; this is read-only source availability only. Core acceptance of this consumer's amount/tax semantics is **PENDING**. |
-| Finance | The customer, net-basis, explicit-tax, source-key, invoice-link and reversal rules above are **PROPOSED** for cross-owner acceptance. |
-| Receivables | Existing `createManualInvoice`/`postInvoice` and credit-note APIs are **AVAILABLE**; subscription source classification and the explicit country/category policy are **PENDING**. |
+| Core producer | `resolveBillingSource` is **AVAILABLE** in integrated commit `6ebc16953d86a9e04a5f8940185294d41129262b`; Core accepted the amount/tax semantics through #565. The producer lookup remains read-only. |
+| Finance | The customer, net-basis, explicit-tax, source-key, invoice-link and reversal rules above were accepted through #366/#507; automated consumer orchestration remains **PENDING**. |
+| Receivables | `createSubscriptionInvoice` and `postInvoice` support source-typed draft creation and ordinary invoice posting; Workflow consumption remains **PENDING**. Pricing resolves exclusive tax by entity/category/date and does not select rules by country. |
 | Integration / Workflow | Consumer transaction, source outcome, invoice ID linkage and job/retry behavior are **PENDING**. #210 remains blocked; as of 2026-12-15 its other prerequisites #32, #207 and #379 are also `status:blocked`. No `erp-workflow` API or implementation is claimed. |
 
 ## Verification evidence
 
-**Tested application SHA:** `ed47e4991010d52e21ec0405a837dcb84ca5d187`.
-The focused checks below ran against this integrated baseline; this proposal
-adds no application-code changes:
+**Audited application SHA:** `ed47e4991010d52e21ec0405a837dcb84ca5d187`.
+The focused checks below are historical evidence from that integrated baseline;
+they predate the `#660` Receivables implementation and do not verify it:
 
 | Command | Result | Relevant existing evidence |
 | --- | --- | --- |
@@ -204,9 +200,8 @@ same-key exact replay versus changed payload; concurrent retries producing
 one posted invoice; closed-period full rollback; and a linked credit note
 using the posted invoice's tax snapshots without mutating its source preview.
 
-Core and Integration must accept or revise this exact proposal on #366
-separately from the already-integrated #13 producer API. Until that acceptance
-and a separately assigned Workflow implementation are integrated, no
-subscription preview is invoice-ready, tax-determined or consumed. This
-documentation-only decision adds no source code, tests, migration, shared
-financial-postings entry or invoice behavior.
+Core and Integration accepted the source, amount and tax semantics through
+#565/#566 on #507, separately from the already-integrated #13 producer API.
+Issue #660 adds only the Receivables source type and draft operation. Until a
+separately assigned Workflow consumer is implemented, no subscription preview
+is automatically invoiced, tax-determined or consumed.

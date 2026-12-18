@@ -37,8 +37,8 @@ public class ReceivablesConfiguration {
      * @param jdbc transaction-aware database access
      * @param platform entity access and shared audit
      * @param crm customer identity
-     * @param catalog optional SKU validation for manual invoices
-     * @param pricing tax rule resolution for manual invoices
+     * @param catalog optional SKU validation for customer invoices
+     * @param pricing tax rule resolution for manual and subscription invoices
      * @param accounting GL posting via role-mapped accounts
      * @param sales billable quantities and invoiced allocation
      * @param fulfillment optional shipment reference validation
