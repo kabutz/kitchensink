@@ -344,3 +344,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - PR #735 corrected the production-run contract (blob `adb8b338…`: 12-char request key, line bijection). Published #738 (Integration) and #739 (Logistics) as KS-REC-196/197. Finance/Core ACCEPT applies to blob 99f229b3 only. #377 stays blocked pending acceptance; then slices 1a/1b replace it.
 - Ready: core #736, integration #737/#738, logistics #739. Active: manufacturing #733, qa #730.
+
+## #377 re-scoped to slice 1a; #378 and #310 released — 2026-12-18 (master 800492d2)
+
+- Production-run contract blob `adb8b338…` accepted by Logistics (#739) and Integration (#738); Finance/Core accepted `99f229b3`. #377 re-scoped to slice 1a (Manufacturing persistence and evidence port) and promoted. Published #741 [KS-REC-194] slice 1b (Workflow coordinator, blocked on #377) and #742 [KS-REC-195] slice 2 (finished receipt; blocked on #741 and the owner's labor/overhead cost-source decision). #209 re-pointed to #742; #154 blocked on #380, #741, #742; #380 stays behind #377.
+- #731 closed; Core (#736) and Integration (#737) ACCEPT blob `85a21b0e…`; #378 promoted (expense-claim scope; resume checkpoint f17e3117, apply upper-casing, recheck Workflow migration version).
+- #730 merged (PR #740); #310 promoted.
