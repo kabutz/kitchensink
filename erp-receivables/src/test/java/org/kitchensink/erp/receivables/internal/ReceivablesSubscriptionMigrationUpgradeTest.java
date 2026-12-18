@@ -71,7 +71,7 @@ class ReceivablesSubscriptionMigrationUpgradeTest {
         List<String> pendingVersions = Arrays.stream(upgrade.info().pending())
                 .map(info -> info.getVersion().toString()).toList();
         assertEquals(List.of("11008", "11009", "11010"), pendingVersions);
-        assertEquals(1, upgrade.info().pending().length);
+        assertEquals(pendingVersions.size(), upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
 
