@@ -284,3 +284,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #376 merged via PR #708 (Inventory quality holds); #362 already integrated, #506 accepted. #160 has no native blockers; promoted to ready (Manufacturing) with bounded Quality-side scope and the #506 ACCEPT residuals.
 - PR #709 merged the Service skill-snapshot contract (blob `0074c35f…`); published exact-blob reviews #710 (Operations), #711 (Core), #712 (Integration) as KS-REC-176/177/178.
 - Awaiting: #490 closure (owner) for #377; Finance #29 correction.
+
+## #707 contract REVISE x3 — 2026-12-18 (master 21e30c2c)
+
+- Operations (#710), Core (#711), Integration (#712) all REVISE blob `0074c35f…`: Service `skillReference` allows `.` but Workforce `reference()` rejects it; Core adds idempotency, audit-scope, pre-migration and snapshot-order clarifications. Reactivated #707 (status:ready) for Manufacturing's correction; re-reviews to follow on the new blob.
+- #160 in progress (Manufacturing). #490 awaiting owner closure; #29 awaiting Finance.
