@@ -627,3 +627,194 @@ affected-owner acceptance. Until those reviews and the actual producer/verifier
 gate are accepted and integrated, this remains a proposal only; issues #376 and
 #160 stay blocked. No interface signature, schema, service, route or implementation
 is authorized by this addendum.
+
+## Append-only correction: receipt context, Workflow ownership, and acceptance gates (#506)
+
+**Status: CORRECTED PROPOSAL; pending exact-revision affected-owner acceptance.**
+This addendum responds to the Manufacturing/Quality **REVISE** on #675 and
+Integration **REVISE** on #676 for proposal blob
+`423de8d4c88555ad604f8dc957e2dd7c31af8130` (comments `7839932068` and
+`7842871330`). It preserves the earlier proposal history and the owner-selected
+Quality policy from #506 comment `7815979737`; that owner selection is not
+affected-owner acceptance. This correction supersedes the earlier proposal of
+Quality as the public receipt-posting orchestrator and the assumption that
+`InventoryService.createReceipt` alone can resolve every supplier-keyed policy.
+It does not authorize an API, migration, route, or application behavior.
+
+### Trusted receipt context and policy resolution
+
+Quality remains the proposed owner of the effective-dated inspection-required
+policy, scoped at least by entity and item, with supplier as an optional key.
+Affected owners still must select deterministic behavior when item-only and
+supplier-specific policies both match (for example, explicit supplier override
+or a defined restrictive combination), and define how ties and missing matches
+are handled. Until that rule is accepted, an ambiguous or unresolved result is
+not `NOT_REQUIRED` and cannot pass the posting gate.
+
+The current `InventoryService.createReceipt` receives no supplier identity.
+`PurchaseReceipt` stores its `purchaseOrderId`, and the entity-scoped
+`ProcurementService.purchaseOrder` result contains the supplier identity. A
+candidate trusted path is for Workflow to resolve the persisted Procurement
+receipt and its same-entity purchase order, validate their line relationship,
+and supply that canonical supplier context to Quality. A request parameter,
+HTTP form, memo, or caller-selected supplier ID is not proof. For a standalone
+Inventory draft without a trusted Procurement source, supplier-specific policy
+cannot be inferred; it may proceed only if an accepted policy explicitly
+supports supplierless evaluation. Otherwise it remains unclassified and fails
+closed. The exact source link and supplierless rule require Procurement,
+Quality, Inventory, and Workflow acceptance.
+
+The policy decision, source identity, policy revision, effective date, and
+trusted context must be immutably captured with the Inventory draft before it
+can be posted. The earlier wording that this always happens inside the current
+`createReceipt` call is withdrawn: that API has neither the supplier context nor
+a trusted Procurement link. A future Workflow-created or Workflow-associated
+draft must establish the authoritative decision before posting; an unclassified
+draft cannot be treated as non-required. A later policy edit does not silently
+rewrite an already captured decision.
+
+### Amendments, legacy drafts, cancellation, and migrations
+
+If a future draft amendment changes the item, trusted supplier, or receipt date,
+it must invalidate the posting eligibility of the old decision and require a
+newly authorized decision snapshot before posting. The entity association is
+immutable; a cross-entity correction requires cancellation and recreation under
+the correct entity. The prior decision and any inspection plan remain auditable
+history; no caller may edit or clear the snapshot. Owners must still decide
+whether the new effective-date lookup is based on the original or amended receipt
+date, how a linked plan is invalidated, and how a purchase-order amendment
+affects an already recorded Procurement receipt. Until then, affected
+amendments fail closed rather than silently retaining or recalculating a
+decision.
+
+A legacy Inventory draft without an authoritative snapshot is not implicitly
+`NOT_REQUIRED`. Candidate safe handling is either (a) an explicit, audited
+re-evaluation from a trusted source under the accepted policy, or (b) cancellation
+and recreation through the accepted Workflow path. The owners must choose and
+test the rule; bulk backfill must not guess. Any required persistence change
+uses a new append-only migration in the owning module's reserved version block;
+applied migrations, including the licensed baseline, remain immutable. The
+Inventory migration must not manufacture a negative policy decision for old rows.
+
+Cancelling an unposted required draft must not clear its source or policy history.
+If a Quality plan or Workflow link exists, cancellation must be coordinated by
+Workflow with the owning Quality and Inventory operations in one transaction;
+it creates no stock or journal effect. A posted/held receipt cannot be cancelled
+to free stock: it requires an explicitly authorized compensating Workflow path.
+Demo-data and other seeding paths must use the same verified policy and
+orchestration contracts, or omit the required receipt; they may not inject a
+marker, default an absent verifier to `NOT_REQUIRED`, or bypass the gate.
+
+### Workflow-owned pre-commit receipt entrypoint
+
+The public application orchestration belongs to Workflow, consistent with
+`specs/00-architecture.md` and the persisted `PurchaseReceipt` contract that
+defers Inventory posting to Workflow. The earlier candidate
+`QualityReceiptInspectionService.postReceiptForInspection(...)` is superseded
+as the public entrypoint. A candidate Workflow operation is
+`ReceiptPostingWorkflowService.postReceiptForInspection(...)`. This is the
+proposed name; no method signature or DTO is accepted. The operation must bind
+the canonical Procurement source, trusted supplier, Inventory draft, and exact
+same-entity line mapping. It cannot trust caller-supplied lines or policy flags
+as authorization.
+
+For a `REQUIRED` receipt, the Workflow operation is the only proposed posting
+entrypoint. Under one outer Spring `REQUIRED` transaction it validates the
+Procurement and Inventory source identities; obtains Quality's decision for the
+trusted context; persists that decision with the Inventory draft; asks Inventory
+to post the physical receipt and create every required hold before commit; opens
+the Quality inspection plan against the uncommitted receipt; records the
+Workflow source link; and posts the configured Accounting receipt journal in
+that same transaction. Accounting alone owns the journal, and Inventory's
+physical posting command writes no journal. No `REQUIRES_NEW`, after-commit
+hold, direct table write, or interval with required stock available is allowed.
+The already-recorded Procurement receipt remains pending if this later posting
+transaction rolls back; its source event is not deleted or rewritten.
+
+The candidate Inventory held-post command is always physically fail-closed: it
+places required quantity on hold, never accepts a caller-set marker, and cannot
+release or make the quantity available. It is not a second HTTP endpoint or a
+complete financial posting path. The ordinary `InventoryService.postReceipt`
+and `POST /inventory/receipts/{id}/post` must reject required or unclassified
+receipts; the route must delegate to the Workflow entrypoint or visibly reject,
+never call ordinary posting as a fallback. An ordinary Inventory-only post
+continues to have no journal and cannot represent a completed procurement
+receipt. Any separate non-financial, verified `NOT_REQUIRED` path remains
+subject to owner acceptance and must not bypass Workflow for coupled financial
+effects.
+
+Any failure in policy verification, Inventory posting/holds, Quality plan
+creation, Workflow linkage, Accounting journal, or audit rolls back the writes
+in that outer transaction. Exact retries return the same complete source,
+decision, movement, hold, plan, and journal result; changed or untrusted source
+payloads reject before effects. The prior canonical serial fan-out, per-serial
+idempotency, explicit `RELEASE` versus finding-only `SAMPLE_ACCEPTABLE`, and
+held-availability invariants remain proposed requirements, not implemented
+behavior.
+
+### Verifier wiring, authorization, and paths outside this proposal
+
+Inventory must define the public verifier boundary; Quality may implement it
+using Quality-owned policy data, and the application composition root must wire
+it. The verifier must not query another module's tables or call back into
+`InventoryService`. A missing verifier, failed lookup, unrecognized result, or
+foreign-entity context does not establish `NOT_REQUIRED`; the operation fails
+closed before mutation. Inventory-only tests need an explicit deterministic
+verifier rather than a production fallback. The demo-data path must also be
+covered. Current `InventoryConfiguration` constructs Inventory without a
+verifier, and current Workflow has no receipt-posting service for this flow;
+its required Quality, Inventory, and Procurement wiring remains unimplemented.
+The permitted direction is Workflow to Quality, Inventory, Procurement, and
+Accounting, with Quality to Inventory; Inventory must not depend on Quality.
+At current integrated `origin/master` `58fadf44`, Quality is registered in the
+root Maven reactor and app imports `QualityConfiguration`; Quality's POM and
+JPMS descriptor require Inventory and Procurement, while Inventory has no
+Quality dependency. Workflow already depends on Accounting but currently has
+no receipt-posting service or direct Maven/JPMS dependencies on Quality,
+Inventory, or Procurement. The allowed dependency map permits those future
+Workflow edges; composition and runtime wiring remain unimplemented.
+
+The current Platform actor model has only `ADMIN` and `VIEWER`, and
+`PlatformService.recordAuditEvent` is an audit facility, not a
+quality-override permission. Before any exception to `REQUIRED` is available,
+Quality and Platform must define a named authorization capability, permitted
+circumstances and timing, any distinct approver/separation-of-duties rule, and
+the evidence required. An administrator role or audit record alone is not
+authorization. The original policy snapshot remains immutable; any approved
+override is a separate Quality-owned decision, authorized and audited in the
+same transaction. Until that rule exists, no override or waiver is available.
+
+This receipt proposal does not protect all inbound stock writers. In particular,
+current `receiveReturn(restockable=true)` adds returned stock to availability;
+it needs a separately accepted return-specific policy, hold path, and direct
+service/HTTP guard before any global no-bypass claim. The ordinary receipt
+cancellation route and every demo-data posting path likewise require the rules
+above. These paths are not made safe by a receipt-only verifier.
+
+### Required future regressions and remaining owner decisions
+
+Before implementation can be presented as complete, public service, Workflow,
+HTTP, database, and integrated tests must cover: policy precedence and effective
+dates; missing, ambiguous, foreign, or forged supplier context; item-only
+standalone receipt behavior; receipt-date and trusted-source amendments; legacy
+draft handling and append-only migration; absent/failing verifier; direct
+service and HTTP rejection of required/unclassified drafts; exact retry and
+changed retry; cancellation; all-serial atomic holds; `SAMPLE_ACCEPTABLE` not
+releasing stock; the named override permission and unauthorized attempts; and
+failure injection/rollback across Inventory, Quality, Workflow, Accounting, and
+audit. Demo seeding must exercise a verified path. Restockable returns require
+their own acceptance/tests and remain outside this receipt contract. These are
+future requirements; no application tests or posting implementation are
+claimed by this documentation correction.
+
+Quality must accept policy precedence, amendment/legacy rules, release and
+override authority; Procurement with Inventory must accept supplier provenance,
+receipt source/line linkage, and snapshot migration; Workflow/Integration must
+accept the sole application entrypoint, service/HTTP guards, transaction and
+module wiring; Finance/Accounting must accept the journal mapping; Core must
+accept composition; and Logistics/Quality must assign and resolve the
+return-specific gate. Until the affected owners accept this exact revision and
+the real producer, verifier, and posting integration are available, this
+proposal remains **PROPOSED**. Issues #376 and #160 remain blocked. No
+API, schema, migration, permission, or runtime behavior is available from this
+document.
