@@ -16,6 +16,10 @@ import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.config.ServiceConfiguration;
 import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
+import org.kitchensink.erp.payables.config.PayablesConfiguration;
+import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
+import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
+import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
 import org.kitchensink.erp.workflow.config.WorkflowConfiguration;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -31,7 +35,8 @@ import org.springframework.context.annotation.Primary;
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ServiceConfiguration.class, ReceivablesConfiguration.class, SubscriptionConfiguration.class,
-        WorkflowConfiguration.class})
+        WorkforceConfiguration.class, ProcurementConfiguration.class, PayablesConfiguration.class,
+        TreasuryConfiguration.class, WorkflowConfiguration.class})
 public class SubscriptionBillingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
     public SubscriptionBillingWorkflowTestApplication() {}

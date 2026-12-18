@@ -19,6 +19,7 @@ import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
 import org.kitchensink.erp.payables.config.PayablesConfiguration;
 import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
+import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
 import org.kitchensink.erp.workflow.config.WorkflowConfiguration;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -35,7 +36,7 @@ import org.springframework.context.annotation.Primary;
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class,
         ProcurementConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
-        WorkflowConfiguration.class})
+        SubscriptionConfiguration.class, WorkflowConfiguration.class})
 public class WorkforcePostingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
     public WorkforcePostingWorkflowTestApplication() {}
