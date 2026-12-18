@@ -59,8 +59,11 @@ if [[ $cmd == prepare ]]; then
     echo "Merging origin/master $(git rev-parse --short origin/master) WITHOUT committing (conflicts expected)..."
     git merge --no-commit --no-ff origin/master || true
 
-    # Mechanical fix 1: Service migration set. Master has 16001-16008; the PR adds 16009. Take the PR's set.
-    git checkout --theirs -- "$SVC_TEST" 2>/dev/null && git add "$SVC_TEST" || true
+    # Mechanical fix 1: Service migration set. Master has 16001-16008; the PR adds 16009. Keep the PR's set (ours).
+    # During "git merge origin/master" the PR branch is "ours" and master is "theirs".
+    git checkout --ours -- "$SVC_TEST"
+    grep -q '"16009"' "$SVC_TEST" || { echo "ServiceFlywayRegistrationTest lacks 16009 after resolution; stopping." >&2; exit 1; }
+    git add "$SVC_TEST"
 
     # Mechanical fix 2: Receivables migration numbering. Master owns V11008 (SUBSCRIPTION).
     # The PR's V11008 (service source) and V11009 (tax-rule snapshot) move to V11009 / V11010.
