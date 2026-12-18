@@ -311,3 +311,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #718 merged (PR #719): Projects `sourceKind` discriminator integrated. #378 promoted to ready (Integration), narrowed to expense-claim import (time entries lack an immutable cost amount).
 - PR #721 (r3) changed the Service skill-snapshot contract to blob `1851a2d7…`; #717 retargeted (Integration) and published #724 (Core), #725 (Operations) as KS-REC-184/185.
 - PR #722 merged the Workflow-orchestrated production-run contract, blob `99f229b3…`; published reviews #726 Core, #727 Logistics, #728 Finance, #729 Integration (KS-REC-186..189). #377 remains blocked; slices 1a/1b follow on acceptance. Slice 2 (finished receipt) needs an owner decision on the labor/overhead source.
+
+## #625 closed; #310 re-blocked on acceptance failure — 2026-12-18 (master a5ec756d)
+
+- #625 closed after PR #723 (packaged ExecutablePaymentBatchWorkflowIT). Finance ACCEPT on production-run blob 99f229b3 (#728).
+- Integration's #310 audit at 2b21097a: only DistributionIT.procurementReceiptPersistsAcrossRestart fails (amendment-history text). Published #730 [KS-REC-190] (QA, P0, diagnose and fix) and linked it as a native prerequisite of #310. I could not run builds; cause is not established (candidates: #646 flow change vs stale expectation).
