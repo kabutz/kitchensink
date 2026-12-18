@@ -253,3 +253,11 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Integration's #310 audit found master red: `SubscriptionBillingWorkflowTest` (9 errors, missing `WorkforceService`) because #691/#692/#694 each passed alone but jointly need Workforce/Procurement/Payables/Treasury configuration imports in the Workflow test application. Published P0 #699 [KS-REC-170] (Integration, test-only) and linked it as a native prerequisite of #310.
 - #361: Logistics, Manufacturing and Integration all ACCEPT blob `5553c688…` as a proposed boundary. Removed the obsolete #361→#490 native edge and promoted #490 as a bounded Finance verification that the accepted text already contains its correction; #361 stays open for the owner to close (it still lists #154/#209/#377 as dependents). #377 stays blocked on #490.
 - #29: Finance PR #697 merged blob `e99ce786…`, but the new Workflow migration number is stale again (`V23002` is #692's). #396: Core and Integration REVISE on `5810f19d…`; Operations resumed the correction. #506 correction PR #698 open. Observed ready: finance #490, integration #699.
+
+## Release after #699/#700 and re-reviews — 2026-12-18 (master 2b21097a)
+
+- #699 merged via PR #700 (Workflow test-app composition repaired); #310 native prerequisites (#656, #668, #699) all closed, so #310 is promoted to ready (Integration).
+- #701 changed the #396 contract to blob `71366b54…`; published exact-blob re-reviews #702 (Core) and #703 (Integration) as KS-REC-171/172.
+- #698 changed the #506 contract to blob `0c55fcbb…`; published #704 (Manufacturing) and #705 (Integration) as KS-REC-173/174. Earlier REVISE decisions apply to earlier blobs only.
+- Ready: finance #490; integration #310; core #702; manufacturing #704; integration #703, #705.
+- Still gated: #29 (Finance must correct the Workflow migration number), #361 close (owner), #254, #218, #531.
