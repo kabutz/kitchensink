@@ -431,3 +431,136 @@ currency, tax, source type and transaction boundaries.
 `ReceivableInvoiceSourceType` currently lacks a Service value, the current
 invoice line lacks a tax-rule ID, and the manual invoice API must not be
 silently relabeled as a Service source.
+
+## Required-skill classification and ticket snapshot — issue #707 (PROPOSED)
+
+Status: **PROPOSED; no application code, migration or API is added by this
+change.** It refines the Service obligations in the Operations appointment
+contract (#396, `docs/agents/operations/workforce-appointment-contract.md`,
+blob `71366b54…`) so that Workflow #398 and #168 can pass Workforce a
+Service-owned skill snapshot instead of inventing one. It does not edit that
+contract. The type names and the `V16010` version below are proposals, not
+existing code. Master baseline: `873e8097`.
+
+### Current gap
+
+At `873e8097`, `ServiceTicket` has an issue code (`service_ticket.issue_code`,
+`VARCHAR(40)`) but no classification table, skill mapping or skill snapshot.
+`WorkforceService.createServiceAppointment` (PR #706) requires a caller
+revision string and a list of
+`WorkforceServiceAppointmentSkillRequirement(String skillReference,
+WorkforceSkillLevel minimumLevel)`. Service has no Workforce dependency and
+must not gain one.
+
+### Classification source and revision rule
+
+- Service owns a controlled, **entity-scoped** classification mapping. The
+  classification key is the ticket's existing normalized `issueCode` (the
+  value Service already stores; no new free-text classifier is introduced).
+- A mapping revision is a complete, immutable set of rows
+  `(issueCode, ordered skill requirements)` for one entity. Editing a mapping
+  never updates rows in place: an administrator publishes a **new revision**
+  containing the full replacement set. Revision identifiers are entity-local,
+  strictly increasing decimal strings (`"1"`, `"2"`, …) assigned by Service
+  under the existing Service entity write lock, and satisfy Workforce's
+  `skillMappingRevision` pass-through without normalization. Publishing an
+  identical set creates no new revision (idempotent on the caller key).
+- A requirement is `(skillReference, minimumIllustrativeLevel)`. A
+  `skillReference` is a stable code, 1–40 characters matching
+  `[A-Z0-9][A-Z0-9_.-]*`, compared exactly (no case folding) by Workforce
+  against its own assessments; Service does not verify that Workforce knows
+  the code. `minimumIllustrativeLevel` is the Service-owned token `BASIC`,
+  `INTERMEDIATE` or `ADVANCED`. Requirements within a row are unique by
+  `skillReference` and stored in ascending `skillReference` order (at most 20
+  per issue code).
+- An issue code mapped to an **empty** requirement list is an explicit
+  no-skill classification (`RESOLVED`). An issue code absent from the active
+  revision, or an entity with no published revision, is `UNRESOLVED`. The two
+  are never conflated.
+
+### Ticket snapshot
+
+Types, in `org.kitchensink.erp.service.api`, exactly as already proposed by the
+Operations contract and **not importing Workforce types**:
+
+```java
+ServiceTicketSkillRequirement(String skillReference, String minimumIllustrativeLevel)
+ServiceTicketSkillSnapshot(MappingStatus mappingStatus, String mappingRevision,
+                           List<ServiceTicketSkillRequirement> requirements)
+// MappingStatus: RESOLVED | UNRESOLVED
+```
+
+- `RESOLVED`: `mappingRevision` is the revision active when the ticket was
+  opened; `requirements` is a defensive, immutable, ordered copy (possibly
+  empty for a no-skill classification).
+- `UNRESOLVED`: `mappingRevision` is `null` and `requirements` is empty; the
+  ticket cannot be booked.
+- **When taken:** inside the `openTicket` transaction, under the entity write
+  lock, using the revision active at that instant. The snapshot rows are
+  copied into ticket-owned tables, so later revisions cannot alter them.
+- **Immutability:** the snapshot is never updated, including after a
+  Workflow booking, state change, reopen or cancellation. Ticket
+  reclassification (changing `issueCode`) is not supported; a different
+  classification requires a new ticket. Booking after a later mapping revision
+  still uses the ticket's original snapshot. An `UNRESOLVED` ticket stays
+  unbookable; remediation is a new ticket opened after the mapping exists.
+- **Existing tickets:** tickets that exist at migration time receive an
+  `UNRESOLVED` snapshot. No historical mapping is guessed or back-filled.
+- `ServiceTicket` gains a `ServiceTicketSkillSnapshot skillSnapshot()`
+  component, returned by the existing `ticket`, `searchTickets` and
+  `transition` results.
+
+### Public read API for Workflow
+
+No new read method is required: Workflow calls the existing
+`ServiceTicketService.ticket(actor, entityId, ticketId)`, checks the returned
+entity and state (`OPEN`/`IN_PROGRESS`, per the Operations contract), then maps
+`minimumIllustrativeLevel` to `WorkforceSkillLevel` by name and passes
+`mappingRevision` as `skillMappingRevision`. Workflow must reject
+`UNRESOLVED` or an unknown level token. Mapping administration is a separate,
+administrator-only write surface:
+
+```java
+ServiceSkillMappingService.publishRevision(Actor actor, long entityId,
+    String idempotencyKey, List<ServiceSkillMappingEntry> entries) -> ServiceSkillMappingRevision
+ServiceSkillMappingService.activeRevision(Actor actor, long entityId)
+    -> Optional<ServiceSkillMappingRevision>
+```
+
+Reads require successful `PlatformService.legalEntity` authorization; writes
+require `ADMIN` and write a Platform audit record in the same transaction.
+Denied writes throw `SecurityException`; invalid codes, levels, duplicates or
+over-limit lists, and a changed retry of an idempotency key, throw
+`IllegalArgumentException`.
+
+### Ownership and migration
+
+- Service owns all tables, writes and audit. Workforce data is never read by
+  Service, and no Service-to-Workforce module edge is added; the Service
+  `module-info` is unchanged.
+- Append migration **`V16010`** (next unused Service version; `V16001`–`V16009`
+  stay immutable) with SPDX header: mapping revision header and row tables
+  (entity-scoped, unique `(entity_id, revision)` and `(entity_id,
+  idempotency_key)`), ticket snapshot header and requirement tables (unique per
+  ticket), and an `UNRESOLVED` back-fill for existing tickets. Core coordinates
+  version ordering; this document does not edit root or application wiring.
+
+### Service implementation issue (not part of #707)
+
+One Service-owned issue would cover: the types and service above, `V16010`, the
+`openTicket` snapshot step, `ServiceTicket` component, a minimal administrator
+page or API for publishing a revision, Javadoc and tests. Estimated size:
+about 600–800 production lines, within the 1,000-line ceiling, plus tests and
+documentation; if the administrator page proves large it should be split into
+a follow-up. Required tests: exact retry/changed retry, revision monotonicity
+under concurrency, snapshot immutability after a later revision and after
+state changes, empty-versus-unresolved distinction, ordering and uniqueness,
+foreign entity rejection, audit rollback, pre-migration tickets `UNRESOLVED`
+and reload.
+
+### Review gate
+
+This exact blob requires Operations, Core and Integration `ACCEPT` or
+`REVISE` decisions recorded on #398. Until accepted and implemented, #398
+remains blocked for the Service snapshot; the proposal is not an available
+API, and nothing here authorizes a Service-to-Workforce edge.
