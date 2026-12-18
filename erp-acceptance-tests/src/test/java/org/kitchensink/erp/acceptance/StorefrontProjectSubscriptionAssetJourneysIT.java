@@ -40,6 +40,7 @@ import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshot;
+import org.kitchensink.erp.projects.api.ProjectCostSourceKind;
 import org.kitchensink.erp.projects.api.ProjectCostSummary;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -190,15 +191,15 @@ class StorefrontProjectSubscriptionAssetJourneysIT {
             long taskId = projects.addTask(ADMIN, entityId, projectId, "QA26-TASK", "Acceptance task", null,
                     projectStartsOn, projectEndsOn, new BigDecimal("40.00"));
             ProjectCostSnapshot timeSnapshot = projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId,
-                    taskId, 26001, 1, "QA26-WF-TIMESHEET", "EMP-EDU-26", TODAY,
+                    taskId, ProjectCostSourceKind.TIME_ENTRY, 26001, 1, "QA26-WF-TIMESHEET", "EMP-EDU-26", TODAY,
                     new BigDecimal("5.50"), new BigDecimal("412.50"), "EUR",
                     "QA26-WF-TIME-APPROVAL", "QA26-WF-APPROVER", "QA26-TIME-IMPORT");
             assertEquals(timeSnapshot, projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId,
-                    taskId, 26001, 1, "QA26-WF-TIMESHEET", "EMP-EDU-26", TODAY,
+                    taskId, ProjectCostSourceKind.TIME_ENTRY, 26001, 1, "QA26-WF-TIMESHEET", "EMP-EDU-26", TODAY,
                     new BigDecimal("5.50"), new BigDecimal("412.50"), "EUR",
                     "QA26-WF-TIME-APPROVAL", "QA26-WF-APPROVER", "QA26-TIME-IMPORT"));
             assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                    entityId, projectId, taskId, 26001, 1, "QA26-WF-TIMESHEET", "EMP-EDU-26", TODAY,
+                    entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 26001, 1, "QA26-WF-TIMESHEET", "EMP-EDU-26", TODAY,
                     new BigDecimal("5.50"), new BigDecimal("413.50"), "EUR",
                     "QA26-WF-TIME-APPROVAL", "QA26-WF-APPROVER", "QA26-TIME-IMPORT"));
             assertEquals(new BigDecimal("5.50"), timeSnapshot.quantity());
@@ -206,23 +207,23 @@ class StorefrontProjectSubscriptionAssetJourneysIT {
             assertEquals(TODAY, timeSnapshot.serviceDate());
             assertEquals("QA26-WF-TIMESHEET", timeSnapshot.sourceReference());
             ProjectCostSnapshot expenseSnapshot = projects.recordApprovedExpenseSnapshot(ADMIN, entityId,
-                    projectId, taskId, 26002, 1, "QA26-WF-EXPENSE", "TRAVEL", TODAY,
+                    projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, 26002, 1, "QA26-WF-EXPENSE", "TRAVEL", TODAY,
                     new BigDecimal("75.25"), "EUR", "QA26-WF-EXPENSE-APPROVAL",
                     "QA26-WF-APPROVER", "QA26-EXPENSE-IMPORT");
             assertEquals(expenseSnapshot, projects.recordApprovedExpenseSnapshot(ADMIN, entityId,
-                    projectId, taskId, 26002, 1, "QA26-WF-EXPENSE", "TRAVEL", TODAY,
+                    projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, 26002, 1, "QA26-WF-EXPENSE", "TRAVEL", TODAY,
                     new BigDecimal("75.25"), "EUR", "QA26-WF-EXPENSE-APPROVAL",
                     "QA26-WF-APPROVER", "QA26-EXPENSE-IMPORT"));
             assertEquals(new BigDecimal("75.25"), expenseSnapshot.amount());
             assertEquals(TODAY, expenseSnapshot.serviceDate());
             assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedExpenseSnapshot(ADMIN,
-                    entityId, projectId, taskId, 26003, 1, "QA26-WF-EXPENSE-GBP", "TRAVEL", TODAY,
+                    entityId, projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, 26003, 1, "QA26-WF-EXPENSE-GBP", "TRAVEL", TODAY,
                     new BigDecimal("20.00"), "GBP", "QA26-WF-EXPENSE-GBP-APPROVAL",
                     "QA26-WF-APPROVER", "QA26-EXPENSE-GBP-IMPORT"));
             assertThrows(SecurityException.class,
                     () -> projects.searchCostSnapshots(VIEWER, entityId, projectId, 0, 10));
             assertThrows(SecurityException.class, () -> projects.recordApprovedTimeSnapshot(VIEWER,
-                    entityId, projectId, taskId, 26004, 1, "QA26-WF-DENIED", "EMP-EDU-26", TODAY,
+                    entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 26004, 1, "QA26-WF-DENIED", "EMP-EDU-26", TODAY,
                     BigDecimal.ONE, BigDecimal.ONE, "EUR", "QA26-WF-DENIED-APPROVAL",
                     "QA26-WF-APPROVER", "QA26-TIME-DENIED"));
             assertThrows(IllegalArgumentException.class, () -> projects.project(ADMIN, otherEntityId, projectId));

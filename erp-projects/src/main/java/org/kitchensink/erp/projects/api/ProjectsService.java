@@ -319,6 +319,7 @@ public interface ProjectsService {
      * @param entityId owning legal entity
      * @param projectId active project
      * @param taskId project task for the approved work
+     * @param sourceKind must be {@link ProjectCostSourceKind#TIME_ENTRY}; part of the durable source identity
      * @param timesheetId Workforce source timesheet ID
      * @param timesheetLineId Workforce source line ID
      * @param timesheetReference stable Workforce timesheet reference
@@ -335,7 +336,7 @@ public interface ProjectsService {
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectCostSnapshot recordApprovedTimeSnapshot(Actor actor, long entityId, long projectId, long taskId,
-                                                    long timesheetId, long timesheetLineId,
+                                                    ProjectCostSourceKind sourceKind, long timesheetId, long timesheetLineId,
                                                     String timesheetReference, String employeeReference,
                                                     LocalDate serviceDate, BigDecimal hours, BigDecimal costAmount,
                                                     String currency, String approvalReference, String approvedBy,
@@ -347,6 +348,7 @@ public interface ProjectsService {
      * @param entityId owning legal entity
      * @param projectId active project
      * @param taskId optional same-project task allocation
+     * @param sourceKind must be {@link ProjectCostSourceKind#EXPENSE_CLAIM}; part of the durable source identity
      * @param claimId Workforce source expense-claim ID
      * @param claimLineId Workforce source expense-line ID
      * @param claimReference stable Workforce claim reference
@@ -362,7 +364,7 @@ public interface ProjectsService {
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectCostSnapshot recordApprovedExpenseSnapshot(Actor actor, long entityId, long projectId, Long taskId,
-                                                       long claimId, long claimLineId, String claimReference,
+                                                       ProjectCostSourceKind sourceKind, long claimId, long claimLineId, String claimReference,
                                                        String expenseCategory, LocalDate incurredOn,
                                                        BigDecimal amount, String currency,
                                                        String approvalReference, String approvedBy,
@@ -382,7 +384,7 @@ public interface ProjectsService {
      * @param negativeHours negative exact hours for time, or zero for expense correction
      * @param negativeAmount negative exact cost correction at scale 2
      * @param idempotencyKey stable correction replay key
-     * @return existing or newly recorded correction snapshot
+     * @return existing or newly recorded correction snapshot with source kind {@link ProjectCostSourceKind#CORRECTION}
      * @throws IllegalArgumentException for cross-project references or over-correction
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
