@@ -109,5 +109,5 @@ tables or migrations and reads no Receivables or Payables internals.
 `GET /reporting/overdue-balances` renders HTML,
 `GET /reporting/overdue-balances.csv` downloads the same Risk rows and
 `GET /reporting/overdue-balances/print` renders a print-friendly view. All use
-the optional `asOf` date; no entity ID is accepted from a request. No DSO/DPO
-cash-conversion metrics or collections actions are included.
+the optional `asOf` date; no entity ID is accepted from a request.
+No DSO/DPO cash-conversion metrics or collections actions are included.
