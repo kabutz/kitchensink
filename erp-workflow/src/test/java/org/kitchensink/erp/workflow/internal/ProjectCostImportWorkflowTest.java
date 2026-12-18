@@ -10,7 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -135,7 +137,9 @@ class ProjectCostImportWorkflowTest {
         assertEquals(claim.id(), snapshot.sourceLineId());
         assertEquals(claim.reference(), snapshot.sourceReference());
         assertEquals(claim.reference(), snapshot.approvalReference());
-        assertEquals(claim.decidedBy(), snapshot.approvedBy());
+        assertEquals("admin", claim.decidedBy());
+        assertEquals("ADMIN", snapshot.approvedBy());
+        assertEquals(claim.decidedBy(), snapshot.approvedBy().toLowerCase(Locale.ROOT));
         assertEquals("TRAVEL", snapshot.description());
         assertEquals(INCURRED, snapshot.serviceDate());
         assertEquals(AMOUNT, snapshot.amount());
@@ -145,7 +149,10 @@ class ProjectCostImportWorkflowTest {
         assertEquals(taskId, snapshot.taskId());
         assertEquals(claim.reference(), imported.claimReference());
         assertEquals(ADMIN.id(), imported.importedBy());
-        assertEquals(auditsBefore + 1, auditCount());
+        // Projects audits the snapshot it records; Workflow audits the coordinated import.
+        assertEquals(auditsBefore + 2, auditCount());
+        assertTrue(platform.audit(ADMIN).stream().anyMatch(entry -> entry.toString().contains(
+                "Project cost snapshot " + snapshot.id() + " recorded")));
         assertTrue(platform.audit(ADMIN).stream().anyMatch(entry -> entry.toString().contains(
                 "expense claim " + claim.reference() + " (" + claim.id() + ")")));
 
@@ -153,8 +160,48 @@ class ProjectCostImportWorkflowTest {
                 ADMIN, entityId, claim.id(), projectId, taskId, "pci-a-" + suffix));
         assertEquals(imported, workflow.projectExpenseImport(ADMIN, entityId, claim.id()).orElseThrow());
         assertEquals(List.of(snapshot), snapshots(projectId));
-        assertEquals(auditsBefore + 1, auditCount());
+        assertEquals(auditsBefore + 2, auditCount());
         assertEquals(WorkforceApprovalStatus.APPROVED, claim(claim.id()).status());
+    }
+
+    /** A claim decided by another Platform persona maps that actual decider, not the importing actor. */
+    @Test
+    void mapsTheActualDeciderNotTheImportingActor() {
+        String deciderId = "workflow_bot-2";
+        platform.createLocalPersona(ADMIN, deciderId, "Workflow Bot Two", Actor.Role.ADMIN);
+        Actor decider = new Actor(deciderId, Actor.Role.ADMIN);
+        WorkforceExpenseClaim submitted = submittedClaim(entityId, employeeId, "BOT", INCURRED, AMOUNT);
+        WorkforceExpenseClaim claim = workforce.decideExpenseClaim(decider, entityId, submitted.id(),
+                WorkforceApprovalStatus.APPROVED, "Approved by the second fictional administrator.");
+
+        ProjectExpenseImport imported = workflow.importApprovedExpenseClaim(
+                ADMIN, entityId, claim.id(), projectId, taskId, "pci-b-" + suffix);
+
+        assertEquals(deciderId, claim.decidedBy());
+        assertEquals("WORKFLOW_BOT-2", imported.snapshot().approvedBy());
+        assertEquals(deciderId, imported.snapshot().approvedBy().toLowerCase(Locale.ROOT));
+        assertEquals(ADMIN.id(), imported.importedBy());
+        assertEquals(imported, workflow.importApprovedExpenseClaim(
+                ADMIN, entityId, claim.id(), projectId, taskId, "pci-b-" + suffix));
+        assertEquals(List.of(imported.snapshot()), snapshots(projectId));
+    }
+
+    /** The contract test vector maps exactly and reverses; malformed deciders are rejected, not repaired. */
+    @Test
+    void approverMappingFollowsTheAcceptedContractVector() {
+        for (String decidedBy : List.of("admin", "workflow_bot-2", "a_9", "0", "a".repeat(40))) {
+            String approvedBy = ProjectCostImportWorkflowServiceImpl.approvedBy(decidedBy);
+            assertEquals(decidedBy.toUpperCase(Locale.ROOT), approvedBy);
+            assertEquals(decidedBy, approvedBy.toLowerCase(Locale.ROOT));
+        }
+        assertEquals("ADMIN", ProjectCostImportWorkflowServiceImpl.approvedBy("admin"));
+        assertEquals("WORKFLOW_BOT-2", ProjectCostImportWorkflowServiceImpl.approvedBy("workflow_bot-2"));
+        assertEquals("A_9", ProjectCostImportWorkflowServiceImpl.approvedBy("a_9"));
+        for (String malformed : Arrays.asList(null, "", "Admin", "ADMIN", "-admin", "_admin", " admin",
+                "admin ", "ad min", "admin.ops", "a".repeat(41))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> ProjectCostImportWorkflowServiceImpl.approvedBy(malformed), String.valueOf(malformed));
+        }
     }
 
     /** The task is optional; without it the snapshot is project-level. */
@@ -249,7 +296,7 @@ class ProjectCostImportWorkflowTest {
         ProjectCostSnapshot timeSnapshot = projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId,
                 ProjectCostSourceKind.TIME_ENTRY, claim.id(), claim.id(), "WT-FIXTURE-" + suffix,
                 "EMP-FIXTURE", INCURRED, new BigDecimal("1.00"), new BigDecimal("10.00"), "EUR",
-                "WT-FIXTURE-" + suffix, "admin", "pci-time-" + suffix);
+                "WT-FIXTURE-" + suffix, "ADMIN", "pci-time-" + suffix);
 
         ProjectExpenseImport imported = workflow.importApprovedExpenseClaim(
                 ADMIN, entityId, claim.id(), projectId, taskId, "pci-t-" + suffix);
@@ -259,7 +306,8 @@ class ProjectCostImportWorkflowTest {
         WorkforceExpenseClaim direct = approvedClaim("D", INCURRED, AMOUNT);
         projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, null, ProjectCostSourceKind.EXPENSE_CLAIM,
                 direct.id(), direct.id(), direct.reference(), direct.category(), direct.incurredOn(),
-                direct.amount(), direct.currency(), direct.reference(), direct.decidedBy(), "pci-direct-" + suffix);
+                direct.amount(), direct.currency(), direct.reference(), direct.decidedBy().toUpperCase(Locale.ROOT),
+                "pci-direct-" + suffix);
         assertThrows(IllegalArgumentException.class, () -> workflow.importApprovedExpenseClaim(
                 ADMIN, entityId, direct.id(), projectId, null, "pci-d-" + suffix));
         assertTrue(workflow.projectExpenseImport(ADMIN, entityId, direct.id()).isEmpty());
@@ -285,7 +333,7 @@ class ProjectCostImportWorkflowTest {
         ProjectExpenseImport imported = workflow.importApprovedExpenseClaim(
                 ADMIN, entityId, claim.id(), projectId, taskId, key);
         assertEquals(List.of(imported.snapshot()), snapshots(projectId));
-        assertEquals(auditsBefore + 1, auditCount());
+        assertEquals(auditsBefore + 2, auditCount());
     }
 
     /** Concurrent identical imports converge on one snapshot and one link. */

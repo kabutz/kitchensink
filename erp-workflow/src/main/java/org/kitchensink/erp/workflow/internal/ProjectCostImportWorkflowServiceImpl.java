@@ -3,6 +3,7 @@
 package org.kitchensink.erp.workflow.internal;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -28,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Coordinates approved Workforce expense claims into Projects cost snapshots with a Workflow-owned link. */
 public class ProjectCostImportWorkflowServiceImpl implements ProjectCostImportWorkflowService {
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:-]{0,99}");
+    /** Platform local-persona identifier alphabet that Workforce records as {@code decidedBy}. */
+    private static final Pattern PLATFORM_ACTOR = Pattern.compile("[a-z0-9][a-z0-9_-]{0,39}");
     private static final String SOURCE_KIND = ProjectCostSourceKind.EXPENSE_CLAIM.name();
     private static final int SNAPSHOT_PAGE_SIZE = 100;
 
@@ -80,14 +83,15 @@ public class ProjectCostImportWorkflowServiceImpl implements ProjectCostImportWo
         }
 
         WorkforceExpenseClaim claim = approvedClaim(actor, entity, claimId);
+        String approvedBy = approvedBy(claim.decidedBy());
         Project project = projects.project(actor, entityId, projectId);
         if (!entity.currency().equals(project.currency())) {
             throw new IllegalArgumentException("Project currency must equal the entity functional currency.");
         }
         ProjectCostSnapshot snapshot = projects.recordApprovedExpenseSnapshot(actor, entityId, projectId, taskId,
                 ProjectCostSourceKind.EXPENSE_CLAIM, claim.id(), claim.id(), claim.reference(), claim.category(),
-                claim.incurredOn(), claim.amount(), claim.currency(), claim.reference(), claim.decidedBy(), key);
-        verifySnapshot(claim, projectId, taskId, key, snapshot);
+                claim.incurredOn(), claim.amount(), claim.currency(), claim.reference(), approvedBy, key);
+        verifySnapshot(claim, approvedBy, projectId, taskId, key, snapshot);
 
         jdbc.update("INSERT INTO workflow_project_expense_import (entity_id, source_kind, claim_id, claim_reference, "
                         + "project_id, task_id, snapshot_id, idempotency_key, imported_by) "
@@ -133,7 +137,7 @@ public class ProjectCostImportWorkflowServiceImpl implements ProjectCostImportWo
         return claim;
     }
 
-    private void verifySnapshot(WorkforceExpenseClaim claim, long projectId, Long taskId, String key,
+    private void verifySnapshot(WorkforceExpenseClaim claim, String approvedBy, long projectId, Long taskId, String key,
                                 ProjectCostSnapshot snapshot) {
         if (snapshot.entityId() != claim.entityId() || snapshot.projectId() != projectId
                 || !Objects.equals(snapshot.taskId(), taskId) || snapshot.type() != ProjectCostSnapshotType.EXPENSE
@@ -141,7 +145,7 @@ public class ProjectCostImportWorkflowServiceImpl implements ProjectCostImportWo
                 || snapshot.sourceDocumentId() != claim.id() || snapshot.sourceLineId() != claim.id()
                 || !claim.reference().equals(snapshot.sourceReference())
                 || !claim.reference().equals(snapshot.approvalReference())
-                || !claim.decidedBy().equals(snapshot.approvedBy())
+                || !approvedBy.equals(snapshot.approvedBy())
                 || !claim.incurredOn().equals(snapshot.serviceDate())
                 || snapshot.amount().compareTo(claim.amount()) != 0
                 || !claim.currency().equals(snapshot.currency()) || !key.equals(snapshot.idempotencyKey())) {
@@ -184,6 +188,22 @@ public class ProjectCostImportWorkflowServiceImpl implements ProjectCostImportWo
 
     private static StoredLink first(List<StoredLink> rows) {
         return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    /**
+     * Maps the actual Workforce decider to the Projects approver reference, as accepted in contract
+     * correction KS-REC-191: {@code ASCII_UPPER(decidedBy)}. The Platform and Projects alphabets differ
+     * only by letter case, so the mapping is reversible with {@code toLowerCase(Locale.ROOT)}. A value
+     * outside the Platform alphabet is rejected rather than repaired.
+     *
+     * @param decidedBy the approved claim's actual decider
+     * @return the Projects {@code approvedBy} reference
+     */
+    static String approvedBy(String decidedBy) {
+        if (decidedBy == null || !PLATFORM_ACTOR.matcher(decidedBy).matches()) {
+            throw new IllegalArgumentException("Expense claim approver is not a valid Platform actor identifier.");
+        }
+        return decidedBy.toUpperCase(Locale.ROOT);
     }
 
     private static String key(String idempotencyKey) {
