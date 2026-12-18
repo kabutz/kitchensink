@@ -3085,21 +3085,30 @@ class DistributionIT {
             orderId = orderMatcher.group(1);
             assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/submit"),
                     "_csrf=" + csrf(procurementPage.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/personas"),
+                    "id=qa-procurement-approver&name=Procurement+Approver&role=ADMIN&_csrf="
+                            + csrf(dashboard.body())).statusCode());
+            dashboard = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=qa-procurement-approver&_csrf=" + csrf(dashboard.body())).statusCode());
             procurementPage = get(client, base.resolve("/procurement"));
             assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/decision"),
                     "decision=APPROVE&note=Acceptance+approval&_csrf="
                             + csrf(procurementPage.body())).statusCode());
             HttpResponse<String> orderPage = get(client, base.resolve("/procurement/orders/" + orderId));
+            assertTrue(orderPage.body().contains("APPROVED"), orderPage.body());
             assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/acknowledge"),
                     "supplierReference=PROC-ACK&acknowledgedOn=2030-06-15&_csrf="
                             + csrf(orderPage.body())).statusCode());
             orderPage = get(client, base.resolve("/procurement/orders/" + orderId));
+            assertTrue(orderPage.body().contains("ACKNOWLEDGED"), orderPage.body());
             assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/amend"),
                     "lineNumber=1&quantity=3&unitPrice=4&reason=Acceptance+adjustment&_csrf="
                             + csrf(orderPage.body())).statusCode());
             orderPage = get(client, base.resolve("/procurement/orders/" + orderId));
-            assertTrue(orderPage.body().contains("Acceptance adjustment"));
-            assertTrue(orderPage.body().contains("2.000000 to 3.000000"));
+            assertTrue(orderPage.body().contains("Acceptance adjustment"), orderPage.body());
+            assertTrue(orderPage.body().contains("2.000000 to 3.000000"), orderPage.body());
             assertEquals(302, post(client, base.resolve("/procurement/orders/" + orderId + "/receipts"),
                     "sourceKey=PROC-DELIVERY-1&reference=PROC-RCV-1&receivedOn=2030-06-16"
                             + "&orderLineNumber=1&quantity=3&unitCode=EA&_csrf="
