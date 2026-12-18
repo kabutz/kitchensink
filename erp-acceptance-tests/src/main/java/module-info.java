@@ -20,6 +20,7 @@ module org.kitchensink.erp.acceptance.tests {
     requires org.kitchensink.erp.storefront;
     requires org.kitchensink.erp.subscriptions;
     requires org.kitchensink.erp.treasury;
+    requires org.kitchensink.erp.workflow;
     requires java.net.http;
     requires java.management;
     requires spring.boot;
