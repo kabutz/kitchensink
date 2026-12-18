@@ -374,8 +374,9 @@ public class JdbcWorkOrderService implements WorkOrderService {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("Unknown work-order state", exception);
         }
-        if (parsed != WorkOrderState.DRAFT && parsed != WorkOrderState.CANCELLED) {
-            throw new IllegalArgumentException("Only persisted draft work-order states can be searched");
+        if (parsed != WorkOrderState.DRAFT && parsed != WorkOrderState.RELEASED
+                && parsed != WorkOrderState.IN_PROGRESS && parsed != WorkOrderState.CANCELLED) {
+            throw new IllegalArgumentException("Work-order state is not persisted by this production slice");
         }
         return parsed;
     }

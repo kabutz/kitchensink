@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
-/** Persisted entity-scoped work-order draft and immutable Catalog/BOM snapshots.
+/** Persisted entity-scoped work order and immutable Catalog/BOM snapshots.
  *
  * @param id stable work-order identifier
  * @param entityId owning legal entity
@@ -19,10 +19,10 @@ import java.util.Objects;
  * @param quantity planned output in the captured Catalog base unit
  * @param unitCode captured Catalog base unit
  * @param requiredOn date used to select the BOM revision
- * @param state current persisted state; this adapter supports DRAFT and CANCELLED only
+ * @param state current persisted state; completion remains outside the production-run slice
  * @param createdAt UTC creation timestamp
  * @param materials immutable path-level BOM explosion snapshot
- * @param history immutable creation and cancellation events
+ * @param history immutable creation, release, cancellation and production-start events
  */
 public record WorkOrder(long id, long entityId, String reference, long skuId, String skuCode, String skuName,
                         BigDecimal quantity, String unitCode, LocalDate requiredOn, WorkOrderState state,
@@ -40,15 +40,20 @@ public record WorkOrder(long id, long entityId, String reference, long skuId, St
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(materials, "materials");
         Objects.requireNonNull(history, "history");
-        if (id < 1 || entityId < 1 || skuId < 1 || quantity.signum() <= 0
-                || (state != WorkOrderState.DRAFT && state != WorkOrderState.CANCELLED)) {
-            throw new IllegalArgumentException("Persisted work-order draft is invalid");
+        int expectedHistorySize = switch (state) {
+            case DRAFT -> 1;
+            case RELEASED, CANCELLED -> 2;
+            case IN_PROGRESS -> 3;
+            case COMPLETED -> throw new IllegalArgumentException("Completed work orders are outside this slice");
+        };
+        if (id < 1 || entityId < 1 || skuId < 1 || quantity.signum() <= 0) {
+            throw new IllegalArgumentException("Persisted work order is invalid");
         }
         unitCode = BomComponent.normalizeUnitCode(unitCode);
         materials = List.copyOf(materials);
         history = List.copyOf(history);
         if (reference.isBlank() || skuCode.isBlank() || skuName.isBlank() || history.isEmpty()
-                || history.size() != (state == WorkOrderState.DRAFT ? 1 : 2)) {
+                || history.size() != expectedHistorySize) {
             throw new IllegalArgumentException("Work-order snapshot identity or history is incomplete");
         }
         for (int index = 0; index < materials.size(); index++) {

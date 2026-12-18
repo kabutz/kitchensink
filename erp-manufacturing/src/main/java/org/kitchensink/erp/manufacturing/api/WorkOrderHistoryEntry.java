@@ -5,29 +5,39 @@ package org.kitchensink.erp.manufacturing.api;
 import java.time.Instant;
 import java.util.Objects;
 
-/** Immutable audit-friendly state event for a persisted draft work order.
+/** Immutable audit-friendly state event for a persisted work order.
  *
  * @param eventNumber one-based sequence within the work order
  * @param fromState previous state, or null for initial draft creation
  * @param toState resulting state
- * @param reason cancellation reason, or null for initial draft creation
+ * @param reason release/cancellation/production-start reason, or null for initial draft creation
  * @param actorId stable local persona identifier
  * @param occurredAt UTC event timestamp
  */
 public record WorkOrderHistoryEntry(int eventNumber, WorkOrderState fromState, WorkOrderState toState,
                                     String reason, String actorId, Instant occurredAt) {
-    /** Validates the only persisted transitions supported by the draft-only service. */
+    /** Validates persisted draft, release, cancellation and production-start transitions. */
     public WorkOrderHistoryEntry {
         Objects.requireNonNull(toState, "toState");
         Objects.requireNonNull(actorId, "actorId");
         Objects.requireNonNull(occurredAt, "occurredAt");
-        if (actorId.isBlank() || actorId.length() > 80
-                || (eventNumber == 1 && (fromState != null || toState != WorkOrderState.DRAFT || reason != null))
-                || (eventNumber == 2 && (fromState != WorkOrderState.DRAFT || toState != WorkOrderState.CANCELLED
-                || reason == null || reason.isBlank() || reason.length() > 240
-                || reason.codePoints().anyMatch(Character::isISOControl)))
-                || (eventNumber != 1 && eventNumber != 2)) {
+        boolean validTransition = switch (eventNumber) {
+            case 1 -> fromState == null && toState == WorkOrderState.DRAFT && reason == null;
+            case 2 -> fromState == WorkOrderState.DRAFT
+                    && (toState == WorkOrderState.CANCELLED || toState == WorkOrderState.RELEASED)
+                    && validReason(reason);
+            case 3 -> fromState == WorkOrderState.RELEASED && toState == WorkOrderState.IN_PROGRESS
+                    && validReason(reason);
+            default -> false;
+        };
+        if (actorId.isBlank() || actorId.length() > 80 || !validTransition) {
             throw new IllegalArgumentException("Work-order history event is invalid");
         }
+    }
+
+    /** Validates printable nonblank transition reasons within the persisted column limit. */
+    private static boolean validReason(String reason) {
+        return reason != null && !reason.isBlank() && reason.length() <= 240
+                && reason.codePoints().noneMatch(Character::isISOControl);
     }
 }
