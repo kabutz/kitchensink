@@ -8,6 +8,7 @@ module org.kitchensink.erp.workflow {
     requires org.kitchensink.erp.payables;
     requires org.kitchensink.erp.platform;
     requires org.kitchensink.erp.pricing;
+    requires transitive org.kitchensink.erp.projects;
     requires org.kitchensink.erp.workforce;
     requires spring.beans;
     requires spring.boot.autoconfigure;

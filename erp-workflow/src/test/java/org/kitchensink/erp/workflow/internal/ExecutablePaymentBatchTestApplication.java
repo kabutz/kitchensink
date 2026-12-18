@@ -19,6 +19,7 @@ import org.kitchensink.erp.payables.config.PayablesConfiguration;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
+import org.kitchensink.erp.projects.config.ProjectsConfiguration;
 import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -44,7 +45,7 @@ import org.springframework.util.ClassUtils;
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class,
         ProcurementConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
-        SubscriptionConfiguration.class, WorkflowConfiguration.class})
+        SubscriptionConfiguration.class, ProjectsConfiguration.class, WorkflowConfiguration.class})
 public class ExecutablePaymentBatchTestApplication {
     private static final AtomicReference<String> ARMED_METHOD = new AtomicReference<>();
     private static final AtomicInteger REMAINING = new AtomicInteger();
