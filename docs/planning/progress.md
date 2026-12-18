@@ -272,3 +272,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Owner closed #361, #379 and #506. Re-read all edges: #376 has no native blockers and #305 is closed, so #376 is promoted to ready (Logistics, Inventory side only; #506 ACCEPT residuals restated).
 - #356 has no native blockers but its deliverable (contract) is satisfied by #412/#506; asked owner/Logistics to close it. #376 has no native edge to #356.
 - Still blocked: #377 (#490 in progress), #154 (#377, #380), #209 (#377), #160 (#376), #210/#381 (#32 → #29 Finance correction), #398 (#397).
+
+## #397 integrated, #398 re-scoped — 2026-12-18 (master 873e8097)
+
+- #397 merged via PR #706 (Workforce appointment API, V18008). #207 closed. #398 had no native blockers but Service has no required-skill classification or ticket snapshot (contract requires Workflow to pass it); published #707 [KS-REC-175] (Manufacturing, docs-only contract) and linked it as a native prerequisite of #398 instead of promoting it.
+- #490: Finance recorded verification of blob 5553c688 (status:review); owner to close, which clears #377 and then #209/#154.
+- #29: no native blockers; still awaiting Finance's corrected blob (migration number).
