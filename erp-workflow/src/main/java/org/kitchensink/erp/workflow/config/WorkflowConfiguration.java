@@ -12,9 +12,12 @@ import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SubscriptionBillingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.WorkforcePostingWorkflowServiceImpl;
+import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,5 +69,17 @@ public class WorkflowConfiguration {
             JdbcTemplate jdbc, PlatformService platform, PricingService pricing,
             ReceivablesService receivables, SubscriptionService subscriptions) {
         return new SubscriptionBillingWorkflowServiceImpl(jdbc, platform, pricing, receivables, subscriptions);
+    }
+
+    /** Creates the atomic Workforce-to-Accounting posting and reversal handoff.
+     * @param platform entity ownership and functional currency
+     * @param accounting journal construction, posting, mapped roles and reversal owner
+     * @param workforce approved source snapshots, posting markers and reimbursement claim consumption
+     * @return public payroll and reimbursement posting operations
+     */
+    @Bean
+    public WorkforcePostingWorkflowService workforcePostingWorkflowService(
+            PlatformService platform, AccountingService accounting, WorkforceService workforce) {
+        return new WorkforcePostingWorkflowServiceImpl(platform, accounting, workforce);
     }
 }
