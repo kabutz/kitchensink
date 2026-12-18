@@ -236,3 +236,59 @@ and persisted snapshots/links reload. Keep `#378` blocked until the affected
 owners accept this exact contract and the actual cost producer, reversal
 boundary, target flow, and Projects/Workforce Workflow integration are
 available.
+
+### Correction KS-REC-191 — reversible Workforce approver mapping
+
+Status: **PROPOSED**. This append-only correction supersedes the earlier direct
+`decidedBy()` to `approvedBy` mapping and worked examples where they conflict.
+It changes no application code, public API, Projects validation rule, or
+database schema. The source reference, approval reference, and source IDs remain
+the actual values returned by Workforce.
+
+#### Mapping rule
+
+For a verified, same-entity Workforce source with `status == APPROVED`, Workflow
+must map the source's actual non-null `decidedBy` value to the Projects
+`approvedBy` field as `ASCII_UPPER(decidedBy)`; in Java, use
+`decidedBy.toUpperCase(Locale.ROOT)`. The source value must match Platform's
+local-persona identifier alphabet
+`[a-z0-9][a-z0-9_-]{0,39}`; do not trim, case-normalize before validation, or
+substitute another actor. Projects accepts `[A-Z0-9][A-Z0-9_-]{0,39}`. The
+alphabets differ only by ASCII letter case, so this mapping preserves length
+and is a bijection from the complete Platform identifier domain onto the
+Projects reference domain. Its exact inverse for a mapped value is
+`ASCII_LOWER(approvedBy)`; in Java, use `approvedBy.toLowerCase(Locale.ROOT)`
+to recover the original `decidedBy` value.
+
+Apply the mapping only at the Workflow-to-Projects boundary, after validating
+the source's entity and approval status. `approvedBy` is the reversible
+representation of the actual Workforce decider, not a replacement approver.
+Never derive it from the Workflow caller, a display name, a hard-coded or
+synthetic identifier, or any value other than the matched source's
+`decidedBy`. Reject a null or malformed source value; do not invent a fallback.
+
+| Workforce `decidedBy` | Projects `approvedBy` | Inverse result |
+| --- | --- | --- |
+| `admin` | `ADMIN` | `admin` |
+| `workflow_bot-2` | `WORKFLOW_BOT-2` | `workflow_bot-2` |
+| `a_9` | `A_9` | `a_9` |
+
+For example, an approved claim with `reference=EXP-441` and `decidedBy=admin`
+keeps `approvalReference=EXP-441` and passes `approvedBy=ADMIN` to Projects;
+lower-casing that mapped value recovers `admin`. The earlier example's
+`decidedBy()` value is therefore not copied verbatim into `approvedBy`.
+
+Workflow must apply this deterministic mapping before building the Projects
+command and use the mapped `approvedBy` in the complete replay comparison. An
+exact retry of the same approved source therefore presents the same mapped
+value; a changed approver changes the payload and must conflict. Do not compare
+raw lowercase `decidedBy` against the mapped Projects field or bypass Projects'
+existing validation. For the mapping function, reject `null`, `Admin`,
+`-admin`, whitespace, and values longer than 40 characters; do not silently
+repair them.
+
+This proposal does not widen Projects' alphabet or authorize import. Request
+exact-blob `ACCEPT` or `REVISE` decisions from Core and Integration on #378
+after publishing the correction. Keep #378 blocked until the affected owners
+accept the applicable contract and the required producers and Workflow import
+are implemented and integrated.
