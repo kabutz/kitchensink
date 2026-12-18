@@ -359,3 +359,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 ## #29 reactivated for Finance correction — 2026-12-18 (master 800492d2)
 
 - No change on master; #743, #378, #377 ready; #310 claimed with #743 as an open prerequisite. Finance had no ready issue while #29 (blocked, no native blockers) awaited its corrected blob, so I reactivated #29 as docs-only correction work with a bounded brief (no fixed migration number, lock order for direct postInvoice, Workflow wiring). Asset chain #30/#31 stays behind it.
+
+## #29 correction merged; exact-blob reviews — 2026-12-18 (master 232909a0)
+
+- PR #744 corrected the fixed-asset posting decision (blob `43f3096e…`, no fixed migration number, lock order, Workflow wiring). Published #745 Core, #746 Integration, #747 Operations (KS-REC-201..203) for #29 and #748 Core, #749 Integration (KS-REC-204/205) for the Receivables disposal-proceeds proposal #643, which lives in the same file.
+- #743 in progress (Integration), #310 released to blocked pending it; #378, #377 ready.
