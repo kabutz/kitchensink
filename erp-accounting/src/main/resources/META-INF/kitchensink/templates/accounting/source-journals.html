@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Financial source journals | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a></nav>
+    <h1>Financial source journals</h1>
+    <p><strong>Entity:</strong> <span th:text="${drilldown.entityId()}">1</span> ·
+      <strong>Source type:</strong> <span th:text="${drilldown.sourceType()}">SERVICE</span> ·
+      <strong>Source reference:</strong> <span th:text="${drilldown.sourceReference()}">SERVICE:1</span></p>
+    <p><strong>Accounting journals:</strong> <span th:text="${drilldown.totalJournalCount()}">0</span></p>
+    <p class="alert alert-info" role="note" th:text="${drilldown.limitationNote()}">
+      Owner-module evidence is unavailable; this view shows Accounting journals only.
+    </p>
+    <div th:if="${!drilldown.ownerEvidenceAvailable()}" class="alert alert-warning" role="status">
+      No source-owner evidence adapter is registered for this source type. The journal and its accounting lines
+      below are authoritative only for Accounting posting history.
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-striped">
+        <caption class="visually-hidden">Journals for one exact accounting source reference</caption>
+        <thead><tr><th scope="col">Date</th><th scope="col">Journal</th><th scope="col">Description</th>
+          <th scope="col">Status</th><th scope="col"></th></tr></thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(drilldown.journals().entries())}"><td colspan="5">No Accounting journal exists for this source key.</td></tr>
+          <tr th:each="journal : ${drilldown.journals().entries()}">
+            <td th:text="${journal.journalDate()}">2030-01-01</td>
+            <td th:text="${journal.reference()}">SERVICE-001</td>
+            <td th:text="${journal.description()}">Service invoice posting</td>
+            <td th:text="${journal.status()}">POSTED</td>
+            <td><a th:href="@{/accounting/journal/{id}(id=${journal.id()})}">Details</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <nav aria-label="Financial source journal pages">
+      <a th:if="${page > 0}" th:href="@{/accounting/source-journals(sourceType=${drilldown.sourceType()},sourceReference=${drilldown.sourceReference()},page=${page - 1})}">Previous page</a>
+      <span th:text="${'Page ' + (page + 1)}">Page 1</span>
+      <a th:if="${drilldown.journals().hasNext()}" th:href="@{/accounting/source-journals(sourceType=${drilldown.sourceType()},sourceReference=${drilldown.sourceReference()},page=${page + 1})}">Next page</a>
+    </nav>
+  </main>
+</body>
+</html>

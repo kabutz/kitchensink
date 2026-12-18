@@ -47,6 +47,22 @@ public interface AccountingService {
     AccountingPage<JournalEntry> searchJournals(Actor actor, long entityId, String text,
                                                  JournalStatus status, int page, int size);
 
+    /** Reads one bounded page of journals for an exact entity/source-type/source-reference key.
+     * The result contains Accounting records only; it does not infer or query owner-module evidence.
+     * @param actor persona allowed to read the entity's accounting records
+     * @param entityId owning entity
+     * @param sourceType exact source type, normalized to the journal key format
+     * @param sourceReference exact source reference
+     * @param page zero-based page
+     * @param size bounded page size
+     * @return matching immutable journal entries and owner-detail availability
+     * @throws IllegalArgumentException for invalid filters or paging bounds
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    FinancialSourceDrilldown sourceJournals(Actor actor, long entityId, String sourceType,
+                                             String sourceReference, int page, int size);
+
+
     /** Reads immutable journal lifecycle history. */
     List<JournalStatusEvent> journalHistory(Actor actor, long entityId, long journalId);
 
@@ -156,6 +172,22 @@ public interface AccountingService {
 
     /** Lists accounting close overlays for the entity's platform fiscal periods. */
     List<PeriodClose> periodCloses(Actor actor, long entityId);
+
+    /**
+     * Reads a bounded Accounting-only close checklist for one same-entity Platform fiscal period.
+     * It never closes/reopens a period and explicitly reports when cross-module Workflow evidence is unavailable.
+     *
+     * @param actor persona allowed to read the entity's accounting records
+     * @param entityId owning entity
+     * @param fiscalPeriodId Platform fiscal period identifier
+     * @param page zero-based journal page
+     * @param size bounded journal page size
+     * @return period and accounting-overlay status, draft/posted counts, and real journal entries
+     * @throws IllegalArgumentException if the period or page is invalid
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    PeriodCloseChecklist periodCloseChecklist(Actor actor, long entityId, long fiscalPeriodId, int page, int size);
+
 
     /** Creates a fixed-amount accrual template with monthly or quarterly cadence. */
     long createRecurringAccrual(Actor actor, long entityId, String code, String description,
