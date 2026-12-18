@@ -294,3 +294,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - #160 merged via PR #713 (Quality quarantine/release driving Inventory holds). #162 still blocked by #380 ← #377 ← #490.
 - PR #714 corrected the Service skill-snapshot contract to blob `203826d2…`; published exact-blob re-reviews #715 (Operations), #716 (Core), #717 (Integration) as KS-REC-179/180/181.
+
+## #490/#364 closed; #377 released, #378 re-scoped — 2026-12-18 (master ec25af6c)
+
+- Owner closed #490 and #364. #377 had no remaining blockers (#336, #351, #353, #361 closed); promoted to ready (Manufacturing) with an explicit boundary: Manufacturing-owned actual production-run commands only; Workflow linkage and Accounting journal remain future work; stop and report if scope needs more.
+- #378 not promoted: the accepted #364 contract shows Projects lacks a source-kind discriminator (V17003 key collision) and time entries have no immutable cost amount. Published #718 [KS-REC-182] (Operations, Projects discriminator), linked as native prerequisite; #378 to be narrowed to expense-claim import afterwards.
