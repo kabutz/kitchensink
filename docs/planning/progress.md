@@ -278,3 +278,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #397 merged via PR #706 (Workforce appointment API, V18008). #207 closed. #398 had no native blockers but Service has no required-skill classification or ticket snapshot (contract requires Workflow to pass it); published #707 [KS-REC-175] (Manufacturing, docs-only contract) and linked it as a native prerequisite of #398 instead of promoting it.
 - #490: Finance recorded verification of blob 5553c688 (status:review); owner to close, which clears #377 and then #209/#154.
 - #29: no native blockers; still awaiting Finance's corrected blob (migration number).
+
+## #376 integrated, #160 released, #707 reviews — 2026-12-18 (master 21e30c2c)
+
+- #376 merged via PR #708 (Inventory quality holds); #362 already integrated, #506 accepted. #160 has no native blockers; promoted to ready (Manufacturing) with bounded Quality-side scope and the #506 ACCEPT residuals.
+- PR #709 merged the Service skill-snapshot contract (blob `0074c35f…`); published exact-blob reviews #710 (Operations), #711 (Core), #712 (Integration) as KS-REC-176/177/178.
+- Awaiting: #490 closure (owner) for #377; Finance #29 correction.
