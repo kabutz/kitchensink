@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 
-/** Read-only financial and inventory reports composed from public owner-module queries. */
+/** Read-only financial, inventory, and project reports composed from public owner-module queries. */
 public interface ReportingService {
     /**
      * Reads one entity's profit-and-loss and balance-sheet statements consistently.
@@ -26,6 +26,20 @@ public interface ReportingService {
     FinancialDashboard financialDashboard(Actor actor, long entityId,
                                           LocalDate startsOn, LocalDate endsOn,
                                           LocalDate asOf);
+
+    /**
+     * Reads one page of project management estimates from the Projects owner API.
+     * Currency totals cover only the returned page and remain separated by project currency.
+     *
+     * @param actor administrator requesting employee-cost estimates
+     * @param entityId selected legal entity
+     * @param status optional exact project status filter
+     * @param page zero-based page, at most 1000
+     * @return the bounded project page and its per-currency estimates
+     * @throws IllegalArgumentException for an invalid entity or page
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    ProjectMarginReport projectMargin(Actor actor, long entityId, ProjectStatus status, int page);
 
     /**
      * Reads inventory valuation and movement age from Risk for one accessible legal entity.
@@ -55,17 +69,4 @@ public interface ReportingService {
      */
     OverdueBalancesReport overdueBalances(Actor actor, long entityId, LocalDate asOf);
 
-    /**
-     * Reads one page of project management estimates from the Projects owner API.
-     * Currency totals cover only the returned page and remain separated by project currency.
-     *
-     * @param actor administrator requesting employee-cost estimates
-     * @param entityId selected legal entity
-     * @param status optional exact project status filter
-     * @param page zero-based page, at most 1000
-     * @return the bounded project page and its per-currency estimates
-     * @throws IllegalArgumentException for an invalid entity or page
-     * @throws SecurityException when the actor is not an administrator or cannot access the entity
-     */
-    ProjectMarginReport projectMargin(Actor actor, long entityId, ProjectStatus status, int page);
 }

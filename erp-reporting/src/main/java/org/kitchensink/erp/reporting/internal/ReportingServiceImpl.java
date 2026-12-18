@@ -27,7 +27,6 @@ public class ReportingServiceImpl implements ReportingService {
     private static final String OVERDUE_LIMITATION_NOTE = "Amounts are producer-reported open balances with no "
             + "currency conversion. Legacy foreign-currency invoices may exist; AR and AP are shown separately "
             + "and are not netted.";
-    private static final int PROJECT_MARGIN_PAGE_SIZE = 100;
     private final PlatformService platform;
     private final AccountingService accounting;
     private final RiskService risk;
@@ -60,6 +59,30 @@ public class ReportingServiceImpl implements ReportingService {
         return new FinancialDashboard(entity, startsOn, endsOn, asOf, profitAndLoss, balanceSheet);
     }
 
+    private static final int PROJECT_MARGIN_PAGE_SIZE = 100;
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public ProjectMarginReport projectMargin(Actor actor, long entityId, ProjectStatus status, int page) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view project cost and margin estimates.");
+        }
+        if (entityId < 1 || page < 0 || page > 1000) {
+            throw new IllegalArgumentException("Choose a legal entity and a project page from 0 to 1000.");
+        }
+        var entity = platform.legalEntity(actor, entityId);
+        var projectPage = projects.searchProjects(actor, entityId, "", status,
+                page, PROJECT_MARGIN_PAGE_SIZE);
+        List<ProjectMarginRow> rows = new ArrayList<>();
+        for (Project project : projectPage.entries()) {
+            rows.add(new ProjectMarginRow(project, projects.costSummary(actor, entityId, project.id())));
+        }
+        return new ProjectMarginReport(entity, status, page, PROJECT_MARGIN_PAGE_SIZE,
+                projectPage.hasNext() && page < 1000, rows);
+    }
+
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
             propagation = Propagation.REQUIRES_NEW)
@@ -86,27 +109,6 @@ public class ReportingServiceImpl implements ReportingService {
         return new OverdueBalancesReport(entity, asOf, balances, OVERDUE_LIMITATION_NOTE);
     }
 
-    /** {@inheritDoc} */
-    @Override
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
-            propagation = Propagation.REQUIRES_NEW)
-    public ProjectMarginReport projectMargin(Actor actor, long entityId, ProjectStatus status, int page) {
-        if (actor == null || actor.role() != Actor.Role.ADMIN) {
-            throw new SecurityException("Only administrators may view project cost and margin estimates.");
-        }
-        if (entityId < 1 || page < 0 || page > 1000) {
-            throw new IllegalArgumentException("Choose a legal entity and a project page from 0 to 1000.");
-        }
-        var entity = platform.legalEntity(actor, entityId);
-        var projectPage = projects.searchProjects(actor, entityId, "", status,
-                page, PROJECT_MARGIN_PAGE_SIZE);
-        List<ProjectMarginRow> rows = new ArrayList<>();
-        for (Project project : projectPage.entries()) {
-            rows.add(new ProjectMarginRow(project, projects.costSummary(actor, entityId, project.id())));
-        }
-        return new ProjectMarginReport(entity, status, page, PROJECT_MARGIN_PAGE_SIZE,
-                projectPage.hasNext() && page < 1000, rows);
-    }
 
     private static void validateDates(LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         if (startsOn == null || endsOn == null || asOf == null

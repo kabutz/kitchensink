@@ -28,6 +28,38 @@ in one read-only repeatable-read transaction of its own, so it does not join a
 weaker ambient transaction. The concurrent-posting test exercises this boundary
 from an outer read-committed transaction.
 
+## Project margin estimates
+
+`ReportingService.projectMargin` is an administrator-only, selected-entity view
+over `ProjectsService.searchProjects` and `ProjectsService.costSummary`. It
+requests at most 100 projects per page (zero-based pages 0 through 1000),
+preserves Projects row order, and reports only the metadata supplied by the
+owner API. Currency totals are calculated from the current page and grouped by
+project currency; values are never converted or combined across currencies.
+
+The report displays project reference/name, the captured customer label,
+status, budget, approved cost snapshots, budget variance, remaining budget,
+accepted milestone amount, and the Projects-provided estimated margin. That
+margin is accepted milestone amount less approved project cost; it is a
+management estimate, not accounting profit, and it creates no journal. This
+view does not add worklogs, DSO/DPO metrics, cash-conversion calculations, or
+collections actions.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-PROJ-01` | Require an administrator and derive entity scope only from the selected session. | `rendersSelectedPageAndDeniesNonAdministratorAcrossAllRoutes`; `rendersActualProjectEstimateThroughAllRepresentations` |
+| `REPORT-PROJ-02` | Use Projects-owned search and cost-summary contracts; make no private-table queries or writes. | `preservesOwnerSummariesAndKeepsCurrenciesSeparate`; `rendersActualProjectEstimateThroughAllRepresentations` |
+| `REPORT-PROJ-03` | Bound pages at 100, preserve producer order, and expose next/previous navigation without fabricating a total count. | `pagesOneHundredAndOneProjectsWithoutDuplicates` |
+| `REPORT-PROJ-04` | Keep current-page totals separate by currency and display estimates as non-posting values. | `preservesOwnerSummariesAndKeepsCurrenciesSeparate`; `pagesOneHundredAndOneProjectsWithoutDuplicates` |
+| `REPORT-PROJ-05` | Keep HTML, print, and CSV rows/filters/totals consistent and formula-protect CSV text. | `rendersSelectedPageAndDeniesNonAdministratorAcrossAllRoutes`; `rendersActualProjectEstimateThroughAllRepresentations` |
+| `REPORT-PROJ-06` | Show a useful empty state without inventing currency totals. | `emptyEntityHasNoProjectsOrTotals` |
+
+`GET /reporting/project-margin` renders the report,
+`GET /reporting/project-margin.csv` exports the same page, and
+`GET /reporting/project-margin/print` renders a print-friendly view. Optional
+`status` and `page` filters apply consistently; no entity ID is accepted from
+the request.
+
 The Inventory Aging report delegates to the public
 `RiskService.obsoleteInventory` assessment through `ReportingService` and retains
 its exact valuation, movement ages, obsolete flags and limitation note. The
@@ -78,35 +110,3 @@ internal service and route configuration through the module's auto-configuration
 metadata. Its business dependencies are Foundation, Platform, Accounting, Risk,
 and Projects; Inventory remains private behind Risk's public API. No migration
 is required.
-
-## Project margin estimates
-
-`ReportingService.projectMargin` is an administrator-only, selected-entity view
-over `ProjectsService.searchProjects` and `ProjectsService.costSummary`. It
-requests at most 100 projects per page (zero-based pages 0 through 1000),
-preserves Projects row order, and reports only the metadata supplied by the
-owner API. Currency totals are calculated from the current page and grouped by
-project currency; values are never converted or combined across currencies.
-
-The report displays project reference/name, the captured customer label,
-status, budget, approved cost snapshots, budget variance, remaining budget,
-accepted milestone amount, and the Projects-provided estimated margin. That
-margin is accepted milestone amount less approved project cost; it is a
-management estimate, not accounting profit, and it creates no journal. This
-view does not add worklogs, DSO/DPO metrics, cash-conversion calculations, or
-collections actions.
-
-| Rule | Behavior | Regression coverage |
-| --- | --- | --- |
-| `REPORT-PROJ-01` | Require an administrator and derive entity scope only from the selected session. | `rendersSelectedPageAndDeniesNonAdministratorAcrossAllRoutes`; `rendersActualProjectEstimateThroughAllRepresentations` |
-| `REPORT-PROJ-02` | Use Projects-owned search and cost-summary contracts; make no private-table queries or writes. | `preservesOwnerSummariesAndKeepsCurrenciesSeparate`; `rendersActualProjectEstimateThroughAllRepresentations` |
-| `REPORT-PROJ-03` | Bound pages at 100, preserve producer order, and expose next/previous navigation without fabricating a total count. | `pagesOneHundredAndOneProjectsWithoutDuplicates` |
-| `REPORT-PROJ-04` | Keep current-page totals separate by currency and display estimates as non-posting values. | `preservesOwnerSummariesAndKeepsCurrenciesSeparate`; `pagesOneHundredAndOneProjectsWithoutDuplicates` |
-| `REPORT-PROJ-05` | Keep HTML, print, and CSV rows/filters/totals consistent and formula-protect CSV text. | `rendersSelectedPageAndDeniesNonAdministratorAcrossAllRoutes`; `rendersActualProjectEstimateThroughAllRepresentations` |
-| `REPORT-PROJ-06` | Show a useful empty state without inventing currency totals. | `emptyEntityHasNoProjectsOrTotals` |
-
-`GET /reporting/project-margin` renders the report,
-`GET /reporting/project-margin.csv` exports the same page, and
-`GET /reporting/project-margin/print` renders a print-friendly view. Optional
-`status` and `page` filters apply consistently; no entity ID is accepted from
-the request.
