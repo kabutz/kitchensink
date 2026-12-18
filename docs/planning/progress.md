@@ -329,3 +329,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #707 blob 1851a2d7: Core, Operations and Integration ACCEPT; closable by owner. A Service implementation issue (migration V16010, classification/snapshot) follows once #707 is closed.
 - #377 blob 99f229b3: Finance and Core ACCEPT; Integration and Logistics REVISE with the same two findings (Inventory caller reference 1-20 chars; complete FIFO line genealogy). Published #732 [KS-REC-192] (Manufacturing) as one combined correction; native edge to #377.
 - Epic housekeeping: #622/#623 closed; the remaining all-children-closed features are closable by the owner.
+
+## Service snapshot implementation published — 2026-12-18 (master a5ec756d)
+
+- #707 closed after Core, Operations and Integration ACCEPT of blob 1851a2d7. Published #733 [KS-REC-193] (Manufacturing, size L, ~600–800 production LOC) to implement the Service classification and ticket snapshot; native prerequisite of #398 (then #168).
+- Ready: #732 (Manufacturing contract correction for #377) and #733 (Manufacturing); #730 (QA) and #731 (Operations) in progress.
