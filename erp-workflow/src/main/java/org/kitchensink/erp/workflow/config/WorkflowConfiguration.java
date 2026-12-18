@@ -4,21 +4,24 @@ package org.kitchensink.erp.workflow.config;
 
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
-import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.service.api.ServiceBillableWorkService;
-import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.SubscriptionBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkforcePostingWorkflowServiceImpl;
+import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -55,6 +58,21 @@ public class WorkflowConfiguration {
             PlatformService platform, PricingService pricing, ReceivablesService receivables,
             ServiceBillableWorkService service) {
         return new ServiceBillingWorkflowServiceImpl(platform, pricing, receivables, service);
+    }
+
+    /** Creates the atomic Subscription-preview-to-Receivables handoff.
+     * @param jdbc transaction-aware JDBC access for the Workflow-owned result
+     * @param platform entity authorization and functional currency
+     * @param pricing invoice-date tax authority
+     * @param receivables invoice creation and posting owner
+     * @param subscriptions read-only renewal preview source owner
+     * @return public Subscription billing workflow operations
+     */
+    @Bean
+    public SubscriptionBillingWorkflowService subscriptionBillingWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, PricingService pricing,
+            ReceivablesService receivables, SubscriptionService subscriptions) {
+        return new SubscriptionBillingWorkflowServiceImpl(jdbc, platform, pricing, receivables, subscriptions);
     }
 
     /** Creates the atomic Workforce-to-Accounting posting and reversal handoff.

@@ -4,18 +4,21 @@
 AI-generated educational example. Not production software.
 
 **Status: PROPOSED — no appointment API or Workflow orchestration is available.**
-This correction is based on integrated `origin/master`
-`6a108841a3301ab42de7cde7903988890c19d77e`. It preserves Core #501's accepted
-timezone interpretation and Integration #502's accepted ownership boundaries,
-and incorporates the availability corrections requested by Manufacturing in
-#568. This revision addresses the remaining Core, Integration, and
-Service/Manufacturing `REVISE` findings on PR #603's proposal blob
-`351ee80076f179f6a0c1b8f43234b06ec04967c5`: the separate parts-completion
-guard path and a concrete transition-conflict contract. Earlier decisions are
-evidence only for their stated boundaries, not acceptance of this exact
-revision. Obtain explicit Operations, Core, Integration, and Service/Manufacturing
-`ACCEPT` or `REVISE` decisions before treating it as available or unblocking
-dependent work.
+This revision is based on current integrated `origin/master`
+`d92763d7e98984f38ae4ea18319c0a3adfdfd70b`. Core #501 accepted only its stated
+timezone/shift interpretation and Workflow composition. Integration #502
+recorded `REVISE` on proposal source
+`3a77b5b2c754cdfad08219c9b207a9f0065ed41f`; this revision addresses its
+findings on Service-owned skill evidence, ticket eligibility, one-active-
+appointment policy, idempotency, durable relationship, atomic rollback/recovery,
+and ticket transitions. It also incorporates the availability corrections
+requested by Manufacturing in #568 and the separate parts-completion guard,
+typed conflict, and rollback requirements from PR #618, correcting the findings
+on PR #603's proposal blob `351ee80076f179f6a0c1b8f43234b06ec04967c5`.
+Earlier decisions apply only to their stated boundaries and reviewed revisions;
+obtain explicit Operations, Core, Integration, and Service/Manufacturing
+`ACCEPT` or `REVISE` decisions on this exact revision before treating it as
+available or unblocking dependent work.
 
 ## Ownership and current source boundary
 
@@ -36,7 +39,7 @@ dependent work.
 
 The earlier source baseline `4d389963fa7057126ac525de37c9bb259b250e2f` is
 historical. At current integrated baseline
-`6a108841a3301ab42de7cde7903988890c19d77e`, `ServiceTicket` still has no
+`d92763d7e98984f38ae4ea18319c0a3adfdfd70b`, `ServiceTicket` still has no
 required-skill snapshot and its states are `OPEN`, `IN_PROGRESS`,
 `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS`, `COMPLETED_WITH_PARTS`, and
 `CANCELLED`. `ServiceTicketService.ticket(Actor, long, long)` provides the
@@ -356,7 +359,7 @@ module boundaries. The contract-only issue adds no test or API. At minimum:
 | Atomicity/reload | Inject failures after Workforce mutation, relationship/history write, and audit; verify no partial state remains, exact retry succeeds, and appointment/relationship/history survive database reopen. For a blocked parts completion, also verify the shared Service transaction rolls back billable-work evidence/lines and all ticket/audit writes. |
 
 At current integrated baseline
-`6a108841a3301ab42de7cde7903988890c19d77e`, `ServiceTicket` includes
+`d92763d7e98984f38ae4ea18319c0a3adfdfd70b`, `ServiceTicket` includes
 `COMPLETED_WITH_PARTS`; `ServiceTicketService.completeWithParts` is a separate
 public state-changing path, and `JdbcServiceBillingEvidenceService.recordCompletion`
 inserts billable-work evidence/lines before invoking it for parts work. Neither
