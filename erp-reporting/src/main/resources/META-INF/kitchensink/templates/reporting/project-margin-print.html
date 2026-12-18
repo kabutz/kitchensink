@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print project margin estimates | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/project-margin(status=${projectMarginReport.statusFilter()},page=${projectMarginReport.page()})}">Back to report</a>
+      · <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Project margin estimates</h1>
+    <p><strong>Entity:</strong> <span th:text="${projectMarginReport.entity().name()}">Legal entity</span>
+      (<span th:text="${projectMarginReport.entity().code()}">ENTITY</span>) ·
+      Page <span th:text="${projectMarginReport.page() + 1}">1</span></p>
+    <p class="alert alert-info" role="note">
+      Amounts and currency totals are shown in each project's functional currency, without conversion.
+      Totals cover only this page. Estimated margin is accepted milestone amount minus approved project cost;
+      it is not accounting profit and does not post a journal.
+    </p>
+
+    <section aria-labelledby="project-rows-title">
+      <h2 id="project-rows-title">Projects</h2>
+      <table class="table table-sm">
+        <caption class="visually-hidden">Projects and Projects-owned management cost estimates on this page</caption>
+        <thead><tr><th scope="col">Reference</th><th scope="col">Project</th><th scope="col">Customer</th>
+          <th scope="col">Status</th><th scope="col">Currency</th><th scope="col" class="text-end">Budget</th>
+          <th scope="col" class="text-end">Approved cost</th><th scope="col" class="text-end">Budget variance</th>
+          <th scope="col" class="text-end">Remaining budget</th><th scope="col" class="text-end">Accepted milestones</th>
+          <th scope="col" class="text-end">Estimated margin</th></tr></thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(projectMarginReport.rows())}">
+            <td colspan="11">No projects match this entity and status filter.</td>
+          </tr>
+          <tr th:each="row : ${projectMarginReport.rows()}">
+            <td th:text="${row.project().reference()}">PRJ-001</td>
+            <td th:text="${row.project().name()}">Project</td>
+            <td th:text="${row.project().customerName()}">Customer</td>
+            <td th:text="${row.project().status().name()}">ACTIVE</td>
+            <td th:text="${row.costSummary().currency()}">EUR</td>
+            <td class="text-end" th:text="${row.costSummary().budgetAmount().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${row.costSummary().approvedCostAmount().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${row.costSummary().budgetVariance().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${row.costSummary().remainingBudget().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${row.costSummary().acceptedMilestoneAmount().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${row.costSummary().estimatedMargin().toPlainString()}">0.00</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section aria-labelledby="currency-totals-title">
+      <h2 id="currency-totals-title">Current page totals by currency</h2>
+      <table class="table table-sm">
+        <caption class="visually-hidden">Management estimate totals grouped by project currency</caption>
+        <thead><tr><th scope="col">Currency</th><th scope="col" class="text-end">Budget</th>
+          <th scope="col" class="text-end">Approved cost</th><th scope="col" class="text-end">Budget variance</th>
+          <th scope="col" class="text-end">Remaining budget</th><th scope="col" class="text-end">Accepted milestones</th>
+          <th scope="col" class="text-end">Estimated margin</th></tr></thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(projectMarginReport.currencyTotals())}">
+            <td colspan="7">No currency totals are available for this page.</td>
+          </tr>
+          <tr th:each="total : ${projectMarginReport.currencyTotals()}">
+            <td th:text="${total.currency()}">EUR</td>
+            <td class="text-end" th:text="${total.budgetAmount().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${total.approvedCostAmount().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${total.budgetVariance().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${total.remainingBudget().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${total.acceptedMilestoneAmount().toPlainString()}">0.00</td>
+            <td class="text-end" th:text="${total.estimatedMargin().toPlainString()}">0.00</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>
