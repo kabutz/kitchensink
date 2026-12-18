@@ -355,3 +355,7 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Owner reported two failing tests: `ModuleRegistrationConsistencyTest` (acceptance-tests→workflow edge from PR #723 missing in `docs/module-dependencies.md`) and `ServiceFlywayRegistrationTest` (`serviceMigrations` substring selector matches Workforce `V18008__workforce_service_appointments.sql` from PR #706). Published #743 [KS-REC-200] (Integration, P0, tests/docs only) and linked it as a native prerequisite of #310.
 - Renumbered work-package IDs to avoid duplicates: #741 = KS-REC-198, #742 = KS-REC-199, #743 = KS-REC-200 (KS-REC-194/195/196 belong to #736/#737/#738). Last used: KS-REC-200.
+
+## #29 reactivated for Finance correction — 2026-12-18 (master 800492d2)
+
+- No change on master; #743, #378, #377 ready; #310 claimed with #743 as an open prerequisite. Finance had no ready issue while #29 (blocked, no native blockers) awaited its corrected blob, so I reactivated #29 as docs-only correction work with a bounded brief (no fixed migration number, lock order for direct postInvoice, Workflow wiring). Asset chain #30/#31 stays behind it.
