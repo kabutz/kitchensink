@@ -631,3 +631,48 @@ this correction is accepted and implemented. Baseline: `origin/master`
 
 Exact-blob re-review of the corrected section is requested from Operations,
 Core and Integration on #398 after merge.
+
+### Correction r3 to the #707 proposal (append-only; supersedes r2 §7 where it conflicts)
+
+Status: **PROPOSED, revision 3.** It responds to the Core exact-blob
+**REVISE** (#716) on blob `203826d2ae7489d1288440a028c6ff97f870da83`. The
+original section and r2 §1–§6 are unchanged and still govern. Only r2 §7 is
+corrected here. No application code, migration or API is added. #398 stays
+blocked on the Service snapshot until this correction is accepted and
+implemented. Baseline: `origin/master` `ec25af6c`.
+
+1. **`searchTickets` carries the real snapshot (option (a); r2 §7's narrowing
+   is withdrawn).** `ServiceTicket.skillSnapshot()` is a non-null record
+   component in *every* result, including each `ServiceTicketPage.entries()`
+   row. A search row's snapshot is the same value `ticket(...)` returns for
+   that ticket: its actual `RESOLVED` or `UNRESOLVED` header and requirements.
+   It is never a placeholder, so a `RESOLVED` ticket is never reported as
+   `UNRESOLVED` and no `null`/optional marker is introduced. This restores the
+   base-text statement that `ticket`, `searchTickets` and `transition` all
+   return the snapshot. r2 §7's "no N+1" rationale was inaccurate:
+   `JdbcServiceTicketService.searchTickets` already builds each row with the
+   per-ticket `loadTicket(entityId, id)`, and the snapshot is loaded by that
+   same per-ticket load. The implementation adds no new query pattern, and
+   batching is optional, not a contract requirement. Workflow must still
+   obtain the snapshot it books with from `ticket(...)` inside its own
+   transaction, as stated under "Public read API for Workflow". A search row
+   is a read-only view.
+2. **Required test (Service implementation issue).** For one entity holding a
+   `RESOLVED` ticket with requirements, a `RESOLVED` no-skill ticket and an
+   `UNRESOLVED` ticket, assert that each `searchTickets` row's `skillSnapshot()`
+   equals `ticket(...)`'s result for the same id (status, revision and ordered
+   requirements). Also assert that a back-filled pre-migration ticket is
+   `UNRESOLVED` in both.
+3. **`ServiceTicketTransitionGuard` reference.** The guard is not in master.
+   Its only source is the proposed Operations appointment contract (#396,
+   `docs/agents/operations/workforce-appointment-contract.md`, blob
+   `71366b5441a49d22ab531e254caa46839bdb4d38`, which states "proposed, not
+   available"). It is delivered under #398. The Service implementation issue
+   must cite #396/#398 for that dependency, not treat the guard as an existing
+   type. If both changes are outstanding, it must coordinate edits to
+   `JdbcServiceTicketService` with that work rather than implement the guard
+   itself. The other r2 §7 notes stay: the publish-versus-`openTicket` race
+   test is still required.
+
+Exact-blob re-review of this section is requested from Core. Operations and
+Integration decide on the same new blob on #398 after merge.
