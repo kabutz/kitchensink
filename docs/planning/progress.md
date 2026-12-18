@@ -299,3 +299,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Owner closed #490 and #364. #377 had no remaining blockers (#336, #351, #353, #361 closed); promoted to ready (Manufacturing) with an explicit boundary: Manufacturing-owned actual production-run commands only; Workflow linkage and Accounting journal remain future work; stop and report if scope needs more.
 - #378 not promoted: the accepted #364 contract shows Projects lacks a source-kind discriminator (V17003 key collision) and time entries have no immutable cost amount. Published #718 [KS-REC-182] (Operations, Projects discriminator), linked as native prerequisite; #378 to be narrowed to expense-claim import afterwards.
+
+## #377 re-blocked; #707 review round — 2026-12-18 (master ec25af6c)
+
+- Manufacturing blocked #377 (no code): Manufacturing→Inventory edge not in integrated map, #336 contract contradicts itself on transaction owner, and no accepted labor/overhead/receipt-cost source exists. My promotion was premature (I had not read the contract's transaction section).
+- Owner decision (Heinz): Workflow orchestrates. Published #720 [KS-REC-183] (Manufacturing, docs-only) to correct the contract, define the Workflow edges and Manufacturing API, and split #377 (component-issue first; finished receipt after a cost source). Native edge #720→#377. #380/#209/#154 remain blocked.
+- #707 corrected blob `203826d2…`: Operations ACCEPT (#715); Core REVISE (#716, searchTickets snapshot semantics in r2 §7); Integration #717 pending. Will reactivate #707 once #717 lands so one correction covers both.
