@@ -266,3 +266,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Owner closed #396 after Integration and Core ACCEPT of blob `71366b54…`. #397 had no remaining native blockers; verified Workforce main source has no appointment API and no open PR touches erp-workforce; promoted to ready (Operations).
 - #398 and #168 remain blocked behind #397. #506 (ACCEPT by Manufacturing, Integration), #361 and #379 await owner closure.
+
+## #361, #379, #506 closed; #376 released — 2026-12-18 (master 2b21097a)
+
+- Owner closed #361, #379 and #506. Re-read all edges: #376 has no native blockers and #305 is closed, so #376 is promoted to ready (Logistics, Inventory side only; #506 ACCEPT residuals restated).
+- #356 has no native blockers but its deliverable (contract) is satisfied by #412/#506; asked owner/Logistics to close it. #376 has no native edge to #356.
+- Still blocked: #377 (#490 in progress), #154 (#377, #380), #209 (#377), #160 (#376), #210/#381 (#32 → #29 Finance correction), #398 (#397).
