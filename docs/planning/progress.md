@@ -247,3 +247,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Integration merged #691 (#375), #692 (#379) and #694 (#625, non-closing); #693 merged the #396 contract. #361: Manufacturing and Integration ACCEPT blob `5553c688…`; Logistics re-review #685 is the last open decision. #29: Finance/Operations ACCEPT but Core/Integration REVISE `fd1cdd86…` (Workflow migration must be V23002, gate lock-order and direct-path rule, Workflow wiring); #29 had been closed at 12:36Z, so it was reopened to preserve the gate on #30/#31, and Finance resumes the correction.
 - #310 re-promoted: the reporting→projects doc edge that broke `ModuleRegistrationConsistencyTest` is fixed on master. Published #695/#696 (Core, Integration) exact-blob reviews of the #396 contract blob `5810f19d…`. Observed ready: logistics #685, integration #310 plus these two reviews.
+
+### Master red + #361 accepted — 2026-12-18 (master `d9b9d062`)
+
+- Integration's #310 audit found master red: `SubscriptionBillingWorkflowTest` (9 errors, missing `WorkforceService`) because #691/#692/#694 each passed alone but jointly need Workforce/Procurement/Payables/Treasury configuration imports in the Workflow test application. Published P0 #699 [KS-REC-170] (Integration, test-only) and linked it as a native prerequisite of #310.
+- #361: Logistics, Manufacturing and Integration all ACCEPT blob `5553c688…` as a proposed boundary. Removed the obsolete #361→#490 native edge and promoted #490 as a bounded Finance verification that the accepted text already contains its correction; #361 stays open for the owner to close (it still lists #154/#209/#377 as dependents). #377 stays blocked on #490.
+- #29: Finance PR #697 merged blob `e99ce786…`, but the new Workflow migration number is stale again (`V23002` is #692's). #396: Core and Integration REVISE on `5810f19d…`; Operations resumed the correction. #506 correction PR #698 open. Observed ready: finance #490, integration #699.
