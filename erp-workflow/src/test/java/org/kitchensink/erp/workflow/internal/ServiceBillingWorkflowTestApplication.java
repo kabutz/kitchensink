@@ -15,6 +15,7 @@ import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.config.ServiceConfiguration;
+import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
 import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
 import org.kitchensink.erp.workflow.config.WorkflowConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -28,10 +29,10 @@ import org.mockito.Mockito;
 /** Focused composition with real Service, Pricing, Receivables and Workflow owners. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
-        PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
-        ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class,
-        WorkflowConfiguration.class})
+@Import({AccountingConfiguration.class, CatalogConfiguration.class, CrmConfiguration.class, 
+         InventoryConfiguration.class, PlatformConfiguration.class, PricingConfiguration.class,
+         ReceivablesConfiguration.class, ServiceConfiguration.class, SubscriptionConfiguration.class,
+         WorkflowConfiguration.class, WorkforceConfiguration.class})
 public class ServiceBillingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
     public ServiceBillingWorkflowTestApplication() {}
