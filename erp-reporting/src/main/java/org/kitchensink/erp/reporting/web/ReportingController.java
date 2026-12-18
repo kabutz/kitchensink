@@ -43,6 +43,12 @@ public class ReportingController {
         this.platform = platform;
     }
 
+    private ProjectMarginReport queryProjectMargin(HttpSession session, ProjectStatus status, int page) {
+        Actor actor = actor(session);
+        long entityId = entityId(session);
+        return reporting.projectMargin(actor, entityId, status, page);
+    }
+
     /** Shows one administrator-authorized page of Projects margin estimates. */
     @GetMapping("/reporting/project-margin")
     public String projectMargin(@RequestParam(required = false) ProjectStatus status,
@@ -250,11 +256,6 @@ public class ReportingController {
         }
     }
 
-    private ProjectMarginReport queryProjectMargin(HttpSession session, ProjectStatus status, int page) {
-        Actor actor = actor(session);
-        long entityId = entityId(session);
-        return reporting.projectMargin(actor, entityId, status, page);
-    }
 
     private FinancialDashboard query(HttpSession session, LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         Actor actor = actor(session);
