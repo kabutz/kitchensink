@@ -71,8 +71,8 @@ if [[ $cmd == prepare ]]; then
     fi
     # The old V11008 rebuilt source_type from scratch and would drop master's SUBSCRIPTION support.
     # Replace it with an additive migration on top of master's V11008 constraints.
-    cat > "$RECV/V11009__receivables_service_source.sql" <<'SQL'
--- SPDX-License-Identifier: AGPL-3.0-or-later
+    { printf -- '-- SPDX-%s: AGPL-3.0-or-later\n' License-Identifier
+  cat <<'SQL'
 -- AI-generated educational example. Not production software.
 
 ALTER TABLE receivables_invoice DROP CONSTRAINT receivables_invoice_source_ck;
@@ -85,6 +85,7 @@ ALTER TABLE receivables_invoice ADD CONSTRAINT receivables_invoice_source_ck CHE
     OR (source_type IN ('MANUAL', 'SUBSCRIPTION', 'SERVICE') AND sales_order_id IS NULL)
 );
 SQL
+    } > "$RECV/V11009__receivables_service_source.sql"
     git add "$RECV"
 
     cat <<'MSG'
