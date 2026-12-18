@@ -58,7 +58,7 @@ duplicate result table or cross-module SQL query.
 
 `ServiceBillableInvoiceLink` is persisted by Service migration
 `V16009__service_billable_invoice_link.sql`. Receivables adds a typed `SERVICE`
-invoice source and `tax_rule_id` invoice-line snapshot in `V11008`–`V11010`.
+invoice source and `tax_rule_id` invoice-line snapshot in `V11009`–`V11010`.
 Receivables retains ownership of the invoice, posting and journal; Service
 retains ownership of its source and link; Workflow coordinates only their
 published APIs. No billing UI route, worklog, DSO/DPO report, FX conversion or

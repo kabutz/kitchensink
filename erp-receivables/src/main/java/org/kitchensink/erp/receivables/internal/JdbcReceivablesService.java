@@ -109,8 +109,8 @@ public final class JdbcReceivablesService implements ReceivablesService {
      * @param jdbc transaction-aware SQL access
      * @param platform entity authorization and shared audit
      * @param crm customer identity
-     * @param catalog SKU validation for manual invoices
-     * @param pricing tax rule resolution for manual invoices
+     * @param catalog SKU validation for customer invoices
+     * @param pricing tax rule resolution for manual and subscription invoices
      * @param accounting role-mapped GL posting
      * @param sales billable quantities and invoiced allocation
      * @param fulfillment optional shipment reference validation
@@ -220,8 +220,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
     public long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                     long crmAccountId, String currency, LocalDate invoiceDate,
                                     String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
-        return createManualOrProForma(actor, entityId, reference, sourceKey, crmAccountId, currency,
-                invoiceDate, countryCode, requestedLines, false, ReceivableInvoiceSourceType.MANUAL);
+        return createCustomerInvoice(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, ReceivableInvoiceSourceType.MANUAL,
+                false, false);
     }
 
     @Override
@@ -230,9 +231,19 @@ public final class JdbcReceivablesService implements ReceivablesService {
                                     long crmAccountId, String currency, LocalDate invoiceDate,
                                     String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
         authorizeWrite(actor, entityId);
-        return createManualOrProForma(actor, entityId, reference, serviceSourceKey(serviceBillableWorkId),
-                crmAccountId, currency, invoiceDate, countryCode, requestedLines, false,
-                ReceivableInvoiceSourceType.SERVICE);
+        return createCustomerInvoice(actor, entityId, reference, serviceSourceKey(serviceBillableWorkId),
+                crmAccountId, currency, invoiceDate, countryCode, requestedLines,
+                ReceivableInvoiceSourceType.SERVICE, false, false);
+    }
+
+    @Override
+    @Transactional
+    public long createSubscriptionInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                          long crmAccountId, String currency, LocalDate invoiceDate,
+                                          String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
+        return createCustomerInvoice(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, ReceivableInvoiceSourceType.SUBSCRIPTION,
+                false, true);
     }
 
     @Override
@@ -240,14 +251,16 @@ public final class JdbcReceivablesService implements ReceivablesService {
     public long createProFormaInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                       long crmAccountId, String currency, LocalDate invoiceDate,
                                       String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
-        return createManualOrProForma(actor, entityId, reference, sourceKey, crmAccountId, currency,
-                invoiceDate, countryCode, requestedLines, true, ReceivableInvoiceSourceType.MANUAL);
+        return createCustomerInvoice(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, ReceivableInvoiceSourceType.MANUAL,
+                true, false);
     }
 
-    private long createManualOrProForma(Actor actor, long entityId, String reference, String sourceKey,
-                                        long crmAccountId, String currency, LocalDate invoiceDate,
-                                        String countryCode, List<ManualInvoiceLineRequest> requestedLines,
-                                        boolean proForma, ReceivableInvoiceSourceType sourceType) {
+    private long createCustomerInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                       long crmAccountId, String currency, LocalDate invoiceDate,
+                                       String countryCode, List<ManualInvoiceLineRequest> requestedLines,
+                                       ReceivableInvoiceSourceType sourceType, boolean proForma,
+                                       boolean exclusiveTaxRequired) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         if (proForma && sourceType != ReceivableInvoiceSourceType.MANUAL
@@ -281,6 +294,10 @@ public final class JdbcReceivablesService implements ReceivablesService {
             if (tax == null) {
                 throw new IllegalArgumentException("No Pricing tax rule for category " + taxCategory
                         + " on " + date + ".");
+            }
+            if (exclusiveTaxRequired && tax.inclusive()) {
+                throw new IllegalArgumentException(
+                        "Subscription invoices require an exclusive Pricing tax rule.");
             }
             Long skuId = null;
             String skuCode = null;

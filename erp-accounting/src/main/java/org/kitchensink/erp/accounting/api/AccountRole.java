@@ -27,5 +27,15 @@ public enum AccountRole {
     /** Cost of goods sold expense. */
     COGS,
     /** Default operating expense. */
-    EXPENSE
+    EXPENSE,
+    /** Gross expense for approved payroll runs. */
+    PAYROLL_EXPENSE,
+    /** Illustrative payroll withholding liability; this is not a tax determination. */
+    ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE,
+    /** Net amount payable to employees from approved payroll runs. */
+    NET_PAYROLL_PAYABLE,
+    /** Expense for approved employee reimbursement runs. */
+    EMPLOYEE_REIMBURSEMENT_EXPENSE,
+    /** Amount payable to employees for approved reimbursement runs. */
+    EMPLOYEE_REIMBURSEMENT_PAYABLE
 }

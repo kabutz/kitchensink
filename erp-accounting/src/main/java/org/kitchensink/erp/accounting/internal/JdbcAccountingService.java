@@ -25,10 +25,12 @@ import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingPage;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.CloseChecklistStatus;
 import org.kitchensink.erp.accounting.api.ConsolidationRow;
 import org.kitchensink.erp.accounting.api.ConsolidationWorksheet;
 import org.kitchensink.erp.accounting.api.CostCenter;
 import org.kitchensink.erp.accounting.api.FinancialStatement;
+import org.kitchensink.erp.accounting.api.FinancialSourceDrilldown;
 import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLine;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
@@ -36,6 +38,7 @@ import org.kitchensink.erp.accounting.api.JournalPostingRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.JournalStatusEvent;
 import org.kitchensink.erp.accounting.api.PeriodClose;
+import org.kitchensink.erp.accounting.api.PeriodCloseChecklist;
 import org.kitchensink.erp.accounting.api.PostingBatch;
 import org.kitchensink.erp.accounting.api.PostingBatchRequest;
 import org.kitchensink.erp.accounting.api.RecurringAccrual;
@@ -59,6 +62,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcAccountingService implements AccountingService {
     private static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,19}");
     private static final Set<String> CURRENCIES = Set.of("EUR", "GBP", "USD");
+    private static final String SOURCE_EVIDENCE_NOTE = "Accounting journal entries are shown from this owner only. "
+            + "No Workflow close/job evidence adapter is available; this checklist does not attest cross-module completeness.";
     private static final RowMapper<AccountingAccount> ACCOUNT_ROW = (rs, row) ->
             new AccountingAccount(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("code"),
                     rs.getString("name"), AccountType.valueOf(rs.getString("account_type")),
@@ -232,6 +237,31 @@ public class JdbcAccountingService implements AccountingService {
         List<JournalEntry> entries = (hasNext ? ids.subList(0, size) : ids).stream()
                 .map(id -> requireJournal(actor, entityId, id)).toList();
         return new AccountingPage<>(entries, hasNext);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public FinancialSourceDrilldown sourceJournals(Actor actor, long entityId, String sourceType,
+                                                    String sourceReference, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch(sourceType, page, size);
+        String normalizedType = code(sourceType, "source type");
+        String normalizedReference = required(sourceReference, 80, "source reference");
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                        + "AND source_type = ? AND source_reference = ?",
+                Long.class, entityId, normalizedType, normalizedReference);
+        List<Long> ids = jdbc.query("SELECT id FROM accounting_journal WHERE entity_id = ? "
+                        + "AND source_type = ? AND source_reference = ? "
+                        + "ORDER BY journal_date DESC, id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, normalizedType, normalizedReference,
+                size + 1, (long) page * size);
+        boolean hasNext = ids.size() > size && page < 1000;
+        List<JournalEntry> entries = (hasNext ? ids.subList(0, size) : ids).stream()
+                .map(id -> requireJournal(actor, entityId, id)).toList();
+        return new FinancialSourceDrilldown(entityId, normalizedType, normalizedReference,
+                count == null ? 0 : count, new AccountingPage<>(entries, hasNext),
+                false, SOURCE_EVIDENCE_NOTE);
     }
 
     @Override
@@ -540,6 +570,38 @@ public class JdbcAccountingService implements AccountingService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public PeriodCloseChecklist periodCloseChecklist(Actor actor, long entityId, long fiscalPeriodId,
+                                                      int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch("period-close", page, size);
+        FiscalPeriod period = requireFiscalPeriod(actor, entityId, fiscalPeriodId);
+        Long draftCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                        + "AND status = 'DRAFT' AND journal_date BETWEEN ? AND ?",
+                Long.class, entityId, period.startsOn(), period.endsOn());
+        Long postedCount = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                        + "AND status IN ('POSTED', 'REVERSED') AND journal_date BETWEEN ? AND ?",
+                Long.class, entityId, period.startsOn(), period.endsOn());
+        List<Long> ids = jdbc.query("SELECT id FROM accounting_journal WHERE entity_id = ? "
+                        + "AND journal_date BETWEEN ? AND ? ORDER BY journal_date DESC, id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong(1), entityId, period.startsOn(), period.endsOn(),
+                size + 1, (long) page * size);
+        boolean hasNext = ids.size() > size && page < 1000;
+        List<JournalEntry> entries = (hasNext ? ids.subList(0, size) : ids).stream()
+                .map(id -> requireJournal(actor, entityId, id)).toList();
+        PeriodClose accountingClose = closeRecord(entityId, fiscalPeriodId);
+        CloseChecklistStatus status = period.closed() ? CloseChecklistStatus.PLATFORM_PERIOD_CLOSED
+                : accountingClose != null && accountingClose.closed()
+                ? CloseChecklistStatus.ACCOUNTING_OVERLAY_CLOSED
+                : draftCount != null && draftCount > 0 ? CloseChecklistStatus.DRAFT_JOURNALS_REMAIN
+                : CloseChecklistStatus.ACCOUNTING_CHECKS_CLEAR;
+        return new PeriodCloseChecklist(entityId, period, accountingClose,
+                draftCount == null ? 0 : draftCount, postedCount == null ? 0 : postedCount,
+                new AccountingPage<>(entries, hasNext), status, false, SOURCE_EVIDENCE_NOTE);
+    }
+
+    @Override
     @Transactional
     public long createRecurringAccrual(Actor actor, long entityId, String code, String description,
                                        long debitAccountId, long creditAccountId, BigDecimal amount,
@@ -802,7 +864,9 @@ public class JdbcAccountingService implements AccountingService {
             case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT -> type == AccountType.ASSET;
             case ACCOUNTS_PAYABLE, RECEIPT_ACCRUAL, OUTPUT_VAT -> type == AccountType.LIABILITY;
             case REVENUE -> type == AccountType.REVENUE;
-            case COGS, EXPENSE -> type == AccountType.EXPENSE;
+            case COGS, EXPENSE, PAYROLL_EXPENSE, EMPLOYEE_REIMBURSEMENT_EXPENSE -> type == AccountType.EXPENSE;
+            case ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE, NET_PAYROLL_PAYABLE,
+                    EMPLOYEE_REIMBURSEMENT_PAYABLE -> type == AccountType.LIABILITY;
         };
         if (!ok) {
             throw new IllegalArgumentException("Role " + role.name() + " requires a " + expectedType(role)
@@ -815,7 +879,9 @@ public class JdbcAccountingService implements AccountingService {
             case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT -> AccountType.ASSET;
             case ACCOUNTS_PAYABLE, RECEIPT_ACCRUAL, OUTPUT_VAT -> AccountType.LIABILITY;
             case REVENUE -> AccountType.REVENUE;
-            case COGS, EXPENSE -> AccountType.EXPENSE;
+            case COGS, EXPENSE, PAYROLL_EXPENSE, EMPLOYEE_REIMBURSEMENT_EXPENSE -> AccountType.EXPENSE;
+            case ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE, NET_PAYROLL_PAYABLE,
+                    EMPLOYEE_REIMBURSEMENT_PAYABLE -> AccountType.LIABILITY;
         };
     }
 

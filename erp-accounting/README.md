@@ -118,10 +118,37 @@ accounts. Consumers call `requireMappedAccount` instead of hard-coding account
 IDs. Entity 1 is seeded to the default chart codes; other entities must map
 roles before posting consumers can resolve accounts.
 
-Cross-module source orchestration is intentionally not wired yet. Until
-prompt 23, callers may use the public balanced-posting contract with mapped
-roles, while workflow-coupled stock and commercial screens remain out of
-scope. Consolidation worksheets are snapshots, not official group reports.
+## Read-only fiscal close checklist and source drilldown
+
+`AccountingService.periodCloseChecklist` reads one Platform fiscal period,
+counts its draft and posted/reversed journal entries, and returns a bounded
+page of the actual Accounting journals. It does not close/reopen the Platform
+period or Accounting overlay, create a readiness decision, or query owner
+modules. `ACCOUNTING_CHECKS_CLEAR` means only that no Accounting draft blocks
+the existing close command; Workflow close/job evidence is explicitly marked
+unavailable.
+
+`AccountingService.sourceJournals` performs an exact, entity-scoped lookup by
+normalized source type and exact source reference. The result links only real
+Accounting journals and labels owner-module detail as unavailable rather than
+inferring a ticket, invoice, or inventory record. No source owner tables are
+queried.
+
+`GET /accounting/periods/{id}/checklist` is linked from the existing fiscal
+period table. `GET /accounting/source-journals?sourceType=...&sourceReference=...`
+is linked from the journal directory and checklist. Both are read-only and use
+the selected session entity; the existing Accounting close/reopen actions
+remain the only overlay mutation paths.
+
+| Rule | Invariant | Behavioral regression |
+| --- | --- | --- |
+| `ACCT-CLOSE-01` | Count period-bounded drafts and posted journals without mutating close state or claiming cross-module readiness. | `AccountingCloseChecklistTest.reportsDraftBlockersAndExactSourceJournalsWithoutMutatingCloseState` |
+| `ACCT-SOURCE-01` | Drill down only by exact entity/source identity and show an explicit owner-evidence limitation. | `AccountingCloseChecklistTest.reportsDraftBlockersAndExactSourceJournalsWithoutMutatingCloseState`, `rejectsInvalidPagingAndInaccessibleSourceQueries` |
+
+The existing Workflow integrations coordinate shipment stock posting and
+completed-Service billing through their own APIs and transactions. They do not
+change this Accounting checklist into a cross-module close authority.
+Consolidation worksheets are snapshots, not official group reports.
 This module simulates accounting for education and is not production software.
 
 ## Verification

@@ -93,7 +93,9 @@
       <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div></form>
     <table class="table table-striped"><thead><tr><th>Date</th><th>Reference</th><th>Source</th><th>Description</th><th>Status</th><th></th></tr></thead>
       <tbody><tr th:each="journal : ${journals.entries()}"><td th:text="${journal.journalDate()}"></td><td th:text="${journal.reference()}"></td>
-        <td th:text="${journal.sourceType() + '/' + journal.sourceReference()}"></td><td th:text="${journal.description()}"></td>
+        <td><a th:href="@{/accounting/source-journals(sourceType=${journal.sourceType()},sourceReference=${journal.sourceReference()})}"
+               th:text="${journal.sourceType() + '/' + journal.sourceReference()}">Source</a></td>
+        <td th:text="${journal.description()}"></td>
         <td th:text="${journal.status()}"></td><td><a th:href="@{/accounting/journal/{id}(id=${journal.id()})}">Details</a></td></tr></tbody></table>
     <nav><a th:if="${page > 0}" th:href="@{/accounting(text=${text},status=${status},page=${page - 1})}">Previous</a>
       <span th:text="${'Page ' + (page + 1)}"></span>
@@ -156,6 +158,7 @@
     <tr th:each="period : ${periods}"><td th:text="${period.name()}"></td><td th:text="${period.startsOn() + ' – ' + period.endsOn()}"></td>
       <td th:text="${period.closed() ? 'Closed' : 'Open'}"></td>
       <td th:text="${closedPeriodIds.contains(period.id()) ? 'Accounting closed' : 'Accounting open'}"></td><td>
+        <a class="btn btn-sm btn-outline-secondary" th:href="@{/accounting/periods/{id}/checklist(id=${period.id()})}">Checklist</a>
         <form class="d-flex gap-2" th:if="${closedPeriodIds.contains(period.id())}" method="post" th:action="@{/accounting/periods/{id}/reopen(id=${period.id()})}">
           <input type="hidden" name="_csrf" th:value="${_csrf.token}"><input class="form-control" name="reason" maxlength="240" required placeholder="Reason">
           <button class="btn btn-sm btn-outline-primary" type="submit" th:disabled="${actor.role().name() != 'ADMIN'}">Reopen accounting</button></form>
