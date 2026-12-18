@@ -275,3 +275,197 @@ reversal and entity rules; `QLT-RECALL-EVIDENCE-01` verified customer delivery;
 #336 did not implement Quality report behavior; source snapshot APIs are covered
 by Inventory issue #373 and Fulfillment issue #374, with no Quality consumer
 claimed here.
+
+## Correction: Workflow orchestrates actual production runs — issue #720 (PROPOSED)
+
+Status: **PROPOSED; append-only and docs only.** This correction records the
+owner decision of 2026-12-18 (#377, #720): **Workflow is the single
+orchestrator of an actual production run.** Where earlier text in this
+document conflicts with this section, this section governs. The main conflict
+is the sentence under "Proposed owner boundaries and API shapes" saying "The
+command invokes Inventory's public issue/receipt APIs". Manufacturing never
+calls Inventory. No application code, module edge, migration or API is added
+here, and every type and method below is a proposal, not an available API.
+Baseline: `origin/master` `ec25af6c`.
+
+This section does not edit the Finance proposal
+(`docs/agents/finance/finished-receipt-cost-source-proposal.md`, blob
+`5553c688…`). That proposal's "Proposed producer contract supplement" says
+Manufacturing obtains movement IDs by calling Inventory. Under this decision,
+Workflow calls Inventory and Manufacturing verifies the result (item 3 below).
+Finance should confirm that this satisfies its "callers do not assert movement
+IDs as proof" requirement.
+
+### 1. Why the earlier text could not be implemented
+
+At `ec25af6c` the integrated map is `manufacturing → foundation, platform,
+catalog` and `workflow → foundation, platform, fulfillment, accounting,
+pricing, receivables, service, workforce, subscriptions, payables, treasury`.
+The earlier text had Manufacturing call Inventory itself, which needs an
+unaccepted Manufacturing→Inventory edge, while "Transaction ownership" put
+Workflow in charge. Persisted work orders also only reach `DRAFT`/`CANCELLED`.
+`WorkOrderLifecycle` defines `RELEASE`/`START`/`COMPLETE`, but no persisted
+command uses them.
+
+### 2. Module edges (proposal for Core/Integration acceptance)
+
+| Change | Maven `pom.xml` | JPMS `module-info.java` | `docs/module-dependencies.md` row |
+| --- | --- | --- | --- |
+| Workflow → Manufacturing | `erp-workflow` depends on `erp-manufacturing` | `requires org.kitchensink.erp.manufacturing;` | `workflow` gains `manufacturing` |
+| Workflow → Inventory | `erp-workflow` depends on `erp-inventory` | `requires org.kitchensink.erp.inventory;` | `workflow` gains `inventory` |
+| Manufacturing → Inventory | **none** | **none** | `manufacturing` row unchanged |
+
+The resulting row would be `workflow | foundation, platform, fulfillment,
+accounting, pricing, receivables, service, workforce, subscriptions, payables,
+treasury, manufacturing, inventory`. Neither Manufacturing nor Inventory gains
+a Workflow edge. `ModuleRegistrationConsistencyTest` must pass with the new
+row. Core owns the POM/JPMS/map change and lands it in the Workflow slice
+(1b), not in the Manufacturing slice.
+
+### 3. Manufacturing public API that Workflow calls
+
+All types are in `org.kitchensink.erp.manufacturing.api` and import no
+Inventory type.
+
+```java
+public interface WorkOrderProductionService {
+    WorkOrder release(Actor actor, long entityId, long workOrderId, String reason);
+    ProductionRun recordComponentIssueRun(Actor actor, long entityId, long workOrderId,
+                                          ComponentIssueRunRequest request);
+    ProductionRun productionRun(Actor actor, long entityId, long productionRunId);
+    ProductionRunPage searchProductionRuns(Actor actor, long entityId, long workOrderId,
+                                           int page, int size);
+}
+
+/** Read-only port. Manufacturing declares it; the composition root supplies the implementation. */
+public interface ProductionIssueEvidence {
+    Optional<ProductionIssueSnapshot> issueMovement(Actor actor, long entityId, long movementId);
+}
+```
+
+- **What Manufacturing persists.** `recordComponentIssueRun` stores an
+  immutable `ProductionRun`: entity, work-order ID, run ID, entity-scoped
+  request key, a run sequence per work order, business date, `recordedAt`,
+  actor, and one row per issued component line. Each line row holds the
+  planned `WorkOrderMaterial` line it consumes, the Inventory issue movement
+  ID and line number, SKU, base unit, batch/serial and exact quantity, plus
+  the `unitCost`/`extendedCost` snapshot as Inventory returned it. Cost is
+  recorded as evidence only. Manufacturing does not value WIP or derive a
+  finished cost from it. The first run moves the work order
+  `RELEASED → IN_PROGRESS` and appends a work-order event. `release` persists
+  `DRAFT → RELEASED` with an event. `COMPLETE` and finished output are out of
+  scope until slice 2.
+- **Verification without an Inventory edge.** `ComponentIssueRunRequest`
+  carries the request key, the date, and selections of the form (material
+  line, issue movement ID, line number). Manufacturing treats those IDs as
+  claims to check, never as proof. It resolves each movement through
+  `ProductionIssueEvidence`. The only implementation is a stateless Workflow
+  bean that delegates to the public `InventoryService.movement(actor,
+  entityId, movementId)` and copies the result into
+  `ProductionIssueSnapshot` (movement ID, entity, reference, source type,
+  status, date, and lines with SKU, units, bins, batch, serial, quantity and
+  costs). Manufacturing then rejects the run unless all of these hold:
+  - the movement exists in the same entity;
+  - its source type is `ISSUE`;
+  - its reference equals a deterministic run reference
+    `"MFGI-" + requestKey + "-" + n`, where `n` is the 1-based bin ordinal
+    (1–99) in the run's bins sorted by bin ID, and the request key is 1–30
+    characters of `[A-Z0-9][A-Z0-9-]*`. That keeps the reference within
+    Inventory's 40-character limit;
+  - each selected line exists;
+  - its SKU equals the work-order material line's SKU, in the same base unit;
+  - no issue line is linked to a different run. This is enforced by a
+    database unique constraint on (entity, movement, line).
+
+  If no `ProductionIssueEvidence` bean exists, `recordComponentIssueRun`
+  fails closed with `IllegalStateException` and writes nothing. The port reads
+  committed or same-transaction Inventory state through Inventory's own public
+  API, so the reference and line checks come from Inventory's record, not from
+  the caller. A direct Manufacturing→Inventory read edge would be simpler but
+  is **not** proposed. It contradicts this decision and remains an owner
+  alternative only.
+- **Entity scope and authorization.** Writes require `ADMIN` and
+  `PlatformService.legalEntity` authorization. Reads require same-entity
+  authorization. Every lookup is keyed by `(entityId, id)`, and a foreign
+  work order, run or movement is reported as not found (`IllegalArgumentException`).
+- **Idempotency.** Key: `(entityId, requestKey)`. An exact retry (same work
+  order, date and selections) returns the stored run unchanged with no new
+  event or audit. A changed payload under the same key throws
+  `IllegalArgumentException`. Inventory already replays an identical
+  `(entity, reference)` issue and rejects changed reuse. Workflow's retry of
+  the whole command is therefore exact end to end.
+- **Audit.** In the same transaction, Manufacturing writes one Platform audit
+  record per new run and per release. The description holds the entity,
+  work-order ID, run ID and line count, within the Platform description limit.
+  Replays write no audit.
+- **Rollback.** Every method joins the caller's transaction with
+  `PROPAGATION_REQUIRED` and never commits on its own. Any exception rolls
+  back the Inventory movement, run rows, work-order event and audit together.
+
+### 4. Workflow coordinator and lock order
+
+A proposed `org.kitchensink.erp.workflow.api.ProductionRunWorkflowService.issueComponents(Actor,
+long entityId, long workOrderId, ProductionIssueCommand)` runs in one
+`@Transactional` outer transaction. Steps, in this lock order:
+
+1. Lock the shared `legal_entity` row (`SELECT … FOR UPDATE`, as Workflow and
+   Inventory already do). This serializes all production commands for the
+   entity.
+2. Read the work order through `WorkOrderService.workOrder` and fail fast if
+   it is not `RELEASED`/`IN_PROGRESS`. This check is advisory. The
+   authoritative check happens in step 4.
+3. Call `InventoryService.issue` once per bin, in ascending bin-ID order,
+   with the deterministic reference from item 3. Inventory re-enters lock 1
+   and takes its own stock-layer row locks.
+4. Call `WorkOrderProductionService.recordComponentIssueRun`. Manufacturing
+   locks the `manufacturing_work_order` row (`FOR UPDATE`), replays or
+   validates, verifies through the port, persists, transitions and audits.
+
+The lock order is therefore `legal_entity` → Inventory stock layers →
+Manufacturing work-order row. Manufacturing never calls Inventory or Workflow,
+and `WorkOrderService.cancelDraft` takes only the work-order row, so there is
+no reverse order. Slice 1 posts no journal. The WIP material journal
+(`MFG-WIP-MATERIAL`, Finance proposal) needs an Accounting-approved
+`WORK_IN_PROGRESS` role and remains a separate Workflow/Accounting leaf. Until
+then, an issued component appears only as an Inventory movement plus
+Manufacturing genealogy, the same as any other integrated Inventory issue.
+
+### 5. Split of #377
+
+| Slice | Owner | Scope | Prerequisites | Estimate (production / tests) |
+| --- | --- | --- | --- | --- |
+| **1a** Manufacturing production-run persistence | Manufacturing | `release`; `recordComponentIssueRun`; reads; `ProductionIssueEvidence` port and snapshot types; next-unused Manufacturing migration (run, run-line, unique link); audit; Javadoc. Tests use a test double of the port: exact/changed retry, foreign entity, wrong reference/source type/SKU, duplicate link, missing port, rollback, partial runs, H2 reload. | This contract accepted | ~550–700 / ~450 |
+| **1b** Workflow component-issue coordinator | Integration (Workflow), with Core for POM/JPMS/map | Two edges and map row; the port implementation over `InventoryService.movement`; `ProductionRunWorkflowService`; composition wiring. Tests: end-to-end issue + run in one transaction, rollback leaves no movement/run/audit, exact replay, changed reuse, lock-order concurrency, multi-bin. | 1a integrated | ~300–450 / ~400 |
+| **2** Finished receipt and completion | Manufacturing + Workflow + Finance/Accounting | Output receipt, good/scrap/WIP allocation, `COMPLETE`, cost conservation per the Finance proposal | 1a, 1b **and** the accepted cost source below | Not estimated; Planning splits it once the source exists |
+
+#377 should be replaced by (or re-scoped to) 1a. Its acceptance criterion
+"accepted unit costs conserve" belongs to slice 2.
+
+### 6. The missing finished-receipt cost source (owner decision required)
+
+The accepted Finance proposal (blob `5553c688…`, rule 2) allows a finished
+receipt only when **persisted, entity-scoped actual labor and overhead
+allocations, accepted for the identified production run** exist. Each needs a
+stable source ID, an exact amount and a currency. It forbids zero cost,
+standard/BOM cost, `OperationAllocation.requiredMinutes` and
+caller-supplied `ProductionCostInput.actualCost`. None of these sources exist:
+
+| Missing source | What it must provide | Proposed owner (decision required) |
+| --- | --- | --- |
+| Actual operation time per run | Persisted, run-linked actual minutes per routing operation/work center, by whom and when | Manufacturing (run confirmations). Not implemented and not invented here. |
+| Labor rate | An entity-scoped, effective-dated cost rate per hour for that time | **Undecided:** Workforce (employee/role cost rates) or Finance. Workforce has no cost-rate API today. |
+| Overhead absorption | An accepted overhead rate or allocation basis per work center/period | **Undecided:** Finance/Accounting. No rate policy exists. |
+| Acceptance of the allocation | The event that marks run labor/overhead "accepted" | Manufacturing proposes; Finance accepts the rule. |
+
+Until the owner assigns these sources and a contract is accepted, slice 2
+stays blocked. No zero, standard or preview cost may be substituted.
+
+### 7. Review request
+
+Exact-blob reviews of this section are requested from **Core** (edges, map,
+port pattern, wiring), **Logistics** (Inventory `issue`/`movement` use,
+references, lock order), **Finance** (Workflow-called Inventory with port
+verification versus its producer supplement; cost-source table) and
+**Integration** (Workflow coordinator, transaction, slice 1b). Record each
+ACCEPT/REVISE on #377. Until they accept it, #377 and its successors stay
+blocked and nothing here is `AVAILABLE`.
