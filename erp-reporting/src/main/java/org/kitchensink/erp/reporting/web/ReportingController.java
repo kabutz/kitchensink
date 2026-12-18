@@ -11,10 +11,12 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
+import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
 import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.springframework.http.CacheControl;
@@ -148,6 +150,53 @@ public class ReportingController {
         }
     }
 
+    /** Shows the authorized AR and AP aging buckets for the selected entity. */
+    @GetMapping("/reporting/overdue-balances")
+    public String overdueBalances(@RequestParam(required = false) LocalDate asOf,
+                                  HttpSession session, Model model) {
+        try {
+            model.addAttribute("overdueReport", queryOverdueBalances(session, asOf));
+            return "reporting/overdue-balances";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same authorized AR and AP rows and totals shown by the page. */
+    @GetMapping("/reporting/overdue-balances.csv")
+    public ResponseEntity<String> exportOverdueBalances(@RequestParam(required = false) LocalDate asOf,
+                                                         HttpSession session) {
+        try {
+            OverdueBalancesReport report = queryOverdueBalances(session, asOf);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("overdue-balances.csv").build().toString())
+                    .body(OverdueBalancesCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly rendering of the same authorized overdue rows and totals. */
+    @GetMapping("/reporting/overdue-balances/print")
+    public String printOverdueBalances(@RequestParam(required = false) LocalDate asOf,
+                                       HttpSession session, Model model) {
+        try {
+            model.addAttribute("overdueReport", queryOverdueBalances(session, asOf));
+            return "reporting/overdue-balances-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Shows one administrator-authorized page of Projects margin estimates. */
     @GetMapping("/reporting/project-margin")
     public String projectMargin(@RequestParam(required = false) ProjectStatus status,
@@ -217,6 +266,14 @@ public class ReportingController {
         LocalDate reportAsOf = asOf == null
                 ? LocalDate.now(ZoneId.of(platform.entityTimeZone(actor, entityId))) : asOf;
         return reporting.inventoryAging(actor, entityId, reportAsOf, daysSinceLastMovement);
+    }
+
+    private OverdueBalancesReport queryOverdueBalances(HttpSession session, LocalDate asOf) {
+        Actor actor = actor(session);
+        long entityId = entityId(session);
+        LocalDate reportAsOf = asOf == null
+                ? LocalDate.now(ZoneId.of(platform.entityTimeZone(actor, entityId))) : asOf;
+        return reporting.overdueBalances(actor, entityId, reportAsOf);
     }
 
     private ProjectMarginReport queryProjectMargin(HttpSession session, ProjectStatus status, int page) {
