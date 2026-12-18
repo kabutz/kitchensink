@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.TemporalAdjusters;
 import java.time.DayOfWeek;
@@ -18,6 +19,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.regex.Pattern;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalStatus;
@@ -36,6 +39,10 @@ import org.kitchensink.erp.workforce.api.WorkforcePayrollLine;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollRun;
 import org.kitchensink.erp.workforce.api.WorkforcePayrollStatus;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workforce.api.WorkforceServiceAppointment;
+import org.kitchensink.erp.workforce.api.WorkforceServiceAppointmentRequest;
+import org.kitchensink.erp.workforce.api.WorkforceServiceAppointmentSkillRequirement;
+import org.kitchensink.erp.workforce.api.WorkforceServiceAppointmentStatus;
 import org.kitchensink.erp.workforce.api.WorkforceShift;
 import org.kitchensink.erp.workforce.api.WorkforceShiftStatus;
 import org.kitchensink.erp.workforce.api.WorkforceSkillAssessment;
@@ -69,6 +76,28 @@ public class JdbcWorkforceService implements WorkforceService {
                 rs.getDate("assessed_on").toLocalDate(), validUntil == null ? null : validUntil.toLocalDate(),
                 rs.getString("idempotency_key"), rs.getString("assessed_by"),
                 rs.getObject("recorded_at", OffsetDateTime.class).toInstant());
+    };
+    private static final Pattern APPOINTMENT_KEY = Pattern.compile("[a-z0-9][a-z0-9:_.-]{0,99}");
+    private static final RowMapper<WorkforceServiceAppointment> APPOINTMENT_ROW = (rs, row) -> {
+        Integer startInput = (Integer) rs.getObject("start_offset_input_seconds");
+        Integer endInput = (Integer) rs.getObject("end_offset_input_seconds");
+        OffsetDateTime cancelledAt = rs.getObject("cancelled_at", OffsetDateTime.class);
+        return new WorkforceServiceAppointment(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getLong("employee_id"), rs.getLong("service_ticket_id"),
+                rs.getString("skill_mapping_revision"), List.of(),
+                rs.getObject("starts_at", LocalDateTime.class),
+                startInput == null ? null : ZoneOffset.ofTotalSeconds(startInput),
+                rs.getObject("ends_at", LocalDateTime.class),
+                endInput == null ? null : ZoneOffset.ofTotalSeconds(endInput),
+                ZoneId.of(rs.getString("zone_id")),
+                ZoneOffset.ofTotalSeconds(rs.getInt("start_offset_seconds")),
+                ZoneOffset.ofTotalSeconds(rs.getInt("end_offset_seconds")),
+                rs.getObject("start_instant", OffsetDateTime.class).toInstant(),
+                rs.getObject("end_instant", OffsetDateTime.class).toInstant(),
+                WorkforceServiceAppointmentStatus.valueOf(rs.getString("status")), rs.getString("create_key"),
+                rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getString("cancel_key"), rs.getString("cancel_reason"), rs.getString("cancelled_by"),
+                cancelledAt == null ? null : cancelledAt.toInstant());
     };
     private static final RowMapper<WorkforceShift> SHIFT_ROW = (rs, row) -> new WorkforceShift(
             rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("employee_id"),
@@ -375,6 +404,12 @@ public class JdbcWorkforceService implements WorkforceService {
             return employee;
         }
         LocalDateTime now = LocalDateTime.now(clock);
+        if (exists("""
+                SELECT id FROM workforce_service_appointment WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'BOOKED'
+                """, entityId, employeeId)) {
+            throw new IllegalStateException("Cancel booked service appointments before deactivation.");
+        }
         ensureNoPendingEmployeeWork(entityId, employeeId, now);
         int updated = jdbc.update("""
                 UPDATE workforce_employee SET active = FALSE WHERE entity_id = ? AND id = ? AND active = TRUE
@@ -445,9 +480,15 @@ public class JdbcWorkforceService implements WorkforceService {
         if (shift.status() == WorkforceShiftStatus.CANCELLED) {
             return shift;
         }
+        lockEmployeeRecord(entityId, shift.employeeId());
+        shift = requireShift(entityId, shiftId);
+        if (shift.status() == WorkforceShiftStatus.CANCELLED) {
+            return shift;
+        }
         if (!shift.startsAt().isAfter(LocalDateTime.ofInstant(clock.instant(), clock.getZone()))) {
             throw new IllegalStateException("A started shift cannot be cancelled.");
         }
+        ensureNoBookedAppointmentInShift(actor, entityId, shift);
         Instant now = clock.instant();
         jdbc.update("UPDATE workforce_shift SET status = 'CANCELLED' WHERE entity_id = ? AND id = ?",
                 entityId, shiftId);
@@ -501,6 +542,7 @@ public class JdbcWorkforceService implements WorkforceService {
                 """, entityId, employeeId, endsOn, startsOn)) {
             throw new IllegalStateException("Leave dates overlap another submitted or approved request.");
         }
+        ensureNoBookedAppointmentOnDates(entityId, employeeId, startsOn, endsOn);
         WorkforceLeaveBalance balance = leaveBalanceFor(entityId, employee, startsOn);
         if (leaveDays > balance.remainingDays()) {
             throw new IllegalStateException("Requested weekdays exceed the employee's available leave balance.");
@@ -536,6 +578,9 @@ public class JdbcWorkforceService implements WorkforceService {
             throw new IllegalStateException("Only submitted leave requests can receive a new decision.");
         }
         lockEmployee(entityId, request.employeeId());
+        if (decision == WorkforceApprovalStatus.APPROVED) {
+            ensureNoBookedAppointmentOnDates(entityId, request.employeeId(), request.startsOn(), request.endsOn());
+        }
         Instant now = clock.instant();
         jdbc.update("""
                 UPDATE workforce_leave_request SET status = ?, decided_by = ?, decision_note = ?
@@ -1639,6 +1684,301 @@ public class JdbcWorkforceService implements WorkforceService {
                 SELECT * FROM workforce_payroll_line WHERE entity_id = ? AND payroll_run_id = ?
                 ORDER BY employee_id
                 """, PAYROLL_LINE_ROW, entityId, payrollRunId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceServiceAppointment createServiceAppointment(
+            Actor actor, long entityId, WorkforceServiceAppointmentRequest request) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        if (request == null) {
+            throw new IllegalArgumentException("Service appointment request is required.");
+        }
+        String key = appointmentKey(request.externalKey());
+        if (request.serviceTicketId() <= 0) {
+            throw new IllegalArgumentException("Service ticket reference is required.");
+        }
+        String revision = text(request.skillMappingRevision(), 100, "Skill mapping revision");
+        List<WorkforceServiceAppointmentSkillRequirement> skills = requiredSkills(request.requiredSkills());
+        if (request.startsAt() == null || request.endsAt() == null) {
+            throw new IllegalArgumentException("Appointment start and end are required.");
+        }
+        WorkforceEmployee employee = lockEmployeeRecord(entityId, request.employeeId());
+        WorkforceServiceAppointment existing = appointmentByKey(entityId, "create_key", key);
+        if (existing != null) {
+            if (appointmentMatches(existing, request, revision, skills)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("The service appointment key was already used with a different payload.");
+        }
+        if (!employee.active()) {
+            throw new IllegalStateException("Inactive employees cannot receive new Workforce records.");
+        }
+        ZoneId zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        ZoneOffset startOffset = resolveOffset(zone, request.startsAt(), request.startOffset(), "start");
+        ZoneOffset endOffset = resolveOffset(zone, request.endsAt(), request.endOffset(), "end");
+        Instant startInstant = request.startsAt().toInstant(startOffset);
+        Instant endInstant = request.endsAt().toInstant(endOffset);
+        if (!startInstant.isBefore(endInstant)) {
+            throw new IllegalArgumentException("Appointment end must be after its start.");
+        }
+        requireSkillEvidence(entityId, employee.id(), skills, request.startsAt().toLocalDate(),
+                request.endsAt().toLocalDate());
+        if (exists("""
+                SELECT id FROM workforce_leave_request WHERE entity_id = ? AND employee_id = ?
+                    AND status IN ('SUBMITTED', 'APPROVED') AND starts_on <= ? AND ends_on >= ?
+                """, entityId, employee.id(), request.endsAt().toLocalDate(), request.startsAt().toLocalDate())) {
+            throw new IllegalStateException("Submitted or approved leave makes the employee unavailable.");
+        }
+        requireContainingShift(entityId, employee.id(), zone, request, startInstant, endInstant);
+        if (exists("""
+                SELECT id FROM workforce_service_appointment WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'BOOKED' AND start_instant < ? AND end_instant > ?
+                """, entityId, employee.id(), offset(endInstant), offset(startInstant))) {
+            throw new IllegalStateException("Employee already has an overlapping booked appointment.");
+        }
+        if (exists("""
+                SELECT id FROM workforce_service_appointment WHERE entity_id = ? AND service_ticket_id = ?
+                    AND status = 'BOOKED'
+                """, entityId, request.serviceTicketId())) {
+            throw new IllegalStateException("The service ticket already has a booked appointment.");
+        }
+        Instant now = clock.instant();
+        long appointmentId;
+        try {
+            appointmentId = insert("""
+                    INSERT INTO workforce_service_appointment (entity_id, employee_id, service_ticket_id,
+                        skill_mapping_revision, starts_at, ends_at, start_offset_input_seconds,
+                        end_offset_input_seconds, zone_id, start_offset_seconds, end_offset_seconds,
+                        start_instant, end_instant, status, active_ticket_key, create_key, created_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, ?, ?)
+                    """, entityId, employee.id(), request.serviceTicketId(), revision, request.startsAt(),
+                    request.endsAt(), request.startOffset() == null ? null : request.startOffset().getTotalSeconds(),
+                    request.endOffset() == null ? null : request.endOffset().getTotalSeconds(), zone.getId(),
+                    startOffset.getTotalSeconds(), endOffset.getTotalSeconds(), offset(startInstant),
+                    offset(endInstant), request.serviceTicketId(), key, actor.id(), offset(now));
+        } catch (DuplicateKeyException ex) {
+            WorkforceServiceAppointment raced = appointmentByKey(entityId, "create_key", key);
+            if (raced != null && appointmentMatches(raced, request, revision, skills)) {
+                return raced;
+            }
+            if (raced != null) {
+                throw new IllegalArgumentException(
+                        "The service appointment key was already used with a different payload.", ex);
+            }
+            throw new IllegalStateException("The service ticket already has a booked appointment.", ex);
+        }
+        for (int position = 0; position < skills.size(); position++) {
+            WorkforceServiceAppointmentSkillRequirement skill = skills.get(position);
+            jdbc.update("""
+                    INSERT INTO workforce_service_appointment_skill (entity_id, appointment_id, position,
+                        skill_reference, minimum_level) VALUES (?, ?, ?, ?, ?)
+                    """, entityId, appointmentId, position, skill.skillReference(), skill.minimumLevel().name());
+        }
+        event(actor, entityId, "SERVICE_APPT", appointmentId, "APPOINTMENT_BOOKED",
+                "Service ticket " + request.serviceTicketId() + " booked for " + employee.reference() + " from "
+                        + startInstant + " to " + endInstant + ".", now);
+        return requireServiceAppointment(entityId, appointmentId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public WorkforceServiceAppointment serviceAppointment(Actor actor, long entityId, long appointmentId) {
+        platform.legalEntity(actor, entityId);
+        return requireServiceAppointment(entityId, appointmentId);
+    }
+
+    @Override
+    @Transactional
+    public WorkforceServiceAppointment cancelServiceAppointment(
+            Actor actor, long entityId, long appointmentId, String externalKey, String reason) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        String key = appointmentKey(externalKey);
+        String note = text(reason, 300, "Service appointment cancellation reason");
+        WorkforceServiceAppointment appointment = requireServiceAppointment(entityId, appointmentId);
+        lockEmployeeRecord(entityId, appointment.employeeId());
+        appointment = requireServiceAppointment(entityId, appointmentId);
+        WorkforceServiceAppointment replay = appointmentByKey(entityId, "cancel_key", key);
+        if (replay != null) {
+            if (replay.id() == appointmentId && note.equals(replay.cancelReason())) {
+                return replay;
+            }
+            throw new IllegalArgumentException("The service appointment cancellation key was already used with a different payload.");
+        }
+        if (appointment.status() != WorkforceServiceAppointmentStatus.BOOKED) {
+            throw new IllegalStateException("Only a booked service appointment can be cancelled.");
+        }
+        Instant now = clock.instant();
+        int updated = jdbc.update("""
+                UPDATE workforce_service_appointment SET status = 'CANCELLED', active_ticket_key = NULL,
+                    cancel_key = ?, cancel_reason = ?, cancelled_by = ?, cancelled_at = ?
+                WHERE entity_id = ? AND id = ? AND status = 'BOOKED'
+                """, key, note, actor.id(), offset(now), entityId, appointmentId);
+        if (updated != 1) {
+            throw new IllegalStateException("Service appointment changed while cancellation was being processed.");
+        }
+        event(actor, entityId, "SERVICE_APPT", appointmentId, "APPOINTMENT_CANCELLED", note, now);
+        return requireServiceAppointment(entityId, appointmentId);
+    }
+
+    private String appointmentKey(String key) {
+        if (key == null || !APPOINTMENT_KEY.matcher(key).matches()) {
+            throw new IllegalArgumentException(
+                    "Appointment key must be 1–100 canonical lowercase letters, digits or :_.- characters.");
+        }
+        return key;
+    }
+
+    private List<WorkforceServiceAppointmentSkillRequirement> requiredSkills(
+            List<WorkforceServiceAppointmentSkillRequirement> requested) {
+        if (requested == null) {
+            throw new IllegalArgumentException("Required skills are mandatory; use an empty list only for no-skill mapping.");
+        }
+        List<WorkforceServiceAppointmentSkillRequirement> skills = new ArrayList<>();
+        for (WorkforceServiceAppointmentSkillRequirement skill : requested) {
+            if (skill == null || skill.minimumLevel() == null) {
+                throw new IllegalArgumentException("Each required skill needs a reference and minimum level.");
+            }
+            WorkforceServiceAppointmentSkillRequirement normalized =
+                    new WorkforceServiceAppointmentSkillRequirement(reference(skill.skillReference()),
+                            skill.minimumLevel());
+            if (skills.stream().anyMatch(other -> other.skillReference().equals(normalized.skillReference()))) {
+                throw new IllegalArgumentException("Required skill references must be unique.");
+            }
+            skills.add(normalized);
+        }
+        return List.copyOf(skills);
+    }
+
+    private boolean appointmentMatches(WorkforceServiceAppointment existing, WorkforceServiceAppointmentRequest request,
+                                       String revision, List<WorkforceServiceAppointmentSkillRequirement> skills) {
+        return existing.serviceTicketId() == request.serviceTicketId()
+                && existing.employeeId() == request.employeeId()
+                && existing.skillMappingRevision().equals(revision)
+                && existing.requiredSkills().equals(skills)
+                && existing.startsAt().equals(request.startsAt()) && existing.endsAt().equals(request.endsAt())
+                && Objects.equals(existing.startOffsetInput(), request.startOffset())
+                && Objects.equals(existing.endOffsetInput(), request.endOffset());
+    }
+
+    private ZoneOffset resolveOffset(ZoneId zone, LocalDateTime local, ZoneOffset supplied, String label) {
+        List<ZoneOffset> valid = zone.getRules().getValidOffsets(local);
+        if (valid.isEmpty()) {
+            throw new IllegalArgumentException("Appointment " + label + " falls in a daylight-saving gap.");
+        }
+        if (supplied != null) {
+            if (!valid.contains(supplied)) {
+                throw new IllegalArgumentException("Appointment " + label + " offset is not valid for the entity time zone.");
+            }
+            return supplied;
+        }
+        if (valid.size() != 1) {
+            throw new IllegalArgumentException("Appointment " + label + " is ambiguous; supply its offset.");
+        }
+        return valid.getFirst();
+    }
+
+    private Instant shiftInstant(ZoneId zone, LocalDateTime local) {
+        List<ZoneOffset> valid = zone.getRules().getValidOffsets(local);
+        if (valid.size() != 1) {
+            throw new IllegalStateException("A shift bound is missing or ambiguous in the entity time zone.");
+        }
+        return local.toInstant(valid.getFirst());
+    }
+
+    private void requireSkillEvidence(long entityId, long employeeId,
+                                      List<WorkforceServiceAppointmentSkillRequirement> skills,
+                                      LocalDate startDate, LocalDate endDate) {
+        for (WorkforceServiceAppointmentSkillRequirement skill : skills) {
+            List<WorkforceSkillAssessment> latest = jdbc.query("""
+                    SELECT * FROM workforce_skill_assessment
+                    WHERE entity_id = ? AND employee_id = ? AND skill_reference = ? AND assessed_on <= ?
+                    ORDER BY assessed_on DESC, id DESC LIMIT 1
+                    """, SKILL_ASSESSMENT_ROW, entityId, employeeId, skill.skillReference(), startDate);
+            if (latest.isEmpty() || latest.getFirst().proficiencyLevel().compareTo(skill.minimumLevel()) < 0
+                    || (latest.getFirst().validUntil() != null && latest.getFirst().validUntil().isBefore(endDate))) {
+                throw new IllegalStateException("Employee lacks current recorded evidence for skill "
+                        + skill.skillReference() + ".");
+            }
+        }
+    }
+
+    private void requireContainingShift(long entityId, long employeeId, ZoneId zone,
+                                        WorkforceServiceAppointmentRequest request,
+                                        Instant startInstant, Instant endInstant) {
+        List<WorkforceShift> candidates = jdbc.query("""
+                SELECT * FROM workforce_shift WHERE entity_id = ? AND employee_id = ? AND status = 'SCHEDULED'
+                    AND starts_at < ? AND ends_at > ? ORDER BY starts_at
+                """, SHIFT_ROW, entityId, employeeId, request.endsAt().plusDays(1), request.startsAt().minusDays(1));
+        for (WorkforceShift shift : candidates) {
+            Instant shiftStart = shiftInstant(zone, shift.startsAt());
+            Instant shiftEnd = shiftInstant(zone, shift.endsAt());
+            if (!shiftStart.isAfter(startInstant) && !shiftEnd.isBefore(endInstant)) {
+                return;
+            }
+        }
+        throw new IllegalStateException("The appointment must fit wholly inside one scheduled shift.");
+    }
+
+    private void ensureNoBookedAppointmentOnDates(long entityId, long employeeId, LocalDate startsOn, LocalDate endsOn) {
+        if (exists("""
+                SELECT id FROM workforce_service_appointment WHERE entity_id = ? AND employee_id = ?
+                    AND status = 'BOOKED' AND CAST(starts_at AS DATE) <= ? AND CAST(ends_at AS DATE) >= ?
+                """, entityId, employeeId, endsOn, startsOn)) {
+            throw new IllegalStateException("Cancel booked service appointments on these dates before leave.");
+        }
+    }
+
+    private void ensureNoBookedAppointmentInShift(Actor actor, long entityId, WorkforceShift shift) {
+        List<Instant[]> candidates = jdbc.query("""
+                SELECT start_instant, end_instant FROM workforce_service_appointment
+                WHERE entity_id = ? AND employee_id = ? AND status = 'BOOKED' AND starts_at < ? AND ends_at > ?
+                """, (rs, row) -> new Instant[] {rs.getObject("start_instant", OffsetDateTime.class).toInstant(),
+                        rs.getObject("end_instant", OffsetDateTime.class).toInstant()},
+                entityId, shift.employeeId(), shift.endsAt().plusDays(1), shift.startsAt().minusDays(1));
+        if (candidates.isEmpty()) {
+            return;
+        }
+        ZoneId zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        Instant shiftStart = shiftInstant(zone, shift.startsAt());
+        Instant shiftEnd = shiftInstant(zone, shift.endsAt());
+        for (Instant[] window : candidates) {
+            if (!window[0].isBefore(shiftStart) && !window[1].isAfter(shiftEnd)) {
+                throw new IllegalStateException("Cancel the booked service appointment inside this shift first.");
+            }
+        }
+    }
+
+    private WorkforceServiceAppointment appointmentByKey(long entityId, String column, String key) {
+        List<WorkforceServiceAppointment> rows = jdbc.query(
+                "SELECT * FROM workforce_service_appointment WHERE entity_id = ? AND " + column + " = ?",
+                APPOINTMENT_ROW, entityId, key);
+        return rows.isEmpty() ? null : withSkills(rows.getFirst());
+    }
+
+    private WorkforceServiceAppointment requireServiceAppointment(long entityId, long appointmentId) {
+        List<WorkforceServiceAppointment> rows = jdbc.query(
+                "SELECT * FROM workforce_service_appointment WHERE entity_id = ? AND id = ?",
+                APPOINTMENT_ROW, entityId, appointmentId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Service appointment does not exist in the selected entity.");
+        }
+        return withSkills(rows.getFirst());
+    }
+
+    private WorkforceServiceAppointment withSkills(WorkforceServiceAppointment row) {
+        List<WorkforceServiceAppointmentSkillRequirement> skills = jdbc.query("""
+                SELECT skill_reference, minimum_level FROM workforce_service_appointment_skill
+                WHERE entity_id = ? AND appointment_id = ? ORDER BY position
+                """, (rs, index) -> new WorkforceServiceAppointmentSkillRequirement(rs.getString("skill_reference"),
+                        WorkforceSkillLevel.valueOf(rs.getString("minimum_level"))), row.entityId(), row.id());
+        return new WorkforceServiceAppointment(row.id(), row.entityId(), row.employeeId(), row.serviceTicketId(),
+                row.skillMappingRevision(), skills, row.startsAt(), row.startOffsetInput(), row.endsAt(),
+                row.endOffsetInput(), row.zoneId(), row.startOffset(), row.endOffset(), row.startInstant(),
+                row.endInstant(), row.status(), row.createKey(), row.createdBy(), row.createdAt(), row.cancelKey(),
+                row.cancelReason(), row.cancelledBy(), row.cancelledAt());
     }
 
     private WorkforceLeaveBalance leaveBalanceFor(long entityId, WorkforceEmployee employee, LocalDate yearReference) {

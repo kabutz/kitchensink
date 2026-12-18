@@ -50,7 +50,7 @@ Workforce owns the authoritative submitted/approved time and expense source reco
 
 Accounting is an allowed module dependency. Workforce does not create payroll/expense journals; source-owner commands can only record an already-posted Accounting journal and its linked reversal, with external Workflow orchestration and final mapping approval still outside this module. No payment or tax filing is initiated. Remaining work includes named role separation beyond the demo administrator/viewer, downstream recognition of submitted-time corrections and approved-time reversals, working-time policy review, integration event/source proof, and a shared UI navigation entry.
 
-Migrations `V18001`–`V18007` are append-only in Workforce's reserved `V18001`–`V18999` range. The current integrated migration head is `V22001`, so upgrade ordering for a persistent database requires Core/Integration coordination; no out-of-order mode or reset is used. Fresh module tests run the core and Workforce migrations.
+Migrations `V18001`–`V18008` are append-only in Workforce's reserved `V18001`–`V18999` range. The current integrated migration head is `V22001`, so upgrade ordering for a persistent database requires Core/Integration coordination; no out-of-order mode or reset is used. Fresh module tests run the core and Workforce migrations.
 
 Verification is recorded in `docs/agents/operations/status.md`; only commands actually run are listed there. Full root `clean verify` and named-module packaged launch remain pending.
 
@@ -93,3 +93,14 @@ journal, Projects source integration or older-baseline schema upgrade is exercis
 `WorkforcePayrollReplayRegressionTest` exercises the public Workforce APIs against the real H2/Flyway schema. It verifies exact preview replay and conflicting-key rejection, entity-scoped keys and permissions, active-period time/edit locks, rollback/retry of generation and approval, cancellation lock release, reopen blocking for submitted time, rollback/retry of replacement creation, and preservation of the cancelled run and lines. Rollback checks compare the persisted runs and public audit view; exact retries must add no further audit entries. The tests do not create journals, payments or cross-module posting handoffs.
 
 `./mvnw -B -pl erp-workforce -am -Dtest=WorkforceServiceTest,WorkforcePayrollReplayRegressionTest,WorkforceQaConcurrentPayrollIdempotencyTest -Dsurefire.failIfNoSpecifiedTests=false verify javadoc:javadoc` passed all 25 selected Workforce tests and generated Javadocs. This selection measured 1,106/1,161 Workforce lines (95.3%) and 430/548 branches (78.5%); `JdbcWorkforceService` measured 918/966 lines (95.0%) and 414/530 branches (78.1%). Branch coverage remains below the 85% business-logic target. No packaged launch or full-reactor verification was run because the scope changes tests and API documentation only.
+
+## Service appointments (V18008)
+
+`WorkforceService.createServiceAppointment`, `serviceAppointment` and `cancelServiceAppointment` implement the
+Workforce-owned half of `docs/agents/operations/workforce-appointment-contract.md`: opaque same-entity ticket
+reference, caller-canonical replay keys, skill-assessment evidence, entity-time-zone resolution (DST gaps and repeated
+local times), containment in one `SCHEDULED` shift, leave and overlap checks, and one active appointment per ticket.
+Create/cancel, `scheduleShift`, `cancelShift`, leave submission/approval and deactivation serialize on the employee
+row; leave submission/approval, shift cancellation and deactivation are rejected while a conflicting appointment is
+`BOOKED`. Service ticket validation, the Workflow coordinator and the Service transition guard remain separate
+work packages and are not part of this module.

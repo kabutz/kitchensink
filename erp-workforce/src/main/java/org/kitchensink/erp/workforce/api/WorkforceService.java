@@ -560,4 +560,41 @@ public interface WorkforceService {
      * @return employee calculation lines in stable ID order
      */
     List<WorkforcePayrollLine> payrollLines(Actor actor, long entityId, long payrollRunId);
+
+    /**
+     * Books an employee for a service ticket after skill, time-zone, leave, shift and overlap checks.
+     * Exact key replays return the original appointment; the employee row is locked for the whole transaction.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param request immutable booking request
+     * @return the booked (or replayed) appointment
+     * @throws SecurityException for a non-administrator or inaccessible entity
+     * @throws IllegalArgumentException for malformed input, foreign references or a changed replay payload
+     * @throws IllegalStateException for an ineligible employee or an availability conflict
+     */
+    WorkforceServiceAppointment createServiceAppointment(
+            Actor actor, long entityId, WorkforceServiceAppointmentRequest request);
+
+    /**
+     * Reads one entity-owned service appointment.
+     * @param actor actor authorized for the entity
+     * @param entityId owning legal entity
+     * @param appointmentId appointment to read
+     * @return the appointment snapshot
+     * @throws IllegalArgumentException if it does not exist in the entity
+     */
+    WorkforceServiceAppointment serviceAppointment(Actor actor, long entityId, long appointmentId);
+
+    /**
+     * Cancels a booked appointment, retaining it and releasing the employee interval.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param appointmentId appointment to cancel
+     * @param externalKey caller-canonical cancellation key
+     * @param reason required cancellation reason
+     * @return the cancelled (or replayed) appointment
+     * @throws IllegalStateException if it was already cancelled under a different key
+     */
+    WorkforceServiceAppointment cancelServiceAppointment(
+            Actor actor, long entityId, long appointmentId, String externalKey, String reason);
 }
