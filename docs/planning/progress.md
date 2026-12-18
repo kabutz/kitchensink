@@ -232,3 +232,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Finance reported #144 as `status:review` with local commit `3aaeaea` and no remote branch/PR. That commit was PR #650, merged 2026-12-17 as `3e44f59` (ancestor of master `6636d03`); the remote branch was deleted at merge and the PR used `Refs #144`, so the issue stayed open. Closed #144 as completed with evidence; no split or continuation needed.
 - Promoted #625 (Integration, Workflow payment-batch orchestration): #624 (PR #635 Payables reservation APIs), #207 (PR #655) and #144 (PR #650) are all integrated. Observed: integration 2 ready plus 1 active; finance 0 ready, 3 review, 2 blocked (#30, #490).
+
+### Throughput pass — 2026-12-18 (master `d1a072c`)
+
+- #310 promoted (#668 closed via PR #672; #667 merged). #29's PR #674, #506's PR #647 and #364's PR #673 are merged, but their revised text had no exact-blob decisions; published review leaves #675/#676 (#506 blob `423de8d4…`: Manufacturing/Quality, Integration), #677/#678 (#364 blob `2f0d9925…`: Core, Integration) and #679–#682 (#29 consolidated blob `c9e95314…`: Finance, Core, Integration, Operations). All ready/P0 decision leaves; acceptance is a proposed boundary, never API availability.
+- Not releasable by Planning: #396 (correction branch `1b10a85` pushed; PR still unpublished after failed `POST /pulls` — Operations should retry), #361 reviews #669–#671, #254, #218, #531.
