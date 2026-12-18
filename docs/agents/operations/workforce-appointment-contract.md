@@ -3,22 +3,18 @@
 
 AI-generated educational example. Not production software.
 
-**Status: PROPOSED — no appointment API or Workflow orchestration is available.**
+**Status: PROPOSED — Service/Workforce appointment APIs, the Workflow appointment coordinator/guard, and the appointment relationship remain unavailable.** The Workflow module itself is registered.
 This revision is based on current integrated `origin/master`
-`d92763d7e98984f38ae4ea18319c0a3adfdfd70b`. Core #501 accepted only its stated
-timezone/shift interpretation and Workflow composition. Integration #502
-recorded `REVISE` on proposal source
-`3a77b5b2c754cdfad08219c9b207a9f0065ed41f`; this revision addresses its
-findings on Service-owned skill evidence, ticket eligibility, one-active-
-appointment policy, idempotency, durable relationship, atomic rollback/recovery,
-and ticket transitions. It also incorporates the availability corrections
-requested by Manufacturing in #568 and the separate parts-completion guard,
-typed conflict, and rollback requirements from PR #618, correcting the findings
-on PR #603's proposal blob `351ee80076f179f6a0c1b8f43234b06ec04967c5`.
-Earlier decisions apply only to their stated boundaries and reviewed revisions;
-obtain explicit Operations, Core, Integration, and Service/Manufacturing
-`ACCEPT` or `REVISE` decisions on this exact revision before treating it as
-available or unblocking dependent work.
+`b57640c61c2b417523002036577de9e278c6ab22`. Core #695 and Integration #696
+recorded exact-revision `REVISE` decisions on the preceding contract blob
+`5810f19d408bd4f27d950083d889bddc9a2b50b3`. This revision addresses their
+findings on current module/migration state, Service guard ownership and wiring,
+cross-module lock order, and canonical retry identity. Earlier decisions,
+including Core #501, Integration #502, Manufacturing #568, and PR #618, apply
+only to their respective earlier revisions and do not accept this exact
+revision. Obtain explicit Operations, Core, Integration, and affected Service,
+Workforce, and Manufacturing owner `ACCEPT` or `REVISE` decisions on this exact
+revision before treating it as available or unblocking dependent work.
 
 ## Ownership and current source boundary
 
@@ -34,13 +30,16 @@ available or unblocking dependent work.
 - **Workflow** is the sole cross-module coordinator. It validates the ticket
   through the public Service API, passes the immutable Service skill snapshot
   to the public Workforce API, and owns the durable ticket-to-appointment
-  relationship and its history. No Service-to-Workforce edge, foreign-table
-  access, or direct writes to Service/Workforce tables are permitted.
+  relationship and its history. No Service-to-Workforce edge or direct access
+  to Service/Workforce-owned tables is permitted. Workflow may acquire the
+  existing shared `legal_entity` serialization row; all other cross-module
+  data is read or changed through public APIs.
 
-The earlier source baseline `4d389963fa7057126ac525de37c9bb259b250e2f` is
-historical. At current integrated baseline
-`d92763d7e98984f38ae4ea18319c0a3adfdfd70b`, `ServiceTicket` still has no
-required-skill snapshot and its states are `OPEN`, `IN_PROGRESS`,
+The earlier source baselines `4d389963fa7057126ac525de37c9bb259b250e2f`,
+`d92763d7e98984f38ae4ea18319c0a3adfdfd70b`, and
+`58fadf447dda3331cbde60414d25f9453cdf35c8` are historical. At current
+integrated baseline `b57640c61c2b417523002036577de9e278c6ab22`, `ServiceTicket`
+still has no required-skill snapshot and its states are `OPEN`, `IN_PROGRESS`,
 `WAITING_FOR_PARTS`, `COMPLETED_NO_PARTS`, `COMPLETED_WITH_PARTS`, and
 `CANCELLED`. `ServiceTicketService.ticket(Actor, long, long)` provides the
 entity-scoped read; the ticket has no appointment eligibility or skill mapping.
@@ -49,18 +48,39 @@ entity-scoped read; the ticket has no appointment eligibility or skill mapping.
 `ServiceTicketService.completeWithParts` method transitions to
 `COMPLETED_WITH_PARTS`; generic `transition` rejects `COMPLETE_WITH_PARTS`
 because it requires a persisted billable-work source.
-`JdbcServiceBillingEvidenceService.recordCompletion` inserts billable-work
-evidence and lines before calling `completeWithParts` for work with parts, then
-records Platform audit in the same Service transaction. The current Service
-implementation has no appointment guard. `ServiceTicketController.transition`
-currently catches `IllegalArgumentException` and `SecurityException` and shows
-them as a flash error; no billable-work MVC route exists. `WorkforceService`
-exposes generic shifts and fictional skill-assessment history, but no
-appointment command. `WorkforceShift` stores zone-less `LocalDateTime` bounds;
-`scheduleShift` is not a customer booking. The assessment records are explicitly
-fictional and not verified credentials. There is no `erp-workflow` module or
-appointment relationship API. These contracts therefore remain proposed and
-must not be presented as implemented.
+`ServiceEntityWriteLock` serializes Service writes before the ticket row is
+locked. `JdbcServiceBillingEvidenceService.recordCompletion` acquires that
+entity lock, validates work lines, then inserts billable-work evidence and lines
+before invoking the parts or no-parts ticket transition; all writes and Platform
+audit share the Service transaction. None of the public transition or
+completion paths currently has an appointment guard. `ServiceTicketController`
+currently catches `IllegalArgumentException` and `SecurityException` on its
+transition route; no billable-work MVC route exists. `WorkforceService` exposes
+generic shifts and fictional skill-assessment history, but no appointment
+command. Workforce already locks the employee row for shift scheduling, leave
+submission/decision, and deactivation; `cancelShift` currently does not use
+that lock. `WorkforceShift` stores zone-less `LocalDateTime` bounds, and
+`scheduleShift` is not a customer booking. The assessment records are fictional
+and not verified credentials.
+
+The `erp-workflow` module is registered in the reactor and application. Its
+JPMS descriptor and `WorkflowConfiguration` already compose public Service and
+Workforce contracts, and generic Workflow services participate in shared
+transactions. Workflow migrations `V23001` and `V23002` are integrated, but no
+appointment coordinator, guard, relationship, or ticket-serialization record
+exists. `docs/module-dependencies.md` still lists only the `V23001` Flyway
+location and says Workflow adds no owned persistence; Core should reconcile
+that module-owned record with `V23002` and any accepted appointment persistence.
+These appointment contracts remain proposed and must not be presented as
+implemented.
+
+Current append-only migration heads are Service `V16009`, Workforce `V18007`,
+and Workflow `V23002`. If accepted, Service skill-mapping/ticket-snapshot schema,
+Workforce appointment schema, and Workflow appointment relationship/history
+and ticket-serialization schema must use new versions `V16010`, `V18008`, and
+`V23003`, respectively. These versions are proposals, not existing migrations.
+Workflow's Maven/JPMS and application registration and its edges to Service and
+Workforce already exist; no new module registration or edge is required.
 
 ## Service-owned skill evidence and ticket eligibility
 
@@ -222,16 +242,32 @@ ticket requires explicit cancellation first and a new create key. Changing an
 employee or time also requires cancellation and a new appointment; existing
 records are never edited.
 
-Replay keys are unique in `(entityId, operation, externalKey)`, with operation
-names `SERVICE_APPOINTMENT_CREATE` and `SERVICE_APPOINTMENT_CANCEL`. Workflow
-passes the canonical key to Workforce. A create key binds the ticket,
-employee, full skill snapshot and mapping revision, local window, offsets,
-resolved zone, and resolved instants. Exact replay returns the original
-appointment and relationship; changed payload under the key conflicts. A
-cancellation key binds the exact appointment and reason; exact replay returns
-the prior cancellation, while a different key against an already-cancelled
-appointment is an invalid transition. A replacement after cancellation uses a
-fresh create key.
+Workflow owns key normalization and performs it exactly once: strip surrounding
+whitespace, lowercase with `Locale.ROOT`, then reject an empty value, a value
+longer than 100 characters, or one not matching
+`[a-z0-9][a-z0-9:_.-]{0,99}`. This fits Workforce's existing 1–100 safe-key
+rule and `VARCHAR(100)` idempotency columns. Workflow stores the canonical key
+and passes that identical value to Workforce. Workforce may validate the same
+character/length rule but preserves the supplied value; it must not apply a
+second normalization. Keys are unique in `(entityId, operation, canonicalKey)`,
+with operation names `SERVICE_APPOINTMENT_CREATE` and
+`SERVICE_APPOINTMENT_CANCEL`.
+
+After entity authorization, key normalization, and acquisition of the shared
+entity row lock, Workflow checks its own relationship/history by
+`(entityId, operation, canonicalKey)` before locking the ticket, reading or
+revalidating the current Service ticket/skill snapshot, resolving current
+entity-zone data, or calling Workforce. An exact replay returns the persisted
+relationship and appointment reference without revalidating changed ticket or
+skill state or calling Workforce; changed caller payload under that key
+conflicts. Only a first use proceeds to current eligibility and availability
+checks. A first-use create payload binds the ticket, employee, full skill
+snapshot and mapping revision, local window, offsets, resolved zone, and
+resolved instants; Workflow records the original request identity and Workforce
+persists the appointment snapshot. A cancellation key binds the exact
+appointment and reason; exact replay returns the prior cancellation, while a
+different key against an already-cancelled appointment is an invalid
+transition. A replacement after cancellation uses a fresh create key.
 
 Workflow persists an entity-scoped `ServiceAppointmentRelationship` and
 append-only relationship history containing entity ID, opaque Service ticket
@@ -252,14 +288,15 @@ completion. Generic `transition` must continue to reject
 source; the dedicated completion path is guarded as well. No path may cancel
 an appointment implicitly or mark an elapsed appointment complete.
 
-The enforcement boundary is the public Service transition implementation, not
-the UI or a Workflow wrapper. Service owns a narrow proposed guard port in its
-API, implemented by Workflow without adding a Service-to-Workflow dependency:
+The enforcement boundary is each public Service state-change implementation,
+not the UI or a Workflow wrapper. Service owns a narrow proposed guard port in
+its API, implemented by Workflow without adding a Service-to-Workflow
+dependency:
 
 ```java
 public interface ServiceTicketTransitionGuard {
     void assertAllowed(Actor actor, long entityId, long ticketId,
-                       ServiceTicketState currentState, ServiceTicketState targetState);
+                       ServiceTicketCommand command);
 }
 ```
 
@@ -267,35 +304,60 @@ The guard reports an active-appointment conflict with the proposed public,
 unchecked Service exception
 `org.kitchensink.erp.service.api.ServiceTicketTransitionConflictException`
 (extending `IllegalStateException`). Direct API callers receive this typed
-domain conflict; it is not an invalid-input error. `ServiceTicketService.transition`
-and `ServiceTicketService.completeWithParts` both invoke the same guard in
-their existing transaction before changing ticket state. Parts completion
-passes `COMPLETED_WITH_PARTS`; no public state-changing path may bypass the
-guard. The guard joins the outer transaction with `PROPAGATION_REQUIRED` and
-does not suspend or commit independently.
+domain conflict; it is not an invalid-input error. The port receives the
+requested `ServiceTicketCommand`: while an appointment is active, it rejects
+commands whose target is outside `OPEN`/`IN_PROGRESS` (`WAIT_FOR_PARTS`, either
+completion command, and `CANCEL`) and permits commands whose target remains
+eligible (`START_WORK`, `RESUME_WORK`, and `REOPEN`). Service still validates
+the actual source-state/command pair under its ticket lock. No public
+state-changing path may bypass the guard. Any future command must be classified
+in this public contract before it is permitted with an active appointment. The
+guard joins the outer transaction with `PROPAGATION_REQUIRED` and does not
+suspend or commit independently.
 
-`ServiceTicketController.transition` explicitly catches the conflict exception,
-adds a user-visible `error` flash message, and redirects to the ticket rather
-than allowing an unhandled server error. There is no current billable-work MVC
-route; any future route must map the same exception to a user-visible conflict.
-When `ServiceBillableWorkService.recordCompletion` writes work evidence and
-lines before calling `completeWithParts`, a blocked result propagates through
-that shared Service transaction and rolls back the evidence, lines, ticket
-state/history, and Platform audit. A direct blocked `completeWithParts` call
-also writes no ticket event or audit. Exact retry may succeed after the
-appointment is explicitly cancelled.
+Service resolves the port optionally through
+`ObjectProvider<ServiceTicketTransitionGuard>`. If no guard bean is present,
+Service-only contexts without appointment data retain their current behavior;
+they must not be used to mutate a database containing appointments. The
+Workflow appointment coordinator requires the guard bean as a mandatory
+dependency, so missing wiring prevents booking from starting or being exposed.
+The Workflow guard is a standalone bean over Workflow-owned relationship and
+serialization records; it must not depend on `ServiceTicketService` or read
+Service/Workforce tables, avoiding a bean cycle and reverse module dependency.
 
-Workflow's guard acquires an entity/ticket serialization record, checks its
-own active relationship, and keeps that lock until the outer Service
-transaction commits. Appointment booking acquires the same record before
-reading ticket state and holds it through appointment and relationship
-persistence. Thus if booking wins first, every transition—including parts
-completion—is rejected until cancellation; if a transition wins first, later
-booking is rejected because the ticket is no longer eligible. An
-appointment-enabled application must not enable booking without the guard
-implementation; missing guard wiring fails closed. Service does not read or
-write Workflow tables, and Workflow remains the sole owner of its relationship
-and serialization record.
+`ServiceTicketService.transition` passes `request.command()` to the guard
+before taking `ServiceEntityWriteLock` or locking the Service ticket row.
+`completeWithParts` passes `COMPLETE_WITH_PARTS` before locking the Service
+entity row or reading billable evidence. `ServiceBillableWorkService.recordCompletion`
+determines its intended no-parts/parts command from the request's part-consumption
+references and checks the same guard before taking the Service entity lock,
+validating work through other owner APIs, or writing evidence/lines. The nested
+ticket completion check reuses the same guard inside the `REQUIRED` transaction.
+A conflict therefore writes no billable-work source/lines, ticket state/history,
+or audit; the exact request may succeed after explicit appointment cancellation.
+
+`ServiceTicketController.transition` explicitly catches the typed conflict,
+adds a user-visible `error` flash message, and redirects to the ticket. There is
+no current billable-work MVC route; any future route must map the same conflict
+to a user-visible error rather than an unhandled server error.
+
+All appointment and guarded Service commands use one lock order and retain
+locks until the shared transaction commits: (1) the shared `legal_entity` row
+lock already used by Workflow; (2) Workflow's ticket-serialization row; (3)
+Service's `service_asset_entity_write_lock` row, then the Service ticket and
+billable-work rows when needed; and (4) the Workforce employee row. The guard
+acquires or reuses locks 1–2 before Service takes lock 3. Booking takes locks
+1–2 before reading the Service ticket and takes lock 4 only after validation.
+Workforce availability commands take lock 4 and never call back into Workflow
+or Service. `cancelShift` must join this employee lock, as shift scheduling,
+leave changes, and deactivation already do. No path may acquire these locks in
+reverse order. The shared `legal_entity` row serializes competing first-use
+commands; the Workflow ticket row keeps booking and every public ticket
+transition mutually ordered. If booking commits first, transitions to
+non-bookable states—including parts completion—conflict; if a transition wins
+first, booking observes the ineligible ticket. Service does not read or write
+Workflow tables, and Workflow remains the sole owner of its relationship and
+ticket-serialization records.
 
 The `ServiceTicketTransitionGuard` and this wiring are proposed, not available.
 
@@ -333,14 +395,23 @@ entity/ticket/Workforce appointment identifiers, active/cancelled state, and
 immutable history. Booking validates the ticket and its skill snapshot via
 public Service APIs, calls Workforce's public appointment API, persists the
 Workflow relationship/history, and records Platform audit. Cancellation
-updates Workforce, relationship/history, and audit. Each command joins one
-shared-database Spring `PROPAGATION_REQUIRED` transaction; transaction failure
-after either module's write rolls back all writes. Do not use `REQUIRES_NEW`,
-remote effects, foreign-table writes, or an unapproved compensation. Exact
-retry after commit returns the same committed result; retry after rollback can
-succeed; changed payload conflicts. The Workflow module is not registered at
-the current baseline, so registration, migration ordering, and the required
-shared-transaction wiring remain prerequisites, not available functionality.
+updates Workforce, relationship/history, and audit. Each mutating command uses
+one shared-database Spring `READ_COMMITTED`, `PROPAGATION_REQUIRED` transaction;
+failure after either module's write rolls back all writes. Do not use
+`REQUIRES_NEW`, remote effects, foreign-table writes, or an unapproved
+compensation. Exact retry after commit returns the same committed result; retry
+after rollback can succeed; changed payload conflicts. Each mutating command
+acquires the `legal_entity` row lock before ticket-specific serialization or
+owner-module locks. The `erp-workflow` module, its application configuration,
+Maven/JPMS edges, and generic shared-transaction support are already integrated;
+implementation adds the appointment services and guard to the existing
+`WorkflowConfiguration`, not a new module or dependency edge.
+Workflow's next migration is `V23003` for its relationship/history and
+ticket-serialization records. The Core-owned `docs/module-dependencies.md`
+currently lists only `V23001` and says Workflow owns no persistence; coordinate
+with Core to reconcile it with the already-integrated `V23002` and later record
+`V23003` when appointment persistence is accepted and implemented. This proposal
+does not edit the Core-owned document.
 
 ## Required implementation verification
 
@@ -349,29 +420,32 @@ module boundaries. The contract-only issue adds no test or API. At minimum:
 
 | Area | Required cases and observable result |
 | --- | --- |
-| Entity/ticket | Same-entity `OPEN`/`IN_PROGRESS` bookings succeed; foreign/missing tickets and all other states, including `COMPLETED_WITH_PARTS`, fail without partial records or audit. Direct public Service transitions and the existing MVC route cannot bypass the appointment guard; a rejected transition changes no ticket state/history or audit and shows a user-visible conflict. |
+| Entity/ticket | Same-entity `OPEN`/`IN_PROGRESS` bookings succeed; foreign/missing tickets and all other states, including `COMPLETED_WITH_PARTS`, fail without partial records or audit. Commands targeting `OPEN`/`IN_PROGRESS` (`START_WORK`, `RESUME_WORK`, `REOPEN`) preserve an active appointment; commands targeting `WAITING_FOR_PARTS`, completion, or cancellation are blocked. Direct public Service transitions and the MVC route cannot bypass the guard; a rejected transition changes no ticket state/history or audit and shows a user-visible conflict. |
 | Skill evidence | Missing mapping fails closed; explicit no-skill mapping differs from missing mapping; mapping snapshot survives later edits; exact skill, minimum level, effective assessment date and inclusive `validUntil` boundaries are enforced. |
 | Employee/availability | Inactive/foreign employee, missing shift, incomplete shift containment, submitted/approved leave, and conflicting employee appointments are rejected; adjacent half-open intervals succeed. Leave submission/approval, shift cancellation, and deactivation that conflict with a booked appointment are rejected without partial history/audit until explicit appointment cancellation. |
 | Time | Normal offsets, invalid offsets, spring gaps, fall-back overlaps, ambiguous shift bounds, local-date assessment/leave boundaries, entity-zone changes, and reload of immutable instants are covered. |
-| Idempotency/concurrency | Exact and changed create/cancel replays are distinguished; concurrent same-ticket/different-employee and same-employee/different-ticket races preserve one-active invariants. Race booking against each transition to a non-bookable ticket state and against parts completion: either booking commits and the transition/completion is rejected, or the transition/completion commits and booking is rejected. Race booking against leave submission/approval, shift cancellation, and deactivation with the same one-winner rule. |
+| Guard composition/lock order | A Service-only context without a guard retains no-appointment behavior; the Workflow appointment coordinator cannot start or expose booking without its mandatory guard bean. Verify lock order `legal_entity` → Workflow ticket → Service entity/ticket/evidence → Workforce employee, using barrier-controlled, time-bounded two-thread tests in both winner orders; assert completion without deadlock or partial effects. |
+| Idempotency/concurrency | Verify `Locale.ROOT` lowercasing and whitespace trimming occur once in Workflow; blank, unsafe, and >100-character keys fail, and the identical canonical key reaches Workforce. Exact replays are looked up before ticket/skill revalidation and return the original result after ticket or mapping changes without calling Workforce; normalized-key collisions replay only for identical caller payloads, while changed payloads conflict. Distinguish exact/changed cancel replays. Use barrier-controlled, time-bounded races for same-ticket/different-employee and same-employee/different-ticket bookings, booking versus each transition to a non-bookable state and both completion paths, and booking versus leave submission/approval, shift cancellation, and deactivation; assert one permitted winner and no partial effects. |
 | Cancellation/transitions | Cancellation retains history, releases availability, and requires a reason; elapsed appointments do not expire; active appointments block unsafe ticket transitions until cancelled. Verify direct `transition` and `completeWithParts` API callers use the same guard and throw `ServiceTicketTransitionConflictException`; the MVC transition route displays a conflict error, not a server error. Cancellation followed by either transition succeeds. |
-| Parts completion | With an active appointment, direct `completeWithParts` and `ServiceBillableWorkService.recordCompletion` for work with parts fail with the typed conflict. The latter leaves no billable-work source/lines, ticket state/history, or Platform audit; after appointment cancellation, retrying the exact request succeeds once. |
+| Parts completion | With an active appointment, direct `completeWithParts` and `ServiceBillableWorkService.recordCompletion` for parts and no-parts work fail with the typed conflict before writing. There is no billable-work source/line, ticket state/history, or Platform audit; after appointment cancellation, retrying the exact request succeeds once. |
 | Atomicity/reload | Inject failures after Workforce mutation, relationship/history write, and audit; verify no partial state remains, exact retry succeeds, and appointment/relationship/history survive database reopen. For a blocked parts completion, also verify the shared Service transaction rolls back billable-work evidence/lines and all ticket/audit writes. |
 
 At current integrated baseline
-`d92763d7e98984f38ae4ea18319c0a3adfdfd70b`, `ServiceTicket` includes
+`b57640c61c2b417523002036577de9e278c6ab22`, `ServiceTicket` includes
 `COMPLETED_WITH_PARTS`; `ServiceTicketService.completeWithParts` is a separate
 public state-changing path, and `JdbcServiceBillingEvidenceService.recordCompletion`
-inserts billable-work evidence/lines before invoking it for parts work. Neither
-that path nor `ServiceTicketService.transition` has an appointment guard, and
-the proposed conflict exception does not exist. `ServiceTicketController`
-currently maps only `IllegalArgumentException` and `SecurityException` on the
-transition route; there is no billable-work MVC route. Existing
-`ServiceTicketLifecycleTest` and `ServicePartConsumptionServiceTest` cover the
-local lifecycle and billable-parts behavior, not an appointment guard, typed
-conflict, or its MVC mapping. `cancelShift` still does not use the employee
-lock, and no appointment API or Workflow registration/orchestration is
-available. This contract-only correction adds no application code, APIs, or
-tests. Keep #397 and #398 blocked until owners accept this exact contract and
-the actual Workforce API and Workflow registration/orchestration are
-integrated; #168 remains blocked on actual ticket-to-technician booking.
+inserts billable-work evidence/lines before invoking a ticket transition.
+Neither that path nor `ServiceTicketService.transition` currently has an
+appointment guard, and the proposed conflict exception does not exist.
+`ServiceTicketController` maps only `IllegalArgumentException` and
+`SecurityException` on the transition route; there is no billable-work MVC
+route. Existing `ServiceTicketLifecycleTest` and
+`ServicePartConsumptionServiceTest` cover local lifecycle and billable-parts
+behavior, not an appointment guard, typed conflict, or its MVC mapping.
+`cancelShift` still does not use the employee row lock; leave submission/decision
+and deactivation do. Workflow is registered with generic orchestration and
+migrations through `V23002`, but has no appointment API, coordinator, guard,
+or relationship persistence. This contract-only correction adds no application
+code, APIs, or tests. Keep #397 and #398 blocked until owners accept this exact
+contract and the actual Workforce API and Workflow appointment orchestration
+are integrated; #168 remains blocked on ticket-to-technician booking.
