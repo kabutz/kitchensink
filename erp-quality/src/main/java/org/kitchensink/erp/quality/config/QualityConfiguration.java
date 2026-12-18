@@ -6,8 +6,10 @@ import java.time.Clock;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
 import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
 import org.kitchensink.erp.quality.api.QualityService;
+import org.kitchensink.erp.quality.internal.JdbcQualityInspectionDispositionService;
 import org.kitchensink.erp.quality.internal.JdbcQualityInspectionPlanService;
 import org.kitchensink.erp.quality.internal.JdbcQualityService;
 import org.springframework.beans.factory.ObjectProvider;
@@ -50,6 +52,23 @@ public class QualityConfiguration {
                                                                      InventoryService inventory,
                                                                      ObjectProvider<Clock> clocks) {
         return new JdbcQualityInspectionPlanService(jdbc, platform, inventory,
+                clocks.getIfAvailable(Clock::systemUTC));
+    }
+
+    /**
+     * Creates Quality quarantine/release decisions that drive Inventory-owned holds.
+     * @param jdbc transactional Quality persistence
+     * @param platform entity authorization and shared audit
+     * @param inventory public hold/release API; Inventory remains the stock owner
+     * @param plans inspection plans and findings
+     * @param clocks optional deterministic event clock
+     * @return disposition commands and queries
+     */
+    @Bean
+    public QualityInspectionDispositionService qualityInspectionDispositionService(
+            JdbcTemplate jdbc, PlatformService platform, InventoryService inventory,
+            QualityInspectionPlanService plans, ObjectProvider<Clock> clocks) {
+        return new JdbcQualityInspectionDispositionService(jdbc, platform, inventory, plans,
                 clocks.getIfAvailable(Clock::systemUTC));
     }
 }

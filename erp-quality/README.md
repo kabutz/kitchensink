@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This module implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules, entity-scoped persisted nonconformance/CAPA/supplier complaint history, and persisted finding-only plans/results for actual posted receipt lines (`V15003`). Quality remains outside the root reactor and canonical application; the history/inspection services have no module-owned screen or integrated HTTP route. Inventory quarantine/release, authoritative lot genealogy and recalls remain unimplemented; an acceptable finding does not release stock and a rejected finding does not hold it.
+This module implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules, entity-scoped persisted nonconformance/CAPA/supplier complaint history, and persisted finding-only plans/results for actual posted receipt lines (`V15003`). Quality remains outside the root reactor and canonical application; the history/inspection services have no module-owned screen or integrated HTTP route. Explicit quarantine/release decisions that drive Inventory-owned holds are persisted under `V15005`; required-receipt gating, scrap/override, authoritative lot genealogy and recalls remain unimplemented; an acceptable finding does not release stock and a rejected finding does not hold it.
 
 ## Inspection sample rule (`QLT-SAMPLE-01`–`QLT-SAMPLE-03`)
 
@@ -145,3 +145,29 @@ It is not a callable API and does not change current availability. Do not create
 a Quality-owned stock ledger or treat sample acceptance as release. Issue #160
 remains blocked on its prerequisites (#362 and #376) and acceptance of the
 Inventory enforcement API; this proposal does not change that status.
+
+## Quarantine and release dispositions (`QLT-DISP-01`–`QLT-DISP-06`)
+
+`QualityInspectionDispositionService.record` persists an explicit, evidence-backed
+administrator decision (`V15005`) and applies it through the public
+`InventoryService.placeQualityHold`/`releaseQualityHold` API in the caller's
+transaction. Quality keeps no held-quantity ledger; Inventory owns availability.
+
+- `QUARANTINE`: allowed once per plan unless the finding is `SAMPLE_ACCEPTABLE`; holds the whole receipt line in
+  the receipt's bin (lot code, `@BULK`, or one hold per serial in sorted order).
+- `RELEASE`: requires a `SAMPLE_ACCEPTABLE` plan and a prior quarantine; partial and bounded by the remaining
+  held quantity, allocated over the plan's holds in order. `SAMPLE_ACCEPTABLE` alone never releases stock.
+- Exact retries (plan-scoped UUID key) return the stored disposition and per-hold effects without another
+  Inventory call; changed payloads are rejected. Entity scope and administrator-only writes are enforced; a
+  Platform audit failure rolls back Quality rows and Inventory holds together.
+- Not covered: inspection-required receipt gating/Workflow orchestration, scrap, overrides, restockable returns.
+  Serialized lines whose receipt unit cannot express one base unit exactly are rejected.
+
+| Case | Test |
+|---|---|
+| QLT-DISP-01 quarantine and exact retry | `quarantineHoldsWholeLineAndReplaysExactRetry` |
+| QLT-DISP-02 release preconditions | `releaseRequiresAcceptableFindingAndQuarantine` |
+| QLT-DISP-03 partial release bounds/replay | `partialReleasesAreBoundedAndReplayOriginalResult` |
+| QLT-DISP-04 serial fan-out | `serialStockUsesOneHoldPerSerial` |
+| QLT-DISP-05 permissions, entity, rollback | `enforcesPermissionsEntityScopeAndRollsBackOnAuditFailure` |
+| QLT-DISP-06 reserved stock | `reservedStockCannotBeQuarantinedAndLeavesNoDisposition` |

@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Verifies Quality migrations on fresh and licensed-baseline file databases. */
 class QualityFlywayRegistrationTest {
     private static final String QUALITY_LOCATION = "classpath:META-INF/kitchensink/quality/db/migration";
-    private static final Set<String> QUALITY_VERSIONS = Set.of("15001", "15002", "15003", "15004");
+    private static final Set<String> QUALITY_VERSIONS = Set.of("15001", "15002", "15003", "15004", "15005");
 
     @TempDir
     Path temporary;
