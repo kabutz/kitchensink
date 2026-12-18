@@ -350,3 +350,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Production-run contract blob `adb8b338…` accepted by Logistics (#739) and Integration (#738); Finance/Core accepted `99f229b3`. #377 re-scoped to slice 1a (Manufacturing persistence and evidence port) and promoted. Published #741 [KS-REC-194] slice 1b (Workflow coordinator, blocked on #377) and #742 [KS-REC-195] slice 2 (finished receipt; blocked on #741 and the owner's labor/overhead cost-source decision). #209 re-pointed to #742; #154 blocked on #380, #741, #742; #380 stays behind #377.
 - #731 closed; Core (#736) and Integration (#737) ACCEPT blob `85a21b0e…`; #378 promoted (expense-claim scope; resume checkpoint f17e3117, apply upper-casing, recheck Workflow migration version).
 - #730 merged (PR #740); #310 promoted.
+
+## Red master: module-map and Service Flyway tests — 2026-12-18 (master 800492d2)
+
+- Owner reported two failing tests: `ModuleRegistrationConsistencyTest` (acceptance-tests→workflow edge from PR #723 missing in `docs/module-dependencies.md`) and `ServiceFlywayRegistrationTest` (`serviceMigrations` substring selector matches Workforce `V18008__workforce_service_appointments.sql` from PR #706). Published #743 [KS-REC-200] (Integration, P0, tests/docs only) and linked it as a native prerequisite of #310.
+- Renumbered work-package IDs to avoid duplicates: #741 = KS-REC-198, #742 = KS-REC-199, #743 = KS-REC-200 (KS-REC-194/195/196 belong to #736/#737/#738). Last used: KS-REC-200.
