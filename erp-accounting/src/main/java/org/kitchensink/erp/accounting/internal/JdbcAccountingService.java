@@ -861,10 +861,13 @@ public class JdbcAccountingService implements AccountingService {
 
     private static void validateRoleType(AccountRole role, AccountType type) {
         boolean ok = switch (role) {
-            case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT -> type == AccountType.ASSET;
+            case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT, FIXED_ASSET_COST,
+                    ACCUMULATED_DEPRECIATION, ACCUMULATED_IMPAIRMENT, ASSET_DISPOSAL_CLEARING ->
+                    type == AccountType.ASSET;
             case ACCOUNTS_PAYABLE, RECEIPT_ACCRUAL, OUTPUT_VAT -> type == AccountType.LIABILITY;
-            case REVENUE -> type == AccountType.REVENUE;
-            case COGS, EXPENSE, PAYROLL_EXPENSE, EMPLOYEE_REIMBURSEMENT_EXPENSE -> type == AccountType.EXPENSE;
+            case REVENUE, ASSET_DISPOSAL_GAIN -> type == AccountType.REVENUE;
+            case COGS, EXPENSE, PAYROLL_EXPENSE, EMPLOYEE_REIMBURSEMENT_EXPENSE,
+                    DEPRECIATION_EXPENSE, IMPAIRMENT_LOSS, ASSET_DISPOSAL_LOSS -> type == AccountType.EXPENSE;
             case ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE, NET_PAYROLL_PAYABLE,
                     EMPLOYEE_REIMBURSEMENT_PAYABLE -> type == AccountType.LIABILITY;
         };
@@ -876,10 +879,12 @@ public class JdbcAccountingService implements AccountingService {
 
     private static AccountType expectedType(AccountRole role) {
         return switch (role) {
-            case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT -> AccountType.ASSET;
+            case CASH, ACCOUNTS_RECEIVABLE, INVENTORY, INPUT_VAT, FIXED_ASSET_COST,
+                    ACCUMULATED_DEPRECIATION, ACCUMULATED_IMPAIRMENT, ASSET_DISPOSAL_CLEARING -> AccountType.ASSET;
             case ACCOUNTS_PAYABLE, RECEIPT_ACCRUAL, OUTPUT_VAT -> AccountType.LIABILITY;
-            case REVENUE -> AccountType.REVENUE;
-            case COGS, EXPENSE, PAYROLL_EXPENSE, EMPLOYEE_REIMBURSEMENT_EXPENSE -> AccountType.EXPENSE;
+            case REVENUE, ASSET_DISPOSAL_GAIN -> AccountType.REVENUE;
+            case COGS, EXPENSE, PAYROLL_EXPENSE, EMPLOYEE_REIMBURSEMENT_EXPENSE,
+                    DEPRECIATION_EXPENSE, IMPAIRMENT_LOSS, ASSET_DISPOSAL_LOSS -> AccountType.EXPENSE;
             case ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE, NET_PAYROLL_PAYABLE,
                     EMPLOYEE_REIMBURSEMENT_PAYABLE -> AccountType.LIABILITY;
         };
