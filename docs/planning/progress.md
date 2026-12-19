@@ -438,3 +438,4 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #774 production cost-source contract merged (PR #775, blob `eb1a5c50`); published #776/#777/#778 (Finance/Integration/Core), KS-REC-217..219.
 - QA's #311 evidence: AGPL source-offer property unset by default (`/about` says not configured); no retained binary available for byte verification. Published #779 [KS-REC-220] (Integration, S) to set the default URL. Last used: KS-REC-220.
 - #32 re-scoped: Assets side split out as #$n [KS-REC-221] (Operations, M, native blocker); #32 keeps the Workflow side. Last used: KS-REC-221.
+- Published #$n [KS-REC-222] (Finance, M): Receivables ASSET_DISPOSAL source per accepted #643 blob `5bf9a4dc`; native blocker of #263. Last used: KS-REC-222.
