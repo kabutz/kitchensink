@@ -462,3 +462,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - #774 blob `216ecb45`: Finance #787, Integration #788, Core #789 all REVISE on one blocker (zero-total completion branch permits no-routing completion). #774 reactivated for Manufacturing with the narrow correction plus two non-blocking notes. #742 stays blocked.
 - Open PRs awaiting owner: #804 (#790 Assets depreciation/impairment evidence), #805 (#801 dashboard metric inventory), #806 (#795 REQ-0001 foundations). #791 self-blocked on #804.
+
+## Merges and reviews — 2026-12-19 (master ea0c05cc)
+
+- Merged: #804 (#790 Assets depreciation/impairment evidence), #805 (#801 metric inventory, blob `bf45ecba`), #806 (#795 foundations), #807 (#774 zero-total fix, blob `ca38beb4`), #808 (#800 shell contract, blob `ca3ecbc8`).
+- Published reviews: #774 re-reviews #809/#810/#811 (Finance/Integration/Core, KS-REC-228..230); #800 shell contract #812 (UI), #813 (Integration), KS-REQ0001-10/11; #801 owner reviews #814 (Core), #815 (Logistics), #816 (Finance), #817 (Manufacturing), KS-REQ0001-12..15, including decisions D1 to D5. Last used KS-REC: 230.
+- Promoted #33 (Workflow depreciation/impairment) and #791 (Assets disposal evidence contract). #210 now also waits on #33. #796 waits on the owner closing #795.
