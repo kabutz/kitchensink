@@ -426,3 +426,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Merged: #768 (#766, #643 round-two correction, decision blob `5bf9a4dc`) and #769 (#764, Assets ledger-posting contract, blob `eaa7b670`). Published exact-blob reviews: #770/#771 (#643 Core/Integration), #772/#773 (#764 Core/Integration), KS-REC-212..215. Last used: KS-REC-215.
 - 20 blocked issues re-read. Native-blocker-free but still blocked: #742 (owner cost-source decision), #531/#254/#218 (standing gates), #32 (awaits #764 acceptance, then re-scope/split).
 - Everything else hangs on #742 → #209/#380 → {#208, #229, #235, #367, #381, #406, #154, #162} or on #32 → {#33, #210, #263, #264, #265}. The owner cost-source decision is the largest single unlock.
+
+## Owner decision: production cost sources — 2026-12-19
+
+- Heinz chose: per-work-center effective-dated hourly labor rate; overhead as a percentage of labor cost per work center; one `actualMinutes` per operation per run entered at confirmation; acceptance by authorized operation confirmation, locked afterwards.
+- Published #$n [KS-REC-216] (Manufacturing, docs-only) as native blocker of #742; recorded on #742. Next: exact-blob reviews (Finance, Integration, Core), then split #742. #209, #380, #154 and the QA/Integration leaves behind them follow. Last used: KS-REC-216.
