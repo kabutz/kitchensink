@@ -37,5 +37,21 @@ public enum AccountRole {
     /** Expense for approved employee reimbursement runs. */
     EMPLOYEE_REIMBURSEMENT_EXPENSE,
     /** Amount payable to employees for approved reimbursement runs. */
-    EMPLOYEE_REIMBURSEMENT_PAYABLE
+    EMPLOYEE_REIMBURSEMENT_PAYABLE,
+    /** Gross capitalized fixed-asset cost. */
+    FIXED_ASSET_COST,
+    /** Credit-balance contra-asset for accumulated depreciation. */
+    ACCUMULATED_DEPRECIATION,
+    /** Expense for accepted depreciation. */
+    DEPRECIATION_EXPENSE,
+    /** Credit-balance contra-asset for accumulated impairment. */
+    ACCUMULATED_IMPAIRMENT,
+    /** Expense for accepted impairment. */
+    IMPAIRMENT_LOSS,
+    /** Non-cash proceeds receivable or clearing for asset disposals. */
+    ASSET_DISPOSAL_CLEARING,
+    /** Gain on fixed-asset derecognition. */
+    ASSET_DISPOSAL_GAIN,
+    /** Loss on fixed-asset derecognition. */
+    ASSET_DISPOSAL_LOSS
 }
