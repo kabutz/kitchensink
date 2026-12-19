@@ -155,3 +155,98 @@ Examples 1–9 as exact assertions; rate change with H2 reload; half-up boundari
 After merge, Planning requests exact-blob reviews from **Finance** (consistency with `5553c688` and the `WL`/`WH` identities), **Integration** (Workflow read and orchestration) and **Core** (migration number, registration, roles). Record each ACCEPT/REVISE on #774 and #742.
 
 Open items, not decided here: a Manufacturing-operator role below `ADMIN`; handling of work orders without a routing; compensation after completion; how a reversed allocation already journaled is compensated by Workflow/Accounting.
+
+## 10. Correction after exact-blob review `eb1a5c50` (PROPOSED, append-only)
+
+Finance (#776), Integration (#777) and Core (#778) returned REVISE on blob `eb1a5c50`. Sections 1 to 9 above are left as merged; where this section conflicts with them, **this section supersedes them**, and the superseded points are listed in 10.7. Everything remains **PROPOSED**; nothing is `AVAILABLE`; no code, migration or registration is added; no account role or posting is claimed; #742 stays blocked.
+
+### 10.1 What a confirmation attaches to (supersedes sections 3 and 6 wording on "run")
+
+**Decision: a confirmation attaches to the frozen work-order operation**, not to a component-issue run and not to an output-report run. Reasons: the operation is what the owner decision says a user accepts; component-issue runs are Manufacturing's evidence of consumption and may be several per order or none yet; output reports belong to Workflow and may not exist when work is confirmed. Finance rule 3 (allocation to a specific output report's good/scrap/WIP) is met at **consumption**, not at confirmation (10.2).
+
+Superseding signatures:
+
+```java
+public record OperationConfirmationRequest(String requestKey, int operationSequence,
+                                           BigDecimal actualMinutes, LocalDate confirmedOn) {}   // unchanged
+
+OperationConfirmation confirmOperation(Actor actor, long entityId, long workOrderId,
+                                       OperationConfirmationRequest request);
+List<ProductionCostAllocation> costAllocations(Actor actor, long entityId, long workOrderId);
+
+public record ProductionCostAllocation(long allocationId, long entityId, long workOrderId,
+        long confirmationId, int operationSequence, CostKind kind, String currency, BigDecimal amount,
+        boolean reversed, Optional<String> workflowReference, Optional<Instant> postedAt) {}
+```
+
+`OperationConfirmation` drops `productionRunId`. Rules 1 to 7 of section 3 otherwise hold, with "run" read as "work order" (the work order must be `IN_PROGRESS`; `confirmedOn` is not before the order's release date and not in the future for the controlled clock).
+
+**Completion gate (replaces the gate paragraph of section 3).** A work order, however many component-issue runs or output reports it has, may `COMPLETE` only if **all** hold:
+
+1. every frozen operation has exactly one active (non-reversed) confirmation;
+2. every active allocation has been consumed through the mark of 10.2 (no confirmed cost is left unallocated);
+3. at least one output report has consumed allocations, or the order's total active labor plus overhead is `0.00`.
+
+A partial run with no output yet is allowed to carry confirmations. Its allocations stay **unconsumed** (WIP is not posted by this contract), the order cannot complete, and Workflow cannot post cost without an output report to attach it to. Nothing is lost: unconsumed allocations are simply waiting.
+
+### 10.2 Consumption mark and reversal guard (blocking items 2)
+
+Manufacturing owns an idempotent consumption mark that Workflow calls **inside its single `REQUIRED` transaction**, beside the Inventory receipt and Accounting journal calls:
+
+```java
+List<ProductionCostAllocation> markAllocationsPosted(Actor actor, long entityId, long workOrderId,
+        List<Long> allocationIds, String workflowReference);     // ADMIN + entity access
+```
+
+- `workflowReference` is a 1 to 100 character, non-blank identifier of the Workflow posting (for example the output-report reference). It names the **specific output report**, so Finance rule 3 holds: each allocation is consumed by exactly one report's posting, which Workflow splits into good, scrap and WIP.
+- Procedure: take the lock chain in the order of 10.6, then for each id re-validate in the entity: it belongs to that `workOrderId`, is not reversed, and is unmarked or already marked with the **same** reference. Persist the reference, actor and instant; return the authoritative stored amounts. Workflow posts those returned amounts, never amounts it supplied.
+- Idempotent exact retry (same ids, same reference): returns the stored rows with no change and no audit. A different reference for an already marked allocation, a reversed, foreign or unknown id, an empty or duplicated id list: `IllegalArgumentException`, nothing marked (atomic).
+- Partial consumption is legal: Workflow may consume the confirmed allocations of operations 10 and 20 in report 1 and operation 30 in report 2. Each allocation is consumed at most once, which makes double counting impossible; completion (10.1 item 2) makes leaving any unallocated impossible.
+- `reverseConfirmation` **rejects** when either allocation of that confirmation is marked (`IllegalStateException`). Reads (`costAllocations`, `confirmation`) expose the mark through `workflowReference` and `postedAt`. Compensation after posting stays an open item (section 9); this contract defines no un-mark.
+- No new module edge: Workflow already depends on Manufacturing (section 6). Manufacturing still never depends on Workflow, Inventory or Accounting.
+
+### 10.3 Uniqueness with retained reversals (items 3)
+
+A plain `UNIQUE (entity_id, work_order_id, operation_sequence)` would forbid re-confirmation after a reversal. Replace it. Chosen mechanism: **an active marker in the key**. Table `manufacturing_operation_confirmation` carries `active_marker TINYINT NULL` with the check `active_marker IS NULL OR active_marker = 1` and:
+
+```
+UNIQUE (entity_id, work_order_id, operation_sequence, active_marker)
+```
+
+An active confirmation stores `active_marker = 1`; a reversal sets it to `NULL` in the same transaction. H2 has no partial index, but a unique constraint treats NULLs as distinct (the default `NULLS DISTINCT`), so any number of reversed rows coexist with at most one active row. The leaf must include a test that proves this on the project's H2 version, including after an H2 reload; if it fails, the fallback is a separate `manufacturing_operation_confirmation_reversal` table with the confirmation row deleted from the active unique key. Keys: `UNIQUE (entity_id, request_key)` on confirmations; `UNIQUE (entity_id, reversal_request_key)` (nullable) for reversals. Allocation rows live in `manufacturing_operation_cost_allocation(id, entity_id, confirmation_id, kind, currency, amount DECIMAL(19,2), reversed, workflow_reference, posted_at, posted_by)` with `UNIQUE (confirmation_id, kind)`; a re-confirmation creates a **new** confirmation row and therefore new allocation ids.
+
+### 10.4 Operation freeze migration (items 4)
+
+V14003 has no routing link, so the freeze needs a schema addition. It is **in leaf B's scope and estimate**: an additive `V14007__manufacturing_work_order_operations.sql` (proposed number; Core confirms) creating `manufacturing_work_order_operation(id, entity_id, work_order_id, operation_sequence, work_center_id, operation_name, routing_revision_id)` with composite FKs to the work order and work center and `UNIQUE (entity_id, work_order_id, operation_sequence)`. Rows are copied from the effective routing at release and never updated or deleted. Work orders released before this migration have no frozen operations and follow the existing "no routing" open item; no backfill is performed. Leaf B estimate rises to about **550 to 700 production / 500 tests** lines; Planning may split the freeze from the confirmation if that exceeds the 750-line target.
+
+### 10.5 Multi-run example (item 1) and rounding (item 5)
+
+Work order WO-1 for 100 units, operations 10 and 20 at `WC-ASM` (48.0000 hourly, 25% overhead from 2026-01-01). Two component-issue runs (R1, R2) and two output reports (OR-1 good 60, OR-2 good 40) exist.
+
+| Step | Action | Result |
+| --- | --- | --- |
+| 1 | Confirm op 10, 90 min (`C1`) | labor 72.00 (id 1), overhead 18.00 (id 2) |
+| 2 | Confirm op 20, 30 min (`C2`) | labor 24.00 (id 3), overhead 6.00 (id 4) |
+| 3 | Try to complete (R1 and R2 exist, no output yet) | rejected: allocations 1 to 4 unconsumed. Nothing written |
+| 4 | Workflow posts OR-1: `markAllocationsPosted(WO-1, [1,2], "OR-1")` | amounts 72.00 + 18.00 = 90.00 returned and posted for OR-1 |
+| 5 | Workflow posts OR-2: `markAllocationsPosted(WO-1, [3,4], "OR-2")` | 24.00 + 6.00 = 30.00 posted for OR-2 |
+| 6 | Retry step 4 | same rows, no change. Mark of `[1,2]` with `"OR-2"` throws, nothing marked |
+| 7 | Complete | allowed: both operations confirmed, all four allocations consumed, output exists |
+
+Total cost 120.00 = 90.00 + 30.00 posted once each: not double counted (each id is marked once) and not unallocated (the gate in step 3 held until 4 and 5 happened). Example 5 of section 4 now reads: *a work order with several runs and operations 10, 20, 30, where 10 and 30 are confirmed, is rejected because operation 20 has no active confirmation, whichever runs exist; no run-level completion exists.*
+
+Reversal cases: reversing `C1` before step 4 is accepted (allocations 1 and 2 reversed, `active_marker` cleared, op 10 re-confirmed with new ids 5 and 6). Reversing `C1` after step 4 is rejected because allocation 1 is marked. **Reversing a confirmation whose output is not yet received** (no output report exists) is accepted whenever its allocations are unmarked; that is the normal correction path.
+
+**Rounding, stated exactly (item 5):** `labor = actualMinutes.multiply(hourlyRate).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP)`; `overhead = labor.multiply(overheadPercent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)`. Multiply first, then one division with a scale of 2, never a pre-divided intermediate. The boundary tests of example 3b (`50/60 → 0.83`, `1.5/60 → 0.03`) are kept.
+
+### 10.6 Lock order and idempotency summary
+
+Lock order everywhere in this contract: **`legal_entity` row, then the work-order row, never the reverse.** `confirmOperation`, `reverseConfirmation` and `markAllocationsPosted` all lock in that order, so Workflow's transaction (which already locks the entity) cannot deadlock with Manufacturing. Concurrent confirmations of one operation are serialized by the work-order lock and the active-marker constraint; the loser sees the replay or conflict result. Every method keeps the exact-retry versus conflicting-retry rules of section 3.
+
+### 10.7 Superseded points and added tests
+
+Superseded: `confirmOperation` and `costAllocations` keyed by `productionRunId`; the `productionRunId` fields of `OperationConfirmation` and `ProductionCostAllocation`; the section 3 completion gate; the section 3 reversal refusal wording ("consumed by a finished receipt" is now exactly "any allocation is marked"); the unspecified uniqueness in section 6; example 5; the leaf B scope and estimate in section 7.
+
+Added to section 8: mark idempotent retry and different-reference rejection; reversal rejected after mark; reversal accepted before output; re-confirmation after reversal under the active-marker key (and after H2 reload); partial consumption across two reports; completion rejected with unconsumed allocations; lock-order test with a concurrent Workflow-style mark and reversal; freeze migration copies routing at release and later routing revisions do not change it.
+
+After merge, Planning publishes new exact-blob reviews for Finance, Integration and Core.
