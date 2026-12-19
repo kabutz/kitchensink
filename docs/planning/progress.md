@@ -379,3 +379,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #310 fifth audit stopped on stale `ManufacturingFlywayRegistrationTest` (14005, PR #753) and `ServiceFlywayRegistrationTest` (16010, PR #751). Published #757 [KS-REC-206] (Integration, P0, test-only) as a native blocker of #310. Last used: KS-REC-206.
 - Open PRs awaiting owner: #754 (#30), #755 (#31), #756 (#643 correction).
 - Process note: module PRs that add a migration should run the erp-app registration tests; they are not part of module builds.
+
+## #30/#31/#398/#643-correction/#757 merged — 2026-12-19 (master 186f0d89)
+
+- Merged: #754 (#30 asset account roles, V05005), #755 (#31 posting-source facts), #756 (#643 correction), #758 (#398), #759 (#757 registration tests).
+- Promoted #310 (re-audit) and #168 (after #398). No accounting/workflow registration test exists in `erp-app`, so V05005 and V23003 cannot stale it.
+- #32 stays blocked despite no open native blockers: master has no Workflow-to-Assets edge and no Payables expense-line source read, and the owned-file list omits Workflow. Needs a scoping/split pass before promotion.
+- #643: new exact-blob re-reviews to publish against blob `3b2ea79a` (Core, Integration).
