@@ -114,6 +114,8 @@ build scripts and other material constituting Corresponding Source.
 
 The eight implementation roles are defined in [the agent specifications](specs/agents/README.md)
 and use [the issue dispatcher and safe home lifecycle](README-automatic-assignment.md).
+New overall requirements go to [the Architect](specs/agents/00-architect.md), who records them
+in [`specs/requirements`](specs/requirements/README.md) for Planning to break into issues.
 Independent QA is role `qa`, spec `03-qa.md`, ownership `agent:qa`, parking branch
 `feature/qa` and worktree `kitchensink-qa`; its port remains 8082. Existing QA
 issues, tests and responsibilities keep their identities. The [rename rollout](docs/planning/qa-role-rename-rollout.md)

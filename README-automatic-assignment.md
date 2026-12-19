@@ -19,7 +19,7 @@ For incomplete active issues or eligible review corrections, inspect assignment 
 
 ## Safe synchronization
 
-`scripts/sync-worktrees.sh` is the single synchronization implementation. `scripts/fast-forward.sh` forwards to it for compatibility. It fetches `origin/master` and fast-forwards only clean, recognized implementation homes. It never switches branches, creates commits, merges into master, pushes or hard-resets. It reports and skips dirty checkouts, all issue branches, detached/unrecognized branches and divergent/ahead homes. Planning's independent `feature/planning` branch and unpublished work are always preserved.
+`scripts/sync-worktrees.sh` is the single synchronization implementation. `scripts/fast-forward.sh` forwards to it for compatibility. It fetches `origin/master` and fast-forwards only clean, recognized implementation homes and the Architect's `feature/architect` home. It never switches branches, creates commits, merges into master, pushes or hard-resets. It reports and skips dirty checkouts, all issue branches, detached/unrecognized branches and divergent/ahead homes. Planning's independent `feature/planning` branch and unpublished work are always preserved.
 
 A preserved home can contain an obsolete script. Fetch first and compare the
 local script's blob with `origin/master:scripts/sync-worktrees.sh` before using

@@ -25,6 +25,26 @@ This pack defines the eight implementation roles and their shared contract. It d
 | Operations | 07-operations.md | kitchensink-operations | 8086 |
 | Integration | 08-integration.md | kitchensink-integration | 8087 |
 
+## Standing roles
+
+These two roles have no `agent:*` label, queue or port, and are excluded from the dispatcher and launcher.
+
+| Role | File | Worktree | Purpose |
+|---|---|---|---|
+| Planning | 09-planning.md | kitchensink-planning | Decomposes accepted requirements into ready issues |
+| Architect | 00-architect.md | kitchensink-architect | Turns new owner requirements into approved specifications |
+
+Give new overall requirements to the Architect. Create its worktree once, from the main checkout:
+
+```bash
+git fetch origin
+git worktree add --no-track -b feature/architect ../kitchensink-architect origin/master
+```
+
+Then start an agent session in that worktree with:
+
+> You are the KitchenSink ERP Architect. Read `AGENTS.md`, `specs/agents/00-shared-contract.md` and `specs/agents/00-architect.md`, then help me with this requirement: <requirement>
+
 ## Startup prompt (substitute actual role filename and issue number)
 
 > Read `AGENTS.md`, `specs/agents/00-shared-contract.md` and `specs/agents/04-finance.md`. Before new work, inspect actionable corrections on your own issues; with an empty active slot, use `./scripts/assign-issue.sh finance <issue-number> --resume` for an eligible correction, otherwise use `./scripts/assign-issue.sh finance --next`. No Planning or owner authorization is required for a safe resume. Verify prerequisites and scope, preserve prior work, and implement only the dispatched issue in your dedicated worktree on a new issue branch from freshly fetched `origin/master` (or use dispatcher-guided open-PR reuse, merged-PR correction branching, or closed-PR-head recovery). Run focused tests, update the existing PR or publish one correction PR with acceptance and test evidence, and return the issue to `status:review`. Use an evidence-gated fresh fallback only when closed-PR commits are unavailable and scope is established; reconcile as complete only when master already satisfies acceptance and no branch/open PR remains. Then park on `feature/finance`, run `./scripts/sync-worktrees.sh --current` and check for actionable corrections before requesting new work. A blocked correction does not prevent unrelated ready work. Do not push to master.
@@ -39,7 +59,7 @@ The 1,000 production LOC ceiling is a planning target; estimate production, test
 
 ## Scope and limitations
 
-These are operating instructions, not a generated backlog or a live repository audit. Existing role ownership, technical/business requirements and full release criteria are preserved; their former execution lists are now reference maps only. The planning agent's instructions are maintained separately in `09-planning.md`.
+These are operating instructions, not a generated backlog or a live repository audit. Existing role ownership, technical/business requirements and full release criteria are preserved; their former execution lists are now reference maps only. Planning and the Architect are standing roles outside the dispatcher; their instructions are maintained separately in `09-planning.md` and `00-architect.md`.
 
 ## Licensing and provenance
 

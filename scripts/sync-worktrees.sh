@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # AI-generated educational example. Not production software.
-# Fast-forward clean implementation parking branches from origin/master only.
+# Fast-forward clean implementation and Architect parking branches from origin/master only.
 # Compatible with macOS Bash 3.2 and Linux; no sibling directory assumptions.
 set -euo pipefail
 
@@ -11,7 +11,8 @@ Usage: scripts/sync-worktrees.sh [--current | CHECKOUT ...]
 Without arguments, inspect all worktrees registered in the current repository.
 --current inspects only this checkout (also suitable for a Docker clone).
 Explicit paths may name linked worktrees or independent clones.
-Only clean feature/<implementation-role> parking branches can advance.
+Only clean feature/<implementation-role> and feature/architect parking branches
+can advance.
 Planning, issue branches, dirty/detached/unrecognized checkouts and homes with
 unique commits are preserved and reported. No switching, commits, pushes or
 updates to master. Eligible homes fetch origin/master and fast-forward only.
@@ -29,7 +30,7 @@ sync_checkout() {
     case "$branch" in
         feature/planning) printf 'SKIP %s: independent planning branch\n' "$root"; return ;;
         issue/*) printf 'SKIP %s: active issue branch %s\n' "$root" "$branch"; return ;;
-        feature/core|feature/ui|feature/qa|feature/finance|feature/logistics|feature/manufacturing|feature/operations|feature/integration) ;;
+        feature/core|feature/ui|feature/qa|feature/finance|feature/logistics|feature/manufacturing|feature/operations|feature/integration|feature/architect) ;;
         *) printf 'SKIP %s: not an implementation home branch (%s)\n' "$root" "${branch:-detached HEAD}"; return ;;
     esac
     if ! status=$(git -C "$root" status --porcelain --untracked-files=all); then
