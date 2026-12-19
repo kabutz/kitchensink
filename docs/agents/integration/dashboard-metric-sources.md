@@ -266,3 +266,32 @@ Superseded: verdict rows 6 and 13 and the two lines of section 2 that describe t
 Added to section 7: `ticketCountsByState` returns every state including zeros and the dashboard sums exactly `OPEN + IN_PROGRESS + WAITING_FOR_PARTS`; a completed or cancelled ticket never counts; the store panel is `NOT_YET_REPORTED` with zero or two active B2C books and shows price and currency with exactly one; the price shown equals `bookItems.unitPrice` in the book currency; category `valueShare` values are computed from value only, are absent for a zero total, and the category values sum to the valuation total; Open Orders counts `ON_HOLD`.
 
 After merge, Planning publishes new exact-blob reviews for Finance, Core, Logistics and Manufacturing.
+
+## 10. Second correction after exact-blob reviews of `14d96787` (PROPOSED, append-only)
+
+Logistics (#853) returned ACCEPT; Core (#852) and Finance (#854) returned REVISE on blob `14d96787fcecef84cea7bf860b699eed645ab989`; Manufacturing (#855) confirmed the Service, store, category and D1 corrections and flagged the same D2 ownership point as Core. Sections 1 to 9 stay as merged. Where this section conflicts with them it **supersedes them** (listed in 10.3). Everything remains **PROPOSED**; nothing is `AVAILABLE`; no code, migration or registration is added. Source was read at `origin/master` `b3a7198c`.
+
+### 10.1 D2 ownership: a recommendation, not a decision (blocking, #852)
+
+The decision table in section 6 assigns D2 to **Sales**, and Core's earlier decision on #814 said Sales remains the business decider. Section 9.4 wrongly said "Core decides for Sales". No Sales decision exists in the review record. D2 is therefore recorded as:
+
+> **Recommendation (Core, #814; Finance accepts, #854):** count `ON_HOLD` as an open order, together with `OPEN`, `PARTIALLY_RESERVED`, `READY_TO_FULFILL` and `PARTIALLY_FULFILLED`. **Decision pending the owner.** No Sales decision is claimed.
+
+Until the decision is recorded on #801, the R1 package must not hard-code the status set as final.
+
+### 10.2 D6: the book price is a base price only (blocking, #854)
+
+Section 9.2 labelled `PricingBookItem.unitPrice` "tax-exclusive" and the "displayed price". The current Pricing contract does not support either claim:
+
+- `PricingPriceBook` carries `markupPercent` (`PricingPriceBook.java:9`), and `PricingBookItem` carries volume `tiers`; quote calculation applies both before tax.
+- `PricingTaxRule.inclusive` (`PricingTaxRule.java:9`) allows gross treatment, and `PricingQuoteLine` exposes `taxInclusive` (`PricingQuoteLine.java:13`). The tax basis of a book price therefore depends on the tax rule for the item's `taxCategoryCode`, which the dashboard does not read.
+
+**Revised D6 (PROPOSED, decision by Pricing and Storefront):** the unique active B2C, no-customer price-book rule of 9.2 (fail closed with zero or several books) is kept as the *context*. `unitPrice` may be shown only if it is explicitly labelled a **base book price** with **no tax-basis and no checkout-price claim** (markup, tiers and tax not applied); or Pricing defines a public read that takes quantity, effective date and tax context and returns the effective price and tax basis. **The Online Store panel stays `NOT_YET_REPORTED` until Pricing and Storefront choose one of these and the price contract is unambiguous.** "Labeled as tax-exclusive" in 9.2 is withdrawn.
+
+### 10.3 Superseded points and added tests
+
+Superseded: the last sentence of the D2 row in 9.4 ("Core recommends; Core decides for Sales and has not objected"); the D6 row of 9.4 where it implies a settled price; in 9.2 the words "the displayed price is `PricingBookItem.unitPrice` ... labeled as tax-exclusive" and the test line "the price shown equals `bookItems.unitPrice` in the book currency" in 9.7 (it applies only if the base-price label option is chosen). Retained: everything else, including Finance's acceptance of D3, D4, D5 and the Logistics acceptance of the Service, category and D1 corrections.
+
+Added to section 7: the Online Store panel is `NOT_YET_REPORTED` until the price contract (base-price label or an effective-price read) is decided; when the base-price label is chosen, the label states that markup, tiers and tax are not applied; the Open Orders status set is read from the recorded Sales decision, not hard-coded from the recommendation.
+
+After merge, Planning publishes new exact-blob reviews for Core, Finance and Manufacturing.
