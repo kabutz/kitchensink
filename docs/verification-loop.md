@@ -16,3 +16,9 @@ repository is only a read-only fallback), skips JaCoCo (`-Djacoco.skip=true`), a
 root pom changed since `--prepare`. It never replaces `verify`: coverage, javadoc, packaging and the acceptance tests
 only run in `verify`. Proposed wording for `AGENTS.md` section 7 (owner decision): "Use `scripts/test-module.sh` for
 inner-loop runs; the PR evidence must come from `-am test` or `verify` as the table requires."
+
+## Demo data
+
+The normal build, and so every row above, loads only the test-only TINY demo size. Tests that seed Small or Medium are tagged
+`slow`; run them with `./mvnw -B -Pslow ...` (the nightly run does). The `erp-demo-data` module's default test time fell from
+about 195 s to 17.6 s.

@@ -75,13 +75,13 @@ class DemoLoadEngineTest {
         jdbc.update("DELETE FROM demo_seed_run");
         jdbc.update("DELETE FROM demo_load_part");
         jdbc.update("DELETE FROM demo_load");
-        return new JdbcDemoDataService(jdbc, transactions, platform, List.of(parts), CLOCK);
+        return new JdbcDemoDataService(jdbc, transactions, platform, List.of(parts), CLOCK, false);
     }
 
     /** Small is the default, Big and Huge are configured, and the old Standard and Large are gone. */
     @Test
     void sizesAreConfiguredWithRequirementTargets() {
-        assertEquals(List.of("SMALL", "MEDIUM", "BIG", "HUGE"),
+        assertEquals(List.of("TINY", "SMALL", "MEDIUM", "BIG", "HUGE"),
                 java.util.Arrays.stream(DemoProfile.values()).map(Enum::name).toList());
         assertEquals(1_200, DemoProfile.SMALL.targets().products());
         assertEquals(60_000, DemoProfile.HUGE.targets().products());
@@ -90,6 +90,8 @@ class DemoLoadEngineTest {
                 .map(i -> org.kitchensink.erp.demodata.api.DemoTargets.share(1_200, i)).sum());
         assertEquals(3, java.util.stream.IntStream.range(0, 3)
                 .map(i -> org.kitchensink.erp.demodata.api.DemoTargets.share(1_001, i)).max().getAsInt() - 331);
+        assertTrue(DemoProfile.TINY.testOnly() && !DemoProfile.SMALL.testOnly());
+        assertThrows(IllegalArgumentException.class, () -> engine(new TestPart("A")).seed(ADMIN, DemoProfile.TINY, TODAY));
         assertTrue(DemoProfile.SMALL.available() && DemoProfile.MEDIUM.available());
         assertFalse(DemoProfile.BIG.available() || DemoProfile.HUGE.available());
         assertThrows(IllegalArgumentException.class, () -> engine(new TestPart("A")).seed(ADMIN, DemoProfile.HUGE, TODAY));

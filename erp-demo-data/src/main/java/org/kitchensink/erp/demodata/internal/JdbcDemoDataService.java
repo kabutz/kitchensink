@@ -43,6 +43,7 @@ public class JdbcDemoDataService implements DemoDataService {
     private final PlatformService platform;
     private final List<DemoPart> parts;
     private final Clock clock;
+    private final boolean allowTestOnlySizes;
     private final ReentrantLock loadLock = new ReentrantLock();
 
     /**
@@ -52,9 +53,11 @@ public class JdbcDemoDataService implements DemoDataService {
      * @param platform administrator check and audit trail
      * @param parts ordered parts; their keys must be unique and at most 60 characters
      * @param clock controlled clock; the wall clock is never read directly
+     * @param allowTestOnlySizes whether the test-only TINY size may be loaded (tests only)
      */
     public JdbcDemoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
-                               PlatformService platform, List<DemoPart> parts, Clock clock) {
+                               PlatformService platform, List<DemoPart> parts, Clock clock,
+                               boolean allowTestOnlySizes) {
         this.jdbc = jdbc;
         this.required = new TransactionTemplate(transactionManager);
         this.independent = new TransactionTemplate(transactionManager);
@@ -62,6 +65,7 @@ public class JdbcDemoDataService implements DemoDataService {
         this.platform = platform;
         this.parts = List.copyOf(parts);
         this.clock = clock;
+        this.allowTestOnlySizes = allowTestOnlySizes;
         if (this.parts.stream().map(DemoPart::key).distinct().count() != this.parts.size()) {
             throw new IllegalArgumentException("Demo part keys must be unique.");
         }
@@ -73,6 +77,9 @@ public class JdbcDemoDataService implements DemoDataService {
         authorize(actor);
         if (profile == null || endDate == null || endDate.getYear() < 2000 || endDate.getYear() > 2099) {
             throw new IllegalArgumentException("Select a size and an end date between 2000 and 2099.");
+        }
+        if (profile.testOnly() && !allowTestOnlySizes) {
+            throw new IllegalArgumentException("The " + profile + " size is for automated tests only.");
         }
         if (endDate.isAfter(defaultEndDate())) {
             throw new IllegalArgumentException("The end date cannot be in the future.");

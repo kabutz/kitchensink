@@ -15,6 +15,16 @@ use a separate database for another size or date. No automatic reset is availabl
 Sizes, parts, progress, determinism and the load-time measurement are described in
 [`docs/demo-data-loader.md`](../docs/demo-data-loader.md).
 
+## Tests: normal build equals TINY, slow tests on demand
+
+The default build loads only the test-only `TINY` size (66 products, 30 customers, 6 suppliers; every kind of record the
+parts create). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
+`--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 26 scenarios, rejection without the
+property), `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
+Slow: `DemoDataServiceTest`, `DemoDataSeedSafetyTest` (same checks at Small, via `AbstractSeedSafetyTest`),
+`DemoDataMediumProfileTest`, `DemoDataDeterminismTest`, `DemoLoadTimingTest`. Content packages must test their part at TINY.
+
 ## Resetting the local default database
 
 The demo page has no reset endpoint and does not delete database files. To reset

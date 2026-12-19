@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002-R3 and R2: two fresh databases give the same content, and nothing is dated after the end date. */
+@org.junit.jupiter.api.Tag("slow")
 class DemoDataDeterminismTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);

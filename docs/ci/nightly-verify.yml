@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# INSTALL: replaces .github/workflows/nightly-verify.yml (#859: adds -Pslow). The agent token cannot push workflow files.
+# AI-generated educational example. Not production software.
+# Nightly full verification of master, only when a build input changed since the last success.
+# INSTALL: copy this file to .github/workflows/nightly-verify.yml (the agent token cannot push workflow files).
+# Runs at 03:17 UTC: night in Europe and the Americas, off the busy top of the hour. See docs/nightly-verification.md.
+name: Nightly verification
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Skip the change gate and always run the full verification'
+        type: boolean
+        default: false
+      ref:
+        description: 'Branch or commit to verify (default master; use a PR branch to test this workflow)'
+        type: string
+        default: master
+permissions:
+  contents: read
+concurrency:
+  group: nightly-verify
+  cancel-in-progress: false
+jobs:
+  gate:
+    name: Change gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      changed: ${{ steps.gate.outputs.changed }}
+      reason: ${{ steps.gate.outputs.reason }}
+      sha: ${{ steps.head.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || 'master' }}
+          fetch-depth: 0
+      - name: Resolve the head to verify
+        id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Decide whether a build input changed since the last success
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+        run: |
+          last=$(gh run list --workflow nightly-verify.yml --branch master --status success \
+            --json headSha --limit 1 --jq '.[0].headSha // ""')
+          echo "Last successful run verified: ${last:-none}"
+          args=(--head "${{ steps.head.outputs.sha }}" --last-success "$last")
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          python3 -B scripts/nightly_gate.py "${args[@]}"
+  verify:
+    name: Full verification
+    needs: gate
+    if: needs.gate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    outputs:
+      failed: ${{ steps.failed.outputs.classes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Maven verify with the slow demo-data tests (-Pslow), including the packaged-distribution acceptance tests
+        run: ./mvnw -B -Pslow verify
+      - name: License check
+        if: ${{ !cancelled() }}
+        run: scripts/check-licenses.sh
+      - name: Python unit tests
+        if: ${{ !cancelled() }}
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+      - name: List failing test classes
+        id: failed
+        if: ${{ failure() }}
+        run: |
+          classes=$(grep -rl --include='*.txt' -E '<<< (FAILURE|ERROR)!' --exclude-dir=node_modules . 2>/dev/null \
+            | sed -n 's#.*/\(surefire\|failsafe\)-reports/\(.*\)\.txt#\2#p' | sort -u | head -40 | paste -sd, -)
+          echo "classes=${classes}" >> "$GITHUB_OUTPUT"
+      - name: Upload test and coverage reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-reports
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+            **/target/site/jacoco*/
+      - name: Upload the packaged distribution
+        if: ${{ success() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: distribution
+          retention-days: 14
+          path: erp-app/target/distribution/
+  report:
+    name: Report result
+    needs: [gate, verify]
+    if: ${{ always() && (needs.verify.result == 'failure' || needs.verify.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Create, update or comment on the single failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.verify.result }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          CLASSES: ${{ needs.verify.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='[CI] Nightly verification failed on master'
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$number" ]; then
+              gh issue comment "$number" --body "Nightly verification is green again at \`$SHA\`: $RUN_URL. Not closed automatically; Planning decides."
+            fi
+            exit 0
+          fi
+          body="Run: $RUN_URL
+          Head SHA: \`$SHA\`
+          Failing test classes: ${CLASSES:-none identified (see the run log and the verification-reports artifact)}
+
+          Created by .github/workflows/nightly-verify.yml. Planning triages and routes this issue."
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --label status:backlog --label type:test --body "$body"
+          fi
