@@ -13,6 +13,7 @@ import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.config.InventoryConfiguration;
+import org.kitchensink.erp.manufacturing.config.ManufacturingConfiguration;
 import org.kitchensink.erp.payables.config.PayablesConfiguration;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
@@ -44,7 +45,8 @@ import org.springframework.util.ClassUtils;
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class,
         ProcurementConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
-        SubscriptionConfiguration.class, ProjectsConfiguration.class, WorkflowConfiguration.class})
+        SubscriptionConfiguration.class, ProjectsConfiguration.class, WorkflowConfiguration.class,
+        ManufacturingConfiguration.class})
 public class ProjectCostImportTestApplication {
     private static final AtomicReference<String> ARMED_METHOD = new AtomicReference<>();
 

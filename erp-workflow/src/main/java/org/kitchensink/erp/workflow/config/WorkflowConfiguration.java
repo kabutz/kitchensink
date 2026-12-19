@@ -5,6 +5,10 @@ package org.kitchensink.erp.workflow.config;
 import java.time.Clock;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
@@ -15,6 +19,7 @@ import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
@@ -22,7 +27,9 @@ import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentWorkflowServiceImpl;
@@ -122,6 +129,30 @@ public class WorkflowConfiguration {
         return new ProjectCostImportWorkflowServiceImpl(jdbc, platform, projects, workforce);
     }
 
+    /** Supplies Manufacturing's production-issue evidence port from Inventory's public movement read.
+     * @param inventory authoritative owner of issue movements
+     * @return stateless evidence port Manufacturing uses to verify issue claims
+     */
+    @Bean
+    public ProductionIssueEvidence productionIssueEvidence(InventoryService inventory) {
+        return new InventoryProductionIssueEvidence(inventory);
+    }
+
+    /** Creates the production component-issue coordinator.
+     * @param jdbc transaction-aware JDBC access for the legal-entity lock
+     * @param platform entity authorization
+     * @param inventory owner of stock and issue movements
+     * @param workOrders read access to frozen work-order materials
+     * @param production owner of verified production runs
+     * @return public production-run workflow operations
+     */
+    @Bean
+    public ProductionRunWorkflowService productionRunWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, InventoryService inventory, WorkOrderService workOrders,
+            WorkOrderProductionService production) {
+        return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production);
+    }
+  
     /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it
      * optionally; it reads only Workflow tables and never calls Service, so it adds no bean cycle.
      * @param jdbc transaction-aware JDBC access for the entity lock and relationship records

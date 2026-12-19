@@ -30,7 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
@@ -122,7 +122,13 @@ and the app includes the Workflow JPMS dependency and `V23001` Flyway location.
 The shipment workflow consumes Fulfillment effects and Accounting journals;
 the Service workflow consumes Service, Pricing and Receivables public APIs;
 the Workforce workflow posts approved payroll and reimbursement snapshots
-through Accounting and records durable markers through Workforce's API. It
+through Accounting and records durable markers through Workforce's API. The
+production-run workflow issues work-order components through Inventory's
+public `issue` API and records the verified run through Manufacturing's
+`WorkOrderProductionService`; Workflow also supplies Manufacturing's
+`ProductionIssueEvidence` port over `InventoryService.movement`, so
+Manufacturing gains no Inventory edge
+(`docs/agents/manufacturing/quality-recall-contract.md`, issue #720). It
 adds no Workflow-owned persistence; owner-specific module migrations remain
 discovered by their owning modules. The shipment contract is recorded in
 `docs/agents/integration/workflow-shipment-posting-contract.md`.

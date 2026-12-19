@@ -10,6 +10,7 @@ import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.config.InventoryConfiguration;
+import org.kitchensink.erp.manufacturing.config.ManufacturingConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.projects.config.ProjectsConfiguration;
@@ -37,7 +38,8 @@ import org.mockito.Mockito;
         InventoryConfiguration.class, PayablesConfiguration.class, PlatformConfiguration.class,
         PricingConfiguration.class, ProcurementConfiguration.class, ReceivablesConfiguration.class,
         ServiceConfiguration.class, SubscriptionConfiguration.class, TreasuryConfiguration.class,
-        ProjectsConfiguration.class, WorkflowConfiguration.class, WorkforceConfiguration.class})
+        ProjectsConfiguration.class, WorkflowConfiguration.class,
+        ManufacturingConfiguration.class, WorkforceConfiguration.class})
 public class ServiceBillingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
     public ServiceBillingWorkflowTestApplication() {}

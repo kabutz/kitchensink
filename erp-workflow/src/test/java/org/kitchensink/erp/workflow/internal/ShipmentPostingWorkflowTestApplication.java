@@ -7,6 +7,7 @@ import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
 import org.kitchensink.erp.inventory.config.InventoryConfiguration;
+import org.kitchensink.erp.manufacturing.config.ManufacturingConfiguration;
 import org.kitchensink.erp.payables.config.PayablesConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
@@ -32,7 +33,8 @@ import org.springframework.context.annotation.Import;
          PlatformConfiguration.class, PricingConfiguration.class, ProcurementConfiguration.class,
          QuotationConfiguration.class, ReceivablesConfiguration.class, SalesConfiguration.class,
          ServiceConfiguration.class, SubscriptionConfiguration.class, TreasuryConfiguration.class,
-         ProjectsConfiguration.class, WorkflowConfiguration.class, WorkforceConfiguration.class})
+         ProjectsConfiguration.class, WorkflowConfiguration.class,
+        ManufacturingConfiguration.class, WorkforceConfiguration.class})
 public class ShipmentPostingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
     public ShipmentPostingWorkflowTestApplication() {}
