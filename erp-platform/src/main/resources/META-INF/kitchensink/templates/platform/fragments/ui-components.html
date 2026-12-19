@@ -195,4 +195,180 @@
       </li>
     </ul>
   </nav>
+
+  <!-- Shared components II (REQ-0001, spec 30 sections 7, 9 and 12). Values are presentation data supplied by the caller. -->
+
+  <!-- ksWorkflowStepper(steps, label): ordered items expose label, state (completed|current|pending|blocked), href and optional icon. -->
+  <ol th:fragment="ksWorkflowStepper(steps, label)" class="ks-stepper" tabindex="0" th:attr="aria-label=${label}">
+    <li th:each="step, item : ${steps}"
+        th:with="state=${step.state == 'completed' ? 'completed' : step.state == 'current' ? 'current' : step.state == 'blocked' ? 'blocked' : 'pending'},
+                 stateLabel=${state == 'completed' ? 'Completed' : state == 'current' ? 'Current' : state == 'blocked' ? 'Blocked' : 'Pending'}"
+        class="ks-stepper-item" th:classappend="${'is-' + state}">
+      <span class="ks-step-icon" aria-hidden="true">
+        <svg th:if="${step.icon != null and step.icon matches '[a-z0-9-]+'}" class="ks-icon"><use th:href="${'/kitchensink/icons/sprite.svg#' + step.icon}"></use></svg>
+        <span th:unless="${step.icon != null and step.icon matches '[a-z0-9-]+'}" th:text="${item.count}">1</span>
+      </span>
+      <a th:if="${step.href != null and state != 'blocked'}" class="ks-step-label" th:href="${step.href}"
+         th:attr="aria-current=${state == 'current' ? 'step' : null}" th:text="${step.label}">Stage</a>
+      <span th:unless="${step.href != null and state != 'blocked'}" class="ks-step-label"
+            th:attr="aria-current=${state == 'current' ? 'step' : null}" th:text="${step.label}">Stage</span>
+      <span class="ks-step-state" th:text="${stateLabel}">Pending</span>
+    </li>
+  </ol>
+
+  <!-- ksTimeline(label, events): read-only items expose date, dateTime, actor, action, reference, href and note in caller-supplied chronological order. -->
+  <ol th:fragment="ksTimeline(label, events)" class="ks-timeline" th:attr="aria-label=${label}">
+    <li th:each="event : ${events}" class="ks-timeline-item">
+      <time class="ks-timeline-date" th:text="${event.date}" th:attr="datetime=${event.dateTime}">2026-01-01</time>
+      <p class="ks-timeline-action" th:text="${event.action}">Action</p>
+      <p class="ks-timeline-byline"><span th:text="${event.actor}">Actor</span>
+        <a th:if="${event.href != null}" th:href="${event.href}" th:text="${event.reference}">Reference</a>
+        <span th:unless="${event.href != null}" th:if="${event.reference != null}" th:text="${event.reference}">Reference</span>
+      </p>
+      <p class="ks-timeline-note" th:if="${event.note != null and !#strings.isEmpty(event.note)}" th:text="${event.note}">Notes</p>
+    </li>
+  </ol>
+
+  <!-- ksSummary(title, lines): items expose label, value and optional kind (lines|discount|tax|shipping|total); no arithmetic occurs here. -->
+  <section th:fragment="ksSummary(title, lines)" class="ks-summary" th:attr="aria-label=${title}">
+    <h2 class="ks-summary-title" th:text="${title}">Order summary</h2>
+    <dl class="ks-summary-lines">
+      <div th:each="line : ${lines}"
+           th:with="kind=${line.kind == 'discount' or line.kind == 'tax' or line.kind == 'shipping' or line.kind == 'total' ? line.kind : 'lines'}"
+           class="ks-summary-line" th:classappend="${'is-' + kind}">
+        <dt th:text="${line.label}">Subtotal</dt>
+        <dd th:text="${line.value}">EUR 0.00</dd>
+      </div>
+    </dl>
+    <p class="ks-summary-note">Amounts are supplied by the server; this component does not calculate them.</p>
+  </section>
+
+  <!-- ksField(id, name, label, value, help, required, errors): errors is a list of escaped text messages. -->
+  <div th:fragment="ksField(id, name, label, value, help, required, errors)" class="ks-form-field"
+       th:with="hasErrors=${errors != null and !#lists.isEmpty(errors)}, hasHelp=${help != null and !#strings.isEmpty(help)}">
+    <label class="form-label" th:for="${id}">
+      <span th:text="${label}">Field</span>
+      <span th:if="${required == true}" class="ks-required-marker" aria-hidden="true">*</span>
+      <span th:if="${required == true}" class="visually-hidden"> required</span>
+    </label>
+    <input class="form-control" th:classappend="${hasErrors ? 'is-invalid' : ''}" type="text"
+           th:id="${id}" th:name="${name}" th:value="${value}" th:required="${required == true}"
+           th:attr="aria-required=${required == true ? 'true' : null}, aria-invalid=${hasErrors ? 'true' : null},
+                    aria-describedby=${hasHelp ? (hasErrors ? id + '-help ' + id + '-errors' : id + '-help') : (hasErrors ? id + '-errors' : null)}">
+    <p class="form-text ks-field-help" th:if="${hasHelp}" th:id="${id + '-help'}" th:text="${help}">Help text</p>
+    <ul class="invalid-feedback d-block ks-field-error" th:if="${hasErrors}" th:id="${id + '-errors'}" aria-live="polite">
+      <li th:each="error : ${errors}" th:text="${error}">Validation error</li>
+    </ul>
+  </div>
+
+  <!-- ksFieldset(legend, description, content): content is a fragment expression (~{::#id}). -->
+  <fieldset th:fragment="ksFieldset(legend, description, content)" class="ks-fieldset">
+    <legend th:text="${legend}">Details</legend>
+    <p class="ks-fieldset-description" th:if="${description != null and !#strings.isEmpty(description)}" th:text="${description}">Description</p>
+    <th:block th:if="${content != null}" th:replace="${content}"></th:block>
+  </fieldset>
+
+  <!-- ksErrorSummary(title, errors): items expose id, label and message; id targets the affected input. -->
+  <section th:fragment="ksErrorSummary(title, errors)" class="ks-error-summary" role="alert" aria-live="assertive"
+           th:if="${errors != null and !#lists.isEmpty(errors)}">
+    <h2 th:text="${title}">Correct the following errors</h2>
+    <ul>
+      <li th:each="error : ${errors}"><a th:href="${'#' + error.id}" th:text="${error.label}">Field</a>
+        <span th:text="${error.message}">Validation message</span></li>
+    </ul>
+  </section>
+
+  <!-- ksAlert(kind, title, message, dismissible): kind is success|info|warning|error; errors stay persistent. -->
+  <div th:fragment="ksAlert(kind, title, message, dismissible)" class="alert ks-alert"
+       th:with="tone=${kind == 'success' ? 'success' : kind == 'warning' ? 'warning' : kind == 'error' or kind == 'danger' ? 'danger' : 'info'},
+                alertRole=${kind == 'warning' or kind == 'error' or kind == 'danger' ? 'alert' : 'status'},
+                canDismiss=${dismissible == true and kind != 'error' and kind != 'danger'}"
+       th:classappend="${'alert-' + tone}" th:attr="role=${alertRole}, aria-live=${alertRole == 'alert' ? 'assertive' : 'polite'}">
+    <div class="ks-alert-copy">
+      <p class="ks-alert-title" th:if="${title != null and !#strings.isEmpty(title)}" th:text="${title}">Notice</p>
+      <p class="ks-alert-message" th:text="${message}">Message</p>
+    </div>
+    <button th:if="${canDismiss}" type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Dismiss this message"></button>
+  </div>
+
+  <!-- ksEmptyState(title, message, actionUrl, actionLabel, showDuck): mascot is optional and decorative. -->
+  <section th:fragment="ksEmptyState(title, message, actionUrl, actionLabel, showDuck)" class="ks-empty-state ks-empty-state-panel">
+    <img th:if="${showDuck == true}" src="/kitchensink/img/kitchensink-duck.webp" width="96" height="112" alt="">
+    <h3 th:text="${title}">Nothing to show</h3>
+    <p th:text="${message}">There is no data to display.</p>
+    <a class="btn btn-outline-primary btn-sm" th:if="${actionUrl != null and actionLabel != null}"
+       th:href="${actionUrl}" th:text="${actionLabel}">Open</a>
+  </section>
+
+  <!-- ksModal(id, title, description, body, footer): Bootstrap handles focus trap, Escape and trigger focus return. -->
+  <div th:fragment="ksModal(id, title, description, body, footer)" class="modal fade ks-modal" tabindex="-1"
+       th:id="${id}" aria-hidden="true" th:attr="aria-labelledby=${id + '-title'}, aria-describedby=${description != null and !#strings.isEmpty(description) ? id + '-description' : null}">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header">
+        <div><h2 class="modal-title" th:id="${id + '-title'}" th:text="${title}">Dialog title</h2>
+          <p class="ks-modal-description" th:if="${description != null and !#strings.isEmpty(description)}"
+             th:id="${id + '-description'}" th:text="${description}">Description</p></div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close dialog"></button>
+      </div>
+      <div class="modal-body"><th:block th:if="${body != null}" th:replace="${body}"></th:block></div>
+      <div class="modal-footer" th:if="${footer != null}"><th:block th:replace="${footer}"></th:block></div>
+    </div></div>
+  </div>
+
+  <!-- ksDrawer(id, title, description, body, footer): read-only preview; Bootstrap handles focus and Escape. -->
+  <aside th:fragment="ksDrawer(id, title, description, body, footer)" class="offcanvas offcanvas-end ks-drawer" tabindex="-1"
+         th:id="${id}" th:attr="aria-labelledby=${id + '-title'}, aria-describedby=${description != null and !#strings.isEmpty(description) ? id + '-description' : null}">
+    <div class="offcanvas-header">
+      <div><h2 class="offcanvas-title" th:id="${id + '-title'}" th:text="${title}">Preview</h2>
+        <p class="ks-drawer-description" th:if="${description != null and !#strings.isEmpty(description)}"
+           th:id="${id + '-description'}" th:text="${description}">Read-only description</p></div>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close preview"></button>
+    </div>
+    <div class="offcanvas-body"><th:block th:if="${body != null}" th:replace="${body}"></th:block></div>
+    <div class="ks-drawer-footer" th:if="${footer != null}"><th:block th:replace="${footer}"></th:block></div>
+  </aside>
+
+  <!-- ksUrlTabs(label, tabs, activeHref): items expose label and real local hrefs; this is navigation, not an ARIA tab widget. -->
+  <nav th:fragment="ksUrlTabs(label, tabs, activeHref)" class="ks-url-tabs" th:attr="aria-label=${label}">
+    <ul class="nav nav-tabs">
+      <li class="nav-item" th:each="tab : ${tabs}">
+        <a class="nav-link" th:classappend="${tab.href == activeHref ? 'active' : ''}"
+           th:href="${tab.href}" th:attr="aria-current=${tab.href == activeHref ? 'page' : null}" th:text="${tab.label}">Section</a>
+      </li>
+    </ul>
+  </nav>
+
+  <!-- ksInPageTabs(label, tabs, activeId, panels): items expose id and label; each panel matches the tab id and labelledby. -->
+  <div th:fragment="ksInPageTabs(label, tabs, activeId, panels)" class="ks-in-page-tabs">
+    <ul class="nav nav-tabs" role="tablist" th:attr="aria-label=${label}">
+      <li class="nav-item" th:each="tab : ${tabs}" role="presentation">
+        <button type="button" class="nav-link" th:classappend="${tab.id == activeId ? 'active' : ''}"
+                role="tab" data-bs-toggle="tab" th:id="${tab.id + '-tab'}" th:data-bs-target="${'#' + tab.id}"
+                th:attr="aria-controls=${tab.id}, aria-selected=${tab.id == activeId}, tabindex=${tab.id == activeId ? '0' : '-1'}"
+                th:text="${tab.label}">Section</button>
+      </li>
+    </ul>
+    <th:block th:if="${panels != null}" th:replace="${panels}"></th:block>
+  </div>
+
+  <!-- ksProductCard(name, sku, imageUrl, price, availability, viewUrl, actionUrl, actionLabel): image assets and links must be local. -->
+  <article th:fragment="ksProductCard(name, sku, imageUrl, price, availability, viewUrl, actionUrl, actionLabel)" class="ks-product-card">
+    <div class="ks-product-image">
+      <img th:if="${imageUrl != null and #strings.startsWith(imageUrl, '/kitchensink/')}" th:src="${imageUrl}" alt="">
+      <span th:unless="${imageUrl != null and #strings.startsWith(imageUrl, '/kitchensink/')}" class="ks-product-placeholder" aria-hidden="true">
+        <svg class="ks-icon"><use th:href="${'/kitchensink/icons/sprite.svg#catalog'}"></use></svg>
+      </span>
+    </div>
+    <div class="ks-product-content">
+      <p class="ks-product-sku" th:text="${sku}">SKU</p>
+      <h3 th:text="${name}">Product name</h3>
+      <p class="ks-product-price" th:text="${price}">EUR 0.00</p>
+      <p class="ks-product-availability" th:text="${availability}">Availability</p>
+      <div class="ks-product-actions">
+        <a th:if="${viewUrl != null and #strings.startsWith(viewUrl, '/')}" class="btn btn-outline-primary btn-sm" th:href="${viewUrl}">View product</a>
+        <a th:if="${actionUrl != null and actionLabel != null and #strings.startsWith(actionUrl, '/')}"
+           class="btn btn-primary btn-sm" th:href="${actionUrl}" th:text="${actionLabel}">Open</a>
+      </div>
+    </div>
+  </article>
 </div>

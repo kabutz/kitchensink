@@ -887,3 +887,186 @@
 .ks-pager .is-current { color: var(--ks-on-primary); background: var(--ks-blue); border-color: var(--ks-blue); font-weight: 700; }
 .ks-pager .is-disabled { color: var(--ks-caption); border-color: var(--ks-border); cursor: not-allowed; }
 .ks-ellipsis { padding: 0 0.25rem; color: var(--ks-caption); }
+
+/* ---- Shared components II (REQ-0001; spec 30 sections 7, 9 and 12). ---- */
+
+/* Workflow stages remain readable and horizontally scrollable when the record column narrows. */
+.ks-stepper {
+  display: flex;
+  min-width: 0;
+  gap: 0;
+  overflow-x: auto;
+  padding: 0.25rem 0.25rem 0.75rem;
+  margin: 0;
+  list-style: none;
+  scrollbar-color: var(--ks-border-control) var(--ks-surface);
+}
+.ks-stepper:focus-visible { outline: 3px solid var(--ks-focus); outline-offset: 3px; }
+.ks-stepper-item {
+  position: relative;
+  display: grid;
+  min-width: 8rem;
+  flex: 1 0 8rem;
+  justify-items: center;
+  gap: 0.4rem;
+  color: var(--ks-muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+.ks-stepper-item:not(:last-child)::after {
+  position: absolute;
+  top: 1.55rem;
+  left: calc(50% + 24px);
+  width: calc(100% - 48px);
+  border-top: 2px solid var(--ks-border-control);
+  content: "";
+}
+.ks-step-icon {
+  z-index: 1;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: var(--ks-neutral-text);
+  background: var(--ks-surface-raised);
+  border: 1px solid var(--ks-border-control);
+  border-radius: var(--ks-radius);
+  font-weight: 700;
+}
+.ks-step-icon .ks-icon { width: 20px; height: 20px; stroke: currentColor; }
+.ks-step-label { color: var(--ks-text); font-weight: 600; }
+.ks-step-label:focus-visible { outline: 3px solid var(--ks-focus); outline-offset: 3px; }
+.ks-step-state { color: var(--ks-caption); font-size: 0.75rem; }
+.ks-stepper-item.is-completed .ks-step-icon { color: var(--ks-teal-text); background: rgb(var(--ks-tone-teal) / 14%); border-color: rgb(var(--ks-tone-teal) / 58%); }
+.ks-stepper-item.is-current .ks-step-icon { color: var(--ks-blue-text); background: rgb(var(--ks-tone-blue) / 16%); border-color: rgb(var(--ks-tone-blue) / 62%); }
+.ks-stepper-item.is-blocked .ks-step-icon { color: var(--ks-red-text); background: rgb(var(--ks-tone-red) / 14%); border-color: rgb(var(--ks-tone-red) / 60%); }
+.ks-stepper-item.is-completed .ks-step-state { color: var(--ks-teal-text); }
+.ks-stepper-item.is-current .ks-step-state { color: var(--ks-blue-text); }
+.ks-stepper-item.is-blocked .ks-step-state { color: var(--ks-red-text); }
+
+/* Read-only audit history; callers supply events in chronological order. */
+.ks-timeline {
+  display: grid;
+  gap: 1rem;
+  padding: 0 0 0 1.4rem;
+  margin: 0;
+  border-left: 2px solid var(--ks-border-control);
+  list-style: none;
+}
+.ks-timeline-item { position: relative; min-width: 0; padding: 0 0 0.25rem 0.15rem; }
+.ks-timeline-item::before {
+  position: absolute;
+  top: 0.2rem;
+  left: -1.88rem;
+  width: 12px;
+  height: 12px;
+  background: var(--ks-primary);
+  border: 2px solid var(--ks-bg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--ks-primary);
+  content: "";
+}
+.ks-timeline-date { color: var(--ks-caption); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.ks-timeline-action { margin: 0.2rem 0 0; color: var(--ks-text); font-weight: 600; }
+.ks-timeline-byline,
+.ks-timeline-note { margin: 0.2rem 0 0; color: var(--ks-caption); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.ks-timeline-byline a { margin-left: 0.35rem; }
+
+/* Values are formatted and calculated by the owning server-side business service. */
+.ks-summary { min-width: 0; padding: 1rem; background: var(--ks-surface); border: 1px solid var(--ks-border); border-radius: var(--ks-radius); }
+.ks-summary-title { margin: 0 0 0.75rem; color: var(--ks-text); font-size: 1rem; font-weight: 650; }
+.ks-summary-lines { display: grid; gap: 0.55rem; margin: 0; }
+.ks-summary-line { display: flex; justify-content: space-between; gap: 1rem; color: var(--ks-caption); font-size: 0.85rem; }
+.ks-summary-line dt,
+.ks-summary-line dd { min-width: 0; margin: 0; }
+.ks-summary-line dd { color: var(--ks-text); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.ks-summary-line.is-discount dd { color: var(--ks-green-text); }
+.ks-summary-line.is-total { padding-top: 0.65rem; border-top: 1px solid var(--ks-border-control); font-weight: 700; }
+.ks-summary-line.is-total dt,
+.ks-summary-line.is-total dd { color: var(--ks-text); }
+.ks-summary-note { margin: 0.75rem 0 0; color: var(--ks-caption); font-size: 0.75rem; }
+
+/* Form controls use real labels and keep help and validation messages in the input description. */
+.ks-form-field { min-width: 0; }
+.ks-form-field .form-label { color: var(--ks-text); font-weight: 600; }
+.ks-required-marker { margin-left: 0.2rem; color: var(--ks-red-text); }
+.ks-form-field .form-control { border-color: var(--ks-border-control); }
+.ks-form-field .form-control:focus { border-color: var(--ks-focus); box-shadow: 0 0 0 0.2rem rgb(126 234 255 / 22%); }
+.ks-form-field .form-control.is-invalid { border-color: var(--ks-red-text); }
+.ks-field-help { color: var(--ks-caption); }
+.ks-field-error { padding-left: 1.2rem; margin: 0.35rem 0 0; color: var(--ks-red-text); }
+.ks-field-error li + li { margin-top: 0.2rem; }
+.ks-fieldset { min-width: 0; padding: 1rem; border: 1px solid var(--ks-border-control); border-radius: var(--ks-radius); }
+.ks-fieldset legend { float: none; width: auto; padding: 0 0.35rem; margin: 0; color: var(--ks-text); font-size: 1rem; font-weight: 650; }
+.ks-fieldset-description { margin: 0 0 0.9rem; color: var(--ks-caption); font-size: 0.8125rem; }
+.ks-error-summary {
+  padding: 1rem;
+  color: var(--ks-text);
+  background: rgb(var(--ks-tone-red) / 10%);
+  border: 1px solid rgb(var(--ks-tone-red) / 58%);
+  border-radius: var(--ks-radius);
+}
+.ks-error-summary h2 { margin: 0; color: var(--ks-red-text); font-size: 1rem; font-weight: 650; }
+.ks-error-summary ul { display: grid; gap: 0.35rem; padding-left: 1.25rem; margin: 0.65rem 0 0; }
+.ks-error-summary li { color: var(--ks-text); }
+.ks-error-summary a { color: var(--ks-link); font-weight: 600; }
+.ks-empty-state-panel { background: var(--ks-surface); border: 1px solid var(--ks-border); border-radius: var(--ks-radius-lg); }
+
+/* Alerts preserve critical errors; Bootstrap's local bundle dismisses only non-critical messages. */
+.ks-alert { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; border-radius: var(--ks-radius); }
+.ks-alert.alert-success { --bs-alert-color: var(--ks-green-text); --bs-alert-bg: rgb(var(--ks-tone-green) / 12%); --bs-alert-border-color: rgb(var(--ks-tone-green) / 50%); }
+.ks-alert.alert-info { --bs-alert-color: var(--ks-blue-text); --bs-alert-bg: rgb(var(--ks-tone-blue) / 12%); --bs-alert-border-color: rgb(var(--ks-tone-blue) / 50%); }
+.ks-alert.alert-warning { --bs-alert-color: var(--ks-amber-text); --bs-alert-bg: rgb(var(--ks-tone-amber) / 12%); --bs-alert-border-color: rgb(var(--ks-tone-amber) / 55%); }
+.ks-alert.alert-danger { --bs-alert-color: var(--ks-red-text); --bs-alert-bg: rgb(var(--ks-tone-red) / 12%); --bs-alert-border-color: rgb(var(--ks-tone-red) / 55%); }
+.ks-alert-copy { min-width: 0; }
+.ks-alert-title { margin: 0; font-weight: 700; }
+.ks-alert-message { margin: 0.2rem 0 0; overflow-wrap: anywhere; }
+.ks-alert .btn-close { flex: 0 0 auto; }
+
+/* Modal and drawer surfaces follow the local dark theme; Bootstrap manages keyboard and focus behavior. */
+.ks-modal .modal-content,
+.ks-drawer { color: var(--ks-text); background: var(--ks-surface-raised); border: 1px solid var(--ks-border-control); box-shadow: var(--ks-shadow); }
+.ks-modal .modal-header,
+.ks-modal .modal-footer,
+.ks-drawer .offcanvas-header { border-color: var(--ks-border-control); }
+.ks-modal .modal-title,
+.ks-drawer .offcanvas-title { color: var(--ks-text); font-size: 1.125rem; font-weight: 650; }
+.ks-modal-description,
+.ks-drawer-description { margin: 0.25rem 0 0; color: var(--ks-caption); font-size: 0.8125rem; }
+.ks-modal .modal-body,
+.ks-drawer .offcanvas-body { color: var(--ks-text); }
+.ks-drawer-footer { padding: 0.75rem 1rem; border-top: 1px solid var(--ks-border-control); }
+.ks-modal :focus-visible,
+.ks-drawer :focus-visible { outline: 3px solid var(--ks-focus); outline-offset: 3px; }
+
+/* URL-based tabs are navigation; in-page tabs use Bootstrap's keyboard-enabled tab widget. */
+.ks-url-tabs .nav-link,
+.ks-in-page-tabs .nav-link { min-height: 44px; color: var(--ks-link); }
+.ks-url-tabs .nav-link:hover,
+.ks-in-page-tabs .nav-link:hover { color: var(--ks-focus); }
+.ks-url-tabs .nav-link.active,
+.ks-in-page-tabs .nav-link.active { color: var(--ks-text); background: var(--ks-surface-raised); border-color: var(--ks-border-control) var(--ks-border-control) var(--ks-surface-raised); }
+.ks-url-tabs .nav-link:focus-visible,
+.ks-in-page-tabs .nav-link:focus-visible { outline: 3px solid var(--ks-focus); outline-offset: 2px; }
+.ks-in-page-tabs .tab-content { padding: 1rem 0.25rem; }
+.ks-in-page-tabs [role="tabpanel"]:focus-visible { outline: 3px solid var(--ks-focus); outline-offset: 3px; }
+
+/* Product images are optional local assets; the textual product identity remains available without them. */
+.ks-product-card { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); min-width: 0; overflow: hidden; background: var(--ks-surface); border: 1px solid var(--ks-border); border-radius: var(--ks-radius-lg); }
+.ks-product-image { display: grid; min-height: 180px; place-items: center; overflow: hidden; background: var(--ks-surface-hover); }
+.ks-product-image img { display: block; width: 100%; height: 100%; min-height: 180px; object-fit: cover; }
+.ks-product-placeholder { display: grid; width: 100%; height: 100%; min-height: 180px; place-items: center; color: var(--ks-teal-text); background: radial-gradient(circle, rgb(var(--ks-tone-teal) / 14%), transparent 72%); }
+.ks-product-placeholder .ks-icon { width: 48px; height: 48px; }
+.ks-product-content { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; padding: 1rem; }
+.ks-product-sku { margin: 0; color: var(--ks-caption); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; }
+.ks-product-content h3 { margin: 0.25rem 0 0; color: var(--ks-text); font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+.ks-product-price { margin: 0.75rem 0 0; color: var(--ks-text); font-size: 1.1rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+.ks-product-availability { margin: 0.2rem 0 0; color: var(--ks-caption); font-size: 0.8125rem; }
+.ks-product-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 1rem; }
+
+@media (max-width: 575.98px) {
+  .ks-product-card { grid-template-columns: minmax(0, 1fr); }
+  .ks-product-image,
+  .ks-product-image img,
+  .ks-product-placeholder { min-height: 140px; max-height: 180px; }
+}
