@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 
 **Work package:** KS-REC-209 / issue #764
 
-**Status:** **PARTIALLY IMPLEMENTED** by issue #780; only capitalization evidence and its exact reversal are available in Assets.
+**Status:** **PARTIALLY IMPLEMENTED** by issues #780 and #790; capitalization, approved depreciation/impairment evidence and exact capitalization reversal are available. Disposal evidence and coordinated Workflow posting remain unavailable.
 
 ## Purpose and ownership
 
@@ -13,10 +13,12 @@ The accepted fixed-asset posting boundary in
 [`../finance/fixed-asset-posting-decision.md`](../finance/fixed-asset-posting-decision.md)
 requires Assets to retain immutable evidence after Workflow posts a journal.
 Issue #780 implements the Assets evidence API and `V19002` persistence for
-capitalization and its exact Accounting reversal. `Asset.ledgerStatus` is now
-derived from capitalization evidence; `AssetService.postingSource` remains a
-read-only, non-posting handoff for depreciation, impairment and disposal.
-Assets still exposes no journal-creation path or Workflow coordinator.
+capitalization and its exact Accounting reversal. Issue #790 extends evidence
+to approved depreciation and impairment previews with `V19003` persistence.
+`Asset.ledgerStatus` remains derived only from capitalization evidence;
+`AssetService.postingSource` remains a read-only handoff for approved preview
+and confirmed disposal facts. Assets still exposes no journal-creation path or
+Workflow coordinator, and disposal evidence remains unavailable.
 
 Workflow owns the transaction coordinating source validation, Accounting's
 journal, Assets evidence and Workflow's result. Accounting alone creates and
@@ -28,10 +30,9 @@ Accounting or Workflow tables, or depend on Workflow.
 ## Public API and capability availability
 
 The following types and methods are in the exported
-`org.kitchensink.erp.assets.api` package. `recordLedgerPosting` currently
-accepts only `CAPITALIZATION`; depreciation, impairment and disposal enum
-values remain rejected. The separate capitalization-reversal method is
-available.
+`org.kitchensink.erp.assets.api` package. `recordLedgerPosting` accepts
+`CAPITALIZATION`, `DEPRECIATION` and `IMPAIRMENT`; `DISPOSAL` remains rejected.
+The separate capitalization-reversal method is available.
 
 ```java
 public enum AssetLedgerPostingEventType {
@@ -68,14 +69,14 @@ Optional<AssetLedgerPosting> ledgerPosting(
 List<AssetLedgerPosting> ledgerPostings(Actor actor, long entityId, long assetId);
 ```
 
-`recordLedgerPosting` accepts only capitalization. Assets derives the event
-amount and currency from the entity-owned asset and the effective date from the
-matching posted journal; the request cannot override those facts. The
-implemented `eventAmount` is the registered asset cost. Depreciation, impairment
-and disposal amounts described below remain future contract scope. A disposal
-journal, if separately accepted, must be validated against the complete
-cost/contra/proceeds/gain-or-loss vector, not by comparing its total debits
-with carrying value. For a reversal,
+For capitalization, Assets derives the amount and currency from the
+entity-owned asset and the effective date from the matching posted journal.
+For depreciation and impairment, it derives the exact amount, effective date
+and currency from the corresponding approved Assets preview. The request cannot
+override these facts. Disposal amounts described below remain future contract
+scope; a disposal journal, if separately accepted, must be validated against
+the complete cost/contra/proceeds/gain-or-loss vector, not by comparing its
+total debits with carrying value. For a reversal,
 `workflowPostingId` identifies the original Workflow posting being reversed;
 the row retains both the original evidence ID and original journal ID as well
 as the new Accounting reversal journal ID. Reversal source keys are derived
@@ -110,15 +111,25 @@ wrong-source, wrong-currency, unbalanced, extra-line or amount-mismatched
 journals are rejected without an evidence write. Assets does not verify the AP
 invoice or allocation; Workflow must do so before invoking this API.
 
+For depreciation and impairment, Assets requires a matching `APPROVED_PREVIEW`
+and active capitalization evidence for the same asset. The posted journal must
+match the exact source key, entity currency, effective date and preview amount,
+and must have exactly two lines: debit mapped `DEPRECIATION_EXPENSE` and credit
+mapped `ACCUMULATED_DEPRECIATION`, or debit mapped `IMPAIRMENT_LOSS` and credit
+mapped `ACCUMULATED_IMPAIRMENT`, respectively. Missing, pending, cross-asset,
+wrong-source, wrong-currency, wrong-date, wrong-amount, wrong-role, unbalanced
+or extra-line journals are rejected without evidence/history. Evidence is
+immutable and does not change the preview or `Asset.ledgerStatus`.
+
 For capitalization, Workflow first verifies the same-entity, eligible
 Payables `EXPENSE` line and allocation capacity. Assets verifies the asset
 identity, registered cost, source-key shape and the reclassification journal;
-it does not read Payables or trust `acquisitionReference`. For depreciation,
-impairment and disposal, use the existing public
+it does not read Payables or trust `acquisitionReference`. For depreciation
+and impairment, use the existing public
 `AssetService.postingSource(actor, entityId, assetId, eventType, eventId)`
-and the corresponding persisted Assets records. Pending previews and
-unconfirmed disposals cannot be recorded. A dependent journal cannot be
-recorded without an active capitalization evidence entry.
+and the corresponding persisted Assets records. Pending previews cannot be
+recorded. Disposal source facts remain read-only and unrecordable. A dependent
+journal cannot be recorded without an active capitalization evidence entry.
 
 The exact EUR fixtures in the Finance decision apply:
 
@@ -201,7 +212,7 @@ dependent-event transitions reject; unauthorized actors receive the existing
 permission failure. A failed validation writes neither evidence nor an
 Assets success-history event.
 
-## `V19002` persistence
+## Ledger evidence persistence
 
 The append-only
 `V19002__asset_ledger_posting_evidence.sql` under
@@ -224,6 +235,12 @@ entity/asset/effective-date/evidence-ID history reads. `assets_asset` is not
 altered: `V19001` has no stored ledger-status column, so the public per-asset
 status is derived from append-only evidence.
 
+The append-only `V19003__assets_depreciation_impairment_evidence.sql` migration
+extends the event-type check to `DEPRECIATION` and `IMPAIRMENT` and updates the
+reversal-field check so these forward events, like capitalization, require all
+reversal fields to remain null. Existing capitalization/reversal evidence and
+the unique source/journal constraints are preserved; disposal remains excluded.
+
 ## Module boundaries and availability gates
 
 - Assets already has the direct `org.kitchensink.erp.assets ->
@@ -239,8 +256,9 @@ status is derived from append-only evidence.
   No table-level foreign keys cross those module boundaries.
 - The capitalization evidence DTOs, service methods, reversal guard,
   `V19002`, derived `Asset.ledgerStatus` and behavioral tests are implemented by
-  issue #780. This does not make a Workflow posting path, Workflow-to-Assets
-  edge, or depreciation/impairment/disposal evidence available.
+  issue #780. Issue #790 adds approved depreciation/impairment evidence and
+  `V19003`; it does not make a Workflow posting path, Workflow-to-Assets edge,
+  disposal evidence or general-ledger reconciliation available.
 - Assets uses the already integrated direct Assets-to-Accounting public API
   edge. No cross-module table reads/foreign keys or Workflow dependency were
   added. Migration upgrade ordering remains a Core/Integration responsibility.

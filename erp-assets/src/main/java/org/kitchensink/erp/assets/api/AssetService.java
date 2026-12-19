@@ -301,16 +301,18 @@ public interface AssetService {
     AssetDisposalPreview disposalPreview(Actor actor, long entityId, long assetId);
 
     /**
-     * Records immutable capitalization evidence for an Accounting journal already posted by its owner.
-     * Only CAPITALIZATION is accepted in this slice; Assets never creates or reverses the journal. Calls join the
-     * caller's transaction so Workflow can coordinate its posting result and this evidence atomically.
+     * Records immutable capitalization, depreciation or impairment evidence for an Accounting journal already posted
+     * by its owner. Depreciation and impairment must match an approved Assets preview and active capitalization
+     * evidence; Assets never creates or reverses the journal. Calls join the caller's transaction so a coordinator
+     * can commit its posting result and this evidence atomically.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId entity-owned registered asset
-     * @param request stable capitalization source, Workflow posting ID, and posted journal ID
+     * @param request stable event source, Workflow posting ID, and posted journal ID
      * @return the new or exactly replayed evidence entry
      * @throws IllegalArgumentException if the asset, source or journal is invalid or a retry changes its payload
-     * @throws IllegalStateException if the journal is not posted or its lines do not match the asset cost roles
+     * @throws IllegalStateException if the journal is not posted or its lines do not match the asset cost or approved
+     *                               preview roles and amount
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     AssetLedgerPosting recordLedgerPosting(Actor actor, long entityId, long assetId,
@@ -341,7 +343,7 @@ public interface AssetService {
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId entity-owned asset
-     * @param eventType supported capitalization or capitalization-reversal event type
+     * @param eventType supported capitalization, depreciation, impairment or capitalization-reversal event type
      * @param eventSourceType stable event source type
      * @param eventSourceReference stable event source reference
      * @return matching evidence, or empty when no evidence has been recorded
