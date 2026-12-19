@@ -57,7 +57,27 @@ public interface InventoryService {
     /** Cancels an unposted receipt draft. */
     void cancelReceipt(Actor actor, long entityId, long receiptId, String reason);
 
-    /** Issues stock immediately using FIFO and rejects insufficient available quantity. */
+    /**
+     * Issues available stock from the selected bin immediately using FIFO.
+     * Inventory strips and uppercases {@code reference}; that value together with {@code entityId} is this issue's
+     * idempotency key. For a retry, quantities are converted by Catalog to each SKU's six-place base unit and
+     * aggregated by SKU, lot/serial selection, and line memo. Input units, line order, and equivalent splits or
+     * combinations do not affect equality; each memo's aggregate remains distinct for material attribution. The
+     * bin, physical date, and normalized description must also match. An exact retry returns the original movement
+     * without additional stock, FIFO-layer, movement, or audit effects. Reusing the reference with a changed
+     * normalized payload is rejected before new physical effects.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity and scope of the issue reference
+     * @param reference stable entity-scoped issue reference and retry key
+     * @param binId active source bin
+     * @param date physical movement date
+     * @param description movement description, which must match on retry
+     * @param lines requested SKU quantities and tracking selections; each memo preserves line-level attribution
+     * @return the new movement, or the original movement for an exact retry
+     * @throws IllegalArgumentException if a line is invalid, stock is insufficient, or the reference payload conflicts
+     * @throws SecurityException if the actor cannot change inventory
+     */
     InventoryMovement issue(Actor actor, long entityId, String reference, long binId, LocalDate date,
                             String description, List<StockItemRequest> lines);
     /** Reserves eligible stock by FEFO for dated lots and FIFO otherwise. */
