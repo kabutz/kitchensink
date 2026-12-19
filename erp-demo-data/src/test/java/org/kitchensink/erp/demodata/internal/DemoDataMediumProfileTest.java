@@ -3,13 +3,16 @@
 package org.kitchensink.erp.demodata.internal;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestReporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002: verifies the Medium size's configured master volume and curated transactions. */
@@ -25,11 +28,13 @@ class DemoDataMediumProfileTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate DATE = LocalDate.of(2026, 1, 1);
     @Autowired DemoDataService demo;
+    @Autowired PlatformService platform;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mvc;
 
     /** DEMO-04: creates and counts the default volume in its own disposable database. */
     @Test
-    void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions() {
+    void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
 
         assertEquals("loader-engine-v10", run.version());
@@ -45,14 +50,28 @@ class DemoDataMediumProfileTest {
         assertEquals(3, run.purchaseOrders());
         assertEquals(26, run.scenarios().size());
         assertEquals(4_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
-        assertEquals(669, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
-                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
-                + "JOIN catalog_category c ON c.entity_id = p.entity_id AND c.id = p.category_id "
-                + "WHERE c.code = 'DEMO-SPARES'", Integer.class));
-        assertEquals(169, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku s "
-                + "JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
-                + "JOIN catalog_category c ON c.entity_id = p.entity_id AND c.id = p.category_id "
-                + "WHERE c.code = 'DEMO-ASSEMBLIES'", Integer.class));
+        assertEquals(18, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_product WHERE name LIKE '%model %'", Integer.class));
+        var productCounts = DemoDataTestAssertions.countsByCompany(jdbc, "catalog_sku");
+        var customerCounts = DemoDataTestAssertions.accountCountsByCompany(jdbc, true);
+        var supplierCounts = DemoDataTestAssertions.accountCountsByCompany(jdbc, false);
+        var employeeCounts = DemoDataTestAssertions.countsByCompany(jdbc, "workforce_employee");
+        var categoryCounts = DemoDataTestAssertions.countsByCompany(jdbc, "catalog_category");
+        var populatedCategories = DemoDataTestAssertions.populatedCategoriesByCompany(jdbc);
+        assertEquals(java.util.Map.of("DEMO-MFG", 1_334, "DEMO-WHOLESALE", 1_333, "DEMO-RETAIL", 1_333), productCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 834, "DEMO-WHOLESALE", 833, "DEMO-RETAIL", 833), customerCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 67, "DEMO-WHOLESALE", 67, "DEMO-RETAIL", 66), supplierCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 34, "DEMO-WHOLESALE", 33, "DEMO-RETAIL", 33), employeeCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 6, "DEMO-WHOLESALE", 6, "DEMO-RETAIL", 6), categoryCounts);
+        assertEquals(categoryCounts, populatedCategories);
+        reporter.publishEntry("medium-master-counts-by-company", "SKUs " + productCounts + "; customers "
+                + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
+                + "; categories " + categoryCounts);
+        for (var company : platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
+                .sorted(java.util.Comparator.comparing(e -> e.code())).toList()) {
+            reporter.publishEntry("medium-first-pages-" + company.code(),
+                    DemoDataTestAssertions.reviewFirstPages(mvc, company.code(), company.id()));
+        }
         assertEquals(1_200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku WHERE lifecycle = 'ACTIVE'", Integer.class));
         assertEquals(2_700, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
         assertEquals(360, jdbc.queryForObject("SELECT COUNT(*) FROM crm_contact", Integer.class));
