@@ -860,6 +860,17 @@ public interface PlatformService extends AuditTrail {
     List<FiscalPeriod> fiscalPeriods(Actor actor, long entityId);
 
     /**
+     * Lists an entity's explicitly configured fiscal years in date order.
+     * Fiscal years are independent of posting periods and are never inferred from their names or the calendar.
+     * @param actor recognized persona
+     * @param entityId accessible entity
+     * @return fiscal years ordered by starting date and identifier
+     * @throws IllegalArgumentException if the entity does not exist
+     * @throws SecurityException for an unrecognized persona or inaccessible entity
+     */
+    List<FiscalYear> fiscalYears(Actor actor, long entityId);
+
+    /**
      * Searches entity periods by literal, case-insensitive name and status.
      * Results are ordered by start date and identifier; changes can shift pages.
      * @param actor recognized local persona
@@ -888,6 +899,18 @@ public interface PlatformService extends AuditTrail {
     Optional<FiscalPeriod> fiscalPeriodOn(Actor actor, long entityId, LocalDate date);
 
     /**
+     * Finds the configured fiscal year containing a date, including its start and end dates.
+     * This informational read does not lock or authorize a posting and has no calendar-year fallback.
+     * @param actor recognized persona
+     * @param entityId accessible entity
+     * @param date date to find
+     * @return the covering fiscal year, or empty when no configured range covers the date
+     * @throws IllegalArgumentException if the date is null or the entity does not exist
+     * @throws SecurityException for an unrecognized persona or inaccessible entity
+     */
+    Optional<FiscalYear> fiscalYearOn(Actor actor, long entityId, LocalDate date);
+
+    /**
      * Locks and requires an open period covering a posting date until the caller's
      * transaction ends. The caller must already have an active transaction and
      * must perform its posting effects in that same transaction. This guard does
@@ -913,6 +936,18 @@ public interface PlatformService extends AuditTrail {
      * @throws SecurityException if actor is not an administrator
      */
     void createFiscalPeriod(Actor actor, long entityId, String name, java.time.LocalDate startsOn, java.time.LocalDate endsOn);
+
+    /**
+     * Creates an immutable, inclusive fiscal-year range and records its creation atomically.
+     * @param actor administrator
+     * @param entityId owning entity
+     * @param name nonblank entity-unique name of at most 40 characters after trimming
+     * @param startsOn inclusive start date
+     * @param endsOn inclusive end date
+     * @throws IllegalArgumentException for invalid input, missing entity, duplicate name or overlapping range
+     * @throws SecurityException if actor is not an administrator
+     */
+    void createFiscalYear(Actor actor, long entityId, String name, LocalDate startsOn, LocalDate endsOn);
 
     /**
      * Closes an open period, preserving it as historical configuration.

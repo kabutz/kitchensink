@@ -115,6 +115,14 @@ the matching open period until that transaction ends, preventing a concurrent
 close from overtaking posting. Future posting workflows must call it within the
 same transaction as their effects; none are implemented yet.
 
+Fiscal years are separate, explicitly configured inclusive ranges, not
+posting periods. An administrator creates an entity-scoped, immutable range;
+creation is serialized on the entity row, rejects overlap and commits its audit
+event transactionally. Authorized personas can list ranges or use
+`PlatformService.fiscalYearOn` for an inclusive date lookup. Gaps and entities
+without a configured year remain unknown; names, posting periods and calendar
+years are not used to infer one.
+
 Number series belong to one entity; each new series begins at 1. Allocation
 serializes on its series row and accepts a stable per-series request key for
 idempotent retries. Allocation, increment and audit join the caller's

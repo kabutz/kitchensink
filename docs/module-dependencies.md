@@ -154,9 +154,13 @@ The shared APIs available in this checkout include:
 
 * `PlatformService`: `LegalEntity legalEntity(Actor, long)`,
   `void recordAuditEvent(Actor, String)` and
-  `FiscalPeriod requireOpenFiscalPeriodForPosting(Actor, long, LocalDate)`.
-  The fiscal guard locks the matching inclusive open period in the caller's
-  transaction.
+  `FiscalPeriod requireOpenFiscalPeriodForPosting(Actor, long, LocalDate)`,
+  `List<FiscalYear> fiscalYears(Actor, long)`,
+  `Optional<FiscalYear> fiscalYearOn(Actor, long, LocalDate)` and
+  `void createFiscalYear(Actor, long, String, LocalDate, LocalDate)`. Fiscal
+  years are explicit entity-owned ranges, independent of posting periods, with
+  no calendar-year fallback. The fiscal guard locks the matching inclusive
+  open period in the caller's transaction.
 * `AccountingService.postBalancedBatch(Actor, long, PostingBatchRequest)` returns
   a `PostingBatch` for one entity and journal date. It accepts 1–100 balanced
   journals, uses a stable entity/source-type/source-reference key for the full
@@ -250,7 +254,7 @@ registered module is not thereby considered complete.
 
 Each prompt owns `Vxx001`–`Vxx999` under a unique
 `META-INF/kitchensink/<module>/db/migration/` path. Current migration heads
-are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
+are Platform V01026, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
