@@ -20,7 +20,10 @@ import org.kitchensink.erp.accounting.api.JournalLineRequest;
 import org.kitchensink.erp.assets.api.AssetLedgerPosting;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingEventType;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingRequest;
+import org.kitchensink.erp.assets.api.AssetLedgerReconciliation;
 import org.kitchensink.erp.assets.api.AssetLedgerStatus;
+import org.kitchensink.erp.assets.api.AssetPostingSource;
+import org.kitchensink.erp.assets.api.AssetPostingSourceType;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.assets.api.DepreciationMethod;
 import org.kitchensink.erp.assets.api.DepreciationPreviewStatus;
@@ -339,6 +342,12 @@ class AssetsLedgerPostingEvidenceTest {
         assertEquals(AssetLedgerStatus.REVERSED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
         assertEquals(reversal, assets.recordCapitalizationReversal(ADMIN, entityId, assetId,
                 firstEvidence.id(), reversalJournalId, reversalReference, reversalDate, reason));
+        AssetLedgerReconciliation beforeReversal = assets.ledgerReconciliation(ADMIN, entityId, JOURNAL_DATE);
+        assertEquals(ASSET_COST, beforeReversal.registerGrossCost());
+        assertEquals(ASSET_COST, beforeReversal.ledgerGrossCost());
+        AssetLedgerReconciliation afterReversal = assets.ledgerReconciliation(ADMIN, entityId, reversalDate);
+        assertEquals(ZERO, afterReversal.registerGrossCost());
+        assertEquals(ZERO, afterReversal.ledgerGrossCost());
         long otherAssetId = asset(entityId, false);
         assertThrows(IllegalArgumentException.class, () -> assets.ledgerPosting(ADMIN, entityId, otherAssetId,
                 AssetLedgerPostingEventType.CAPITALIZATION_REVERSAL, CAPITALIZATION_REVERSAL_SOURCE_TYPE,
@@ -355,6 +364,105 @@ class AssetsLedgerPostingEvidenceTest {
                 AssetLedgerPostingEventType.CAPITALIZATION, CAPITALIZATION_SOURCE_TYPE, firstSource).orElseThrow());
         assertEquals(List.of(firstEvidence, laterEvidence, reversal), assets.ledgerPostings(ADMIN, entityId, assetId));
         assertEquals(3, evidenceHistoryCount(entityId, assetId));
+    }
+
+    @Test
+    void reconcilesPostedAssetEventsAtInclusiveCutoffAndReportsManualLedgerDifference() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, assetId);
+
+        var impairmentPreview = assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                new BigDecimal("25.00"), reference("IMP"), "Fictional fixed-asset impairment",
+                "reconcile-impairment-" + UUID.randomUUID());
+        impairmentPreview = assets.approveImpairmentPreview(ADMIN, entityId, impairmentPreview.id());
+        AssetLedgerPosting impairment = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.IMPAIRMENT, impairmentPreview.id());
+
+        var depreciationPreview = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                JOURNAL_DATE, "reconcile-depreciation-" + UUID.randomUUID());
+        depreciationPreview = assets.approveDepreciationPreview(ADMIN, entityId, depreciationPreview.id());
+        AssetLedgerPosting depreciation = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, depreciationPreview.id());
+
+        var unpostedPreview = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                LocalDate.of(2028, 2, 29), "reconcile-unposted-depreciation-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, unpostedPreview.id());
+
+        int historyBeforeReads = evidenceHistoryCount(entityId, assetId);
+        int journalCountBeforeReads = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, entityId);
+        AssetLedgerReconciliation beforePostingDate = assets.ledgerReconciliation(ADMIN, entityId,
+                JOURNAL_DATE.minusDays(1));
+        assertEquals(ZERO, beforePostingDate.registerGrossCost());
+        assertEquals(ZERO, beforePostingDate.ledgerGrossCost());
+
+        AssetLedgerReconciliation atPostingDate = assets.ledgerReconciliation(ADMIN, entityId, JOURNAL_DATE);
+        BigDecimal depreciationAmount = depreciation.eventAmount();
+        BigDecimal impairmentAmount = impairment.eventAmount();
+        BigDecimal netCarryingValue = ASSET_COST.subtract(depreciationAmount).subtract(impairmentAmount);
+        assertEquals(ASSET_COST, atPostingDate.registerGrossCost());
+        assertEquals(ASSET_COST, atPostingDate.ledgerGrossCost());
+        assertEquals(ZERO, atPostingDate.grossCostVariance());
+        assertEquals(depreciationAmount, atPostingDate.registerAccumulatedDepreciation());
+        assertEquals(depreciationAmount, atPostingDate.ledgerAccumulatedDepreciation());
+        assertEquals(impairmentAmount, atPostingDate.registerAccumulatedImpairment());
+        assertEquals(impairmentAmount, atPostingDate.ledgerAccumulatedImpairment());
+        assertEquals(netCarryingValue, atPostingDate.registerNetCarryingValue());
+        assertEquals(netCarryingValue, atPostingDate.ledgerNetCarryingValue());
+        assertEquals(ZERO, atPostingDate.netCarryingValueVariance());
+
+        assertEquals(journalCountBeforeReads, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, entityId));
+        long manualJournalId = accounting.postBalanced(ADMIN, entityId, reference("JRN"), "MANUAL-ADJUSTMENT",
+                reference("MANUAL"), LocalDate.of(2028, 2, 1), "Fictional unexplained asset-account debit",
+                List.of(new JournalLineRequest(chart.fixedAssetCostId(), new BigDecimal("10.00"), ZERO,
+                                null, "Unexplained asset debit"),
+                        new JournalLineRequest(chart.expenseId(), ZERO, new BigDecimal("10.00"),
+                                null, "Manual adjustment credit")));
+        assertTrue(manualJournalId > 0);
+        int journalCountAfterManual = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, entityId);
+
+        AssetLedgerReconciliation afterManualDebit = assets.ledgerReconciliation(ADMIN, entityId,
+                LocalDate.of(2028, 2, 29));
+        assertEquals(ASSET_COST, afterManualDebit.registerGrossCost());
+        assertEquals(new BigDecimal("1210.00"), afterManualDebit.ledgerGrossCost());
+        assertEquals(new BigDecimal("10.00"), afterManualDebit.grossCostVariance());
+        assertEquals(depreciationAmount, afterManualDebit.registerAccumulatedDepreciation());
+        assertEquals(new BigDecimal("10.00"), afterManualDebit.netCarryingValueVariance());
+        assertEquals(historyBeforeReads, evidenceHistoryCount(entityId, assetId));
+        assertEquals(journalCountAfterManual, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", Integer.class, entityId));
+        assertThrows(SecurityException.class,
+                () -> assets.ledgerReconciliation(VIEWER, entityId, JOURNAL_DATE));
+
+        long otherEntity = newEntity();
+        chart(otherEntity);
+        AssetLedgerReconciliation isolated = assets.ledgerReconciliation(ADMIN, otherEntity, JOURNAL_DATE);
+        assertEquals(ZERO, isolated.registerGrossCost());
+        assertEquals(ZERO, isolated.ledgerGrossCost());
+    }
+
+    @Test
+    void rejectsConfirmedDisposalForCutoffsThatIncludeUnsupportedEvent() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, assetId);
+        var preview = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                JOURNAL_DATE, "unsupported-disposal-depreciation-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, preview.id());
+        var review = assets.reviewDisposal(ADMIN, entityId, assetId, JOURNAL_DATE, ZERO);
+        assets.confirmDisposal(ADMIN, entityId, assetId, JOURNAL_DATE, ZERO, reference("DSP"),
+                "Fictional confirmed disposal", "unsupported-disposal-" + UUID.randomUUID(), review.revision());
+
+        AssetLedgerReconciliation beforeDisposal = assets.ledgerReconciliation(ADMIN, entityId,
+                JOURNAL_DATE.minusDays(1));
+        assertEquals(ZERO, beforeDisposal.registerGrossCost());
+        assertThrows(IllegalStateException.class,
+                () -> assets.ledgerReconciliation(ADMIN, entityId, JOURNAL_DATE));
     }
 
     @Test
@@ -492,6 +600,28 @@ class AssetsLedgerPostingEvidenceTest {
                         "Approved fixed-asset charge"),
                 new JournalLineRequest(event.contraAccountId(), ZERO, event.amount(), null,
                         "Accumulated fixed-asset amount"));
+    }
+
+    private AssetLedgerPosting postChargeEvidence(long entityId, long assetId, Chart chart,
+                                                   AssetLedgerPostingEventType eventType, long previewId) {
+        AssetPostingSourceType sourceType = switch (eventType) {
+            case DEPRECIATION -> AssetPostingSourceType.DEPRECIATION;
+            case IMPAIRMENT -> AssetPostingSourceType.IMPAIRMENT;
+            default -> throw new IllegalArgumentException("Only approved charge events are supported here.");
+        };
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId, sourceType, previewId);
+        long expenseAccountId = eventType == AssetLedgerPostingEventType.DEPRECIATION
+                ? chart.depreciationExpenseId() : chart.impairmentLossId();
+        long contraAccountId = eventType == AssetLedgerPostingEventType.DEPRECIATION
+                ? chart.accumulatedDepreciationId() : chart.accumulatedImpairmentId();
+        long journalId = accounting.postBalanced(ADMIN, entityId, reference("JRN"), source.accountingSourceType(),
+                source.accountingSourceReference(), source.effectiveOn(), "Fictional approved fixed-asset charge",
+                List.of(new JournalLineRequest(expenseAccountId, source.amount(), ZERO, null, "Fixed-asset charge"),
+                        new JournalLineRequest(contraAccountId, ZERO, source.amount(), null,
+                                "Accumulated fixed-asset amount")));
+        return assets.recordLedgerPosting(ADMIN, entityId, assetId,
+                new AssetLedgerPostingRequest(eventType, source.accountingSourceType(),
+                        source.accountingSourceReference(), nextId(), journalId));
     }
 
     private void assertBlockedReversal(long entityId, long assetId, AssetLedgerPosting evidence) {

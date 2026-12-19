@@ -230,6 +230,19 @@ public interface AssetService {
     List<AssetCostCenterSummary> costCenterReport(Actor actor, long entityId);
 
     /**
+     * Reconciles supported posted capitalization, depreciation and impairment evidence with mapped ledger balances.
+     * The cutoff is inclusive; unposted previews are excluded and confirmed disposal events are not supported.
+     * @param actor administrator because the result contains financial values
+     * @param entityId owning legal entity
+     * @param asOf inclusive date for both Assets evidence and Accounting balances
+     * @return posted register evidence, mapped ledger balances, and ledger-minus-register variances
+     * @throws IllegalArgumentException if the cutoff date is missing or a ledger mapping is unavailable
+     * @throws IllegalStateException if unsupported evidence/disposal or ambiguous control-account mappings are present
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    AssetLedgerReconciliation ledgerReconciliation(Actor actor, long entityId, LocalDate asOf);
+
+    /**
      * Lists immutable estimate revisions in effective-date/ID order.
      * @param actor administrator
      * @param entityId owning legal entity
