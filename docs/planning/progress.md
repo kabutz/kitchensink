@@ -364,3 +364,11 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - PR #744 corrected the fixed-asset posting decision (blob `43f3096e…`, no fixed migration number, lock order, Workflow wiring). Published #745 Core, #746 Integration, #747 Operations (KS-REC-201..203) for #29 and #748 Core, #749 Integration (KS-REC-204/205) for the Receivables disposal-proceeds proposal #643, which lives in the same file.
 - #743 in progress (Integration), #310 released to blocked pending it; #378, #377 ready.
+
+## #29 accepted; slice 1a, Service snapshot and test repair integrated — 2026-12-19 (master da65828d)
+
+- Merged: PR #750 (#743 module-map/Service Flyway tests), #751 (#733 Service skill snapshot), #752 (#378), #753 (#377 slice 1a, 5d463dfa).
+- #29 accepted as a proposal by Core, Operations and Integration on blob `43f3096e`; owner closed it. Promoted #30 (Finance) and #31 (Operations); #305 was already closed.
+- Promoted #310 (re-audit after #743), #398 (after #733), #741 (slice 1b) and #380 (after #377 closed).
+- #643: Core (#748) and Integration (#749) both REVISE blob `43f3096e`. Reactivated for Finance with one combined correction brief (buyer obligation owner or admin assertion, Receivables credit-path rejection, disposal lookup key, lock order). New exact-blob reviews follow after the correction merges. #263 stays blocked.
+- Still waiting on the owner: finished-receipt cost source (gates #742, #209, #154); #168 waits on #398.
