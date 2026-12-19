@@ -2,10 +2,14 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.assets.api;
 
-/** Explicit financial boundary for assets registered before fixed-asset posting mappings are accepted. */
+/** Derived fixed-asset capitalization evidence state; estimates are never journal evidence. */
 public enum AssetLedgerStatus {
-    /** No fixed-asset capitalization or follow-up journal has been created. */
+    /** No capitalization evidence has ever been recorded. */
     NOT_POSTED,
-    /** A financial estimate exists but requires an accepted posting path. */
-    PREVIEW_ONLY
+    /** Reserved for estimate-only views; it is not derived from capitalization evidence. */
+    PREVIEW_ONLY,
+    /** At least one capitalization evidence entry remains active. */
+    POSTED,
+    /** Capitalization evidence exists, but every entry has linked reversal evidence. */
+    REVERSED
 }

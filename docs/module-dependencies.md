@@ -78,7 +78,10 @@ Accounting, Risk and Projects APIs. Projects owns its project/task and
 cost-snapshot records. Workforce owns workforce operations and immutable
 payroll and reimbursement snapshots; payroll calculations are illustrative,
 and Workflow posts only approved snapshots to Accounting. Assets owns its asset
-register and non-posting accounting previews. Subscriptions owns immutable
+register and non-posting accounting previews, and records append-only evidence
+for already-posted capitalization journals through Accounting's public API.
+Only capitalization and its exact Accounting reversal are recordable; Assets
+does not create journals or depend on Workflow. Subscriptions owns immutable
 entity-scoped service plans, CRM-linked contracts, effective-dated rate
 snapshots, usage, lifecycle history and non-posting renewal previews. These
 previews do not create receivables or journals; Workflow and Receivables own
@@ -249,7 +252,7 @@ V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
 Projects V17001–V17005,
-Workforce V18001–V18005, Assets V19001, Subscriptions V20001, Risk V22001 and
+Workforce V18001–V18005, Assets V19001–V19002, Subscriptions V20001, Risk V22001 and
 Demo Data V25001. Applied migrations are immutable; add a new version for
 corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
 canonical application uses

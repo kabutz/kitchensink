@@ -16,15 +16,26 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.CostCenter;
+import org.kitchensink.erp.accounting.api.JournalEntry;
+import org.kitchensink.erp.accounting.api.JournalLine;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.assets.api.Asset;
 import org.kitchensink.erp.assets.api.AssetActionReview;
 import org.kitchensink.erp.assets.api.AssetCostCenterSummary;
 import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetEstimateRevision;
 import org.kitchensink.erp.assets.api.AssetImpairmentPreview;
+import org.kitchensink.erp.assets.api.AssetLedgerPosting;
+import org.kitchensink.erp.assets.api.AssetLedgerPostingEventType;
+import org.kitchensink.erp.assets.api.AssetLedgerPostingRequest;
 import org.kitchensink.erp.assets.api.AssetLedgerStatus;
 import org.kitchensink.erp.assets.api.AssetMaintenanceRecord;
 import org.kitchensink.erp.assets.api.AssetPage;
@@ -54,10 +65,29 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** JDBC asset register with deterministic, explicitly non-posting financial previews. */
+/** JDBC asset register and immutable ledger evidence; Accounting journals are never written here. */
 public class JdbcAssetService implements AssetService {
+    private static final String CAPITALIZATION_SOURCE_TYPE = "FA-CAPITALIZATION";
+    private static final String CAPITALIZATION_REVERSAL_SOURCE_TYPE = "FA-POSTING-REVERSAL";
+    private static final Pattern CAPITALIZATION_SOURCE_REFERENCE =
+            Pattern.compile("^AP:([1-9][0-9]*):LINE:([1-9][0-9]*):ASSET:([1-9][0-9]*)$");
+    private static final Pattern CAPITALIZATION_REVERSAL_SOURCE_REFERENCE =
+            Pattern.compile("^POSTING:([1-9][0-9]*)$");
     private static final String ASSET_SELECT = """
-            SELECT a.*, d.proceeds AS disposal_proceeds, d.reference AS disposal_reference
+            SELECT a.*, d.proceeds AS disposal_proceeds, d.reference AS disposal_reference,
+                CASE
+                    WHEN EXISTS (SELECT 1 FROM assets_ledger_posting_evidence e
+                        WHERE e.entity_id = a.entity_id AND e.asset_id = a.id
+                            AND e.event_type = 'CAPITALIZATION'
+                            AND NOT EXISTS (SELECT 1 FROM assets_ledger_posting_evidence r
+                                WHERE r.entity_id = e.entity_id AND r.reverses_evidence_id = e.id))
+                        THEN 'POSTED'
+                    WHEN EXISTS (SELECT 1 FROM assets_ledger_posting_evidence e
+                        WHERE e.entity_id = a.entity_id AND e.asset_id = a.id
+                            AND e.event_type = 'CAPITALIZATION')
+                        THEN 'REVERSED'
+                    ELSE 'NOT_POSTED'
+                END AS ledger_status
             FROM assets_asset a LEFT JOIN assets_disposal_preview d
                 ON d.entity_id = a.entity_id AND d.asset_id = a.id
             """;
@@ -74,7 +104,8 @@ public class JdbcAssetService implements AssetService {
                 rs.getBigDecimal("residual_value"), rs.getInt("useful_life_months"),
                 DepreciationMethod.valueOf(rs.getString("method")), rs.getBigDecimal("declining_annual_rate"),
                 rs.getString("currency"), costCenter, AssetStatus.valueOf(rs.getString("status")),
-                AssetLedgerStatus.NOT_POSTED, disposalDate == null ? null : disposalDate.toLocalDate(),
+                AssetLedgerStatus.valueOf(rs.getString("ledger_status")),
+                disposalDate == null ? null : disposalDate.toLocalDate(),
                 rs.getBigDecimal("disposal_proceeds"), rs.getString("disposal_reference"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant());
     };
@@ -124,6 +155,21 @@ public class JdbcAssetService implements AssetService {
                     rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
                     rs.getString("reason"), rs.getString("idempotency_key"), rs.getString("status"),
                     rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    private static final RowMapper<AssetLedgerPosting> LEDGER_POSTING_ROW = (rs, row) -> {
+        long reversesEvidenceId = rs.getLong("reverses_evidence_id");
+        Long reversesEvidence = rs.wasNull() ? null : reversesEvidenceId;
+        long reversedJournalId = rs.getLong("reversed_journal_id");
+        Long reversedJournal = rs.wasNull() ? null : reversedJournalId;
+        return new AssetLedgerPosting(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
+                AssetLedgerPostingEventType.valueOf(rs.getString("event_type")),
+                rs.getString("event_source_type"), rs.getString("event_source_reference"),
+                rs.getLong("workflow_posting_id"), rs.getLong("journal_id"),
+                rs.getString("accounting_source_type"), rs.getString("accounting_source_reference"),
+                rs.getBigDecimal("event_amount"), rs.getString("currency"),
+                rs.getDate("effective_on").toLocalDate(), reversesEvidence, reversedJournal,
+                rs.getString("reversal_reference"), rs.getString("reversal_reason"),
+                rs.getString("recorded_by"), rs.getObject("recorded_at", OffsetDateTime.class).toInstant());
+    };
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -244,7 +290,7 @@ public class JdbcAssetService implements AssetService {
                 WHERE entity_id = ? AND id = ? AND status = 'DRAFT'
                 """, inServiceOn, entityId, assetId);
         event(actor, entityId, assetId, "ASSET", assetId, "ASSET_ACTIVATED",
-                note + " Asset remains NOT_POSTED pending Finance mapping.", now);
+                note + " No capitalization evidence was changed.", now);
         return requireAsset(entityId, assetId);
     }
 
@@ -993,7 +1039,7 @@ public class JdbcAssetService implements AssetService {
         Long disposedCount = jdbc.queryForObject("SELECT COUNT(*) FROM assets_asset WHERE entity_id = ? AND status = 'DISPOSED'",
                 Long.class, entityId);
         return new AssetRegisterSummary(acquisitionCost, depreciation, impairments, carrying, proceeds, gainLoss,
-                activeCount, disposedCount, entity.currency(), AssetLedgerStatus.NOT_POSTED);
+                activeCount, disposedCount, entity.currency(), AssetLedgerStatus.PREVIEW_ONLY);
     }
 
     @Override
@@ -1032,7 +1078,7 @@ public class JdbcAssetService implements AssetService {
                     rs.getLong("draft_assets"), rs.getLong("in_service_assets"),
                     rs.getBigDecimal("acquisition_cost"), rs.getBigDecimal("accumulated_depreciation"),
                     rs.getBigDecimal("approved_impairments"), rs.getBigDecimal("estimated_carrying_value"),
-                    entity.currency(), AssetLedgerStatus.NOT_POSTED);
+                    entity.currency(), AssetLedgerStatus.PREVIEW_ONLY);
         }, entityId);
     }
 
@@ -1123,6 +1169,165 @@ public class JdbcAssetService implements AssetService {
                         "ASSET:" + assetId + ":DISPOSAL:" + preview.id());
             }
         };
+    }
+
+    @Override
+    @Transactional
+    public AssetLedgerPosting recordLedgerPosting(Actor actor, long entityId, long assetId,
+                                                   AssetLedgerPostingRequest request) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        if (request == null || request.eventType() != AssetLedgerPostingEventType.CAPITALIZATION) {
+            throw new IllegalArgumentException("Only capitalization evidence can be recorded in this Assets slice.");
+        }
+        if (!CAPITALIZATION_SOURCE_TYPE.equals(request.eventSourceType())) {
+            throw new IllegalArgumentException("Capitalization evidence requires the FA-CAPITALIZATION source type.");
+        }
+        requireCapitalizationSourceReference(request.eventSourceReference(), assetId);
+        if (request.workflowPostingId() <= 0 || request.journalId() <= 0) {
+            throw new IllegalArgumentException("A positive Workflow posting ID and Accounting journal ID are required.");
+        }
+
+        Asset asset = lockAsset(entityId, assetId);
+        Optional<AssetLedgerPosting> prior = findLedgerPosting(entityId, request.eventSourceType(),
+                request.eventSourceReference());
+        if (prior.isPresent()) {
+            AssetLedgerPosting existing = prior.get();
+            if (existing.assetId() == assetId && existing.eventType() == request.eventType()
+                    && existing.workflowPostingId() == request.workflowPostingId()
+                    && existing.journalId() == request.journalId()) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Capitalization source key was reused with a different payload.");
+        }
+        if (exists("SELECT id FROM assets_ledger_posting_evidence WHERE entity_id = ? AND journal_id = ?",
+                entityId, request.journalId())) {
+            throw new IllegalArgumentException("Accounting journal already has Assets ledger evidence.");
+        }
+
+        JournalEntry journal = accounting.journal(actor, entityId, request.journalId());
+        validateCapitalizationJournal(actor, entity, asset, request, journal);
+        if (exists("SELECT id FROM assets_ledger_posting_evidence WHERE entity_id = ? "
+                        + "AND accounting_source_type = ? AND accounting_source_reference = ?",
+                entityId, journal.sourceType(), journal.sourceReference())) {
+            throw new IllegalArgumentException("Accounting source key already has Assets ledger evidence.");
+        }
+
+        Instant recordedAt = clock.instant();
+        long evidenceId = insert("""
+                INSERT INTO assets_ledger_posting_evidence (entity_id, asset_id, event_type,
+                    event_source_type, event_source_reference, workflow_posting_id, journal_id,
+                    accounting_source_type, accounting_source_reference, event_amount, currency,
+                    effective_on, reverses_evidence_id, reversed_journal_id, reversal_reference,
+                    reversal_reason, recorded_by, recorded_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)
+                """, entityId, assetId, request.eventType().name(), request.eventSourceType(),
+                request.eventSourceReference(), request.workflowPostingId(), journal.id(), journal.sourceType(),
+                journal.sourceReference(), asset.costAmount(), asset.currency(), journal.journalDate(),
+                actor.id(), offset(recordedAt));
+        ledgerEvidenceEvent(actor, entityId, assetId, evidenceId, "CAPITALIZATION_RECORDED",
+                "Capitalization journal " + journal.id() + " recorded as immutable Assets evidence.", recordedAt);
+        return requireLedgerPosting(entityId, assetId, evidenceId);
+    }
+
+    @Override
+    @Transactional
+    public AssetLedgerPosting recordCapitalizationReversal(Actor actor, long entityId, long assetId,
+                                                             long originalEvidenceId, long reversalJournalId,
+                                                             String reversalReference, LocalDate reversalDate,
+                                                             String reason) {
+        requireAdministrator(actor);
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        if (originalEvidenceId <= 0 || reversalJournalId <= 0 || reversalDate == null) {
+            throw new IllegalArgumentException("Positive evidence and journal IDs and a reversal date are required.");
+        }
+        String normalizedReference = reference(reversalReference);
+        String normalizedReason = text(reason, 240, "Reversal reason");
+        Asset asset = lockAsset(entityId, assetId);
+        AssetLedgerPosting originalEvidence = requireLedgerPosting(entityId, assetId, originalEvidenceId);
+        if (originalEvidence.eventType() != AssetLedgerPostingEventType.CAPITALIZATION) {
+            throw new IllegalArgumentException("Only capitalization evidence can be reversed in this Assets slice.");
+        }
+
+        String eventSourceReference = "POSTING:" + originalEvidence.workflowPostingId();
+        Optional<AssetLedgerPosting> prior = findLedgerPosting(entityId, CAPITALIZATION_REVERSAL_SOURCE_TYPE,
+                eventSourceReference);
+        if (prior.isPresent()) {
+            AssetLedgerPosting existing = prior.get();
+            if (existing.assetId() == assetId && existing.eventType()
+                    == AssetLedgerPostingEventType.CAPITALIZATION_REVERSAL
+                    && Objects.equals(existing.reversesEvidenceId(), originalEvidenceId)
+                    && existing.journalId() == reversalJournalId
+                    && existing.reversalReference().equals(normalizedReference)
+                    && existing.effectiveOn().equals(reversalDate)
+                    && existing.reversalReason().equals(normalizedReason)) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Capitalization reversal source key was reused with a different payload.");
+        }
+        if (exists("SELECT id FROM assets_ledger_posting_evidence WHERE entity_id = ? AND reverses_evidence_id = ?",
+                entityId, originalEvidenceId)) {
+            throw new IllegalStateException("Capitalization evidence already has a reversal.");
+        }
+        requireNoActiveCapitalizationDependencies(entityId, asset);
+
+        JournalEntry originalJournal = accounting.journal(actor, entityId, originalEvidence.journalId());
+        JournalEntry reversalJournal = accounting.journal(actor, entityId, reversalJournalId);
+        validateCapitalizationReversal(entity, asset, originalEvidence, originalJournal, reversalJournal,
+                normalizedReference, reversalDate, normalizedReason);
+        if (exists("SELECT id FROM assets_ledger_posting_evidence WHERE entity_id = ? AND journal_id = ?",
+                entityId, reversalJournalId)
+                || exists("SELECT id FROM assets_ledger_posting_evidence WHERE entity_id = ? "
+                        + "AND accounting_source_type = ? AND accounting_source_reference = ?",
+                entityId, reversalJournal.sourceType(), reversalJournal.sourceReference())) {
+            throw new IllegalArgumentException("Accounting reversal journal already has Assets ledger evidence.");
+        }
+
+        Instant recordedAt = clock.instant();
+        long evidenceId = insert("""
+                INSERT INTO assets_ledger_posting_evidence (entity_id, asset_id, event_type,
+                    event_source_type, event_source_reference, workflow_posting_id, journal_id,
+                    accounting_source_type, accounting_source_reference, event_amount, currency,
+                    effective_on, reverses_evidence_id, reversed_journal_id, reversal_reference,
+                    reversal_reason, recorded_by, recorded_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entityId, assetId, AssetLedgerPostingEventType.CAPITALIZATION_REVERSAL.name(),
+                CAPITALIZATION_REVERSAL_SOURCE_TYPE, eventSourceReference, originalEvidence.workflowPostingId(),
+                reversalJournal.id(), reversalJournal.sourceType(), reversalJournal.sourceReference(),
+                originalEvidence.eventAmount(), asset.currency(), reversalJournal.journalDate(), originalEvidence.id(),
+                originalEvidence.journalId(), normalizedReference, normalizedReason, actor.id(), offset(recordedAt));
+        ledgerEvidenceEvent(actor, entityId, assetId, evidenceId, "CAPITALIZATION_REVERSED",
+                "Capitalization evidence " + originalEvidence.id() + " linked to Accounting reversal journal "
+                        + reversalJournal.id() + ".", recordedAt);
+        return requireLedgerPosting(entityId, assetId, evidenceId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<AssetLedgerPosting> ledgerPosting(Actor actor, long entityId, long assetId,
+                                                       AssetLedgerPostingEventType eventType,
+                                                       String eventSourceType, String eventSourceReference) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        validateLedgerEventKey(eventType, eventSourceType, eventSourceReference, assetId);
+        Optional<AssetLedgerPosting> posting = findLedgerPosting(entityId, eventSourceType, eventSourceReference);
+        if (posting.isPresent() && (posting.get().assetId() != assetId || posting.get().eventType() != eventType)) {
+            throw new IllegalArgumentException("Ledger evidence source key belongs to a different asset or event type.");
+        }
+        return posting;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssetLedgerPosting> ledgerPostings(Actor actor, long entityId, long assetId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        requireAsset(entityId, assetId);
+        return jdbc.query("""
+                SELECT * FROM assets_ledger_posting_evidence
+                WHERE entity_id = ? AND asset_id = ? ORDER BY effective_on, id
+                """, LEDGER_POSTING_ROW, entityId, assetId);
     }
 
     @Override
@@ -1390,6 +1595,232 @@ public class JdbcAssetService implements AssetService {
                 text(description, 300, "History description"), actor.id(), offset(occurredAt));
         platform.recordAuditEvent(actor, "Assets " + eventType + " " + recordType + " " + recordId
                 + " in entity " + entityId + "; no ledger posting");
+    }
+
+    private void validateCapitalizationJournal(Actor actor, LegalEntity entity, Asset asset,
+                                               AssetLedgerPostingRequest request, JournalEntry journal) {
+        if (journal == null || journal.id() != request.journalId() || journal.entityId() != entity.id()) {
+            throw new IllegalArgumentException("Accounting journal does not belong to the selected legal entity.");
+        }
+        if (journal.status() != JournalStatus.POSTED) {
+            throw new IllegalStateException("Capitalization evidence requires a posted Accounting journal.");
+        }
+        if (!CAPITALIZATION_SOURCE_TYPE.equals(journal.sourceType())
+                || !request.eventSourceReference().equals(journal.sourceReference())) {
+            throw new IllegalArgumentException("Accounting journal source does not match the capitalization event.");
+        }
+        if (!entity.currency().equals(asset.currency()) || !entity.currency().equals(journal.currency())) {
+            throw new IllegalArgumentException("Accounting journal currency does not match the asset's functional currency.");
+        }
+        requireBalancedJournal(journal);
+
+        AccountingAccount fixedAssetCost = accounting.requireMappedAccount(actor, entity.id(),
+                AccountRole.FIXED_ASSET_COST);
+        AccountingAccount expense = accounting.requireMappedAccount(actor, entity.id(), AccountRole.EXPENSE);
+        BigDecimal amount = asset.costAmount();
+        if (fixedAssetCost.id() == expense.id() || fixedAssetCost.entityId() != entity.id()
+                || expense.entityId() != entity.id() || journal.lines().size() != 2
+                || !hasJournalLine(journal, fixedAssetCost.id(), amount, BigDecimal.ZERO)
+                || !hasJournalLine(journal, expense.id(), BigDecimal.ZERO, amount)) {
+            throw new IllegalStateException("Capitalization journal must debit FIXED_ASSET_COST and credit EXPENSE "
+                    + "for the exact registered asset cost.");
+        }
+    }
+
+    private void validateCapitalizationReversal(LegalEntity entity, Asset asset,
+                                                AssetLedgerPosting originalEvidence, JournalEntry originalJournal,
+                                                JournalEntry reversalJournal, String reversalReference,
+                                                LocalDate reversalDate, String reason) {
+        if (originalJournal == null || originalJournal.id() != originalEvidence.journalId()
+                || originalJournal.entityId() != entity.id()
+                || !originalEvidence.accountingSourceType().equals(originalJournal.sourceType())
+                || !originalEvidence.accountingSourceReference().equals(originalJournal.sourceReference())) {
+            throw new IllegalArgumentException("Original Accounting journal does not match capitalization evidence.");
+        }
+        if (reversalJournal == null || reversalJournal.entityId() != entity.id()
+                || reversalJournal.status() != JournalStatus.POSTED
+                || !Objects.equals(reversalJournal.reversalOfId(), originalJournal.id())
+                || originalJournal.status() != JournalStatus.REVERSED
+                || !Objects.equals(originalJournal.reversedById(), reversalJournal.id())) {
+            throw new IllegalStateException("Accounting journal is not the posted reversal of the capitalization journal.");
+        }
+        String expectedSourceReference = "JOURNAL-" + originalJournal.id();
+        if (!"REVERSAL".equals(reversalJournal.sourceType())
+                || !expectedSourceReference.equals(reversalJournal.sourceReference())) {
+            throw new IllegalArgumentException("Accounting reversal source does not identify the original journal.");
+        }
+        if (!reversalReference.equals(reversalJournal.reference())
+                || !reversalDate.equals(reversalJournal.journalDate())
+                || !("Reversal of " + originalJournal.reference() + ": " + reason)
+                        .equals(reversalJournal.description())) {
+            throw new IllegalArgumentException("Reversal reference, date or reason does not match the Accounting journal.");
+        }
+        if (!entity.currency().equals(asset.currency()) || !asset.currency().equals(originalEvidence.currency())
+                || !entity.currency().equals(originalJournal.currency())
+                || !entity.currency().equals(reversalJournal.currency())) {
+            throw new IllegalArgumentException("Accounting reversal currency does not match the asset's functional currency.");
+        }
+        requireBalancedJournal(originalJournal);
+        requireBalancedJournal(reversalJournal);
+        if (!exactOppositeLines(originalJournal, reversalJournal)) {
+            throw new IllegalStateException("Accounting reversal lines do not exactly reverse the original journal.");
+        }
+        BigDecimal originalDebit = totalDebits(originalJournal);
+        BigDecimal originalCredit = totalCredits(originalJournal);
+        if (originalDebit.compareTo(originalEvidence.eventAmount()) != 0
+                || originalCredit.compareTo(originalEvidence.eventAmount()) != 0) {
+            throw new IllegalStateException("Original capitalization journal no longer matches its saved evidence.");
+        }
+    }
+
+    private void requireCapitalizationSourceReference(String sourceReference, long assetId) {
+        Matcher matcher = sourceReference == null ? null : CAPITALIZATION_SOURCE_REFERENCE.matcher(sourceReference);
+        if (matcher == null || !matcher.matches()) {
+            throw new IllegalArgumentException("Capitalization source reference must identify an AP invoice line and asset.");
+        }
+        parsePositiveLong(matcher.group(1), "AP invoice ID");
+        parsePositiveLong(matcher.group(2), "AP invoice line number");
+        if (parsePositiveLong(matcher.group(3), "asset ID") != assetId) {
+            throw new IllegalArgumentException("Capitalization source reference does not identify the selected asset.");
+        }
+    }
+
+    private void validateLedgerEventKey(AssetLedgerPostingEventType eventType, String sourceType,
+                                        String sourceReference, long assetId) {
+        if (eventType == null) {
+            throw new IllegalArgumentException("A ledger evidence event type is required.");
+        }
+        switch (eventType) {
+            case CAPITALIZATION -> {
+                if (!CAPITALIZATION_SOURCE_TYPE.equals(sourceType)) {
+                    throw new IllegalArgumentException("Capitalization evidence requires the FA-CAPITALIZATION source type.");
+                }
+                requireCapitalizationSourceReference(sourceReference, assetId);
+            }
+            case CAPITALIZATION_REVERSAL -> {
+                Matcher matcher = sourceReference == null
+                        ? null : CAPITALIZATION_REVERSAL_SOURCE_REFERENCE.matcher(sourceReference);
+                if (!CAPITALIZATION_REVERSAL_SOURCE_TYPE.equals(sourceType)
+                        || matcher == null || !matcher.matches()) {
+                    throw new IllegalArgumentException("Capitalization reversal source key is malformed.");
+                }
+                parsePositiveLong(matcher.group(1), "Workflow posting ID");
+            }
+            case DEPRECIATION, IMPAIRMENT, DISPOSAL ->
+                    throw new IllegalArgumentException("This Assets slice records only capitalization and its reversal.");
+        }
+    }
+
+    private long parsePositiveLong(String value, String label) {
+        try {
+            long parsed = Long.parseLong(value);
+            if (parsed <= 0) {
+                throw new IllegalArgumentException(label + " must be positive.");
+            }
+            return parsed;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(label + " is outside the supported range.", ex);
+        }
+    }
+
+    private boolean hasJournalLine(JournalEntry journal, long accountId,
+                                   BigDecimal expectedDebit, BigDecimal expectedCredit) {
+        return journal.lines().stream().anyMatch(line -> line.accountId() == accountId
+                && sameAmount(line.debit(), expectedDebit) && sameAmount(line.credit(), expectedCredit));
+    }
+
+    private void requireBalancedJournal(JournalEntry journal) {
+        if (journal.lines().isEmpty()) {
+            throw new IllegalStateException("Accounting journal must contain balanced lines.");
+        }
+        for (JournalLine line : journal.lines()) {
+            BigDecimal debit = line.debit();
+            BigDecimal credit = line.credit();
+            if (debit == null || credit == null || debit.signum() < 0 || credit.signum() < 0
+                    || (debit.signum() == 0) == (credit.signum() == 0)) {
+                throw new IllegalStateException("Accounting journal contains an invalid debit/credit line.");
+            }
+        }
+        if (totalDebits(journal).compareTo(totalCredits(journal)) != 0) {
+            throw new IllegalStateException("Accounting journal is not balanced.");
+        }
+    }
+
+    private BigDecimal totalDebits(JournalEntry journal) {
+        return journal.lines().stream().map(JournalLine::debit).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal totalCredits(JournalEntry journal) {
+        return journal.lines().stream().map(JournalLine::credit).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private boolean exactOppositeLines(JournalEntry original, JournalEntry reversal) {
+        if (original.lines().size() != reversal.lines().size()) {
+            return false;
+        }
+        for (int index = 0; index < original.lines().size(); index++) {
+            JournalLine originalLine = original.lines().get(index);
+            JournalLine reversalLine = reversal.lines().get(index);
+            if (originalLine.accountId() != reversalLine.accountId()
+                    || !Objects.equals(originalLine.costCenterId(), reversalLine.costCenterId())
+                    || !sameAmount(originalLine.debit(), reversalLine.credit())
+                    || !sameAmount(originalLine.credit(), reversalLine.debit())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean sameAmount(BigDecimal actual, BigDecimal expected) {
+        return actual != null && expected != null && actual.compareTo(expected) == 0;
+    }
+
+    private void requireNoActiveCapitalizationDependencies(long entityId, Asset asset) {
+        if (asset.status() == AssetStatus.DISPOSED
+                || exists("SELECT id FROM assets_disposal_preview WHERE entity_id = ? AND asset_id = ?",
+                entityId, asset.id())) {
+            throw new IllegalStateException("A confirmed disposal still depends on this capitalization.");
+        }
+        if (exists("SELECT id FROM assets_depreciation_preview WHERE entity_id = ? AND asset_id = ?",
+                entityId, asset.id())) {
+            throw new IllegalStateException("A depreciation preview still depends on this capitalization.");
+        }
+        if (exists("SELECT id FROM assets_impairment_preview WHERE entity_id = ? AND asset_id = ?",
+                entityId, asset.id())) {
+            throw new IllegalStateException("An impairment preview still depends on this capitalization.");
+        }
+    }
+
+    private Optional<AssetLedgerPosting> findLedgerPosting(long entityId, String eventSourceType,
+                                                           String eventSourceReference) {
+        List<AssetLedgerPosting> rows = jdbc.query("""
+                SELECT * FROM assets_ledger_posting_evidence
+                WHERE entity_id = ? AND event_source_type = ? AND event_source_reference = ?
+                """, LEDGER_POSTING_ROW, entityId, eventSourceType, eventSourceReference);
+        return rows.stream().findFirst();
+    }
+
+    private AssetLedgerPosting requireLedgerPosting(long entityId, long assetId, long evidenceId) {
+        List<AssetLedgerPosting> rows = jdbc.query("""
+                SELECT * FROM assets_ledger_posting_evidence
+                WHERE entity_id = ? AND asset_id = ? AND id = ?
+                """, LEDGER_POSTING_ROW, entityId, assetId, evidenceId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Ledger evidence does not exist for the selected asset.");
+        }
+        return rows.getFirst();
+    }
+
+    private void ledgerEvidenceEvent(Actor actor, long entityId, long assetId, long evidenceId,
+                                    String eventType, String description, Instant occurredAt) {
+        jdbc.update("""
+                INSERT INTO assets_history (entity_id, asset_id, record_type, record_id, event_type,
+                    description, actor_id, occurred_at)
+                VALUES (?, ?, 'LEDGER_POSTING', ?, ?, ?, ?, ?)
+                """, entityId, assetId, evidenceId, eventType, text(description, 300, "History description"),
+                actor.id(), offset(occurredAt));
+        platform.recordAuditEvent(actor, "Assets " + eventType + " evidence " + evidenceId
+                + " for asset " + assetId + " in entity " + entityId + ".");
     }
 
     private Asset requireAsset(long entityId, long assetId) {

@@ -14,7 +14,7 @@ import java.math.BigDecimal;
  * @param approvedImpairments sum of accepted non-posting impairment previews
  * @param estimatedCarryingValue acquisition cost less accepted depreciation and impairment
  * @param currency legal entity functional currency
- * @param ledgerStatus explicit non-posted state
+ * @param ledgerStatus PREVIEW_ONLY because aggregate register values are estimates, not evidence states
  */
 public record AssetCostCenterSummary(Long costCenterId, long registeredAssets, long draftAssets,
                                      long inServiceAssets, BigDecimal acquisitionCost,

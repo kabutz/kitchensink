@@ -9,7 +9,7 @@
   <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
   <div th:replace="~{platform/fragments/components :: pageHeader('Asset register', 'Fictional Catalog-linked equipment and non-posting previews', 'Operations')}"></div>
   <div class="alert alert-warning" role="note">
-    REGISTER / PREVIEW ONLY. Fixed-asset account roles and Workflow posting ownership are not approved. No acquisition, depreciation, impairment, transfer or disposal journal is posted; register values are not a ledger reconciliation.
+    REGISTER / CAPITALIZATION EVIDENCE ONLY. Assets records evidence for an already-posted capitalization reclassification journal; it never creates or reverses Accounting journals. Depreciation, impairment and disposal remain non-posting previews, and register values are not a ledger reconciliation.
   </div>
 
   <div th:if="${!canManage}" class="ks-panel">
@@ -19,7 +19,7 @@
 
   <div th:if="${canManage}">
     <section class="ks-panel mb-4" aria-labelledby="register-summary-title">
-      <div class="ks-panel-heading"><div><h2 id="register-summary-title">Register-only summary</h2><p>All amounts use the legal entity's functional currency and remain NOT_POSTED.</p></div></div>
+      <div class="ks-panel-heading"><div><h2 id="register-summary-title">Register-only summary</h2><p>Amounts use the legal entity's functional currency; these register estimates are not ledger balances.</p></div></div>
       <dl class="row mb-0">
         <dt class="col-sm-3">Acquisition cost</dt><dd class="col-sm-3" th:text="${summary.currency() + ' ' + #numbers.formatDecimal(summary.acquisitionCost(), 1, 2)}">Cost</dd>
         <dt class="col-sm-3">Accumulated depreciation</dt><dd class="col-sm-3" th:text="${summary.currency() + ' ' + #numbers.formatDecimal(summary.accumulatedDepreciation(), 1, 2)}">Depreciation</dd>
@@ -32,10 +32,10 @@
     </section>
 
     <section class="ks-panel mb-4" aria-labelledby="cost-center-report-title">
-      <div class="ks-panel-heading"><div><h2 id="cost-center-report-title">Current register by cost center</h2><p>Non-disposed asset estimates by current assignment; drafts are included and counted separately. Values remain NOT_POSTED and are not a ledger reconciliation.</p></div></div>
+      <div class="ks-panel-heading"><div><h2 id="cost-center-report-title">Current register by cost center</h2><p>Non-disposed asset estimates by current assignment; drafts are included and counted separately. Values are not a ledger reconciliation.</p></div></div>
       <div class="table-responsive">
         <table class="table table-sm align-middle">
-          <thead><tr><th scope="col">Current cost center</th><th scope="col" class="text-end">Registered</th><th scope="col" class="text-end">Draft</th><th scope="col" class="text-end">In service</th><th scope="col" class="text-end">Acquisition cost</th><th scope="col" class="text-end">Depreciation</th><th scope="col" class="text-end">Impairment</th><th scope="col" class="text-end">Estimated carrying value</th><th scope="col">Ledger state</th></tr></thead>
+          <thead><tr><th scope="col">Current cost center</th><th scope="col" class="text-end">Registered</th><th scope="col" class="text-end">Draft</th><th scope="col" class="text-end">In service</th><th scope="col" class="text-end">Acquisition cost</th><th scope="col" class="text-end">Depreciation</th><th scope="col" class="text-end">Impairment</th><th scope="col" class="text-end">Estimated carrying value</th><th scope="col">Estimate state</th></tr></thead>
           <tbody>
             <tr th:each="row : ${costCenterReport}">
               <th scope="row" th:text="${row.costCenterId() == null ? 'Unassigned' : costCenterLabels.getOrDefault(row.costCenterId(), 'Cost center ' + row.costCenterId())}">Cost center</th>
@@ -46,7 +46,7 @@
               <td class="text-end" th:text="${row.currency() + ' ' + #numbers.formatDecimal(row.accumulatedDepreciation(), 1, 2)}">Depreciation</td>
               <td class="text-end" th:text="${row.currency() + ' ' + #numbers.formatDecimal(row.approvedImpairments(), 1, 2)}">Impairment</td>
               <td class="text-end" th:text="${row.currency() + ' ' + #numbers.formatDecimal(row.estimatedCarryingValue(), 1, 2)}">Carrying value</td>
-              <td th:text="${row.ledgerStatus()}">NOT_POSTED</td>
+              <td th:text="${row.ledgerStatus()}">PREVIEW_ONLY</td>
             </tr>
             <tr th:if="${#lists.isEmpty(costCenterReport)}"><td colspan="9" class="text-secondary">No non-disposed assets are registered for this entity.</td></tr>
           </tbody>
@@ -89,7 +89,7 @@
     </section>
 
     <section class="ks-panel mb-4" aria-labelledby="asset-list-title">
-      <div class="ks-panel-heading"><div><h2 id="asset-list-title">Assets</h2><p>Operational lifecycle and ledger posting status are separate; every row remains NOT_POSTED.</p></div></div>
+      <div class="ks-panel-heading"><div><h2 id="asset-list-title">Assets</h2><p>Operational lifecycle and capitalization evidence are separate; per-asset ledger state is evidence-derived, while register estimates are PREVIEW_ONLY.</p></div></div>
       <form method="get" th:action="@{/assets}" class="row g-2 mb-3" aria-label="Filter assets">
         <div class="col-md-7"><label class="form-label" for="asset-search">Search reference, SKU or serial</label><input class="form-control" id="asset-search" name="q" th:value="${query}" maxlength="100"></div>
         <div class="col-md-3"><label class="form-label" for="asset-status">Asset status</label><select class="form-select" id="asset-status" name="status"><option value="" th:selected="${statusFilter == null}">All statuses</option><option th:each="statusOption : ${assetStatuses}" th:value="${statusOption}" th:text="${statusOption}" th:selected="${statusOption == statusFilter}"></option></select></div>
