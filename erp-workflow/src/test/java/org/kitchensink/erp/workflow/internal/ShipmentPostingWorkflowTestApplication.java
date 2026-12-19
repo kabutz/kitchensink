@@ -3,6 +3,7 @@
 package org.kitchensink.erp.workflow.internal;
 
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.assets.config.AssetsConfiguration;
 import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
@@ -34,6 +35,7 @@ import org.springframework.context.annotation.Import;
          QuotationConfiguration.class, ReceivablesConfiguration.class, SalesConfiguration.class,
          ServiceConfiguration.class, SubscriptionConfiguration.class, TreasuryConfiguration.class,
          ProjectsConfiguration.class, WorkflowConfiguration.class,
+        AssetsConfiguration.class,
         ManufacturingConfiguration.class, WorkforceConfiguration.class})
 public class ShipmentPostingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */

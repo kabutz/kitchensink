@@ -4,6 +4,7 @@ package org.kitchensink.erp.workflow.config;
 
 import java.time.Clock;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
@@ -19,6 +20,7 @@ import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
@@ -27,6 +29,7 @@ import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
@@ -176,6 +179,22 @@ public class WorkflowConfiguration {
             JdbcTemplate jdbc, PlatformService platform, ServiceTicketService tickets, WorkforceService workforce,
             ServiceTicketTransitionGuard guard) {
         return new ServiceAppointmentWorkflowServiceImpl(jdbc, platform, tickets, workforce, guard,
+                Clock.systemUTC());
+    }
+
+    /** Creates the fixed-asset capitalization coordinator for verified Payables expense lines.
+     * @param jdbc transaction-aware JDBC access for the entity lock and Workflow-owned capacity/posting rows
+     * @param platform entity authorization, functional currency and audit trail
+     * @param payables owner of the source invoice and its single AP/tax posting
+     * @param accounting sole journal writer and owner of account-role mappings
+     * @param assets owner of the asset register and its ledger-posting evidence
+     * @return public fixed-asset posting operations
+     */
+    @Bean
+    public FixedAssetPostingWorkflowService fixedAssetPostingWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, PayablesService payables, AccountingService accounting,
+            AssetService assets) {
+        return new FixedAssetPostingWorkflowServiceImpl(jdbc, platform, payables, accounting, assets,
                 Clock.systemUTC());
     }
 }

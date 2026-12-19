@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.assets.config.AssetsConfiguration;
 import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
@@ -39,6 +40,7 @@ import org.mockito.Mockito;
         PricingConfiguration.class, ProcurementConfiguration.class, ReceivablesConfiguration.class,
         ServiceConfiguration.class, SubscriptionConfiguration.class, TreasuryConfiguration.class,
         ProjectsConfiguration.class, WorkflowConfiguration.class,
+        AssetsConfiguration.class,
         ManufacturingConfiguration.class, WorkforceConfiguration.class})
 public class ServiceBillingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */

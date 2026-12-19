@@ -30,7 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory, assets |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
@@ -56,7 +56,10 @@ feature modules use public APIs and keep their own persistence. Procurement's
 Inventory dependency remains reserved for future Workflow procurement
 integration; its receipts and returns do not currently create stock movements.
 Workflow's current slices coordinate shipment stock-cost posting, Service
-billing, and approved Workforce payroll and reimbursement posting.
+billing, approved Workforce payroll and reimbursement posting, and fixed-asset
+capitalization of verified Payables expense lines through the public Payables,
+Accounting and Assets APIs (Workflow depends on Assets; Assets never depends on
+Workflow).
 Quotations' Inventory
 dependency is likewise reserved for future orchestration; quote acceptance
 does not reserve stock. Inventory owns physical quantities and cost layers.

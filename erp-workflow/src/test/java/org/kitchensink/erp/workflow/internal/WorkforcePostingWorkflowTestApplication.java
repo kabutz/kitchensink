@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.assets.config.AssetsConfiguration;
 import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
@@ -39,6 +40,7 @@ import org.springframework.context.annotation.Primary;
         ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class,
         ProcurementConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
         SubscriptionConfiguration.class, ProjectsConfiguration.class, WorkflowConfiguration.class,
+        AssetsConfiguration.class,
         ManufacturingConfiguration.class})
 public class WorkforcePostingWorkflowTestApplication {
     /** Creates the integration-test application configuration. */
