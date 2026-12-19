@@ -18,6 +18,32 @@ and [after snapshot](reconciliation/2026-12-16-qa-role-after.json). Separately
 supplied Docker v7 host migration/Projects v2 role-option verification remain
 owner checks where not already completed.
 
+## Reconciliation closeout — 2026-12-19
+
+Integrated source: `origin/master` `3373479436853a31ce399a8419ba8ea29c1656fa`.
+See the [verified closeout record](reconciliation/2026-12-19-closeout.json)
+and the [reconciliation audit](reconciliation-audit.md#closeout--2026-12-19).
+
+- Closed completed review assignments #913 (Logistics ACCEPT, technical proposal
+  only), #939 (Finance REVISE) and #940 (Core REVISE). Their decision evidence
+  remains linked; none of these closures approves policy or proposal corrections.
+- Removed #913 from #209's native blockers after verifying its completed review.
+  Also removed the extra #742 edge: it is a separate finished-receipt/WIP slice,
+  explicitly outside #209's bounded shipment-COGS scope. #209 remains open and
+  `status:blocked`; #896/#897/#914/#923–#925 remain as unresolved gates.
+- #899/#923/#924/#927 were already closed. #801 remains open in review with its
+  correction PR #954 awaiting fresh exact-blob review. Preserve #896's closed
+  state and author-recovery conflict for Logistics/dispatcher coordination.
+- PR #943 merged as `3373479436853a31ce399a8419ba8ea29c1656fa` and closes #927.
+  It documents Inventory retry identity and adds a restart regression only; it
+  does not implement receipt valuation or cost posting. PR-reported checks:
+  66 focused tests, package/Javadoc, licensing and diff checks passed.
+- Latest integrated queue snapshot (2026-12-19T21:42:51Z): Core 0, UI 0, QA 0,
+  Finance 0, Logistics 0, Manufacturing 0, Operations 0, Integration 8 ready.
+  No new issue was released by this pass. Agent activity advanced during the
+  reconciliation, so the earlier 14-ready / five-active / four-review baseline
+  is superseded; current claims were read back and left unchanged.
+
 ## Current refresh — 2026-12-16
 
 The current queues and review gates supersede the historical publication tables
