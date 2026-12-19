@@ -35,6 +35,7 @@ import java.util.Objects;
  * @param businessHoursCalendar evidenced calendar snapshot
  * @param slaEvidenceReference source agreement reference
  * @param history append-only state and work-note events
+ * @param skillSnapshot immutable classification and skill requirements at opening
  */
 public record ServiceTicket(long id, long entityId, String reference, long assetId,
                             long customerAccountId, String customerReference, String customerName,
@@ -45,7 +46,8 @@ public record ServiceTicket(long id, long entityId, String reference, long asset
                             ServiceTicketState state, WarrantyCoverageResult warrantyCoverage,
                             String warrantyEvidenceReference, ServiceSlaPolicy slaPolicy,
                             BusinessHoursCalendar businessHoursCalendar,
-                            String slaEvidenceReference, List<ServiceTicketHistoryEntry> history) {
+                            String slaEvidenceReference, List<ServiceTicketHistoryEntry> history,
+                            ServiceTicketSkillSnapshot skillSnapshot) {
     /** Copies history and validates all required source and policy snapshots. */
     public ServiceTicket {
         Objects.requireNonNull(reference, "reference");
@@ -67,6 +69,7 @@ public record ServiceTicket(long id, long entityId, String reference, long asset
         Objects.requireNonNull(businessHoursCalendar, "businessHoursCalendar");
         Objects.requireNonNull(slaEvidenceReference, "slaEvidenceReference");
         Objects.requireNonNull(history, "history");
+        Objects.requireNonNull(skillSnapshot, "skillSnapshot");
         history = List.copyOf(history);
         if (id < 1 || entityId < 1 || assetId < 1 || customerAccountId < 1 || skuId < 1
                 || sourceSalesOrderId < 1 || sourceShipmentId < 1 || reference.isBlank()

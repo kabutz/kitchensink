@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -26,6 +27,8 @@ import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.ServiceSlaCalculator;
 import org.kitchensink.erp.service.api.ServiceSlaEvaluation;
 import org.kitchensink.erp.service.api.ServiceSlaPolicy;
+import org.kitchensink.erp.service.api.ServiceSkillMappingRevision;
+import org.kitchensink.erp.service.api.ServiceSkillMappingService;
 import org.kitchensink.erp.service.api.ServiceTicket;
 import org.kitchensink.erp.service.api.ServiceTicketCommand;
 import org.kitchensink.erp.service.api.ServiceTicketHistoryEntry;
@@ -33,6 +36,9 @@ import org.kitchensink.erp.service.api.ServiceTicketLifecycle;
 import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
 import org.kitchensink.erp.service.api.ServiceTicketPage;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketSkillRequirement;
+import org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot;
+import org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot.MappingStatus;
 import org.kitchensink.erp.service.api.ServiceTicketSlaStatus;
 import org.kitchensink.erp.service.api.ServiceTicketState;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
@@ -74,6 +80,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final InstalledAssetService installedAssets;
+    private final ServiceSkillMappingService skillMappings;
     private final ServiceEntityWriteLock entityWriteLock;
     private final Clock clock;
     private final ServiceTicketLifecycle lifecycle = new ServiceTicketLifecycle();
@@ -82,10 +89,12 @@ public class JdbcServiceTicketService implements ServiceTicketService {
 
     /** Creates the adapter using Service APIs and an injected clock. */
     public JdbcServiceTicketService(JdbcTemplate jdbc, PlatformService platform, InstalledAssetService installedAssets,
-                                    ServiceEntityWriteLock entityWriteLock, Clock clock) {
+                                    ServiceSkillMappingService skillMappings, ServiceEntityWriteLock entityWriteLock,
+                                    Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.platform = Objects.requireNonNull(platform, "platform");
         this.installedAssets = Objects.requireNonNull(installedAssets, "installedAssets");
+        this.skillMappings = Objects.requireNonNull(skillMappings, "skillMappings");
         this.entityWriteLock = Objects.requireNonNull(entityWriteLock, "entityWriteLock");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
@@ -108,6 +117,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
             return ticket;
         }
 
+        ServiceTicketSkillSnapshot skillSnapshot = resolveSkillSnapshot(actor, entityId, request.issueCode());
         InstalledAsset asset = installedAssets.installedAsset(actor, entityId, request.assetId());
         Instant openedAt = clock.instant();
         LocalDate openedOn = openedAt.atZone(request.businessHoursCalendar().zoneId()).toLocalDate();
@@ -116,6 +126,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
                 openedOn, request.issueCode());
         WarrantyCoverageResult coverage = warranty.evaluate(asset.snapshot(), coverageRequest);
         long ticketId = insertTicket(entityId, request, asset, openedAt, openedOn, coverage);
+        insertSkillSnapshot(entityId, ticketId, skillSnapshot);
         insertCalendar(entityId, ticketId, request.businessHoursCalendar());
         insertEvent(entityId, ticketId, 1, request.requestKey(), "OPENED", null, ServiceTicketState.OPEN,
                 "Ticket opened", actor.id(), openedAt);
@@ -377,6 +388,56 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         return generatedId.longValue();
     }
 
+    /** Resolves the active classification for a new ticket without changing later ticket snapshots. */
+    private ServiceTicketSkillSnapshot resolveSkillSnapshot(Actor actor, long entityId, String issueCode) {
+        Optional<ServiceSkillMappingRevision> active = skillMappings.activeRevision(actor, entityId);
+        if (active.isEmpty()) {
+            return unresolvedSkillSnapshot();
+        }
+        return active.get().entries().stream().filter(entry -> entry.issueCode().equals(issueCode)).findFirst()
+                .map(entry -> new ServiceTicketSkillSnapshot(MappingStatus.RESOLVED, active.get().revision(),
+                        entry.requirements()))
+                .orElseGet(JdbcServiceTicketService::unresolvedSkillSnapshot);
+    }
+
+    /** Persists the immutable classification captured for a newly created ticket. */
+    private void insertSkillSnapshot(long entityId, long ticketId, ServiceTicketSkillSnapshot snapshot) {
+        jdbc.update("INSERT INTO service_ticket_skill_snapshot"
+                        + " (entity_id, ticket_id, mapping_status, mapping_revision) VALUES (?, ?, ?, ?)",
+                entityId, ticketId, snapshot.mappingStatus().name(), snapshot.mappingRevision());
+        for (int index = 0; index < snapshot.requirements().size(); index++) {
+            ServiceTicketSkillRequirement requirement = snapshot.requirements().get(index);
+            jdbc.update("INSERT INTO service_ticket_skill_snapshot_requirement"
+                            + " (entity_id, ticket_id, requirement_number, skill_reference,"
+                            + " minimum_illustrative_level) VALUES (?, ?, ?, ?, ?)",
+                    entityId, ticketId, index + 1, requirement.skillReference(), requirement.minimumIllustrativeLevel());
+        }
+    }
+
+    /** Reads the persisted classification snapshot, treating a missing legacy row as unresolved. */
+    private ServiceTicketSkillSnapshot loadSkillSnapshot(long entityId, long ticketId) {
+        List<SkillSnapshotHeader> headers = jdbc.query("SELECT mapping_status, mapping_revision"
+                        + " FROM service_ticket_skill_snapshot WHERE entity_id = ? AND ticket_id = ?",
+                (resultSet, row) -> new SkillSnapshotHeader(MappingStatus.valueOf(
+                        resultSet.getString("mapping_status")), resultSet.getString("mapping_revision")),
+                entityId, ticketId);
+        if (headers.isEmpty()) {
+            return unresolvedSkillSnapshot();
+        }
+        SkillSnapshotHeader header = headers.getFirst();
+        List<ServiceTicketSkillRequirement> requirements = jdbc.query("SELECT skill_reference,"
+                        + " minimum_illustrative_level FROM service_ticket_skill_snapshot_requirement"
+                        + " WHERE entity_id = ? AND ticket_id = ? ORDER BY requirement_number",
+                (resultSet, row) -> new ServiceTicketSkillRequirement(resultSet.getString("skill_reference"),
+                        resultSet.getString("minimum_illustrative_level")), entityId, ticketId);
+        return new ServiceTicketSkillSnapshot(header.mappingStatus(), header.mappingRevision(), requirements);
+    }
+
+    /** Creates the explicit no-mapping state used for legacy and unmatched issue codes. */
+    private static ServiceTicketSkillSnapshot unresolvedSkillSnapshot() {
+        return new ServiceTicketSkillSnapshot(MappingStatus.UNRESOLVED, null, List.of());
+    }
+
     private void insertCalendar(long entityId, long ticketId, BusinessHoursCalendar calendar) {
         calendar.workingDays().stream().sorted().forEach(day -> jdbc.update("INSERT INTO service_ticket_working_day"
                         + " (entity_id, ticket_id, day_of_week) VALUES (?, ?, ?)", entityId, ticketId, day.name()));
@@ -450,7 +511,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
                 header.sourceSalesOrderReference(), header.sourceShipmentId(), header.sourceShipmentReference(),
                 header.issueCode(), header.description(), header.openedAt(), header.openedOn(), header.state(),
                 coverage, header.warrantyEvidenceReference(), policy(header), calendar,
-                header.slaEvidenceReference(), history);
+                header.slaEvidenceReference(), history, loadSkillSnapshot(entityId, ticketId));
     }
 
     private BusinessHoursCalendar loadCalendar(long entityId, long ticketId, TicketHeader header) {
@@ -490,6 +551,8 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     private record TicketEvent(int eventNumber, String requestKey, String eventType,
                                ServiceTicketState fromState, ServiceTicketState toState,
                                String detail, String actorId, Instant occurredAt) {}
+
+    private record SkillSnapshotHeader(MappingStatus mappingStatus, String mappingRevision) {}
 
     private record TicketHeader(long entityId, long id, String requestKey, long assetId,
                                 long customerAccountId, String customerReference, String customerName,
