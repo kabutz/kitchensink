@@ -19,6 +19,9 @@ import org.kitchensink.erp.assets.api.AssetLedgerPosting;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingEventType;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingRequest;
 import org.kitchensink.erp.assets.api.AssetService;
+import org.kitchensink.erp.assets.api.AssetPostingSource;
+import org.kitchensink.erp.assets.api.AssetPostingSourceStatus;
+import org.kitchensink.erp.assets.api.AssetPostingSourceType;
 import org.kitchensink.erp.assets.api.AssetStatus;
 import org.kitchensink.erp.assets.api.AssetTransfer;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -30,6 +33,7 @@ import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.workflow.api.FixedAssetChargeResult;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingResult;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -198,6 +202,125 @@ public class FixedAssetPostingWorkflowServiceImpl implements FixedAssetPostingWo
         }
         return result;
     }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public FixedAssetChargeResult postDepreciation(Actor actor, long entityId, long assetId,
+                                                   long depreciationPreviewId) {
+        return postCharge(actor, entityId, assetId, depreciationPreviewId, AssetPostingSourceType.DEPRECIATION);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public FixedAssetChargeResult postImpairment(Actor actor, long entityId, long assetId,
+                                                 long impairmentPreviewId) {
+        return postCharge(actor, entityId, assetId, impairmentPreviewId, AssetPostingSourceType.IMPAIRMENT);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    public FixedAssetChargeResult charge(Actor actor, long entityId, long chargeId) {
+        requireAdministrator(actor);
+        requirePositive(entityId, "Legal entity");
+        requirePositive(chargeId, "Fixed-asset charge");
+        platform.legalEntity(actor, entityId);
+        FixedAssetChargeResult result = storedCharge("c.entity_id = ? AND c.id = ?", entityId, chargeId);
+        if (result == null) {
+            throw new IllegalArgumentException("Fixed-asset charge does not exist in the selected legal entity.");
+        }
+        return result;
+    }
+
+    /**
+     * Posts an approved depreciation or impairment preview. Lock order: the shared {@code legal_entity} row (the same
+     * first lock as capitalization), then inside the owners Accounting and the Assets row lock. The preview amount and
+     * date come from {@code AssetService.postingSource} and are never recalculated.
+     */
+    private FixedAssetChargeResult postCharge(Actor actor, long entityId, long assetId, long previewId,
+                                              AssetPostingSourceType type) {
+        requireAdministrator(actor);
+        requirePositive(entityId, "Legal entity");
+        requirePositive(assetId, "Asset");
+        requirePositive(previewId, "Preview");
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        jdbc.queryForObject("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE", Long.class, entityId);
+
+        FixedAssetChargeResult prior = storedCharge("c.entity_id = ? AND c.event_type = ? AND c.preview_id = ?",
+                entityId, type.name(), previewId);
+        if (prior != null) {
+            if (prior.assetId() != assetId) {
+                throw new IllegalArgumentException("The preview was already posted for a different asset.");
+            }
+            return prior;
+        }
+        AssetPostingSource source = assets.postingSource(actor, entityId, assetId, type, previewId);
+        if (source.entityId() != entityId || source.assetId() != assetId || source.eventId() != previewId
+                || source.status() != AssetPostingSourceStatus.APPROVED_PREVIEW) {
+            throw new IllegalArgumentException("The approved preview does not match the selected entity and asset.");
+        }
+        if (!entity.currency().equals(source.currency())) {
+            throw new IllegalArgumentException("Asset currency must equal the entity functional currency.");
+        }
+        BigDecimal amount = source.amount();
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("The approved preview has no positive charge to post.");
+        }
+        if (storedCharge("c.entity_id = ? AND c.source_type = ? AND c.source_reference = ?", entityId,
+                source.accountingSourceType(), source.accountingSourceReference()) != null) {
+            throw new IllegalArgumentException("A different approved preview was already posted for "
+                    + source.accountingSourceReference() + ".");
+        }
+        boolean depreciation = type == AssetPostingSourceType.DEPRECIATION;
+        AccountingAccount expense = accounting.requireMappedAccount(actor, entityId,
+                depreciation ? AccountRole.DEPRECIATION_EXPENSE : AccountRole.IMPAIRMENT_LOSS);
+        AccountingAccount contra = accounting.requireMappedAccount(actor, entityId,
+                depreciation ? AccountRole.ACCUMULATED_DEPRECIATION : AccountRole.ACCUMULATED_IMPAIRMENT);
+
+        long chargeId = jdbc.queryForObject("SELECT NEXT VALUE FOR workflow_fa_charge_seq", Long.class);
+        String journalReference = (depreciation ? "FAD" : "FAI") + Long.toString(chargeId, 36).toUpperCase(Locale.ROOT);
+        String label = depreciation ? "depreciation" : "impairment";
+        String memo = "Asset " + source.acquisitionReference() + " " + label + " " + source.accountingSourceReference();
+        long journalId = accounting.postBalanced(actor, entityId, journalReference, source.accountingSourceType(),
+                source.accountingSourceReference(), source.effectiveOn(), "Fixed-asset " + label + " for asset "
+                        + assetId + " from approved preview " + previewId,
+                List.of(new JournalLineRequest(expense.id(), amount, BigDecimal.ZERO, source.costCenterId(), memo),
+                        new JournalLineRequest(contra.id(), BigDecimal.ZERO, amount, source.costCenterId(), memo)));
+
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(actor, entityId, assetId,
+                new AssetLedgerPostingRequest(AssetLedgerPostingEventType.valueOf(type.name()),
+                        source.accountingSourceType(), source.accountingSourceReference(), chargeId, journalId));
+        if (evidence.entityId() != entityId || evidence.assetId() != assetId
+                || evidence.workflowPostingId() != chargeId || evidence.journalId() != journalId
+                || evidence.eventAmount().compareTo(amount) != 0) {
+            throw new IllegalStateException("Assets evidence does not match the " + label + " charge.");
+        }
+        jdbc.update("INSERT INTO workflow_fa_charge (id, entity_id, asset_id, event_type, preview_id, amount, currency, "
+                        + "posting_date, source_type, source_reference, journal_id, journal_reference, "
+                        + "asset_evidence_id, recorded_by, recorded_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                chargeId, entityId, assetId, type.name(), previewId, amount, entity.currency(), source.effectiveOn(),
+                source.accountingSourceType(), source.accountingSourceReference(), journalId, journalReference,
+                evidence.id(), actor.id(), Timestamp.from(clock.instant()));
+        platform.recordAuditEvent(actor, "Workflow posted " + label + " of " + amount.toPlainString() + " "
+                + entity.currency() + " for asset " + source.acquisitionReference() + " from approved preview "
+                + previewId + " with journal " + journalId + ".");
+        return storedCharge("c.entity_id = ? AND c.id = ?", entityId, chargeId);
+    }
+
+    private FixedAssetChargeResult storedCharge(String where, Object... args) {
+        return jdbc.query("SELECT * FROM workflow_fa_charge c WHERE " + where, CHARGE_ROW, args).stream()
+                .findFirst().orElse(null);
+    }
+
+    private static final RowMapper<FixedAssetChargeResult> CHARGE_ROW = (rs, row) -> new FixedAssetChargeResult(
+            rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"), rs.getString("event_type"),
+            rs.getLong("preview_id"), rs.getBigDecimal("amount"), rs.getString("currency"),
+            rs.getObject("posting_date", LocalDate.class), rs.getString("source_type"),
+            rs.getString("source_reference"), rs.getLong("journal_id"), rs.getString("journal_reference"),
+            rs.getLong("asset_evidence_id"), rs.getString("recorded_by"), rs.getTimestamp("recorded_at").toInstant());
 
     private BigDecimal lockLineCapacity(long entityId, long invoiceId, int lineNumber) {
         String select = "SELECT allocated_amount FROM workflow_fa_line_capacity "
