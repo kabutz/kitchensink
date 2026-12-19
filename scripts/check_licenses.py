@@ -25,6 +25,10 @@ EXCEPTIONS = {
     "scripts/BOOTSTRAP-LICENSE.txt": "Bootstrap MIT license text.",
     "mvnw": "Apache-licensed Maven Wrapper script.",
     "mvnw.cmd": "Apache-licensed Maven Wrapper script.",
+    "erp-platform/src/main/resources/static/kitchensink/fonts/inter-latin-variable.woff2":
+        "Inter font subset under OFL-1.1; see REUSE.toml and THIRD-PARTY-NOTICES.md.",
+    "erp-platform/src/main/resources/static/kitchensink/fonts/inter-latin-ext-variable.woff2":
+        "Inter font subset under OFL-1.1; see REUSE.toml and THIRD-PARTY-NOTICES.md.",
 }
 THIRD_PARTY_TEXTS = {
     "third-party/licenses/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
@@ -35,6 +39,7 @@ THIRD_PARTY_TEXTS = {
     "third-party/licenses/H2-2.5.252-CompressLZF-NOTICE.txt": "a3b99f87a3547ad6fe9ec0b8e3d88904687e99aabfd5ffed8958fbef5c03dbe0",
     "third-party/licenses/H2-2.5.252-LICENSE.html": "c8924a26500183c3015079c93e1f40f48d05f0b09da40257c558f25c40894e13",
     "third-party/licenses/LGPL-2.1-only.txt": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+    "third-party/licenses/Inter-4.1-OFL-1.1.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
     "third-party/licenses/Logback-1.6.6-LICENSE.txt": "9224b901579a551596e2a6f0b3488ce833f557bd1c83179858081a0f16a19209",
     "third-party/licenses/Micrometer-1.18.0-InternalLogger-NOTICE.txt": "5186261bd2c0f66d7587bba52041e6e27cfaa60d130abae8687048e8f5551177",
     "third-party/licenses/MPL-2.0.txt": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",

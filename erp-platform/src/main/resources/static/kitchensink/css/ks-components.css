@@ -75,10 +75,10 @@
 .ks-metric-card,
 .ks-panel {
   min-width: 0;
-  background: linear-gradient(150deg, var(--ks-surface-raised), var(--ks-surface));
+  background: linear-gradient(160deg, var(--ks-surface-raised), rgb(17 24 39 / 70%));
   border: 1px solid var(--ks-border);
   border-radius: var(--ks-radius-lg);
-  box-shadow: 0 8px 26px rgb(0 0 0 / 12%);
+  box-shadow: var(--ks-edge-light), var(--ks-shadow);
 }
 
 .ks-metric-card {
@@ -91,21 +91,22 @@
   padding: 1rem;
 }
 
-.ks-metric-card::before {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 3px;
-  height: 100%;
-  background: var(--ks-primary);
-  content: "";
+/* KPI card: the tone tints the card and identifies the metric; it is not a status (spec 30, 4.3/4.4). */
+.ks-metric-card {
+  --ks-card-tone: var(--ks-tone-teal);
+  background:
+    radial-gradient(circle at 0% 0%, rgb(var(--ks-card-tone) / 26%), rgb(var(--ks-card-tone) / 7%) 70%),
+    var(--ks-surface);
+  border-color: rgb(var(--ks-card-tone) / 38%);
 }
 
-.ks-metric-teal::before { background: var(--ks-primary); }
-.ks-metric-blue::before { background: var(--ks-blue); }
-.ks-metric-amber::before { background: var(--ks-warning); }
-.ks-metric-red::before { background: var(--ks-danger); }
-.ks-metric-purple::before { background: var(--ks-purple); }
+.ks-metric-teal { --ks-card-tone: var(--ks-tone-teal); }
+.ks-metric-blue { --ks-card-tone: var(--ks-tone-blue); }
+.ks-metric-green { --ks-card-tone: var(--ks-tone-green); }
+.ks-metric-amber { --ks-card-tone: var(--ks-tone-amber); }
+.ks-metric-red { --ks-card-tone: var(--ks-tone-red); }
+.ks-metric-purple { --ks-card-tone: var(--ks-tone-purple); }
+.ks-metric-neutral { --ks-card-tone: var(--ks-tone-neutral); }
 
 .ks-metric-title {
   margin: 0 0 0.5rem;
@@ -126,7 +127,7 @@
 
 .ks-metric-description {
   margin: 0.35rem 0 0;
-  color: var(--ks-muted);
+  color: var(--ks-caption);
   font-size: 0.74rem;
   line-height: 1.35;
 }
@@ -154,6 +155,12 @@
   max-width: 760px;
 }
 
+@media (min-width: 992px) {
+  .ks-dashboard-hero-copy {
+    max-width: 52%;
+  }
+}
+
 .ks-dashboard-hero-copy > p:not(.ks-eyebrow) {
   margin: 0.5rem 0 0;
   color: #c4ccd8;
@@ -169,19 +176,28 @@
 }
 
 .ks-dashboard-art {
-  display: flex;
-  width: 190px;
-  min-width: 150px;
-  align-items: center;
-  justify-content: center;
-  align-self: stretch;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 52%;
+  pointer-events: none;
 }
 
 .ks-dashboard-art img {
-  width: min(100%, 150px);
-  height: auto;
-  max-height: 140px;
-  object-fit: contain;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 55%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 55%);
+}
+
+@media (max-width: 991.98px) {
+  .ks-dashboard-art {
+    display: none;
+  }
 }
 
 .ks-dashboard-layout {
@@ -310,23 +326,35 @@
   flex: 0 0 20px;
 }
 
+/* Sprite symbols carry geometry only; without stroke styling they render as black fills on navy. */
+.ks-module-links svg,
+.ks-icon {
+  fill: none;
+  stroke: var(--ks-teal-text);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
 .ks-status-badge {
+  --ks-pill-tone: var(--ks-tone-neutral);
   display: inline-flex;
   min-height: 22px;
   align-items: center;
   padding: 0.12rem 0.55rem;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  font-size: 0.73rem;
-  font-weight: 650;
+  background: rgb(var(--ks-pill-tone) / 16%);
+  border: 1px solid rgb(var(--ks-pill-tone) / 50%);
+  border-radius: var(--ks-radius-sm);
+  font-size: 0.75rem;
+  font-weight: 600;
   line-height: 1.25;
 }
 
-.ks-status-success { color: #8af0ac; background: rgb(34 197 94 / 12%); }
-.ks-status-warning { color: #ffd27b; background: rgb(245 158 11 / 12%); }
-.ks-status-danger { color: #ff9a9a; background: rgb(239 68 68 / 12%); }
-.ks-status-info { color: #8bd1ff; background: rgb(59 167 255 / 12%); }
-.ks-status-neutral { color: #c3ccd8; background: rgb(156 163 175 / 10%); }
+.ks-status-success { --ks-pill-tone: var(--ks-tone-green); color: var(--ks-green-text); }
+.ks-status-warning { --ks-pill-tone: var(--ks-tone-amber); color: var(--ks-amber-text); }
+.ks-status-danger { --ks-pill-tone: var(--ks-tone-red); color: var(--ks-red-text); }
+.ks-status-info { --ks-pill-tone: var(--ks-tone-blue); color: var(--ks-blue-text); }
+.ks-status-neutral { --ks-pill-tone: var(--ks-tone-neutral); color: var(--ks-neutral-text); }
 
 .ks-empty-state {
   display: flex;
@@ -339,8 +367,9 @@
 }
 
 .ks-empty-state img {
+  width: 96px;
+  height: auto;
   margin-bottom: 0.6rem;
-  opacity: 0.9;
 }
 
 .ks-empty-state h3 {
@@ -484,7 +513,7 @@
 }
 
 .ks-brand-lockup img {
-  width: min(112px, 25vw);
+  width: min(224px, 40vw);
   height: auto;
 }
 
@@ -604,4 +633,92 @@
     width: 100%;
     justify-content: space-between;
   }
+}
+
+/* Gallery: design-token, type-scale and surface examples (all labeled as examples). */
+.ks-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.ks-swatch {
+  display: flex;
+  min-height: 84px;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0.6rem;
+  background: var(--swatch);
+  border: 1px solid var(--ks-border-control);
+  border-radius: var(--ks-radius);
+  color: var(--swatch-ink, var(--ks-text));
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.ks-swatch code {
+  color: inherit;
+  font-size: 0.72rem;
+}
+
+.ks-type-scale {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.ks-type-scale > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--ks-border);
+}
+
+.ks-type-scale dt {
+  min-width: 11rem;
+  color: var(--ks-caption);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.ks-type-scale dd {
+  margin: 0;
+}
+
+.ks-surface-sample {
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--ks-border);
+  border-radius: var(--ks-radius-lg);
+  font-size: 0.8125rem;
+}
+
+.ks-surface-sidebar {
+  background: linear-gradient(180deg, #131d2e, #0d1523);
+}
+
+.ks-surface-topbar {
+  background: rgb(11 18 32 / 92%);
+}
+
+.ks-icon-sample {
+  display: inline-grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  background: rgb(var(--ks-tone-teal) / 16%);
+  border: 1px solid rgb(var(--ks-tone-teal) / 38%);
+  border-radius: var(--ks-radius);
+}
+
+.ks-icon-sample svg {
+  width: 26px;
+  height: 26px;
 }
