@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +42,10 @@ import org.kitchensink.erp.manufacturing.api.BomRevisionRequest;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueRunRequest;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
+import org.kitchensink.erp.manufacturing.api.CostKind;
+import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
+import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
+import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueSnapshot;
@@ -51,6 +56,8 @@ import org.kitchensink.erp.manufacturing.api.RoutingRevision;
 import org.kitchensink.erp.manufacturing.api.RoutingRevisionRequest;
 import org.kitchensink.erp.manufacturing.api.RoutingService;
 import org.kitchensink.erp.manufacturing.api.WorkCenter;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRateRequest;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
 import org.kitchensink.erp.manufacturing.api.WorkCenterRequest;
 import org.kitchensink.erp.manufacturing.api.WorkOrder;
 import org.kitchensink.erp.manufacturing.api.WorkOrderDraftRequest;
@@ -71,12 +78,13 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** Verifies release, FIFO-line genealogy, retries, transaction rollback and file-backed production-run persistence. */
+/** Verifies work-order release, issue genealogy, operation-cost confirmation and file-backed persistence. */
 @SpringBootTest(classes = WorkOrderProductionServiceTest.TestApplication.class, properties = {
         "spring.datasource.type=org.springframework.jdbc.datasource.DriverManagerDataSource",
         "spring.datasource.username=sa",
@@ -105,6 +113,8 @@ class WorkOrderProductionServiceTest {
     @Autowired RoutingService routings;
     @Autowired WorkOrderService workOrders;
     @Autowired WorkOrderProductionService production;
+    @Autowired WorkCenterRateService rates;
+    @Autowired AdjustableClock testClock;
     @Autowired JdbcTemplate jdbc;
     @Autowired MutableProductionIssueEvidence issueEvidence;
     @Autowired AuditFailureSwitch auditFailure;
@@ -114,10 +124,15 @@ class WorkOrderProductionServiceTest {
     private String categoryCode;
     private int nextProduct;
     private int nextOrder;
+    private Actor secondAdmin;
 
     /** Clears only Manufacturing transaction rows and prepares distinct Catalog fixture codes. */
     @BeforeEach
     void setUp() {
+        testClock.setInstant(NOW);
+        jdbc.update("DELETE FROM manufacturing_operation_cost_allocation");
+        jdbc.update("DELETE FROM manufacturing_operation_confirmation");
+        jdbc.update("DELETE FROM manufacturing_work_center_rate");
         jdbc.update("DELETE FROM manufacturing_work_order_operation");
         jdbc.update("DELETE FROM manufacturing_production_run_line");
         jdbc.update("DELETE FROM manufacturing_production_run");
@@ -128,7 +143,10 @@ class WorkOrderProductionServiceTest {
         issueEvidence.clear();
         auditFailure.failReleaseAudit = false;
         auditFailure.failRunAudit = false;
+        auditFailure.failConfirmationAudit = false;
         suffix = RUN.incrementAndGet();
+        secondAdmin = new Actor("second-admin-" + suffix, Actor.Role.ADMIN);
+        platform.createLocalPersona(ADMIN, secondAdmin.id(), "Second administrator " + suffix, Actor.Role.ADMIN);
         nextProduct = 0;
         nextOrder = 0;
         familyCode = "MFG-PROD-FAM-" + suffix;
@@ -240,6 +258,316 @@ class WorkOrderProductionServiceTest {
         assertEquals(auditsBefore, auditCount());
     }
 
+    /** Persists immutable cost evidence, retries across administrators and proves later rates do not rewrite it. */
+    @Test
+    void confirmsFrozenOperationWithExactRetryAndRateSnapshot() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        OperationConfirmationRequest request = confirmationRequest("CONFIRM-PRIMARY", 10,
+                new BigDecimal("90"), REQUIRED_ON);
+        long auditsBefore = auditCount();
+
+        OperationConfirmation confirmation = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId, request);
+
+        assertEquals(workOrderId, confirmation.workOrderId());
+        assertEquals(fixture.workCenter().id(), confirmation.workCenterId());
+        assertEquals(new BigDecimal("90.000"), confirmation.actualMinutes());
+        assertEquals(REQUIRED_ON, confirmation.confirmedOn());
+        assertEquals("EUR", confirmation.currency());
+        assertEquals(new BigDecimal("48.0000"), confirmation.hourlyRateApplied());
+        assertEquals(new BigDecimal("25.0000"), confirmation.overheadPercentApplied());
+        assertEquals(new BigDecimal("72.00"), confirmation.laborAmount());
+        assertEquals(new BigDecimal("18.00"), confirmation.overheadAmount());
+        assertEquals(NOW, confirmation.confirmedAt());
+        assertEquals(ADMIN.id(), confirmation.confirmedBy());
+        assertTrue(confirmation.id() > 0);
+        assertTrue(confirmation.laborAllocationId() > 0);
+        assertTrue(confirmation.overheadAllocationId() > 0);
+        assertNotEquals(confirmation.laborAllocationId(), confirmation.overheadAllocationId());
+        assertEquals(auditsBefore + 1, auditCount());
+
+        List<ProductionCostAllocation> allocations = production.costAllocations(VIEWER, ENTITY_ID, workOrderId);
+        assertEquals(List.of(CostKind.LABOR, CostKind.OVERHEAD),
+                allocations.stream().map(ProductionCostAllocation::kind).toList());
+        assertEquals(List.of(confirmation.laborAllocationId(), confirmation.overheadAllocationId()),
+                allocations.stream().map(ProductionCostAllocation::allocationId).toList());
+        assertEquals(List.of(new BigDecimal("72.00"), new BigDecimal("18.00")),
+                allocations.stream().map(ProductionCostAllocation::amount).toList());
+        assertTrue(allocations.stream().noneMatch(ProductionCostAllocation::reversed));
+        assertTrue(allocations.stream().allMatch(allocation -> allocation.workflowReference().isEmpty()
+                && allocation.postedAt().isEmpty()));
+        assertEquals(confirmation, production.confirmation(VIEWER, ENTITY_ID, confirmation.id()));
+
+        OperationConfirmationRequest numericRetry = confirmationRequest("CONFIRM-PRIMARY", 10,
+                new BigDecimal("90.000"), REQUIRED_ON);
+        assertEquals(confirmation,
+                production.confirmOperation(secondAdmin, ENTITY_ID, workOrderId, numericRetry));
+        assertEquals(auditsBefore + 1, auditCount());
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("CONFIRM-PRIMARY", 10, new BigDecimal("91"), REQUIRED_ON)));
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("CONFIRM-SECOND", 10, new BigDecimal("90"), REQUIRED_ON)));
+        assertThrows(SecurityException.class, () -> production.confirmOperation(VIEWER, ENTITY_ID, workOrderId,
+                confirmationRequest("CONFIRM-VIEWER", 10, new BigDecimal("90"), REQUIRED_ON)));
+        assertEquals(1, confirmationCount(workOrderId));
+        assertEquals(2, allocationCount(workOrderId));
+        assertEquals(auditsBefore + 1, auditCount());
+
+        long foreignEntityId = platform.createPlatformSample(ADMIN);
+        assertThrows(IllegalArgumentException.class,
+                () -> production.confirmation(ADMIN, foreignEntityId, confirmation.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> production.costAllocations(ADMIN, foreignEntityId, workOrderId));
+
+        rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("RATE-LATER-" + suffix,
+                fixture.workCenter().id(), REQUIRED_ON.plusDays(1), new BigDecimal("54.0000"),
+                new BigDecimal("30.0000")));
+        testClock.setInstant(NOW.plusSeconds(86_400));
+        OperationConfirmation changedRate = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("CONFIRM-RATE-CHANGE", 20, new BigDecimal("90"), REQUIRED_ON.plusDays(1)));
+        assertEquals(new BigDecimal("81.00"), changedRate.laborAmount());
+        assertEquals(new BigDecimal("24.30"), changedRate.overheadAmount());
+        assertEquals(new BigDecimal("54.0000"), changedRate.hourlyRateApplied());
+        assertEquals(confirmation, production.confirmation(VIEWER, ENTITY_ID, confirmation.id()));
+        assertEquals(2, confirmationCount(workOrderId));
+        assertEquals(4, allocationCount(workOrderId));
+
+        jdbc.execute("SHUTDOWN");
+        assertEquals(confirmation, production.confirmation(VIEWER, ENTITY_ID, confirmation.id()));
+        assertEquals(changedRate, production.confirmation(VIEWER, ENTITY_ID, changedRate.id()));
+        assertEquals(4, production.costAllocations(VIEWER, ENTITY_ID, workOrderId).size());
+    }
+
+    /** Exercises the contract's ordinary, 7/10.5-minute, half-up tie and zero-minute examples. */
+    @Test
+    void appliesHalfUpRoundingAndPersistsZeroAllocations() {
+        ConfirmationFixture standard = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long standardWorkOrderId = standard.workOrder().order().id();
+        OperationConfirmation sevenMinutes = production.confirmOperation(ADMIN, ENTITY_ID, standardWorkOrderId,
+                confirmationRequest("ROUND-SEVEN", 10, new BigDecimal("7"), REQUIRED_ON));
+        assertEquals(new BigDecimal("5.60"), sevenMinutes.laborAmount());
+        assertEquals(new BigDecimal("1.40"), sevenMinutes.overheadAmount());
+        OperationConfirmation tenPointFiveMinutes = production.confirmOperation(ADMIN, ENTITY_ID, standardWorkOrderId,
+                confirmationRequest("ROUND-TEN-POINT-FIVE", 20, new BigDecimal("10.5"), REQUIRED_ON));
+        assertEquals(new BigDecimal("8.40"), tenPointFiveMinutes.laborAmount());
+        assertEquals(new BigDecimal("2.10"), tenPointFiveMinutes.overheadAmount());
+        ConfirmationFixture precision = createConfirmableWorkOrder(new BigDecimal("47.9999"),
+                new BigDecimal("25.0000"), true);
+        long precisionWorkOrderId = precision.workOrder().order().id();
+        OperationConfirmation precisionBoundary = production.confirmOperation(ADMIN, ENTITY_ID, precisionWorkOrderId,
+                confirmationRequest("ROUND-PRECISION-BOUNDARY", 30, new BigDecimal("7"), REQUIRED_ON));
+        assertEquals(new BigDecimal("5.60"), precisionBoundary.laborAmount());
+        assertEquals(new BigDecimal("1.40"), precisionBoundary.overheadAmount());
+
+        ConfirmationFixture ties = createConfirmableWorkOrder(new BigDecimal("50.0000"),
+                new BigDecimal("25.0000"), true);
+        long tieWorkOrderId = ties.workOrder().order().id();
+        OperationConfirmation halfUp = production.confirmOperation(ADMIN, ENTITY_ID, tieWorkOrderId,
+                confirmationRequest("ROUND-HALF-UP", 10, BigDecimal.ONE, REQUIRED_ON));
+        assertEquals(new BigDecimal("0.83"), halfUp.laborAmount());
+        assertEquals(new BigDecimal("0.21"), halfUp.overheadAmount());
+        rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("RATE-HALF-UP-TIE-" + suffix,
+                ties.workCenter().id(), REQUIRED_ON.plusDays(1), new BigDecimal("1.5000"),
+                new BigDecimal("50.0000")));
+        testClock.setInstant(NOW.plusSeconds(86_400));
+        OperationConfirmation laborTie = production.confirmOperation(ADMIN, ENTITY_ID, tieWorkOrderId,
+                confirmationRequest("ROUND-LABOR-TIE", 20, BigDecimal.ONE, REQUIRED_ON.plusDays(1)));
+        assertEquals(new BigDecimal("0.03"), laborTie.laborAmount());
+        assertEquals(new BigDecimal("0.02"), laborTie.overheadAmount());
+        OperationConfirmation zeroMinutes = production.confirmOperation(ADMIN, ENTITY_ID, tieWorkOrderId,
+                confirmationRequest("ZERO-MINUTES", 30, BigDecimal.ZERO, REQUIRED_ON.plusDays(1)));
+        assertEquals(new BigDecimal("0.00"), zeroMinutes.laborAmount());
+        assertEquals(new BigDecimal("0.00"), zeroMinutes.overheadAmount());
+        assertEquals(6, allocationCount(tieWorkOrderId));
+
+        ConfirmationFixture zeroRate = createConfirmableWorkOrder(BigDecimal.ZERO, new BigDecimal("1000.0000"), true);
+        long zeroRateWorkOrderId = zeroRate.workOrder().order().id();
+        OperationConfirmation maximumMinutes = production.confirmOperation(ADMIN, ENTITY_ID, zeroRateWorkOrderId,
+                confirmationRequest("MAXIMUM-MINUTES", 10, new BigDecimal("1000000"),
+                        REQUIRED_ON.plusDays(1)));
+        assertEquals(new BigDecimal("1000000.000"), maximumMinutes.actualMinutes());
+        assertEquals(new BigDecimal("0.00"), maximumMinutes.laborAmount());
+        assertEquals(new BigDecimal("0.00"), maximumMinutes.overheadAmount());
+        assertEquals(2, allocationCount(zeroRateWorkOrderId));
+    }
+
+    /** Rejects invalid dates, unknown frozen steps, invalid minutes and absent effective rates without writes. */
+    @Test
+    void rejectsInvalidDatesUnknownOperationsAndMissingRates() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(null, null, false);
+        long workOrderId = fixture.workOrder().order().id();
+        long auditsBefore = auditCount();
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("DATE-BEFORE-RELEASE", 10, BigDecimal.ONE, REQUIRED_ON.minusDays(1))));
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("DATE-IN-FUTURE", 10, BigDecimal.ONE, REQUIRED_ON.plusDays(1))));
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("UNKNOWN-OPERATION", 99, BigDecimal.ONE, REQUIRED_ON)));
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("NO-EFFECTIVE-RATE", 10, BigDecimal.ONE, REQUIRED_ON)));
+        assertThrows(IllegalArgumentException.class, () -> new OperationConfirmationRequest("TOO-PRECISE", 10,
+                new BigDecimal("1.2345"), REQUIRED_ON));
+        assertThrows(IllegalArgumentException.class, () -> new OperationConfirmationRequest("TOO-LARGE", 10,
+                new BigDecimal("1000000.001"), REQUIRED_ON));
+        assertEquals(0, confirmationCount(workOrderId));
+        assertEquals(0, allocationCount(workOrderId));
+        assertEquals(auditsBefore, auditCount());
+    }
+
+    /** Rolls back the header and first allocation when the second allocation insert or audit fails. */
+    @Test
+    void rollsBackConfirmationAndAllocationsWhenLaterWritesFail() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        long auditsBefore = auditCount();
+        jdbc.execute("ALTER TABLE manufacturing_operation_cost_allocation"
+                + " ADD CONSTRAINT ck_test_reject_overhead CHECK (kind <> 'OVERHEAD')");
+        try {
+            assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID,
+                    workOrderId, confirmationRequest("ROLLBACK-ALLOCATION", 10, new BigDecimal("90"), REQUIRED_ON)));
+        } finally {
+            jdbc.execute("ALTER TABLE manufacturing_operation_cost_allocation"
+                    + " DROP CONSTRAINT ck_test_reject_overhead");
+        }
+        assertEquals(0, confirmationCount(workOrderId));
+        assertEquals(0, allocationCount(workOrderId));
+        assertEquals(auditsBefore, auditCount());
+
+        auditFailure.failConfirmationAudit = true;
+        try {
+            assertThrows(IllegalStateException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID,
+                    workOrderId, confirmationRequest("ROLLBACK-AUDIT", 10, new BigDecimal("90"), REQUIRED_ON)));
+        } finally {
+            auditFailure.failConfirmationAudit = false;
+        }
+        assertEquals(0, confirmationCount(workOrderId));
+        assertEquals(0, allocationCount(workOrderId));
+        assertEquals(auditsBefore, auditCount());
+    }
+
+    /** Serializes same-key retries and rejects concurrent different keys for one frozen operation. */
+    @Test
+    void serializesConcurrentOperationConfirmations() throws Exception {
+        ConfirmationFixture retryFixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long retryWorkOrderId = retryFixture.workOrder().order().id();
+        OperationConfirmationRequest retryRequest = confirmationRequest("CONCURRENT-SAME", 10,
+                new BigDecimal("90"), REQUIRED_ON);
+        long retryAuditsBefore = auditCount();
+        CountDownLatch retryReady = new CountDownLatch(2);
+        CountDownLatch retryStart = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<OperationConfirmation> first = executor.submit(() -> confirmWhenReleased(retryReady, retryStart,
+                    retryFixture, retryRequest, ADMIN));
+            Future<OperationConfirmation> second = executor.submit(() -> confirmWhenReleased(retryReady, retryStart,
+                    retryFixture, retryRequest, secondAdmin));
+            assertTrue(retryReady.await(10, TimeUnit.SECONDS));
+            retryStart.countDown();
+            OperationConfirmation firstResult = first.get(30, TimeUnit.SECONDS);
+            OperationConfirmation secondResult = second.get(30, TimeUnit.SECONDS);
+            assertEquals(firstResult, secondResult);
+            assertEquals(1, confirmationCount(retryWorkOrderId));
+            assertEquals(2, allocationCount(retryWorkOrderId));
+            assertEquals(retryAuditsBefore + 1, auditCount());
+
+            ConfirmationFixture conflictFixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                    new BigDecimal("25.0000"), true);
+            long conflictWorkOrderId = conflictFixture.workOrder().order().id();
+            long conflictAuditsBefore = auditCount();
+            CountDownLatch conflictReady = new CountDownLatch(2);
+            CountDownLatch conflictStart = new CountDownLatch(1);
+            Future<Boolean> conflictingFirst = executor.submit(() -> tryConfirmWhenReleased(conflictReady,
+                    conflictStart, conflictFixture, confirmationRequest("CONCURRENT-A", 10,
+                            new BigDecimal("30"), REQUIRED_ON)));
+            Future<Boolean> conflictingSecond = executor.submit(() -> tryConfirmWhenReleased(conflictReady,
+                    conflictStart, conflictFixture, confirmationRequest("CONCURRENT-B", 10,
+                            new BigDecimal("60"), REQUIRED_ON)));
+            assertTrue(conflictReady.await(10, TimeUnit.SECONDS));
+            conflictStart.countDown();
+            assertNotEquals(conflictingFirst.get(30, TimeUnit.SECONDS), conflictingSecond.get(30, TimeUnit.SECONDS));
+            assertEquals(1, confirmationCount(conflictWorkOrderId));
+            assertEquals(2, allocationCount(conflictWorkOrderId));
+            assertEquals(conflictAuditsBefore + 1, auditCount());
+        } finally {
+            retryStart.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    /** Retains simulated reversals and proves H2 marker uniqueness and re-confirmation survive file reload. */
+    @Test
+    void permitsReconfirmationAfterRetainedActiveMarkerRowsAcrossReload() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        OperationConfirmation first = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("MARKER-FIRST", 10, new BigDecimal("90"), REQUIRED_ON));
+        markAsReversedForMarkerTest(first);
+        OperationConfirmation second = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("MARKER-SECOND", 10, new BigDecimal("60"), REQUIRED_ON));
+        markAsReversedForMarkerTest(second);
+        OperationConfirmation third = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("MARKER-THIRD", 10, new BigDecimal("30"), REQUIRED_ON));
+
+        assertNotEquals(first.id(), second.id());
+        assertNotEquals(second.id(), third.id());
+        assertNotEquals(first.laborAllocationId(), second.laborAllocationId());
+        assertNotEquals(second.overheadAllocationId(), third.overheadAllocationId());
+        assertEquals(3, confirmationCount(workOrderId));
+        assertEquals(6, allocationCount(workOrderId));
+        jdbc.execute("SHUTDOWN");
+        List<ProductionCostAllocation> allocations = production.costAllocations(VIEWER, ENTITY_ID, workOrderId);
+        assertEquals(6, allocations.size());
+        assertTrue(allocations.subList(0, 4).stream().allMatch(ProductionCostAllocation::reversed));
+        assertTrue(allocations.subList(4, 6).stream().noneMatch(ProductionCostAllocation::reversed));
+        assertEquals(first, production.confirmation(VIEWER, ENTITY_ID, first.id()));
+        assertEquals(second, production.confirmation(VIEWER, ENTITY_ID, second.id()));
+        assertEquals(third, production.confirmation(VIEWER, ENTITY_ID, third.id()));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("INSERT INTO"
+                        + " manufacturing_operation_confirmation (entity_id, work_order_id, operation_sequence,"
+                        + " work_center_id, request_key, request_fingerprint, actual_minutes, confirmed_on, currency,"
+                        + " hourly_rate_applied, overhead_percent_applied, confirmed_at, confirmed_by, active_marker)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                ENTITY_ID, workOrderId, 10, fixture.workCenter().id(), "MARKER-DUPLICATE", "0".repeat(64),
+                BigDecimal.ONE, java.sql.Date.valueOf(REQUIRED_ON), "EUR", new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), NOW.toString(), ADMIN.id()));
+        assertEquals(3, confirmationCount(workOrderId));
+    }
+
+    /** Matches the accepted two-run work-order cost example without adding Workflow output behavior. */
+    @Test
+    void confirmsMultipleFrozenOperationsAcrossPartialIssueRuns() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder("100", "60", new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        long movementId = 900_001L + suffix * 100L + nextOrder;
+        String runKey = "CSECOND" + nextOrder;
+        issueEvidence.put(movementId, snapshot(fixture.workOrder(), movementId, "MFGI-" + runKey + "-1", ISSUE_DATE,
+                "ISSUE", "POSTED", List.of(issueLine(fixture.workOrder(), 1, movementId, 9_100 + nextOrder,
+                        "CONFIRM-LOT-2", "40", "1.00", "40.00"))));
+        ProductionRun secondRun = production.recordComponentIssueRun(ADMIN, ENTITY_ID, workOrderId,
+                runRequest(runKey, ISSUE_DATE, new ComponentIssueSelection(1, movementId, 1)));
+        assertEquals(2, secondRun.sequenceNumber());
+
+        OperationConfirmation operationTen = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("MULTI-RUN-OP-10", 10, new BigDecimal("90"), REQUIRED_ON));
+        OperationConfirmation operationTwenty = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("MULTI-RUN-OP-20", 20, new BigDecimal("30"), REQUIRED_ON));
+        assertEquals(new BigDecimal("72.00"), operationTen.laborAmount());
+        assertEquals(new BigDecimal("18.00"), operationTen.overheadAmount());
+        assertEquals(new BigDecimal("24.00"), operationTwenty.laborAmount());
+        assertEquals(new BigDecimal("6.00"), operationTwenty.overheadAmount());
+        assertEquals(workOrderId, operationTen.workOrderId());
+        assertEquals(workOrderId, operationTwenty.workOrderId());
+        assertEquals(4, production.costAllocations(VIEWER, ENTITY_ID, workOrderId).size());
+        assertEquals(new BigDecimal("120.00"), production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .map(ProductionCostAllocation::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+
     /** Persists a FIFO-split partial issue, exact retry, a second partial run, search and file reload. */
     @Test
     void recordsFifoSplitIssueRunsAndPreservesThemAcrossFileReload() {
@@ -307,7 +635,7 @@ class WorkOrderProductionServiceTest {
         ObjectProvider<ProductionIssueEvidence> missingProvider = mock(ObjectProvider.class);
         doReturn(null).when(missingProvider).getIfAvailable();
         WorkOrderProductionService missingPort = new JdbcWorkOrderProductionService(jdbc, platform, workOrders,
-                missingProvider, Clock.fixed(NOW, ZoneOffset.UTC));
+                rates, missingProvider, Clock.fixed(NOW, ZoneOffset.UTC));
         assertThrows(IllegalStateException.class, () -> missingPort.recordComponentIssueRun(ADMIN, ENTITY_ID,
                 fixture.order().id(), runRequest("NOPORT", ISSUE_DATE,
                         new ComponentIssueSelection(1, 8200, 1))));
@@ -470,6 +798,29 @@ class WorkOrderProductionServiceTest {
         return production.recordComponentIssueRun(ADMIN, ENTITY_ID, fixture.order().id(), request);
     }
 
+    /** Starts a confirmation after both concurrent workers reach the same barrier. */
+    private OperationConfirmation confirmWhenReleased(CountDownLatch ready, CountDownLatch start,
+                                                      ConfirmationFixture fixture,
+                                                      OperationConfirmationRequest request, Actor actor)
+            throws InterruptedException {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent operation-confirmation test was not released");
+        }
+        return production.confirmOperation(actor, ENTITY_ID, fixture.workOrder().order().id(), request);
+    }
+
+    /** Returns false only when another authorized confirmation already won the operation lock. */
+    private boolean tryConfirmWhenReleased(CountDownLatch ready, CountDownLatch start, ConfirmationFixture fixture,
+                                            OperationConfirmationRequest request) throws InterruptedException {
+        try {
+            confirmWhenReleased(ready, start, fixture, request, ADMIN);
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
     /** Creates a work-order snapshot with one base-unit component requirement. */
     private WorkOrderFixture createWorkOrder(String outputQuantity) {
         long finishedSku = createProduct("FG");
@@ -496,6 +847,65 @@ class WorkOrderProductionServiceTest {
         return routings.createRoutingRevision(ADMIN, ENTITY_ID,
                 new RoutingRevisionRequest("MFG-PROD-ROUTE-" + suffix + "-" + key,
                         fixture.order().skuId(), revisionCode, effectiveFrom, effectiveThrough, List.of(operations)));
+    }
+
+    /** Creates, releases and starts an order with three frozen operations and an optional effective rate. */
+    private ConfirmationFixture createConfirmableWorkOrder(BigDecimal hourlyRate, BigDecimal overheadPercent,
+                                                           boolean createRate) {
+        return createConfirmableWorkOrder("2", "1", hourlyRate, overheadPercent, createRate);
+    }
+
+    /** Creates a routed work order with explicit first-run quantity for partial-run cost coverage. */
+    private ConfirmationFixture createConfirmableWorkOrder(String outputQuantity, String issueQuantity,
+                                                           BigDecimal hourlyRate, BigDecimal overheadPercent,
+                                                           boolean createRate) {
+        WorkOrderFixture fixture = createWorkOrder(outputQuantity);
+        WorkCenter center = createWorkCenter("CONFIRM-" + nextOrder, "Confirmation center " + nextOrder);
+        createRouting("CONFIRM-" + nextOrder, fixture, "A", REQUIRED_ON, null,
+                new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE),
+                new RoutingOperation(20, center.id(), BigDecimal.ZERO, BigDecimal.ONE),
+                new RoutingOperation(30, center.id(), BigDecimal.ZERO, BigDecimal.ONE));
+        production.release(ADMIN, ENTITY_ID, fixture.order().id(), "Ready for production");
+        long movementId = 900_000L + suffix * 100L + nextOrder;
+        String runKey = "CSTART" + nextOrder;
+        issueEvidence.put(movementId, snapshot(fixture, movementId, "MFGI-" + runKey + "-1", ISSUE_DATE, "ISSUE",
+                "POSTED", List.of(issueLine(fixture, 1, movementId, 9_000 + nextOrder, "CONFIRM-LOT", issueQuantity,
+                        "1.00", issueQuantity + ".00"))));
+        production.recordComponentIssueRun(ADMIN, ENTITY_ID, fixture.order().id(),
+                runRequest(runKey, ISSUE_DATE, new ComponentIssueSelection(1, movementId, 1)));
+        if (createRate) {
+            rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("OP-RATE-" + suffix + "-" + nextOrder,
+                    center.id(), REQUIRED_ON, hourlyRate, overheadPercent));
+        }
+        return new ConfirmationFixture(fixture, center);
+    }
+
+    /** Builds a validated idempotent confirmation request. */
+    private OperationConfirmationRequest confirmationRequest(String key, int operationSequence,
+                                                             BigDecimal actualMinutes, LocalDate confirmedOn) {
+        return new OperationConfirmationRequest(key, operationSequence, actualMinutes, confirmedOn);
+    }
+
+    /** Marks retained rows as a simulated future reversal to exercise the active-marker migration in H2. */
+    private void markAsReversedForMarkerTest(OperationConfirmation confirmation) {
+        assertEquals(1, jdbc.update("UPDATE manufacturing_operation_confirmation SET active_marker = NULL"
+                        + " WHERE entity_id = ? AND id = ? AND active_marker = 1",
+                ENTITY_ID, confirmation.id()));
+        assertEquals(2, jdbc.update("UPDATE manufacturing_operation_cost_allocation SET reversed = TRUE"
+                        + " WHERE entity_id = ? AND confirmation_id = ?",
+                ENTITY_ID, confirmation.id()));
+    }
+
+    /** Counts confirmations for one entity-owned work order. */
+    private long confirmationCount(long workOrderId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_confirmation"
+                + " WHERE entity_id = ? AND work_order_id = ?", Long.class, ENTITY_ID, workOrderId);
+    }
+
+    /** Counts labor and overhead evidence rows for one entity-owned work order. */
+    private long allocationCount(long workOrderId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_cost_allocation"
+                + " WHERE entity_id = ? AND work_order_id = ?", Long.class, ENTITY_ID, workOrderId);
     }
 
     /** Counts the frozen operation rows for one work order. */
@@ -579,12 +989,12 @@ class WorkOrderProductionServiceTest {
             return new MutableProductionIssueEvidence();
         }
 
-        /** Provides deterministic UTC time for work-order and run event assertions. */
+        /** Provides a resettable deterministic UTC clock for effective-rate boundary tests. */
         @Bean
         @Primary
         @Qualifier("manufacturingClock")
-        Clock manufacturingTestClock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
+        AdjustableClock manufacturingTestClock() {
+            return new AdjustableClock(NOW);
         }
 
         /** Wraps Platform audit only in tests to force transaction rollback at the audit boundary. */
@@ -607,6 +1017,10 @@ class WorkOrderProductionServiceTest {
                             }
                             if (auditFailure.failRunAudit && message.startsWith("Manufacturing component issue run")) {
                                 throw new IllegalStateException("Production-run audit unavailable");
+                            }
+                            if (auditFailure.failConfirmationAudit
+                                    && message.startsWith("Manufacturing operation confirmed")) {
+                                throw new IllegalStateException("Operation-confirmation audit unavailable");
                             }
                         }
                         return result;
@@ -655,10 +1069,42 @@ class WorkOrderProductionServiceTest {
     static class AuditFailureSwitch {
         volatile boolean failReleaseAudit;
         volatile boolean failRunAudit;
+        volatile boolean failConfirmationAudit;
+    }
+
+    /** Deterministic UTC clock whose instant changes only when a test explicitly advances it. */
+    static class AdjustableClock extends Clock {
+        private volatile Instant instant;
+
+        AdjustableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+
+        void setInstant(Instant instant) {
+            this.instant = instant;
+        }
     }
 
     /** Stable identifiers for a work order and its one component SKU. */
     private record WorkOrderFixture(WorkOrder order, long componentSkuId) {}
+
+    /** Stable identifiers for an in-progress work order and its one routed work center. */
+    private record ConfirmationFixture(WorkOrderFixture workOrder, WorkCenter workCenter) {}
 
     /** Supplies a unique file-backed H2 database to the Spring module context. */
     @DynamicPropertySource

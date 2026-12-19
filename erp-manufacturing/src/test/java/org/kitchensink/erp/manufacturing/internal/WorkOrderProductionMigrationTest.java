@@ -81,6 +81,10 @@ class WorkOrderProductionMigrationTest {
         assertEquals(WorkOrderState.RELEASED, released.state());
         assertTrue(released.operations().isEmpty());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_work_order_operation", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_confirmation", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_cost_allocation", Integer.class));
+        assertTrue(jdbc.queryForList("SELECT active_marker, request_fingerprint"
+                + " FROM manufacturing_operation_confirmation").isEmpty());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_production_run", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_production_run_line", Integer.class));
     }

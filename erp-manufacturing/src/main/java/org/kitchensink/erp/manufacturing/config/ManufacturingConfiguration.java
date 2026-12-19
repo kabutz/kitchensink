@@ -94,20 +94,22 @@ public class ManufacturingConfiguration {
     }
 
     /**
-     * Creates Manufacturing-owned work-order release and verified component-issue persistence.
+     * Creates Manufacturing-owned release, component-issue and operation-confirmation persistence.
      * @param jdbc transaction-aware Manufacturing persistence
      * @param platform entity access and shared audit operations
      * @param workOrders public immutable work-order snapshot service
+     * @param rates effective-dated work-center cost rates
      * @param evidence optional Inventory evidence port supplied by a future Workflow adapter
      * @param clock deterministic UTC timestamp source
-     * @return release and production-run commands and queries
+     * @return release, production-run and cost-confirmation commands and queries
      */
     @Bean
     public WorkOrderProductionService workOrderProductionService(JdbcTemplate jdbc, PlatformService platform,
                                                                  WorkOrderService workOrders,
+                                                                 WorkCenterRateService rates,
                                                                  ObjectProvider<ProductionIssueEvidence> evidence,
                                                                  @Qualifier("manufacturingClock") Clock clock) {
-        return new JdbcWorkOrderProductionService(jdbc, platform, workOrders, evidence, clock);
+        return new JdbcWorkOrderProductionService(jdbc, platform, workOrders, rates, evidence, clock);
     }
 
     /**
