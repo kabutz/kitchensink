@@ -38,56 +38,57 @@ class DemoDataSeedSafetyTest {
     @TempDir
     Path temporary;
 
-    /** A failure in the final audit insert rolls back every seed write and permits an exact retry. */
+    /** A failure in the completion audit leaves the load FAILED, never complete, and a retry completes it. */
     @Test
-    void failedCompletionAuditRollsBackStandardSeedAndAllowsRetry() throws Exception {
+    void failedCompletionAuditIsNotCompleteAndRetryFinishesWithoutDuplicates() throws Exception {
         Path database = database("audit-failure");
         try (var context = application(database).run()) {
             DemoDataService demo = context.getBean(DemoDataService.class);
             PlatformService platform = context.getBean(PlatformService.class);
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             int entityCount = platform.legalEntities(ADMIN).size();
-            int auditCount = count(jdbc, "organization_audit");
             jdbc.execute("ALTER TABLE organization_audit ADD CONSTRAINT ck_test_seed_audit_failure "
-                    + "CHECK (description NOT LIKE 'Completed fictional demo seed%')");
+                    + "CHECK (description NOT LIKE 'Completed fictional demo load%')");
 
             assertThrows(DataIntegrityViolationException.class,
-                    () -> demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
+                    () -> demo.seed(ADMIN, DemoProfile.SMALL, DATE));
 
             assertTrue(demo.current(ADMIN).isEmpty());
-            assertEquals(entityCount, platform.legalEntities(ADMIN).size());
-            assertEquals(auditCount, count(jdbc, "organization_audit"));
-            assertNoSeedData(jdbc);
+            assertEquals(0, count(jdbc, "demo_seed_run"));
+            assertEquals("FAILED", demo.progress(ADMIN).state());
+            assertEquals(3, demo.progress(ADMIN).partsCompleted());
+            assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
-            DemoRun run = demo.seed(ADMIN, DemoProfile.STANDARD, DATE);
-            assertEquals(DemoProfile.STANDARD, run.profile());
-            assertEquals(12_000, run.skus());
+            DemoRun run = demo.seed(ADMIN, DemoProfile.SMALL, DATE);
+            assertEquals(DemoProfile.SMALL, run.profile());
+            assertEquals(1_200, run.skus());
             assertEquals(26, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
-            assertEquals(12_000, count(jdbc, "catalog_sku"));
+            assertEquals(1_200, count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
+            assertEquals("COMPLETE", demo.progress(ADMIN).state());
         }
     }
 
-    /** Exact Standard replay survives conflicts, application-context shutdown, and restart. */
+    /** Exact Small replay survives conflicts, application-context shutdown, and restart. */
     @Test
-    void standardSeedReplayRejectsChangedProfileAndDateAcrossRestart() throws Exception {
-        Path database = database("standard-restart");
+    void smallSeedReplayRejectsChangedProfileAndDateAcrossRestart() throws Exception {
+        Path database = database("small-restart");
         DemoRun run;
         try (var initial = application(database).run()) {
             DemoDataService demo = initial.getBean(DemoDataService.class);
             JdbcTemplate jdbc = initial.getBean(JdbcTemplate.class);
-            run = demo.seed(ADMIN, DemoProfile.STANDARD, DATE);
-            assertEquals(run, demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
-            assertEquals(12_000, count(jdbc, "catalog_sku"));
+            run = demo.seed(ADMIN, DemoProfile.SMALL, DATE);
+            assertEquals(run, demo.seed(ADMIN, DemoProfile.SMALL, DATE));
+            assertEquals(1_200, count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
 
-            assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.LARGE, DATE));
+            assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
             assertThrows(IllegalArgumentException.class,
-                    () -> demo.seed(ADMIN, DemoProfile.STANDARD, DATE.plusDays(1)));
+                    () -> demo.seed(ADMIN, DemoProfile.SMALL, DATE.plusDays(1)));
             assertEquals(run, demo.current(ADMIN).orElseThrow());
-            assertEquals(12_000, count(jdbc, "catalog_sku"));
+            assertEquals(1_200, count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
         }
 
@@ -95,16 +96,16 @@ class DemoDataSeedSafetyTest {
             DemoDataService demo = restarted.getBean(DemoDataService.class);
             JdbcTemplate jdbc = restarted.getBean(JdbcTemplate.class);
             assertEquals(run, demo.current(ADMIN).orElseThrow());
-            assertEquals(run, demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
-            assertEquals(12_000, count(jdbc, "catalog_sku"));
+            assertEquals(run, demo.seed(ADMIN, DemoProfile.SMALL, DATE));
+            assertEquals(1_200, count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
         }
     }
 
-    /** Two simultaneous Standard requests against one file database return one manifest and one recipe. */
+    /** Two simultaneous Small requests against one file database return one manifest and one recipe. */
     @Test
-    void concurrentStandardSeedRequestsReturnSameFileDatabaseManifest() throws Exception {
-        Path database = database("standard-concurrent");
+    void concurrentSmallSeedRequestsReturnSameFileDatabaseManifest() throws Exception {
+        Path database = database("small-concurrent");
         try (var context = application(database).run()) {
             DemoDataService demo = context.getBean(DemoDataService.class);
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
@@ -115,7 +116,7 @@ class DemoDataSeedSafetyTest {
             Callable<DemoRun> seed = () -> {
                 ready.countDown();
                 assertTrue(start.await(10, TimeUnit.SECONDS));
-                return demo.seed(ADMIN, DemoProfile.STANDARD, DATE);
+                return demo.seed(ADMIN, DemoProfile.SMALL, DATE);
             };
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var first = pool.submit(seed);
@@ -124,10 +125,10 @@ class DemoDataSeedSafetyTest {
                 start.countDown();
                 DemoRun run = first.get(300, TimeUnit.SECONDS);
                 assertEquals(run, second.get(300, TimeUnit.SECONDS));
-                assertEquals(DemoProfile.STANDARD, run.profile());
+                assertEquals(DemoProfile.SMALL, run.profile());
                 assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
-                assertEquals(12_000, count(jdbc, "catalog_sku"));
-                assertEquals(8_600, count(jdbc, "crm_account"));
+                assertEquals(1_200, count(jdbc, "catalog_sku"));
+                assertEquals(860, count(jdbc, "crm_account"));
                 assertEquals(66, count(jdbc, "inventory_movement"));
                 assertEquals(6, count(jdbc, "quotation_quote"));
                 assertEquals(6, count(jdbc, "sales_order"));
@@ -151,18 +152,6 @@ class DemoDataSeedSafetyTest {
                         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
                         "spring.flyway.locations=" + FLYWAY_LOCATIONS,
                         "spring.aop.proxy-target-class=false");
-    }
-
-    private static void assertNoSeedData(JdbcTemplate jdbc) {
-        assertEquals(0, count(jdbc, "demo_seed_run"));
-        assertEquals(0, count(jdbc, "demo_seed_scenario"));
-        assertEquals(0, count(jdbc, "catalog_sku"));
-        assertEquals(0, count(jdbc, "crm_account"));
-        assertEquals(0, count(jdbc, "inventory_movement"));
-        assertEquals(0, count(jdbc, "quotation_quote"));
-        assertEquals(0, count(jdbc, "sales_order"));
-        assertEquals(0, count(jdbc, "projects_project"));
-        assertEquals(0, count(jdbc, "workforce_employee"));
     }
 
     private static int count(JdbcTemplate jdbc, String table) {

@@ -27,18 +27,22 @@ public class DemoDataController {
     @GetMapping("/demo-data")
     public String home(HttpSession session, Model model) {
         try {
-            model.addAttribute("run", demo.current(actor(session)).orElse(null));
+            Actor actor = actor(session);
+            model.addAttribute("run", demo.current(actor).orElse(null));
+            model.addAttribute("progress", demo.progress(actor));
+            model.addAttribute("defaultEndDate", demo.defaultEndDate());
             return "demodata/index";
         } catch (SecurityException ex) { throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage()); }
     }
     /** Loads the explicitly selected profile using a CSRF-protected POST and redirects after success. */
     @PostMapping("/demo-data")
-    public String seed(@RequestParam DemoProfile profile, @RequestParam LocalDate referenceDate,
+    public String seed(@RequestParam DemoProfile profile, @RequestParam(required = false) LocalDate endDate,
                        HttpSession session, RedirectAttributes redirect) {
         try {
-            demo.seed(actor(session), profile, referenceDate);
+            Actor actor = actor(session);
+            demo.seed(actor, profile, endDate == null ? demo.defaultEndDate() : endDate);
             redirect.addFlashAttribute("message", "Fictional demo data is ready. Select a DEMO entity in the entity switcher.");
-        } catch (IllegalArgumentException ex) {
+        } catch (IllegalArgumentException | IllegalStateException ex) {
             redirect.addFlashAttribute("error", ex.getMessage());
         } catch (SecurityException ex) { throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage()); }
         return "redirect:/demo-data";

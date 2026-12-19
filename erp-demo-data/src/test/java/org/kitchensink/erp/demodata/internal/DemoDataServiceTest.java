@@ -65,18 +65,10 @@ class DemoDataServiceTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "No completed demo seed is recorded in this database")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Load fictional demo data")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Standard master data")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Large stress data (5× Standard)")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Small (default)")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("End date")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("scripts/reset-demo.sh --confirm")));
         int before = platform.legalEntities(ADMIN).size();
-        // Force failure after all downstream commands succeeded; outer rollback must undo everything.
-        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).execute(s -> {
-            demo.seed(ADMIN, DemoProfile.SMALL, DATE);
-            throw new IllegalStateException("Injected failure after seed");
-        }));
-        assertEquals(before, platform.legalEntities(ADMIN).size());
-        assertTrue(demo.current(ADMIN).isEmpty());
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
         DemoRun run;
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -184,7 +176,7 @@ class DemoDataServiceTest {
         mvc.perform(get("/quotations/" + quote.id()).sessionAttr("persona", "admin").sessionAttr("entityId", entity))
                 .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("DEMO-QUOTE-001")));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.SMALL, DATE));
-        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
+        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, DATE.plusDays(1)));
         String seededHtml = mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -214,7 +206,7 @@ class DemoDataServiceTest {
         mvc.perform(post("/demo-data/reset").sessionAttr("persona", "admin"))
                 .andExpect(status().isNotFound());
         mvc.perform(post("/demo-data").sessionAttr("persona", "admin")
-                .param("profile", "SMALL").param("referenceDate", "2026-01-01"))
+                .param("profile", "SMALL").param("endDate", "2026-01-01"))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/demo-data"));
         assertEquals(run, demo.current(ADMIN).orElseThrow());
     }

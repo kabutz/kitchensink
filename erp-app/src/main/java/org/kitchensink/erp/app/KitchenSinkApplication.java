@@ -99,9 +99,11 @@ public class KitchenSinkApplication {
         return args -> {
             String profile = environment.getProperty("erp.demo.profile");
             if (profile != null) {
+                String endDate = environment.getProperty("erp.demo.end-date",
+                        environment.getProperty("erp.demo.reference-date"));
                 var run = demo.seed(platform.localActor("admin"),
-                        org.kitchensink.erp.demodata.api.DemoProfile.valueOf(profile),
-                        java.time.LocalDate.parse(environment.getProperty("erp.demo.reference-date", "2026-01-01")));
+                        org.kitchensink.erp.demodata.api.DemoProfile.valueOf(profile.toUpperCase(java.util.Locale.ROOT)),
+                        endDate == null ? demo.defaultEndDate() : java.time.LocalDate.parse(endDate));
                 System.out.println("DEMO_DATA_READY profile=" + run.profile() + " skus=" + run.skus()
                         + " customers=" + run.customers() + " suppliers=" + run.suppliers()
                         + " movements=" + run.movements() + " fingerprint=" + run.fingerprint());

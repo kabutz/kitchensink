@@ -208,7 +208,8 @@ Existing integration points worth extending rather than duplicating:
 | Behavior | Existing regression coverage |
 | --- | --- |
 | Demo seed authorization, invalid parameters, rollback, concurrency, exact retry and operator routes | `DemoDataServiceTest#seedRollbackRecoveryConcurrentRetryAndRealPages` |
-| Standard and Large profile records, replay, and Large-profile restart | `DemoDataStandardProfileTest#standardProfileCreatesDeclaredVolumeAndCuratedTransactions`; `DemoDataLargeProfileTest#largeProfileIsOptInAndCreatesFiveTimesStandardMasterRecords` |
+| Medium size records and replay | `DemoDataMediumProfileTest#mediumProfileCreatesDeclaredVolumeAndCuratedTransactions` |
+| Loader engine: sizes, end date, progress, resume, repeat, determinism | `DemoLoadEngineTest`; `DemoDataDeterminismTest`; `DemoDataSeedSafetyTest`; `DemoLoadTimingTest` |
 | Packaged entity/access boundary, Inventory retry/rollback, and Accounting source-key rollback | `DistributionIT#platformEntityIsolationPersistsAcrossRetryAndRestart`; `DistributionIT#inventoryReservationRetriesAndReleaseRollbackPersistAcrossRestart`; `DistributionIT#accountingBatchSourceKeysReplayExactlyAndRollbackAcrossRestart` |
 | Packaged JPMS startup, HTTP/CSRF flows, and broader scenario gaps | `erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java`; [`acceptance matrix`](acceptance-matrix.md) |
 
