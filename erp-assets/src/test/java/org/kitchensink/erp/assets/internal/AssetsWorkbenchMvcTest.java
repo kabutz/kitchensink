@@ -236,7 +236,7 @@ class AssetsWorkbenchMvcTest {
         assertTrue(review.contains("Current test center"));
         assertTrue(review.contains("Target test center"));
         assertTrue(review.contains("2029-01-10"));
-        assertTrue(review.contains("NOT_POSTED"));
+        assertTrue(review.contains("does not create an Accounting journal or alter capitalization evidence"));
         assertFalse(review.contains("name=\"targetCostCenterId\""));
         assertTrue(assets.transfers(ADMIN, entityId, assetId).isEmpty());
         assertEquals(currentCenter, assets.asset(ADMIN, entityId, assetId).costCenterId());
@@ -296,7 +296,7 @@ class AssetsWorkbenchMvcTest {
         assertTrue(review.contains("Estimated gain/loss"));
         assertTrue(review.contains("EUR 1110.00"), review);
         assertTrue(review.contains("EUR -985.00"), review);
-        assertTrue(review.contains("does not post to the ledger"));
+        assertTrue(review.contains("does not create an Accounting journal or alter capitalization evidence"));
         assertFalse(review.contains("name=\"proceeds\""));
         assertEquals(AssetStatus.IN_SERVICE, assets.asset(ADMIN, entityId, assetId).status());
         assertNull(assets.disposalPreview(ADMIN, entityId, assetId));

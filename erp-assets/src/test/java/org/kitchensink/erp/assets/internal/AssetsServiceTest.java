@@ -552,7 +552,7 @@ class AssetsServiceTest {
         assertEquals(new BigDecimal("0.00"), summary.estimatedCarryingValue());
         assertEquals(new BigDecimal("-822.80"), summary.estimatedDisposalGainLoss());
         assertEquals(1, summary.disposedAssets());
-        assertEquals(AssetLedgerStatus.NOT_POSTED, summary.ledgerStatus());
+        assertEquals(AssetLedgerStatus.PREVIEW_ONLY, summary.ledgerStatus());
 
         long laterAsset = assets.registerAcquisition(ADMIN, entityId, reference("AST"), skuId, null,
                 reference("AP"), LocalDate.of(2028, 4, 1), new BigDecimal("100.00"),
@@ -1058,7 +1058,7 @@ class AssetsServiceTest {
         assertEquals(new BigDecimal("100.00"), secondCenter.approvedImpairments());
         assertEquals(new BigDecimal("1860.00"), secondCenter.estimatedCarryingValue());
         assertEquals("EUR", secondCenter.currency());
-        assertEquals(AssetLedgerStatus.NOT_POSTED, secondCenter.ledgerStatus());
+        assertEquals(AssetLedgerStatus.PREVIEW_ONLY, secondCenter.ledgerStatus());
         assertThrows(SecurityException.class, () -> assets.costCenterReport(VIEWER, entityId));
         assertEquals(Long.valueOf(otherCostCenter), assets.costCenterReport(ADMIN, otherEntity).getFirst().costCenterId());
 

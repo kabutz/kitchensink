@@ -149,12 +149,12 @@ public class AssetsController {
                         residualValue, usefulLifeMonths, method, decliningAnnualRate, costCenterId, idempotencyKey));
     }
 
-    /** Marks an operationally active asset; its ledger state remains NOT_POSTED. */
+    /** Marks an operationally active asset without changing its capitalization evidence. */
     @PostMapping("/assets/{assetId}/activate")
     public String activate(@PathVariable long assetId, @RequestParam LocalDate inServiceOn,
                            @RequestParam String activationNote, HttpSession session,
                            RedirectAttributes redirect) {
-        return action(session, redirect, "Asset entered the operational register; ledger remains NOT_POSTED.",
+        return action(session, redirect, "Asset entered the operational register; ledger evidence is unchanged.",
                 () -> assets.activateAsset(actor(session), selectedEntityId(session), assetId,
                         inServiceOn, activationNote));
     }
@@ -295,7 +295,7 @@ public class AssetsController {
                 return "redirect:/assets";
             }
             session.removeAttribute("assetChangeReview");
-            return action(session, redirect, "Asset register change confirmed; ledger remains NOT_POSTED.", () -> {
+            return action(session, redirect, "Asset register change confirmed; ledger evidence is unchanged.", () -> {
                 Actor actor = actor(session);
                 long entityId = selectedEntityId(session);
                 if (!actor.id().equals(change.actorId()) || entityId != change.entityId()) {
