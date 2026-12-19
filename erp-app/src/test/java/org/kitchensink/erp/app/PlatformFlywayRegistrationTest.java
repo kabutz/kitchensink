@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.InputStream;
+import java.net.JarURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,8 +19,11 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Properties;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -119,14 +123,39 @@ class PlatformFlywayRegistrationTest {
         URL previousMigration = PlatformFlywayRegistrationTest.class.getClassLoader().getResource(
                 "META-INF/kitchensink/db/migration/" + PREVIOUS_PLATFORM_SCRIPT);
         assertNotNull(previousMigration, "The prior Platform migration resource is missing");
-        Path sourceDirectory = Path.of(previousMigration.toURI()).getParent();
         Files.createDirectories(destination);
-        try (var files = Files.list(sourceDirectory)) {
-            for (Path file : files.filter(path -> path.getFileName().toString().endsWith(".sql")).toList()) {
-                if (!FISCAL_YEAR_SCRIPT.equals(file.getFileName().toString())) {
-                    Files.copy(file, destination.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        if ("file".equals(previousMigration.getProtocol())) {
+            Path sourceDirectory = Path.of(previousMigration.toURI()).getParent();
+            try (var files = Files.list(sourceDirectory)) {
+                for (Path file : files.filter(path -> path.getFileName().toString().endsWith(".sql")).toList()) {
+                    if (!FISCAL_YEAR_SCRIPT.equals(file.getFileName().toString())) {
+                        Files.copy(file, destination.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+                    }
                 }
             }
+        } else if ("jar".equals(previousMigration.getProtocol())) {
+            JarURLConnection connection = (JarURLConnection) previousMigration.openConnection();
+            connection.setUseCaches(false);
+            String entryName = connection.getEntryName();
+            String directory = entryName.substring(0, entryName.lastIndexOf('/') + 1);
+            try (JarFile jar = connection.getJarFile()) {
+                Enumeration<JarEntry> entries = jar.entries();
+                while (entries.hasMoreElements()) {
+                    JarEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (entry.isDirectory() || !name.startsWith(directory)
+                            || name.indexOf('/', directory.length()) >= 0
+                            || !name.endsWith(".sql") || FISCAL_YEAR_SCRIPT.equals(name.substring(directory.length()))) {
+                        continue;
+                    }
+                    try (InputStream input = jar.getInputStream(entry)) {
+                        Files.copy(input, destination.resolve(name.substring(directory.length())),
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            }
+        } else {
+            throw new IllegalStateException("Unsupported Platform migration resource protocol: " + previousMigration.getProtocol());
         }
         return destination;
     }
