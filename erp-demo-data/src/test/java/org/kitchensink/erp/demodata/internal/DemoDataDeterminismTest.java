@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.demodata.internal;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.demodata.api.DemoDataService;
+import org.kitchensink.erp.demodata.api.DemoProfile;
+import org.kitchensink.erp.demodata.api.DemoRun;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** REQ-0002-R3 and R2: two fresh databases give the same content, and nothing is dated after the end date. */
+class DemoDataDeterminismTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final LocalDate END = LocalDate.of(2025, 11, 30);
+    private static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
+            + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
+            + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
+            + "classpath:META-INF/kitchensink/procurement/db/migration,"
+            + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
+            + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
+            + "classpath:META-INF/kitchensink/demodata/db/migration";
+    private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
+            "inventory_movement", "quotation_quote", "sales_order", "projects_project", "projects_task",
+            "workforce_employee", "demo_seed_scenario", "demo_load_part");
+
+    private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses) {}
+
+    private static Snapshot load(String name) {
+        try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
+                .properties("spring.datasource.url=jdbc:h2:mem:" + name + ";DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
+                        "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
+                        "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false").run()) {
+            DemoRun run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.SMALL, END);
+            JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+            Map<String, Integer> counts = new java.util.TreeMap<>();
+            for (String table : TABLES) {
+                counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
+            }
+            LocalDate last = jdbc.queryForObject("SELECT MAX(movement_date) FROM inventory_movement", LocalDate.class);
+            String statuses = String.join(",", jdbc.queryForList(
+                    "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
+            return new Snapshot(run, counts, last, statuses);
+        }
+    }
+
+    /** Same version, size and end date on two fresh databases give the same counts, manifest and parts. */
+    @Test
+    void sameInputsGiveTheSameContentAndNothingIsDatedAfterTheEndDate() {
+        Snapshot first = load("determinism-a");
+        Snapshot second = load("determinism-b");
+        assertEquals(first.run(), second.run());
+        assertEquals(first.counts(), second.counts());
+        assertEquals(first.partStatuses(), second.partStatuses());
+        assertEquals(1_200, first.counts().get("catalog_sku"));
+        assertEquals(END, first.run().endDate());
+        assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
+        assertFalse(second.lastMovement().isAfter(END));
+        assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE",
+                first.partStatuses());
+    }
+}

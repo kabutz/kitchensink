@@ -15,17 +15,19 @@
 <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
 <p class="alert alert-warning">This profile includes real catalog, CRM, prices, warehouses, physical stock and purchasing examples.
 Stock fixtures and supplier receipts are pending accounting integration. No journals, invoices, manufacturing orders or service tickets are seeded.</p>
+<section th:if="${progress.state() == 'IN_PROGRESS' or progress.state() == 'FAILED'}"><h2>Load progress</h2>
+<p>State <span th:text="${progress.state()}"></span>: <span th:text="${progress.partsCompleted()}"></span> of <span th:text="${progress.partCount()}"></span> parts complete; next: <span th:text="${progress.currentPart()}"></span>. <span th:text="${progress.failure()}"></span></p></section>
 <section th:if="${run == null}"><h2>Load a dataset</h2>
 <p>No completed demo seed is recorded in this database.</p>
 <p>Creates three new DEMO entities, six warehouses and four showroom locations. Existing records are preserved.
-Small: 1,200 SKUs, 800 customers, 60 suppliers. Standard: ten times those master records. Large: five times Standard for optional stress loading. All profiles include 26 guided examples.
-Loading is atomic and may take a little time. An identical retry is safe.</p>
-<form method="post" th:action="@{/demo-data}"><label for="profile">Profile</label>
-<select class="form-select mb-3" id="profile" name="profile"><option value="SMALL">Small interactive</option><option value="STANDARD">Standard master data</option><option value="LARGE">Large stress data (5× Standard)</option></select>
-<label for="referenceDate">Fixed scenario reference date</label><input class="form-control mb-3" id="referenceDate" name="referenceDate" type="date" value="2026-01-01" required>
+Small: 1,200 SKUs, 800 customers, 60 suppliers. Medium: about three times the master records. Big and Huge are configured but not loadable until their content packages exist. History covers 24 months up to the end date. All sizes include 26 guided examples.
+The load runs in named parts, each in its own transaction; an interrupted load is continued by repeating it with the same size and end date.</p>
+<form method="post" th:action="@{/demo-data}"><label for="profile">Size</label>
+<select class="form-select mb-3" id="profile" name="profile"><option value="SMALL">Small (default)</option><option value="MEDIUM">Medium</option></select>
+<label for="endDate">End date (not in the future)</label><input class="form-control mb-3" id="endDate" name="endDate" type="date" th:value="${defaultEndDate}" th:max="${defaultEndDate}" required>
 <button class="btn btn-primary" type="submit">Load fictional demo data</button></form></section>
 <section th:if="${run != null}"><h2>Completed load</h2>
-<dl><dt>Profile / reference date</dt><dd><span th:text="${run.profile()}"></span> / <span th:text="${run.referenceDate()}"></span></dd>
+<dl><dt>Size / end date</dt><dd><span th:text="${run.profile()}"></span> / <span th:text="${run.referenceDate()}"></span></dd>
 <dt>Records created at completion</dt><dd><span th:text="${run.entities()}"></span> entities,
 <span th:text="${run.warehouses()}"></span> warehouses, <span th:text="${run.storeLocations()}"></span> showroom locations,
 <span th:text="${run.skus()}"></span> SKUs, <span th:text="${run.customers()}"></span> customers,

@@ -47,26 +47,28 @@ Ordinary application startup does not seed data. To load it explicitly:
 
 1. Select the `admin` persona.
 2. Visit `http://127.0.0.1:8080/demo-data`.
-3. Choose `Small interactive` for the quick dataset, `Standard master data`,
-   or `Large stress data (5× Standard)` for five times the Standard volume.
-4. Keep the example reference date `2026-01-01` or choose a date for the seed.
+3. Choose `Small (default)` for the quick dataset or `Medium`. Big and Huge are
+   configured but cannot be loaded until their content packages exist.
+4. Keep the proposed end date (today) or choose any earlier day. History covers the
+   24 months up to and including that day.
 5. Submit **Load fictional demo data**. Then select `DEMO-MFG`,
    `DEMO-WHOLESALE`, or `DEMO-RETAIL` in the entity switcher.
 
-The profiles are opt-in and deterministic. Small seeds 1,200 SKUs, 800
-customers and 60 suppliers; Standard seeds 12,000 SKUs, 8,000 customers and
-600 suppliers; Large seeds 60,000 SKUs, 40,000 customers and 3,000 suppliers.
-All three include the same curated scenarios, not a volume-scaled financial
-history. See the [Demo Data module guide](../erp-demo-data/README.md) for exact
+The sizes are opt-in and deterministic. Small seeds 1,200 SKUs, 800
+customers and 60 suppliers; Medium seeds 4,000 SKUs, 2,500 customers and
+200 suppliers. Both include the same curated scenarios, not a volume-scaled
+financial history. The load runs in named parts, each in its own transaction; if it
+fails or is interrupted, repeat it with the same size and end date to continue
+without duplicates (see the [loader engine notes](demo-data-loader.md)). See the [Demo Data module guide](../erp-demo-data/README.md) for exact
 counts, scenario details, and what is deliberately not posted.
 
-An identical profile/date/recipe retry in the same database returns its saved
-manifest without repeating the seed. A different profile or date is rejected;
+An identical size/end-date/recipe retry in the same database returns its saved
+manifest without repeating the seed. A different size or end date is rejected;
 use a separate fresh database for another variant. Seeding does not reset or
 replace existing data. The command-line alternative is to start with
-`--erp.demo.profile=SMALL`, `--erp.demo.profile=STANDARD`, or
-`--erp.demo.profile=LARGE` and optionally
-`--erp.demo.reference-date=2026-01-01`; ordinary launches without those
+`--erp.demo.profile=SMALL` or `--erp.demo.profile=MEDIUM` and optionally
+`--erp.demo.end-date=2026-01-01` (default: today; `erp.demo.reference-date` is
+still read as an alias); ordinary launches without those
 properties do not seed.
 
 ## Back up and restore local data

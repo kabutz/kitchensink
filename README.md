@@ -51,9 +51,9 @@ verification.
 The app stores its H2 file in the repository's `data/` directory when run from
 the build; a separately relocated distribution stores it in its own `data/`
 directory. Ordinary startup does not seed demo data. For an explicit local
-dataset, choose the `admin` persona, open `/demo-data`, choose Small or Standard,
+dataset, choose the `admin` persona, open `/demo-data`, choose Small or Medium,
 and submit the form. Small creates 1,200 SKUs, 800 customers and 60 suppliers;
-Standard creates 12,000 SKUs, 8,000 customers and 600 suppliers. Both have
+Medium creates 4,000 SKUs, 2,500 customers and 200 suppliers. Both have
 curated examples, not full financial history; see the
 [Demo Data module guide](erp-demo-data/README.md).
 
