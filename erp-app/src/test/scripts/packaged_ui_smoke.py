@@ -251,6 +251,24 @@ def check_foundations(theme):
         require(ratio >= minimum, f'{label}: {ratio:.2f}:1 is below {minimum}:1')
 
 
+def check_icons(sprite, gallery):
+    """Every section 5 entry has its own symbol, and the gallery lists each one."""
+    root = ET.fromstring(sprite)
+    bodies = {}
+    for symbol in root.iter(SVG + 'symbol'):
+        drawing = ET.tostring(symbol, encoding='unicode').split('>', 1)[1]
+        require(drawing not in bodies.values(), f'{symbol.get("id")}: duplicate icon drawing')
+        bodies[symbol.get('id')] = drawing
+    for name in ('dashboard', 'tasks', 'crm', 'catalog', 'pricing', 'quotations', 'sales-orders',
+                 'orders', 'subscriptions', 'inventory', 'procurement', 'fulfillment',
+                 'manufacturing', 'quality', 'service', 'receivables', 'payables', 'ledger',
+                 'treasury', 'assets', 'workforce', 'projects', 'risk', 'workflow', 'reports',
+                 'settings', 'personas', 'entity', 'audit', 'about'):
+        require(name in bodies, f'Missing navigation icon: {name}')
+        require(f'sprite.svg#{name}"' in gallery, f'Gallery does not list icon: {name}')
+    print(f'icons: {len(bodies)} symbols, all distinct; navigation set listed in gallery')
+
+
 def run(base):
     """Sweep both rendered pages and the explicit packaged asset contract."""
     sweep = Sweep(base)
@@ -277,6 +295,7 @@ def run(base):
         sweep.asset(path, base)
     check_contrast(sweep.seen[base + '/kitchensink/css/ks-theme.css'],
                    sweep.seen[base + '/kitchensink/css/ks-shell.css'])
+    check_icons(sweep.seen[base + '/kitchensink/icons/sprite.svg'], sweep.get(base + '/ui-gallery', 'text/html'))
     check_foundations(sweep.seen[base + '/kitchensink/css/ks-theme.css'])
     print(f'PASS: two pages; {len(sweep.seen)} local assets; badge normal/hover contrast')
 

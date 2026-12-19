@@ -43,6 +43,14 @@ outline icons; the symbols carry geometry only, so every place that uses them
 must set `fill: none` and a visible `stroke` (as `.ks-nav-link svg`,
 `.ks-module-links svg` and `.ks-icon` do). Unstyled, they render black on navy.
 
+The sprite holds 45 distinct 24 x 24 outline symbols: one per section 5
+navigation entry, one per group heading, and extra panel and KPI icons. The
+icon tile (`.ks-icon-tile`: 26px icon in a 52px teal-tinted rounded tile) is
+the module page-header treatment. `/ui-gallery` lists every icon with its
+sprite id. Icons are decorative (`aria-hidden="true"`) beside visible text;
+an icon-only control needs its own `aria-label`. Pages have not adopted the new
+icons yet; that happens in later issues.
+
 Contrast is verified from the served CSS by `check_foundations` in
 `erp-app/src/test/scripts/packaged_ui_smoke.py` (4.5:1 text, 3:1 icons and
 control borders, at the strongest point of each tint).
