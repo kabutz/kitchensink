@@ -11,5 +11,7 @@ public enum ReceivableInvoiceSourceType {
     /** Draft invoice sourced from subscription billing. */
     SUBSCRIPTION,
     /** Posted from an immutable, verified Service billable-work source by Workflow. */
-    SERVICE
+    SERVICE,
+    /** Buyer obligation for a confirmed fixed-asset disposal; posts to disposal clearing, not revenue. */
+    ASSET_DISPOSAL
 }

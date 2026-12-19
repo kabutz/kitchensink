@@ -41,6 +41,8 @@ import org.kitchensink.erp.fulfillment.api.Shipment;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingTaxRule;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivable;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivableStatus;
 import org.kitchensink.erp.receivables.api.AgingBucket;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.CustomerStatement;
@@ -91,6 +93,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public final class JdbcReceivablesService implements ReceivablesService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+    /** Educational default country snapshot, as for Sales-sourced invoices; the disposal contract has no country input. */
+    private static final String DISPOSAL_COUNTRY = "DE";
     private static final int DEFAULT_NET_DAYS = 30;
     private static final int MAX_SIZE = 100;
 
@@ -234,6 +238,182 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return createCustomerInvoice(actor, entityId, reference, serviceSourceKey(serviceBillableWorkId),
                 crmAccountId, currency, invoiceDate, countryCode, requestedLines,
                 ReceivableInvoiceSourceType.SERVICE, false, false);
+    }
+
+    @Override
+    @Transactional
+    public long createAssetDisposalReceivable(Actor actor, long entityId, String reference, String sourceKey,
+                                              long confirmedDisposalId, String buyerObligationReference,
+                                              long crmAccountId, BigDecimal netProceeds, String currency,
+                                              LocalDate effectiveDate, String taxCategoryCode) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, 40, "invoice reference");
+        String key = code(sourceKey, 60, "invoice source key");
+        if (confirmedDisposalId < 1) {
+            throw new IllegalArgumentException("Confirmed disposal identifier must be positive.");
+        }
+        String obligation = required(buyerObligationReference, 80, "buyer obligation reference");
+        BigDecimal net = positiveMoney(netProceeds, "net proceeds");
+        String currencyCode = currency(currency);
+        LocalDate date = requiredDate(effectiveDate, "effective date");
+        String taxCategory = code(taxCategoryCode, 30, "tax category");
+        String hash = payloadHash("ASSET_DISPOSAL|" + confirmedDisposalId + "|" + obligation + "|"
+                + crmAccountId + "|" + decimal(net) + "|" + currencyCode + "|" + date + "|" + taxCategory);
+        Long forDisposal = jdbc.query("SELECT d.invoice_id FROM receivables_asset_disposal d "
+                        + "WHERE d.entity_id = ? AND d.confirmed_disposal_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, confirmedDisposalId).stream().findFirst().orElse(null);
+        Long existing = existingBySourceKey(entityId, key);
+        if (forDisposal != null && !forDisposal.equals(existing)) {
+            throw new IllegalArgumentException(
+                    "Confirmed disposal already has a receivable under a different source key.");
+        }
+        if (existing != null) {
+            if (forDisposal == null) {
+                throw new IllegalArgumentException("Invoice source key already used by another invoice.");
+            }
+            return requireIdenticalPayload(entityId, existing, ref, hash);
+        }
+        CrmAccount account = customerAccount(actor, entityId, crmAccountId);
+        requireFunctionalCurrency(actor, entityId, currencyCode);
+        PricingTaxRule tax = pricing.taxRule(actor, entityId, taxCategory, date);
+        if (tax == null) {
+            throw new IllegalArgumentException("No Pricing tax rule for category " + taxCategory
+                    + " on " + date + ".");
+        }
+        if (tax.inclusive()) {
+            throw new IllegalArgumentException("Asset disposal proceeds require an exclusive Pricing tax rule.");
+        }
+        BigDecimal unitPrice = net.setScale(6, RoundingMode.UNNECESSARY);
+        BuiltLine line = new BuiltLine(1, null, null, null, null, "Asset disposal " + confirmedDisposalId,
+                positiveQuantity(BigDecimal.ONE, "quantity"), unitPrice, taxCategory, tax.id(),
+                tax.ratePercent(), false, taxAmounts(BigDecimal.ONE, unitPrice, tax.ratePercent(), false));
+        long invoiceId = insertInvoice(actor, entityId, ref, key, hash, account,
+                ReceivableInvoiceSourceType.ASSET_DISPOSAL, null, currencyCode, date,
+                DISPOSAL_COUNTRY, List.of(line), false);
+        jdbc.update("INSERT INTO receivables_asset_disposal (entity_id, invoice_id, confirmed_disposal_id, "
+                        + "buyer_obligation_reference, tax_category, asserted_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, invoiceId, confirmedDisposalId, obligation, taxCategory, actor.id());
+        return invoiceId;
+    }
+
+    @Override
+    @Transactional
+    public void postAssetDisposalReceivable(Actor actor, long entityId, long invoiceId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        requireDraftDisposal(invoice, "posted");
+        requireFunctionalCurrency(actor, entityId, invoice.currency());
+        AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.ACCOUNTS_RECEIVABLE);
+        AccountingAccount clearing = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.ASSET_DISPOSAL_CLEARING);
+        List<JournalLineRequest> journalLines = new ArrayList<>();
+        journalLines.add(new JournalLineRequest(ar.id(), invoice.grossAmount(), ZERO, null,
+                "Asset disposal receivable " + invoice.reference()));
+        journalLines.add(new JournalLineRequest(clearing.id(), ZERO, invoice.netAmount(), null,
+                "Asset disposal proceeds " + invoice.reference()));
+        if (invoice.taxAmount().signum() > 0) {
+            AccountingAccount vat = accounting.requireMappedAccount(actor, entityId, AccountRole.OUTPUT_VAT);
+            journalLines.add(new JournalLineRequest(vat.id(), ZERO, invoice.taxAmount(), null,
+                    "Output VAT " + invoice.reference()));
+        }
+        long journalId = accounting.postBalanced(actor, entityId, journalCode("ARD", invoice.id()),
+                "ASSET-DISPOSAL-AR", invoice.reference(), invoice.invoiceDate(),
+                "Asset disposal receivable " + invoice.reference(), journalLines);
+        LocalDate dueDate = invoice.invoiceDate().plusDays(paymentTermsDays(actor, entityId));
+        jdbc.update("UPDATE receivables_invoice SET status = 'POSTED', due_date = ?, open_balance = ?, "
+                        + "journal_id = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                dueDate, invoice.grossAmount(), journalId, entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, ReceivableInvoiceStatus.DRAFT.name(),
+                ReceivableInvoiceStatus.POSTED.name(), "Asset disposal receivable posted to GL journal " + journalId);
+        audit(actor, "Receivables asset disposal receivable posted: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional
+    public void cancelDraftAssetDisposalReceivable(Actor actor, long entityId, long invoiceId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        requireDraftDisposal(invoice, "cancelled");
+        String note = required(reason, 240, "cancellation reason");
+        jdbc.update("UPDATE receivables_invoice SET status = 'CANCELLED', cancel_reason = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                note, entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, ReceivableInvoiceStatus.DRAFT.name(),
+                ReceivableInvoiceStatus.CANCELLED.name(), note);
+        audit(actor, "Receivables asset disposal receivable cancelled: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssetDisposalReceivable assetDisposalReceivable(Actor actor, long entityId, long invoiceId) {
+        authorizeRead(actor, entityId);
+        return loadAssetDisposal(entityId, invoiceId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssetDisposalReceivable assetDisposalReceivableForDisposal(Actor actor, long entityId,
+                                                                      long confirmedDisposalId) {
+        authorizeRead(actor, entityId);
+        Long invoiceId = jdbc.query("SELECT invoice_id FROM receivables_asset_disposal "
+                        + "WHERE entity_id = ? AND confirmed_disposal_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, confirmedDisposalId).stream().findFirst().orElse(null);
+        if (invoiceId == null) {
+            throw new IllegalArgumentException("Asset disposal receivable not found.");
+        }
+        return loadAssetDisposal(entityId, invoiceId);
+    }
+
+    private void requireNotAssetDisposal(ReceivableInvoice invoice) {
+        if (invoice.sourceType() == ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException(
+                    "Asset disposal receivables cannot use the ordinary credit note path.");
+        }
+    }
+
+    private void requireDraftDisposal(ReceivableInvoice invoice, String action) {
+        if (invoice.sourceType() != ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException("Invoice is not an asset disposal receivable.");
+        }
+        if (invoice.status() != ReceivableInvoiceStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft asset disposal receivable can be " + action + ".");
+        }
+    }
+
+    private AssetDisposalReceivable loadAssetDisposal(long entityId, long invoiceId) {
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.sourceType() != ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException("Asset disposal receivable not found.");
+        }
+        return jdbc.query("SELECT * FROM receivables_asset_disposal WHERE entity_id = ? AND invoice_id = ?",
+                (rs, row) -> {
+                    ReceivableInvoiceLine line = invoice.lines().get(0);
+                    AssetDisposalReceivableStatus status = switch (invoice.status()) {
+                        case DRAFT -> AssetDisposalReceivableStatus.DRAFT;
+                        case CANCELLED -> AssetDisposalReceivableStatus.CANCELLED;
+                        case POSTED -> invoice.openBalance().signum() == 0
+                                ? AssetDisposalReceivableStatus.SETTLED
+                                : invoice.openBalance().compareTo(invoice.grossAmount()) == 0
+                                        ? AssetDisposalReceivableStatus.POSTED
+                                        : AssetDisposalReceivableStatus.PARTIALLY_SETTLED;
+                    };
+                    return new AssetDisposalReceivable(invoice.id(), entityId, invoice.reference(),
+                            invoice.sourceKey(), rs.getLong("confirmed_disposal_id"),
+                            rs.getString("buyer_obligation_reference"), invoice.accountId(),
+                            invoice.accountReference(), invoice.accountName(), invoice.currency(),
+                            invoice.invoiceDate(), rs.getString("tax_category"), line.taxRate(),
+                            invoice.netAmount(), invoice.taxAmount(), invoice.grossAmount(),
+                            invoice.openBalance(), status, invoice.journalId(), rs.getString("asserted_by"),
+                            rs.getTimestamp("asserted_at").toInstant());
+                }, entityId, invoiceId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Asset disposal receivable not found."));
     }
 
     @Override
@@ -413,6 +593,10 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalArgumentException(
                     "Cannot post a pro forma invoice; convert it to a normal draft first.");
         }
+        if (invoice.sourceType() == ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException(
+                    "Asset disposal receivables must be posted with postAssetDisposalReceivable.");
+        }
         requireFunctionalCurrency(actor, entityId, invoice.currency());
         if (invoice.sourceType() == ReceivableInvoiceSourceType.SALES) {
             SalesOrder order = sales.order(actor, entityId, invoice.salesOrderId());
@@ -473,6 +657,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
         ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
         if (invoice.status() != ReceivableInvoiceStatus.DRAFT) {
             throw new IllegalArgumentException("Posting preview is available for draft invoices only.");
+        }
+        if (invoice.sourceType() == ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException("Posting preview is not available for asset disposal receivables.");
         }
         AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
                 AccountRole.ACCOUNTS_RECEIVABLE);
@@ -561,6 +748,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     "Credit note source key already used with a different payload or reference.");
         }
         ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        requireNotAssetDisposal(invoice);
         if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
             throw new IllegalArgumentException("Credit notes require a posted invoice.");
         }
@@ -682,6 +870,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         }
         lockInvoice(entityId, credit.invoiceId());
         ReceivableInvoice invoice = loadInvoice(entityId, credit.invoiceId());
+        requireNotAssetDisposal(invoice);
         if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
             throw new IllegalArgumentException("Credit notes require a posted invoice.");
         }
