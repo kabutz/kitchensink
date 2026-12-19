@@ -386,3 +386,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Promoted #310 (re-audit) and #168 (after #398). No accounting/workflow registration test exists in `erp-app`, so V05005 and V23003 cannot stale it.
 - #32 stays blocked despite no open native blockers: master has no Workflow-to-Assets edge and no Payables expense-line source read, and the owned-file list omits Workflow. Needs a scoping/split pass before promotion.
 - #643: published #760 (Core, KS-REC-207) and #761 (Integration, KS-REC-208) for blob `3b2ea79a`. Last used: KS-REC-208.
+
+## #741/#168 merged; #32 scoped — 2026-12-19 (master f7a72122)
+
+- Merged: #762 (#741 Workflow component issues), #763 (#168). #310 is in progress (Integration re-audit).
+- Remaining blocked issues with no open native blockers are all owner/standing gates: #742 (cost source), #531, #254, #218; #380 follows #742.
+- #32: no Assets ledger-posting evidence contract exists. Published #764 [KS-REC-209] (Operations, docs-only) and made it a native blocker. Re-scope/split #32 after acceptance. Last used: KS-REC-209.
+- #643: #760 (Core) in review, #761 (Integration) ready.
