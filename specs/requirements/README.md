@@ -14,6 +14,7 @@ New overall requirements, added after the original numbered specifications. The 
 ## Index
 
 - [REQ-0001](REQ-0001-visual-design.md): Make the whole application look like the approved mockups
+- [REQ-0002](REQ-0002-realistic-demo-data.md): Realistic demo data for three working companies
 
 List each requirement here by number and title. Its handoff issue is opened after the merge; find it on GitHub by searching for `[REQ-nnnn]`.
 
