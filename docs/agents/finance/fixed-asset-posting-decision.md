@@ -1051,3 +1051,135 @@ prerequisite. Until the required exact-revision decisions and producer/API
 gates are satisfied, this complete posting proposal remains **PROPOSED**;
 none of its contracts or behavior is available, and positive-proceeds posting
 remains blocked.
+
+## Append-only Receivables producer correction (Core/Integration REVISE)
+
+This correction responds to the exact-revision Core and Integration reviews
+of the Receivables producer proposal. It is appended without changing earlier
+decision text and supersedes any earlier statement that Workflow verifies a
+buyer-obligation source through an unspecified public API, that the current
+module graph already permits Workflow to call Assets, or that a generic
+Workflow check is the only proposed guard on Receivables credits. The review
+decisions on blob `43f3096e48ae56b9f253f105eb1fafc9dd490904` remain **REVISE**;
+this correction and every contract below remain **PROPOSED**.
+
+### Buyer-obligation evidence is an audited administrator assertion
+
+This proposal chooses an actor-attributed administrator assertion rather
+than naming an unverified Sales order, contract, or other buyer-obligation
+API. An authorized administrator's call to the proposed
+`ReceivablesService.createAssetDisposalReceivable(...)` asserts that the
+identified customer of this entity owes gross consideration equal to the
+specified net proceeds plus the explicitly resolved tax amount in the stated
+currency for this confirmed disposal on the stated effective date. This
+assertion binds the exact customer, net amount, currency, date, and disposal
+ID. The required `buyerObligationReference` is the administrator-entered
+reference to the supporting document or communication; it is not a typed Sales
+source ID or a claim that Workflow can independently verify that source.
+
+Receivables must persist the asserting actor and timestamp in its own
+append-only audit/history together with the entity, CRM customer identity,
+confirmed disposal ID, exact net and gross amounts, currency, effective date,
+tax category/rate/amount, reference, and invoice status. A missing actor,
+required reference, or required assertion field rejects before any receivable
+or journal write.
+Workflow verifies only the operational disposal through Assets' public API;
+it must not claim to verify an independent buyer-obligation source. Any later
+Sales- or contract-owned verification is a separate owner-approved proposal.
+The disposal estimate alone remains insufficient evidence of what the buyer
+owes.
+
+### Verify the confirmed disposal using the asset key
+
+The proposed `FixedAssetPostingWorkflowService.postDisposal(actor, entityId,
+assetId, confirmedDisposalId)` already carries both the asset and confirmed
+disposal IDs. Before creating or posting a receivable, Workflow must call
+`AssetService.disposalPreview(actor, entityId, assetId)` and reject a missing
+result or any mismatch in `preview.entityId()`, `preview.assetId()`, or
+`preview.id()`. It must also require `preview.disposedOn()` to match the
+effective date, `preview.proceeds()` to equal the asserted net proceeds, and
+the invoice currency to equal the legal entity's functional currency. Any
+mismatch fails before Receivables or Accounting writes.
+
+`AssetService.disposalPreview` is keyed by entity and asset, and its
+`AssetDisposalPreview` is operational, non-posting evidence; there is no
+current Assets read keyed by disposal ID. Receivables must not query Assets
+tables. If a future design instead needs a read by disposal ID, that is a
+separate proposed Assets API requiring Operations' acceptance.
+
+### Fail closed on ordinary disposal credit notes
+
+The current Receivables source types are `SALES`, `MANUAL`, `SUBSCRIPTION`,
+and `SERVICE`. `ASSET_DISPOSAL` is an additive proposed source type and must
+not use any existing general revenue-credit path. Receivables itself must
+reject an `ASSET_DISPOSAL` invoice in both `createCreditNote(...)` and
+`postCreditNote(...)` until a separate disposal-credit/reversal operation is
+accepted and integrated. The guard belongs in Receivables and does not rely
+on Workflow calling back before a credit. `postCreditNote(...)` must repeat
+the source-type check against the persisted invoice even if a draft was
+created before the guard existed or through a controlled legacy fixture.
+
+Required future Receivables regressions cover each entry point independently:
+creating a credit draft for a posted disposal invoice rejects without a credit
+row, history/audit event, journal, or balance change; posting a pre-existing
+or controlled-fixture draft against a disposal invoice also rejects without
+changing credit status/history, invoice balance, or journals. Normal credit
+behavior for other source types remains unchanged. The full reversal of
+example 012 described above is a future, separately accepted disposal-credit
+and linked-Assets-reversal path; it is not an exception through
+`createCreditNote` or `postCreditNote`, and no such API is available.
+
+### Disposal transaction and lock order
+
+The future positive-proceeds `postDisposal` operation must use one shared
+`REQUIRED` transaction from entity validation through the Receivables and
+Accounting effects; child service calls must join it, with no `REQUIRES_NEW`
+transaction. Its required lock/order sequence is:
+
+1. The owning `legal_entity` row/guard.
+2. Assets' public verification of the confirmed disposal and its evidence.
+3. Receivables creation and posting of the disposal invoice; these operations
+   re-enter the same entity lock before their invoice/source rows.
+4. Accounting's source/journal locks and balanced disposal posting.
+
+Acquire any entity lock through an owner-approved public boundary; Workflow
+must not read or lock another module's tables directly. Retain the order and
+do not call back to an earlier owner after acquiring a later owner's lock. A
+verification, mapping, period, credit, or posting failure rolls back every
+write in this transaction. Exact retries are resolved in a fresh transaction
+from the saved entity-scoped evidence; they do not create a second invoice or
+journal.
+
+### Examples, wiring, and remaining gates
+
+The deterministic EUR examples 012, 012T, 013, and 018 above remain
+unchanged. `SALE-012` and `SALE-013` are administrator-entered supporting
+references, not evidence that a Sales API was queried. The explicit zero-rate
+rule in 012/013 produces no VAT amount or VAT line while retaining the stated
+AR and clearing effects; 012T's explicit 20% rule produces EUR 70.00 tax on
+EUR 350.00 net proceeds. Example 018's EUR 0.00 proceeds have no receivable,
+AR, tax, clearing, or cash effect. An exact retry of 012 returns the same
+evidence ID with no additional invoice, journal, tax snapshot, history, or
+audit effect; a conflicting retry changes none of them. The single full
+reversal of unpaid 012 remains the later-open-period example already shown:
+Receivables reverses EUR 350.00 from clearing against AR, and Accounting
+reverses the disposal journal for EUR 1,200.00 cost, EUR 900.00 accumulated
+depreciation, and EUR 50.00 gain. Both journals balance, clearing nets to
+zero, AR returns to zero, and no cash is created. That reversal remains
+proposed and unavailable.
+
+The current `erp-workflow` Maven/JPMS and `docs/module-dependencies.md` graph
+does not contain a direct Assets edge; the earlier contrary statement is
+superseded. A future Workflow implementation that calls `AssetService` must
+add the direct Maven dependency and `requires org.kitchensink.erp.assets`,
+without a reverse Assets or Receivables dependency on Workflow. Receivables
+continues to own its records and local migration; neither Workflow nor Assets
+may read Receivables tables.
+
+After this correction is merged, request exact-blob decisions from
+Operations/Assets, Integration/Workflow, and Core; prior decisions do not
+transfer to the corrected revision. All candidate producer signatures,
+credit guards, wiring, migrations, and posting behavior remain **PROPOSED**
+and unavailable. This documentation does not add application code, tests,
+migrations, account roles, or mappings, and positive-proceeds posting and #263
+remain blocked pending the required acceptance and integrated producers.
