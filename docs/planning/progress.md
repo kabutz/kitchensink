@@ -502,3 +502,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - DistributionIT: 22 methods, 43 packaged-application launches at about 8 s each (separate JVM, JaCoCo child agent, one fork, sequential). Published #860 [KS-INFRA-006] (Integration, blocked on #845): measure launch cost, parallel methods, fewer launches where assertions allow, JaCoCo off in a fast profile; target 338 s to 170 s or less.
 - Demo data: owner direction that it loads only on demand. Published #859 [KS-REQ0002-11] (Integration, p0): test-only TINY size, SMALL and larger tests tagged slow and run on demand and nightly; #825 natively blocked on it. Resolves REQ-0002 criterion 10 (recorded on #819). Last used: KS-REQ0002 11, KS-INFRA 006.
+
+## First nightly run failed — 2026-12-19 (master 9122748e)
+
+- UiWebTest.localThemeAndBrandAssetsAreServed:183 got 404: #806 deleted kitchensink-mark.svg but the test still requests it; incremental target/classes masked it. Published #862 [KS-REQ0001-24] (UI, p0). After it, DistributionIT's stale disposal assertion (#845) will surface.
+- Deprecation warnings: Node.js 20 actions and setup-java v4. Published #863 [KS-INFRA-007] (Integration, S); the owner copies updated docs/ci workflow files because the agent token has no workflow scope. Last used: KS-REQ0001 24, KS-INFRA 007.
