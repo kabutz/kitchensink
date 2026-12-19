@@ -28,16 +28,16 @@ The workbench and record images were rendered from the values in section 4, so t
 Artwork to ship:
 
 - `ui-assets/kitchen-banner.webp`: kitchen scene with duck, tap, mug and sticky note, for the dashboard header. Decorative.
-- `ui-assets/kitchensink-mark.svg`: smiling sink with business motifs, for expanded branding.
+- `ui-assets/kitchensink-logo.webp`: smiling sink with business motifs, transparent, for the expanded sidebar and About. Replaces `kitchensink-mark.svg`.
 - `ui-assets/kitchensink-icon.svg`: compact mark and favicon.
 - `ui-assets/kitchensink-monochrome.svg`: single-color mark, including print use.
-- `ui-assets/kitchensink-duck.svg`: humorous rubber duck mascot, for benign empty states and About.
+- `ui-assets/kitchensink-duck.webp`: rubber duck with sunglasses, transparent, for benign empty states and About. Replaces `kitchensink-duck.svg`.
 
 The images are not data fixtures or pixel-perfect acceptance criteria. Match their hierarchy, color, depth, density and iconography; where a dimension or color differs, this text takes precedence. Known differences: the top bar is 64px and the sidebar 248px; avatars show initials, not photographs; there are no product ratings; revenue and order counts do not share one axis. Use Everything But the Kitchen Sink Ltd. as the default fictional company, not the incidental company names in the images. Show data from the actual application.
 
 ## 2. Brand and tone
 
-Product name: KitchenSink ERP. Render KitchenSink in off-white and ERP in turquoise. Tagline: THE ALL-IN-ONE BUSINESS SUITE. The sticky note “One ERP to rule them all!” is part of the dashboard banner artwork. Optional empty-state line: “Nothing down the drain yet.” Humor belongs in branding, harmless empty states and the About page, never in serious accounting failures, validation messages, risk alerts or destructive confirmations. Use the supplied artwork; do not hotlink it, rasterize the SVGs or redraw them on each screen. Use HTML text for the wordmark rather than baking text into SVG. Expanded sidebar logo mark 112 × 90 CSS pixels; compact icon 36 × 36; favicon SVG. Add suitable alt text for standalone marks and empty alt when adjacent text already identifies the product. The footer and About page must state “AI-generated educational example for design patterns exercises. Not production software.” Retain the application's existing provenance notices. No representation of endorsement by Apache OFBiz or other software vendors.
+Product name: KitchenSink ERP. Render KitchenSink in off-white and ERP in turquoise. Tagline: THE ALL-IN-ONE BUSINESS SUITE. The sticky note “One ERP to rule them all!” is part of the dashboard banner artwork. Optional empty-state line: “Nothing down the drain yet.” Humor belongs in branding, harmless empty states and the About page, never in serious accounting failures, validation messages, risk alerts or destructive confirmations. Use the supplied artwork; do not hotlink it, rasterize the SVGs or redraw them on each screen. Use HTML text for the wordmark rather than baking text into the artwork. Expanded sidebar logo 168 × 99 CSS pixels; duck 96px wide in empty states, up to 240px on About; compact icon 36 × 36; favicon SVG. Add suitable alt text for standalone marks and empty alt when adjacent text already identifies the product. The footer and About page must state “AI-generated educational example for design patterns exercises. Not production software.” Retain the application's existing provenance notices. No representation of endorsement by Apache OFBiz or other software vendors.
 
 ## 3. Technical constraints and asset ownership
 
@@ -53,8 +53,8 @@ erp-platform/src/main/resources/
   templates/platform/fragments/{brand,sidebar,topbar,footer,breadcrumbs,page-header,alerts,forms,table,pagination,status,kpi,empty-state,modal,chart,workflow}.html
   static/kitchensink/css/{tokens,bootstrap-overrides,shell,components,pages,print}.css
   static/kitchensink/js/{shell,forms,charts}.js
-  static/kitchensink/img/{kitchensink-mark,kitchensink-icon,kitchensink-monochrome,kitchensink-duck}.svg
-  static/kitchensink/img/kitchen-banner.webp
+  static/kitchensink/img/{kitchensink-icon,kitchensink-monochrome}.svg
+  static/kitchensink/img/{kitchensink-logo,kitchensink-duck,kitchen-banner}.webp
   static/kitchensink/fonts/...
   static/kitchensink/icons/sprite.svg
   static/kitchensink/vendor/...
@@ -200,7 +200,7 @@ Global search: Ctrl/Cmd+K focuses input or opens accessible search dialog; ESC c
 
 ## 6. Executive dashboard
 
-Implement dashboard using server-side presentation models with entity/date/period context. Header: greeting derived from persona (or neutral “Welcome”), page heading Executive Dashboard, subtitle “A real-time view of your business — from sales and operations to finance, service and risk.” The header is a panel 148px high with `kitchen-banner.webp` at its right edge, scaled to the panel's height, and a gradient from opaque navy at 38% of the width to transparent at 62% so that the picture dissolves into the panel. Text never overlaps the visible picture. The image is a decorative background with no alternative text, and is hidden below 992px. A higher-resolution version of the same composition may replace the file without changing this specification. Display a meaningful as-of time (not a fake live indicator). Use existing clock/timezone and reporting contracts.
+Implement dashboard using server-side presentation models with entity/date/period context. Header: greeting derived from persona (or neutral “Welcome”), page heading Executive Dashboard, subtitle “A real-time view of your business — from sales and operations to finance, service and risk.” The header is a panel 148px high with `kitchen-banner.webp` at its right edge, scaled to the panel's height, and a gradient from opaque navy at 38% of the width to transparent at 62% so that the picture dissolves into the panel. Text never overlaps the visible picture. The image is a decorative background with no alternative text, and is hidden below 992px. Display a meaningful as-of time (not a fake live indicator). Use existing clock/timezone and reporting contracts.
 
 Seven KPIs in mockup order: Revenue YTD, Open Orders, Inventory Value, Aging Receivables, Purchase Pipeline, Service Tickets, Risk Alerts. On >=1600px seven columns if values fit; otherwise use responsive grid with four, two or one columns (minimum 160px), no horizontal clipping. Each card: icon, title, formatted value, optional change plus comparator and sparkline, link to actual filtered detail. Tones green, blue, amber, red, teal, teal, amber respectively, using the KPI card recipe; category tint is not status. Layout: icon and title on one line, value, delta, comparator, and the sparkline filled with a fading tint in the bottom right corner. Delta color reflects favorable/unfavorable business direction (more overdue receivables is bad, fewer service tickets may be good only if metric defined). When no previous comparison, show “No comparison available,” never fake zero or percentage. For a legitimate zero, show zero; unavailable distinct from zero. A metric whose source is not connected gets no card: the remaining cards reflow to fill the row, and one line of muted text below them names the metrics that are not yet reported. Use signed numbers and explicit arrow or text, not color alone.
 
@@ -233,7 +233,7 @@ Use simple Thymeleaf fragments with explicit arguments; adapt names to project c
 | Tabs | related sections, real URLs for independently loadable content, correct semantics for in-page tabs |
 | Timeline | vertical line with teal markers; chronological date, actor, action, reference and notes; audit read-only |
 | Workflow stepper | ordered 44px icon tiles joined by a line; completed teal, current blue, later stages neutral, blocked red; ordered stages, completed/current/pending/blocked labels, links where appropriate |
-| Empty state | explain absence, suggested next action only if authorized; optional mascot for benign cases |
+| Empty state | explain absence, suggested next action only if authorized; optional duck mascot for benign cases |
 | Product card | image/placeholder, product name/SKU, price, availability, view/add action |
 | Summary panel | line totals, discounts, tax, shipping, final total; server authoritative |
 | Pagination | previous/next, current page, bounded number links, range and total when known |

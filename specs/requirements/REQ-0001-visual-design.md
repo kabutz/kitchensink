@@ -15,7 +15,7 @@ Inspected at `origin/master` `9e65ece8dbe64b84153b290d7e7113bcfe5017ab`, from te
 - Only 13 page templates use the shell. 138 templates in 20 modules use a reduced header with three links, so most screens have no sidebar, company selector, persona menu or notifications.
 - Manufacturing, Service and Reporting have working pages but no sidebar entry.
 - Module pages are mostly unstyled headings, forms and tables placed directly on the background. Some show internal entity IDs, and several put creation forms below the list.
-- Dashboard cards are nearly uniform navy with a thin colored edge and no icons or sparklines. There are no charts. The header shows only the duck. Most metrics read "Not available".
+- Dashboard cards are nearly uniform navy with a thin colored edge and no icons or sparklines. There are no charts. The header shows only a flat drawing of the duck, and the sidebar a simplified sink. Most metrics read "Not available".
 - In the latest dashboard screenshot, the icons in the Workspaces panel are black on navy and almost invisible.
 - The icon set has 18 symbols, so different modules share the same icon.
 - Specification 30 itself asked for restraint (system fonts, minimal tints, no kitchen scene) and had no full-size reference for module pages.
@@ -82,7 +82,7 @@ The record reference image shows this order. Names and figures are fictional, an
 
 The owner asked for the application to look like the three supplied mockups. These points are settled by merging this requirement:
 
-- **Kitchen scene.** The banner is cut from the owner's dashboard mockup, at 792 × 118 pixels. It looks right at normal size and slightly soft on high-density displays. The owner may supply a larger version of the same scene later.
+- **Artwork.** The owner supplied a new sink logo, duck and kitchen scene, generated with ChatGPT in the style of the mockups. They replace the simpler logo and duck drawings. The compact icon and the single-color print mark stay as SVGs because detailed artwork is unreadable at those sizes.
 - **Typeface.** Inter, as named in the mockups, is bundled locally instead of relying on system fonts.
 - **Unavailable metrics.** They are listed in one line rather than shown as a row of empty cards.
 
