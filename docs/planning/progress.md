@@ -368,3 +368,10 @@ Integrated source: `origin/master` `ff76aafb5ca59f09a4180293e74ee2343c046ced`. L
 - Released #798 and #799 after #878 with separate gallery sections and tests. Released #841 after #876 verified frozen operations. UI claimed #798 and Manufacturing claimed #841.
 - Core identified a second V19003 constraint that rejects disposal. #891 corrects the proposal before implementation. #892 covers Risk severity 100 and closure through the existing API. #801 remains in review with three REVISE decisions. #877 supplied fiscal years and #890 delivered asset reconciliation.
 - Nine ready at observation, six Integration and one each UI, QA and Operations. #860, #798 and #841 active. No open PRs at the initial check. Open blocker counts agree with the updated acyclic graph.
+
+## Purchase receipts and checkout at 93d7d3d4 on 2026-12-19
+
+- #896 Logistics and #897 Finance can proceed independently of production #742. PurchaseReceiptLine lacks the price snapshot, JdbcProcurementService allows repricing after partial delivery and JdbcPayablesService clears the PO price captured at invoice creation. Resolve the 4 × 10 versus 4 × 12 case before implementing receipt posting for #209. Stage 2 demo supplier invoices still wait.
+- Split #898 from #406. StorefrontService.checkoutSource and SalesService.createOrderFromCheckout support reservation alone under the accepted checkout handoff. Sequence after #886 for WorkflowConfiguration and migration ordering. Preserve shipment, payment and refund acceptance on #406.
+- #894 merged the proposed second constraint correction. #899 Core and unclaimed #881 Integration review blob 805410ca. #263 stays blocked. #895 integrated Risk severity 100 recovery coverage.
+- Ten ready at observation, six Integration and one each Core, UI, Finance and Logistics. #798, #841 and #860 active. Native blocker counts match the updated acyclic graph.
