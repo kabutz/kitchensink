@@ -340,6 +340,29 @@
       <nav th:replace="~{platform/fragments/ui-components :: ksPagination(1, 25, 0, '/ui-gallery', null)}"></nav>
     </section>
   </div>
+
+  <!-- Dedicated chart fragments (REQ-0001-04). Illustrative values only; no business data or browser calculations. -->
+  <div id="shared-charts" class="ks-dashboard-layout mt-4">
+    <section class="ks-panel ks-span-12" aria-labelledby="chart-gallery-title">
+      <div class="ks-panel-heading"><div><h2 id="chart-gallery-title">Charts and accessible values</h2>
+        <p>Server-scaled SVG examples. Use each exact-value table to inspect the displayed data; no chart asset is loaded remotely.</p></div></div>
+      <div class="ks-chart-gallery-grid">
+        <div class="ks-chart-gallery-wide">
+          <h3 class="ks-chart-heading">Revenue KPI sparkline · example</h3>
+          <div th:replace="~{platform/fragments/ui-components :: ksKpi(${ {'title':'Revenue · example','icon':'reports','tone':'teal','value':'EUR 24,000.00','trend':null,'trendDirection':null,'comparator':null,'href':null,'unavailableReason':null} }, ~{platform/fragments/charts :: ksSparkline(${galleryCharts.sparkline})})}"></div>
+        </div>
+        <div class="ks-chart-gallery-wide">
+          <div th:replace="~{platform/fragments/charts :: ksTrendChart(${galleryCharts.salesTrend})}"></div>
+        </div>
+        <div>
+          <div th:replace="~{platform/fragments/charts :: ksCategoryBars(${galleryCharts.categories})}"></div>
+        </div>
+        <div>
+          <div th:replace="~{platform/fragments/charts :: ksAgingDonut(${galleryCharts.aging})}"></div>
+        </div>
+      </div>
+    </section>
+  </div>
 </div>
 </body>
 </html>

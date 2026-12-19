@@ -9,6 +9,7 @@ module org.kitchensink.erp.app {
     requires spring.boot.autoconfigure;
     requires spring.beans;
     requires spring.context;
+    requires spring.expression;
     requires spring.core;
     requires spring.web;
     requires spring.webmvc;
@@ -41,5 +42,5 @@ module org.kitchensink.erp.app {
     requires org.kitchensink.erp.risk;
     requires org.kitchensink.erp.storefront;
 
-    opens org.kitchensink.erp.app to spring.core, spring.beans, spring.context, spring.web;
+    opens org.kitchensink.erp.app to spring.core, spring.beans, spring.context, spring.expression, spring.web;
 }
