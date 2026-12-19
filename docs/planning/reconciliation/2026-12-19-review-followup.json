@@ -1,0 +1,14 @@
+{
+  "license": "AGPL-3.0-or-later",
+  "master": "aff3a54c",
+  "packages": {"KS-REC-266": 939, "KS-REC-267": 940},
+  "closure_candidates": [913, 923, 924],
+  "evidence": {
+    "913": "Logistics ACCEPT on #209 comment 7874238362",
+    "923": "Finance REVISE on #209 comment 7874341695",
+    "924": "Core REVISE on #209 comment 7874383999",
+    "803": "#921 integrated fragments, but proposed cross-module shell remains unavailable. Added native prerequisite #869.",
+    "896": "Requested author recovery after active #927 for completed review corrections. Claims preserved."
+  },
+  "ready_counts": {"core":1,"ui":0,"qa":2,"finance":1,"logistics":3,"manufacturing":1,"operations":0,"integration":9}
+}
