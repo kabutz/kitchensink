@@ -431,3 +431,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Heinz chose: per-work-center effective-dated hourly labor rate; overhead as a percentage of labor cost per work center; one `actualMinutes` per operation per run entered at confirmation; acceptance by authorized operation confirmation, locked afterwards.
 - Published #$n [KS-REC-216] (Manufacturing, docs-only) as native blocker of #742; recorded on #742. Next: exact-blob reviews (Finance, Integration, Core), then split #742. #209, #380, #154 and the QA/Integration leaves behind them follow. Last used: KS-REC-216.
+
+## Contracts accepted; cost-source reviews published — 2026-12-19 (master e2b6347c)
+
+- #643 (blob `5bf9a4dc`) and #764 (blob `eaa7b670`): Core and Integration ACCEPT both as proposed boundaries (#770–#773). #32 can now be re-scoped; the #643 producer leaves (Receivables ASSET_DISPOSAL source, credit guards, Workflow wiring) still need publishing.
+- #774 production cost-source contract merged (PR #775, blob `eb1a5c50`); published #776/#777/#778 (Finance/Integration/Core), KS-REC-217..219.
+- QA's #311 evidence: AGPL source-offer property unset by default (`/about` says not configured); no retained binary available for byte verification. Published #779 [KS-REC-220] (Integration, S) to set the default URL. Last used: KS-REC-220.
