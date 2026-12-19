@@ -452,3 +452,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Published re-reviews #787 (Finance, KS-REC-223), #788 (Integration, KS-REC-224), #789 (Core, KS-REC-225) for #774. Last used: KS-REC-227.
 - #33/#210 re-checked: Assets rejects DEPRECIATION/IMPAIRMENT evidence, so published #790 [KS-REC-226] (Operations, M) as native blocker of #33 and #210. #264/#265 follow #33.
 - #263: Assets disposal evidence is unspecified; published #791 [KS-REC-227] (Operations, docs-only) as native blocker.
+
+## REQ-0001 decomposition wave 1 — 2026-12-19 (master a1e76cc7)
+
+- Architect handed off REQ-0001 (#794, visual design; merged #793, new Architect role #792). Published sub-issues KS-REQ0001-01..09: #795 foundations (UI, ready), #796 icons, #797 components I, #798 components II, #799 charts (chain on #795), #800 shell-information contract (Core, docs, ready), #801 dashboard metric inventory/contracts (Integration, docs, ready), #802 dashboard layout (UI, blocked on #797/#799/#800/#801), #803 Sales worked example (Core, blocked on #797/#798/#800).
+- #254 blocked on #802; #247/#249 unchanged. Next waves after prerequisites: shell-information implementation, metric read contracts and cards, other modules' pages (138 templates / 20 modules), QA per group. Work-package series KS-REQ0001-NN. Last used KS-REC: 227.
