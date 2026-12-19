@@ -439,3 +439,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - QA's #311 evidence: AGPL source-offer property unset by default (`/about` says not configured); no retained binary available for byte verification. Published #779 [KS-REC-220] (Integration, S) to set the default URL. Last used: KS-REC-220.
 - #32 re-scoped: Assets side split out as #$n [KS-REC-221] (Operations, M, native blocker); #32 keeps the Workflow side. Last used: KS-REC-221.
 - Published #$n [KS-REC-222] (Finance, M): Receivables ASSET_DISPOSAL source per accepted #643 blob `5bf9a4dc`; native blocker of #263. Last used: KS-REC-222.
+
+## Producers merged; cost-source contract REVISE — 2026-12-19 (master 007bfb06)
+
+- Merged: #782 (#779 source-URL default), #783 (#781 Receivables asset-disposal source, V11011), #784 (#780 Assets ledger evidence, V19002).
+- #774 production cost-source contract (blob `eb1a5c50`): Finance/Integration/Core all REVISE. One combined correction routed to Manufacturing (reactivated #774): run/work-order attachment and multi-run completion, Manufacturing-owned consumption mark for the reversal guard, uniqueness with retained reversals, operation-freeze migration in leaf B. New exact-blob reviews follow its merge; #742 stays blocked.
+- #32 promoted to ready (Workflow side; Assets evidence on master). #263 now needs #32 plus Assets disposal evidence.
