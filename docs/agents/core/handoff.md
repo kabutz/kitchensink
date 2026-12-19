@@ -172,7 +172,7 @@ Feature owners own their module POM, descriptor, API, source, migration,
 controllers, views and feature tests.
 
 Current migration heads and reserved ranges are documented in
-`docs/module-dependencies.md`: Platform V01025, CRM V02002, Catalog V03001,
+`docs/module-dependencies.md`: Platform V01026, CRM V02002, Catalog V03001,
 Pricing V04001, Accounting V05001, Inventory V06001, Procurement V07001,
 Quotations V08001, Sales V09001 and Fulfillment V10001. Continue within each
 prompt's Vxx001–Vxx999 block, use its namespaced resource path, and never edit

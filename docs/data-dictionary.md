@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This describes the schema after platform migrations V01001–V01025, CRM
+This describes the schema after platform migrations V01001–V01026, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
 Accounting migration V05001, Inventory migration V06001, Procurement
 migrations V07001–V07002 and Storefront migrations V21001–V21003. Each module
@@ -31,6 +31,7 @@ teaching personas, not authenticated identities.
 | `number_series` | `entity_id BIGINT`, `code VARCHAR(20)`, `prefix VARCHAR(20)`, `next_value BIGINT` | Composite primary key `(entity_id, code)`; next value is 1–1,000,000,000, where the upper value represents exhaustion. Allocation serializes on the series row. |
 | `number_allocation` | `entity_id BIGINT`, `series_code VARCHAR(20)`, `request_key VARCHAR(64)`, `sequence_value BIGINT`, `reference VARCHAR(30)` | Composite primary key `(entity_id, series_code, request_key)` and composite foreign key to the series; sequence is unique per series. Retry keys preserve allocations across retries. |
 | `fiscal_period` | `id`, `entity_id BIGINT`, `name VARCHAR(40)`, `starts_on DATE`, `ends_on DATE`, `status VARCHAR(6)` | Name is unique per entity; inclusive start must not exceed end; status is OPEN or CLOSED. The service serializes creation and rejects overlaps. |
+| `fiscal_year` | `id`, `entity_id BIGINT`, `name VARCHAR(40)`, `starts_on DATE`, `ends_on DATE` | Name is unique per entity; inclusive start must not exceed end. The service serializes creation and rejects overlaps. Ranges are explicit and immutable through the API; gaps and entities without a configured year are valid. |
 | `organization_unit` | `id`, `entity_id BIGINT`, `code VARCHAR(20)`, `name VARCHAR(120)`, `parent_id BIGINT` nullable, `active BOOLEAN` | Code is unique per entity. Composite parent foreign key confines the hierarchy to the entity; database rejects a self-parent and the service rejects longer cycles. Active defaults to true. |
 | `platform_location` | `id`, `entity_id BIGINT`, `code VARCHAR(20)`, `name VARCHAR(120)`, `active BOOLEAN`, `unit_id BIGINT` nullable, `address VARCHAR(240)` | Code is unique per entity; composite unit foreign key requires the same entity. Active defaults to true and address to empty. Status and assignment are informational until stock integrations exist. |
 | `local_attachment` | `id`, `entity_id BIGINT`, `filename VARCHAR(120)`, `content BLOB`, `byte_count INTEGER`, `actor_id VARCHAR(40)`, `created_at`, `archived BOOLEAN`, `location_id BIGINT` nullable | Byte count is 1–1,048,576; filename and content are validated by the service. Archived defaults to false. Composite location foreign key requires the same entity. The blob is stored in the database, not at a filename-derived path. |

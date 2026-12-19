@@ -84,6 +84,12 @@ open period until its caller's transaction ends. Future posting workflows must
 call it within their own transaction; no posting workflow exists yet.
 Period search reads entity-owned periods by literal name and status without
 locking them for posting or changing data.
+Platform also owns `fiscal_year`, introduced by V01026, as a separate entity-
+scoped collection of explicit inclusive date ranges. Creation serializes on the
+legal-entity row, rejects any overlap and commits its audit event in the same
+transaction. Fiscal-year ranges are immutable through the API; gaps and
+entities without configured years are valid, and no range is inferred from
+fiscal periods or calendar dates. Consumers read them through `PlatformService`.
 Platform owns `platform_location`, introduced by V01006, with an entity
 foreign key, per-entity unique reference and display name. Location creation
 and its audit event commit atomically.

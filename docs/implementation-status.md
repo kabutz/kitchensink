@@ -1643,3 +1643,29 @@ work now calls for proportionate targeted verification and immediate
 independent reassignment after a verified PR; Integration and CI own
 full-reactor verification. No application source or runtime behavior changed.
 This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.
+
+## Platform fiscal-year calendar — issue #874 — 2026-12-19
+
+Against integrated baseline `b3a7198c89ea71a0dee550ec8980c08090a429c6`, issue
+#874 implements the accepted explicit fiscal-year boundary in Platform on its
+issue branch; it is not yet integrated. The new `FiscalYear` API supports
+entity-scoped listing ordered by start date and ID, and inclusive date lookup;
+administrator creation validates names and dates, rejects inclusive
+overlaps under an entity lock, and commits its audit event atomically. Platform
+migration V01026 adds the entity-owned table without inferred or default rows.
+Fiscal-year definitions remain immutable through the API. No Reporting,
+Revenue YTD, or UI behavior is implemented; the previously documented
+`NOT_YET_REPORTED` behavior for uncovered dates remains unchanged.
+
+`./mvnw -B -pl erp-app -am
+-Dtest=DatabaseTest,NumberSeriesConcurrencyTest,FiscalYearServiceTest,PlatformFlywayRegistrationTest,ModuleRegistrationConsistencyTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 63 tests across 28 reactor
+modules with 0 failures, errors or skips. This covers Platform persistence and
+concurrency regressions, new inclusive/entity/authorization/rollback/restart
+cases, module registration, and V01026 on fresh and pre-V01026 databases with
+later module migrations already applied.
+Flyway validated and recorded 115 migrations through V25002. The focused run
+reported environment/library warnings for Jansi's non-executable `/tmp`, the
+H2/Flyway version combination, and deprecated JDK instrumentation; none caused
+test failures. `scripts/check-licenses.sh` inspected 1859 files with 0 errors;
+`git diff --check` passed.
