@@ -2,6 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.workflow.config;
 
+import java.time.Clock;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.payables.api.PayablesService;
@@ -10,9 +11,12 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.service.api.ServiceBillableWorkService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
+import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
@@ -20,6 +24,8 @@ import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
+import org.kitchensink.erp.workflow.internal.ServiceAppointmentWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SubscriptionBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkflowServiceImpl;
@@ -114,5 +120,31 @@ public class WorkflowConfiguration {
     public ProjectCostImportWorkflowService projectCostImportWorkflowService(
             JdbcTemplate jdbc, PlatformService platform, ProjectsService projects, WorkforceService workforce) {
         return new ProjectCostImportWorkflowServiceImpl(jdbc, platform, projects, workforce);
+    }
+
+    /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it
+     * optionally; it reads only Workflow tables and never calls Service, so it adds no bean cycle.
+     * @param jdbc transaction-aware JDBC access for the entity lock and relationship records
+     * @return the guard consulted by every public Service ticket state change
+     */
+    @Bean
+    public ServiceTicketTransitionGuard serviceAppointmentTransitionGuard(JdbcTemplate jdbc) {
+        return new ServiceAppointmentTransitionGuard(jdbc);
+    }
+
+    /** Creates the Service ticket to Workforce appointment coordinator.
+     * @param jdbc transaction-aware JDBC access for locks and the Workflow-owned relationship
+     * @param platform entity authorization and audit trail
+     * @param tickets public Service ticket reads and transitions
+     * @param workforce public Workforce appointment commands
+     * @param guard mandatory Service transition guard, so booking is never exposed without it
+     * @return public Service appointment workflow operations
+     */
+    @Bean
+    public ServiceAppointmentWorkflowService serviceAppointmentWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, ServiceTicketService tickets, WorkforceService workforce,
+            ServiceTicketTransitionGuard guard) {
+        return new ServiceAppointmentWorkflowServiceImpl(jdbc, platform, tickets, workforce, guard,
+                Clock.systemUTC());
     }
 }

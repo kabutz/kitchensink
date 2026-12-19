@@ -41,11 +41,13 @@ import org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot;
 import org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot.MappingStatus;
 import org.kitchensink.erp.service.api.ServiceTicketSlaStatus;
 import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
 import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
 import org.kitchensink.erp.service.api.WarrantyCoverageCalculator;
 import org.kitchensink.erp.service.api.WarrantyCoverageResult;
 import org.kitchensink.erp.service.api.WarrantyEvaluationRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -83,14 +85,27 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     private final ServiceSkillMappingService skillMappings;
     private final ServiceEntityWriteLock entityWriteLock;
     private final Clock clock;
+    private final ObjectProvider<ServiceTicketTransitionGuard> transitionGuards;
     private final ServiceTicketLifecycle lifecycle = new ServiceTicketLifecycle();
     private final WarrantyCoverageCalculator warranty = new WarrantyCoverageCalculator();
     private final ServiceSlaCalculator sla = new ServiceSlaCalculator();
 
-    /** Creates the adapter using Service APIs and an injected clock. */
+    /** Creates the adapter using Service APIs and an injected clock, without a ticket transition guard. */
     public JdbcServiceTicketService(JdbcTemplate jdbc, PlatformService platform, InstalledAssetService installedAssets,
                                     ServiceSkillMappingService skillMappings, ServiceEntityWriteLock entityWriteLock,
                                     Clock clock) {
+        this(jdbc, platform, installedAssets, skillMappings, entityWriteLock, clock, null);
+    }
+
+    /**
+     * Creates the adapter with an optional transition guard consulted before every state change.
+     *
+     * @param transitionGuards optional guard provider; {@code null} or an empty provider keeps Service-only behavior
+     */
+    public JdbcServiceTicketService(JdbcTemplate jdbc, PlatformService platform, InstalledAssetService installedAssets,
+                                    ServiceSkillMappingService skillMappings, ServiceEntityWriteLock entityWriteLock,
+                                    Clock clock, ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
+        this.transitionGuards = transitionGuards;
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.platform = Objects.requireNonNull(platform, "platform");
         this.installedAssets = Objects.requireNonNull(installedAssets, "installedAssets");
@@ -199,6 +214,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         if (request.command() == ServiceTicketCommand.COMPLETE_WITH_PARTS) {
             throw new IllegalArgumentException("Parts completion requires a persisted billable-work source.");
         }
+        assertTransitionAllowed(transitionGuards, actor, entityId, ticketId, request.command());
         entityWriteLock.lock(entityId);
         TicketHeader header = findHeader(entityId, ticketId, true);
         TicketEvent existing = findEventByRequestKey(entityId, ticketId, request.requestKey());
@@ -230,6 +246,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         if (billableWorkId < 1) {
             throw new IllegalArgumentException("A positive billable-work source identifier is required.");
         }
+        assertTransitionAllowed(transitionGuards, actor, entityId, ticketId, ServiceTicketCommand.COMPLETE_WITH_PARTS);
         entityWriteLock.lock(entityId);
         Long sourceCount = jdbc.queryForObject("SELECT COUNT(*) FROM service_billable_work work"
                 + " JOIN service_billable_work_line line ON line.entity_id = work.entity_id"
@@ -262,6 +279,18 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         platform.recordAuditEvent(actor, "Service ticket " + reference(ticketId)
                 + " completed with billable work " + billableWorkId);
         return loadTicket(entityId, ticketId);
+    }
+
+    /**
+     * Consults the optional transition guard before any Service lock is taken, preserving the cross-module lock
+     * order {@code legal_entity} → guard records → Service entity lock.
+     */
+    static void assertTransitionAllowed(ObjectProvider<ServiceTicketTransitionGuard> guards, Actor actor,
+                                        long entityId, long ticketId, ServiceTicketCommand command) {
+        ServiceTicketTransitionGuard guard = guards == null ? null : guards.getIfAvailable();
+        if (guard != null) {
+            guard.assertAllowed(actor, entityId, ticketId, command);
+        }
     }
 
     /** {@inheritDoc} */

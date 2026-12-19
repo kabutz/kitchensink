@@ -38,6 +38,7 @@ import org.kitchensink.erp.service.api.ServiceTicketCommand;
 import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionConflictException;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
 import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
 import org.springframework.http.HttpStatus;
@@ -168,7 +169,7 @@ public class ServiceTicketController {
             tickets.transition(actor(session), entityId(session), ticketId,
                     new ServiceTicketTransitionRequest(requestKey, command, detail));
             redirect.addFlashAttribute("message", "Service ticket " + ticketId + " updated.");
-        } catch (IllegalArgumentException | SecurityException exception) {
+        } catch (IllegalArgumentException | SecurityException | ServiceTicketTransitionConflictException exception) {
             redirect.addFlashAttribute("error", exception.getMessage());
             return "redirect:/service/tickets/" + ticketId;
         }
