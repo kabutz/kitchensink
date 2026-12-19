@@ -3,6 +3,10 @@
 package org.kitchensink.erp.manufacturing.internal;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -12,6 +16,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -25,15 +30,22 @@ import java.util.stream.Collectors;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueRunRequest;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
+import org.kitchensink.erp.manufacturing.api.CostKind;
+import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
+import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
+import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionRun;
 import org.kitchensink.erp.manufacturing.api.ProductionRunLine;
 import org.kitchensink.erp.manufacturing.api.ProductionRunPage;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRate;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
 import org.kitchensink.erp.manufacturing.api.WorkOrder;
 import org.kitchensink.erp.manufacturing.api.WorkOrderHistoryEntry;
 import org.kitchensink.erp.manufacturing.api.WorkOrderMaterial;
+import org.kitchensink.erp.manufacturing.api.WorkOrderOperation;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderState;
@@ -49,7 +61,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** JDBC persistence adapter for work-order release and verified component-issue run genealogy. */
+/** JDBC persistence adapter for work-order release, verified issue runs and operation cost confirmations. */
 public class JdbcWorkOrderProductionService implements WorkOrderProductionService {
     private static final String RUN_COLUMNS = "id, entity_id, work_order_id, sequence_number, request_key, issue_date, "
             + "recorded_at, recorded_by";
@@ -61,10 +73,30 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
             rs.getLong("entity_id"), rs.getLong("work_order_id"), rs.getInt("sequence_number"),
             rs.getString("request_key"), rs.getDate("issue_date").toLocalDate(),
             Instant.parse(rs.getString("recorded_at")), rs.getString("recorded_by"));
+    private static final RowMapper<StoredConfirmation> CONFIRMATION_MAPPER = (rs, row) -> new StoredConfirmation(
+            new ConfirmationHeader(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("work_order_id"),
+                    rs.getInt("operation_sequence"), rs.getLong("work_center_id"), rs.getBigDecimal("actual_minutes"),
+                    rs.getDate("confirmed_on").toLocalDate(), rs.getString("currency"),
+                    rs.getBigDecimal("hourly_rate_applied"), rs.getBigDecimal("overhead_percent_applied"),
+                    Instant.parse(rs.getString("confirmed_at")), rs.getString("confirmed_by")),
+            rs.getString("request_fingerprint"));
+    private static final String CONFIRMATION_COLUMNS = "id, entity_id, work_order_id, operation_sequence, "
+            + "work_center_id, request_key, request_fingerprint, actual_minutes, confirmed_on, currency, "
+            + "hourly_rate_applied, overhead_percent_applied, confirmed_at, confirmed_by";
+    private static final RowMapper<ProductionCostAllocation> COST_ALLOCATION_MAPPER = (rs, row) -> {
+        String workflowReference = rs.getString("workflow_reference");
+        String postedAt = rs.getString("posted_at");
+        return new ProductionCostAllocation(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getLong("work_order_id"), rs.getLong("confirmation_id"), rs.getInt("operation_sequence"),
+                CostKind.valueOf(rs.getString("kind")), rs.getString("currency"), rs.getBigDecimal("amount"),
+                rs.getBoolean("reversed"), Optional.ofNullable(workflowReference),
+                Optional.ofNullable(postedAt).map(Instant::parse));
+    };
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final WorkOrderService workOrders;
+    private final WorkCenterRateService rates;
     private final ObjectProvider<ProductionIssueEvidence> evidenceProvider;
     private final Clock clock;
 
@@ -72,14 +104,17 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
      * @param jdbc transaction-aware Manufacturing persistence
      * @param platform entity access and shared audit
      * @param workOrders public immutable work-order snapshots
+     * @param rates effective-dated work-center cost rates
      * @param evidenceProvider optional Inventory evidence port, bound by Workflow in a later slice
      * @param clock deterministic UTC timestamp source
      */
     public JdbcWorkOrderProductionService(JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders,
+                                          WorkCenterRateService rates,
                                           ObjectProvider<ProductionIssueEvidence> evidenceProvider, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.platform = Objects.requireNonNull(platform, "platform");
         this.workOrders = Objects.requireNonNull(workOrders, "workOrders");
+        this.rates = Objects.requireNonNull(rates, "rates");
         this.evidenceProvider = Objects.requireNonNull(evidenceProvider, "evidenceProvider");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
@@ -174,6 +209,90 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         platform.recordAuditEvent(actor, "Manufacturing component issue run entity " + entityId + " work order "
                 + workOrderId + " run " + runId + " lines " + lines.size());
         return loadRun(entityId, runId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public OperationConfirmation confirmOperation(Actor actor, long entityId, long workOrderId,
+                                                  OperationConfirmationRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        Objects.requireNonNull(request, "request");
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
+        String fingerprint = confirmationFingerprint(workOrderId, request);
+        StoredConfirmation existing = findConfirmationByRequestKey(entityId, request.requestKey());
+        if (existing != null) {
+            if (!existing.fingerprint().equals(fingerprint)) {
+                throw new IllegalArgumentException("Operation confirmation key was reused with different content");
+            }
+            return loadConfirmation(entityId, existing.header().id());
+        }
+        if (workOrder.state() != WorkOrderState.IN_PROGRESS) {
+            throw new IllegalArgumentException("Only an in-progress work order can confirm operations");
+        }
+        WorkOrderOperation operation = workOrder.operations().stream()
+                .filter(candidate -> candidate.operationSequence() == request.operationSequence())
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Operation is not frozen on this work order"));
+        Instant confirmedAt = clock.instant();
+        LocalDate releaseDate = workOrder.history().stream()
+                .filter(event -> event.toState() == WorkOrderState.RELEASED)
+                .map(event -> LocalDate.ofInstant(event.occurredAt(), ZoneOffset.UTC))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Work order has no release date"));
+        LocalDate today = LocalDate.ofInstant(confirmedAt, ZoneOffset.UTC);
+        if (request.confirmedOn().isBefore(releaseDate) || request.confirmedOn().isAfter(today)) {
+            throw new IllegalArgumentException("Confirmation date must be on or after release and not in the future");
+        }
+        Integer activeCount = jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_confirmation"
+                        + " WHERE entity_id = ? AND work_order_id = ? AND operation_sequence = ? AND active_marker = 1",
+                Integer.class, entityId, workOrderId, request.operationSequence());
+        if (activeCount != null && activeCount > 0) {
+            throw new IllegalArgumentException("Operation already has an active confirmation");
+        }
+
+        WorkCenterRate rate = rates.rateInForce(actor, entityId, operation.workCenterId(), request.confirmedOn());
+        BigDecimal laborAmount = request.actualMinutes().multiply(rate.hourlyRate())
+                .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+        BigDecimal overheadAmount = laborAmount.multiply(rate.overheadPercent())
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        try {
+            long confirmationId = insertConfirmation(entityId, workOrderId, operation, request, fingerprint, rate,
+                    confirmedAt, actor.id());
+            insertAllocation(entityId, workOrderId, confirmationId, request.operationSequence(), CostKind.LABOR,
+                    rate.currency(), laborAmount);
+            insertAllocation(entityId, workOrderId, confirmationId, request.operationSequence(), CostKind.OVERHEAD,
+                    rate.currency(), overheadAmount);
+            platform.recordAuditEvent(actor, "Manufacturing operation confirmed entity " + entityId
+                    + " work order " + workOrderId + " operation " + request.operationSequence()
+                    + " confirmation " + confirmationId);
+            return loadConfirmation(entityId, confirmationId);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalArgumentException("Operation confirmation conflicts with existing evidence", exception);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRED)
+    public OperationConfirmation confirmation(Actor actor, long entityId, long confirmationId) {
+        requireEntityAccess(actor, entityId);
+        if (confirmationId < 1) {
+            throw new IllegalArgumentException("Confirmation identifier must be positive");
+        }
+        return loadConfirmation(entityId, confirmationId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRED)
+    public List<ProductionCostAllocation> costAllocations(Actor actor, long entityId, long workOrderId) {
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        workOrders.workOrder(actor, entityId, workOrderId);
+        return loadAllocations(entityId, workOrderId);
     }
 
     /** {@inheritDoc} */
@@ -488,6 +607,118 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         }
     }
 
+    /** Finds the immutable confirmation stored under an entity-local request key. */
+    private StoredConfirmation findConfirmationByRequestKey(long entityId, String requestKey) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND request_key = ?",
+                CONFIRMATION_MAPPER, entityId, requestKey);
+        return matches.isEmpty() ? null : matches.getFirst();
+    }
+
+    /** Inserts the confirmation header and returns its database-generated identifier. */
+    private long insertConfirmation(long entityId, long workOrderId, WorkOrderOperation operation,
+                                    OperationConfirmationRequest request, String fingerprint, WorkCenterRate rate,
+                                    Instant confirmedAt, String confirmedBy) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("INSERT INTO manufacturing_operation_confirmation"
+                    + " (entity_id, work_order_id, operation_sequence, work_center_id, request_key,"
+                    + " request_fingerprint, actual_minutes, confirmed_on, currency, hourly_rate_applied,"
+                    + " overhead_percent_applied, confirmed_at, confirmed_by, active_marker)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, entityId);
+            statement.setLong(2, workOrderId);
+            statement.setInt(3, request.operationSequence());
+            statement.setLong(4, operation.workCenterId());
+            statement.setString(5, request.requestKey());
+            statement.setString(6, fingerprint);
+            statement.setBigDecimal(7, request.actualMinutes());
+            statement.setDate(8, Date.valueOf(request.confirmedOn()));
+            statement.setString(9, rate.currency());
+            statement.setBigDecimal(10, rate.hourlyRate());
+            statement.setBigDecimal(11, rate.overheadPercent());
+            statement.setString(12, confirmedAt.toString());
+            statement.setString(13, confirmedBy);
+            return statement;
+        }, key);
+        Number generatedId = key.getKey();
+        if (generatedId == null || generatedId.longValue() < 1) {
+            throw new IllegalStateException("Database did not return an operation confirmation identifier");
+        }
+        return generatedId.longValue();
+    }
+
+    /** Inserts one generated entity-unique allocation row. */
+    private void insertAllocation(long entityId, long workOrderId, long confirmationId, int operationSequence,
+                                  CostKind kind, String currency, BigDecimal amount) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("INSERT INTO manufacturing_operation_cost_allocation"
+                    + " (entity_id, work_order_id, confirmation_id, operation_sequence, kind, currency, amount)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, entityId);
+            statement.setLong(2, workOrderId);
+            statement.setLong(3, confirmationId);
+            statement.setInt(4, operationSequence);
+            statement.setString(5, kind.name());
+            statement.setString(6, currency);
+            statement.setBigDecimal(7, amount);
+            return statement;
+        }, key);
+        Number generatedId = key.getKey();
+        if (generatedId == null || generatedId.longValue() < 1) {
+            throw new IllegalStateException("Database did not return a production cost allocation identifier");
+        }
+    }
+
+    /** Loads the confirmation with both authoritative allocation rows for its immutable result. */
+    private OperationConfirmation loadConfirmation(long entityId, long confirmationId) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND id = ?",
+                CONFIRMATION_MAPPER, entityId, confirmationId);
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Operation confirmation does not exist for this legal entity");
+        }
+        ConfirmationHeader header = matches.getFirst().header();
+        List<ProductionCostAllocation> allocations = jdbc.query("SELECT id, entity_id, work_order_id,"
+                        + " confirmation_id, operation_sequence, kind, currency, amount, reversed,"
+                        + " workflow_reference, posted_at FROM manufacturing_operation_cost_allocation"
+                        + " WHERE entity_id = ? AND confirmation_id = ? ORDER BY id",
+                COST_ALLOCATION_MAPPER, entityId, confirmationId);
+        if (allocations.size() != 2) {
+            throw new IllegalStateException("Operation confirmation must retain exactly two cost allocations");
+        }
+        ProductionCostAllocation labor = allocations.stream().filter(allocation -> allocation.kind() == CostKind.LABOR)
+                .findFirst().orElseThrow(() -> new IllegalStateException("Labor allocation is missing"));
+        ProductionCostAllocation overhead = allocations.stream()
+                .filter(allocation -> allocation.kind() == CostKind.OVERHEAD)
+                .findFirst().orElseThrow(() -> new IllegalStateException("Overhead allocation is missing"));
+        return new OperationConfirmation(header.id(), header.entityId(), header.workOrderId(),
+                header.operationSequence(), header.workCenterId(), header.actualMinutes(), header.confirmedOn(),
+                header.currency(), header.hourlyRateApplied(), header.overheadPercentApplied(), labor.allocationId(),
+                labor.amount(), overhead.allocationId(), overhead.amount(), header.confirmedAt(), header.confirmedBy());
+    }
+
+    /** Reads all stored cost rows for a work order in stable allocation-id order. */
+    private List<ProductionCostAllocation> loadAllocations(long entityId, long workOrderId) {
+        return List.copyOf(jdbc.query("SELECT id, entity_id, work_order_id, confirmation_id, operation_sequence,"
+                        + " kind, currency, amount, reversed, workflow_reference, posted_at"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " ORDER BY id", COST_ALLOCATION_MAPPER, entityId, workOrderId));
+    }
+
+    /** Hashes canonical confirmation content without including the replaying actor. */
+    private String confirmationFingerprint(long workOrderId, OperationConfirmationRequest request) {
+        String content = workOrderId + "\n" + request.operationSequence() + "\n"
+                + request.actualMinutes().stripTrailingZeros().toPlainString() + "\n" + request.confirmedOn();
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
     /** Loads an entity-owned run and its immutable line snapshots. */
     private ProductionRun loadRun(long entityId, long runId) {
         RunHeader header;
@@ -549,6 +780,15 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
     /** Header values persisted once per production run. */
     private record RunHeader(long id, long entityId, long workOrderId, int sequenceNumber, String requestKey,
                              LocalDate issueDate, Instant recordedAt, String recordedBy) {}
+
+    /** Immutable confirmation values read from the persisted operation-confirmation header. */
+    private record ConfirmationHeader(long id, long entityId, long workOrderId, int operationSequence,
+                                      long workCenterId, BigDecimal actualMinutes, LocalDate confirmedOn,
+                                      String currency, BigDecimal hourlyRateApplied, BigDecimal overheadPercentApplied,
+                                      Instant confirmedAt, String confirmedBy) {}
+
+    /** Confirmation header paired with its canonical idempotency fingerprint. */
+    private record StoredConfirmation(ConfirmationHeader header, String fingerprint) {}
 
     /** Effective route step and its captured work-center display name before the database assigns an operation ID. */
     private record RouteOperationSnapshot(int sequence, long workCenterId, String name, long routingRevisionId) {}
